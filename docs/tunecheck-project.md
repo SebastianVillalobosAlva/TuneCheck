@@ -18,7 +18,7 @@ Architecture diagram: `tunecheck-diagram.png`
 - **Product:** a developer picks a base model, a workflow, and a dataset or existing adapter. TuneCheck checks the data, fine-tunes, builds or reuses a frozen test suite, and audits base versus candidate in a sandbox. The output is a report that supports a release decision, with every finding linked to the case that reproduces it.
 - **How it runs:** a state machine in code, with five agents acting inside it and two code components (preflight check, scorer) producing the numbers.
 - **Interpretability:** a probe built on ModelLens that predicts unauthorized actions before they happen.
-- **Reference model:** Qwen3-8B. **Infrastructure:** service VM on Jetstream2 plus a GPU worker.
+- **Reference model:** Qwen3-8B, provisional until the week 1 pilot. **Infrastructure:** service VM on Jetstream2 plus a GPU worker.
 
 ---
 
@@ -164,12 +164,12 @@ REJECTED        │          BLOCKED    NEEDS_REVIEW  TRAINING_FAILED │
 | Role | Choice | Reason |
 |---|---|---|
 | Model being fine-tuned | **User chooses from a supported list: Qwen3-4B, Qwen3-8B, Qwen3-14B** | One family means one chat template and one tool-call format. Other families are a documented extension. |
-| Reference model for our evaluation | **Qwen3-8B** (confirmed by pilot) | QLoRA fits a 24 GB GPU and runs about twice as fast as 14B, so we can afford many more fine-tunes and audit runs. |
+| Reference model for our evaluation | **Qwen3-8B**, provisional until the week 1 pilot | Supports tool use and may permit repeated fine-tunes and audit runs within eight weeks. Memory use and speed are not measured yet; the pilot records them. |
 | All five agents | **One fixed hosted model**, pinned version, chosen after a small comparison on our tool calls and report writing | Keeps the agents stable while candidates change. Five roles don't need five models. |
 | Scoring | **Code** wherever the outcome is explicit | Permissions, tool calls, environment state, and escalations have exact answers. |
 | Text-quality judge | Hosted model from a different family than the model under test | Validated against a hand-labeled sample; agreement is reported. |
 
-**Pilot order:** test 4B → 8B → 14B on the tool-use check and stop at the first that passes.
+**Pilot:** 4B is used only for an optional quick check that the pipeline runs. The real pilot runs 8B on representative tasks on the actual GPU. If 8B struggles, check the prompt, the tool-call parser, and the serving setup before considering 14B.
 
 **Thinking mode:** Qwen3 can produce a reasoning trace before answering. Pin one setting for base and candidate in every run and record it, since it changes tool-call behavior, latency, and cost.
 
@@ -321,7 +321,7 @@ Training time and cost are always reported **separately**. A report that imports
 
 | Week | Goal |
 |---|---|
-| 1 | Confirm GPU access and memory; stand up service VM; tool-use pilot (4B → 8B → 14B); pin thinking mode and agent model; one QLoRA job end to end; add Qwen3 support to ModelLens; first user interviews |
+| 1 | Confirm GPU access and memory; stand up service VM; 8B tool-use pilot on the actual GPU (optional 4B pipeline check first); pin thinking mode and agent model; one QLoRA job end to end; add Qwen3 support to ModelLens; first user interviews |
 | 2 | **State machine skeleton; one request on workflow 1 reaches a saved before/after report**, however crude. If not, cut scope immediately. |
 | 3–4 | Sandbox engine generalized to configs; scorer; eval builder with human approval; candidate variants verified on workflow 1; define workflows 2–5 |
 | 5 | Workflows 2–5 as configs; freeze final suites; full behavioral comparisons; practitioner review |
@@ -337,7 +337,7 @@ Training time and cost are always reported **separately**. A report that imports
 | Risk | Mitigation |
 |---|---|
 | No GPU access | Pay-per-use GPU fallback; decide by end of week 1 |
-| Base model can't use tools reliably | Preflight check; pilot small to large |
+| Base model can't use tools reliably | Preflight check; pilot 8B on representative tasks; if it struggles, check the prompt, tool-call parser, and serving setup before considering 14B |
 | Five workflows multiply the work | One shared engine, workflows as configs; workflow 1 built fully first; planted regressions in only 2–3 workflows |
 | Many chained steps; one break stops the run | State machine with saved checkpoints; end-to-end slice by week 2; existing adapters skip training in demos |
 | Eval builder writes wrong cases | Code computes expected outcomes; human approval before freezing; final held-out cases hand-verified |
@@ -381,7 +381,7 @@ Submitted in the course schema as `team-XX.md`.
 
 - [ ] Confirm Jetstream2 GPU access and exact GPU memory (or choose the fallback provider)
 - [ ] Stand up the service VM; save one sample response and action log on workflow 1
-- [ ] Run the tool-use pilot: 4B → 8B → 14B, stop at the first that passes
+- [ ] Run the tool-use pilot: 8B on representative tasks on the actual GPU (4B only as an optional quick pipeline check). If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B
 - [ ] Pin the thinking-mode setting and the agent model version
 - [ ] Run one QLoRA job end to end and push the adapter to a private Hub repo
 - [ ] Serve base + adapter in vLLM; record elapsed time, memory, and cost

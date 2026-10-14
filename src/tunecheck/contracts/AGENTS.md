@@ -24,3 +24,24 @@ The schemas every section builds against. **No single owner.** Changes need a pu
 | `Report`: findings, each linked to episodes; versions of everything used | Audit | Platform |
 
 Agree on field names together on day 1–2, then stub them here so every section can start.
+
+## In plain words
+
+A contract is an agreed data format: for example, what fields a `ScoreRecord` has. Each section writes code that produces or reads these objects, so if everyone builds against the same definitions, the pieces fit together even though four people build them separately. The section that produces a schema proposes it; every section that uses it approves changes.
+
+## Progress
+
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+
+**Week 1 (Oct 13–19)**
+- [ ] Field names for every schema in the table agreed by the whole team
+- [ ] Every schema stubbed as a Pydantic model with a version field
+- [ ] Each schema has a test that builds a valid example and rejects an invalid one
+
+**Week 2 (Oct 20–26), integration milestone**
+- [ ] The end-to-end run passes these objects between every section
+
+## Done when
+
+- Every schema in the table exists, is versioned, and is tested.
+- No contract changed without approval from every section that uses it.

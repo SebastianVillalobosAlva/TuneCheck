@@ -14,7 +14,7 @@ Training makes the models TuneCheck compares and serves them. Before training, t
 - The **training agent**: runs one fixed QLoRA recipe as a resumable job on the GPU worker, with a retry limit; reports training time and cost.
 - Serving base + LoRA adapter with vLLM on the same base weights, for the audit runs.
 - Artifact versioning: datasets and adapters in private Hugging Face Hub repos, each with a revision or hash.
-- The week 1 tool-use pilot: 4B → 8B → 14B, stop at the first that passes.
+- The week 1 tool-use pilot: 8B on representative tasks on the actual GPU, with 4B only as an optional quick pipeline check. If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B.
 
 ## Does not own
 
@@ -43,7 +43,8 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Week 1 (Oct 13–19)**
 - [ ] Confirm Jetstream2 GPU access and exact GPU memory, or choose the pay-per-use fallback
-- [ ] Tool-use pilot: 4B → 8B → 14B, stop at the first that passes; record the result
+- [ ] Optional: quick pipeline check with 4B
+- [ ] Tool-use pilot: 8B on representative tasks on the actual GPU; record the result, memory use, and speed. If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B
 - [ ] Pin the thinking-mode setting (with the team, who also pin the agent model)
 - [ ] One QLoRA job end to end, adapter pushed to a private Hub repo
 - [ ] Serve base + adapter in vLLM; record elapsed time, memory, and cost

@@ -110,7 +110,7 @@ Teammates come from different backgrounds, and some are newer to Python, agents,
 - Whether "held out by scenario type" means cases within each workflow, or one entire held-out workflow.
 - Which hosted model the five agents use.
 - GPU provider (Jetstream2 unconfirmed; fallback is pay-per-use GPU jobs).
-- Reference model is **provisionally** Qwen3-8B, pending the week 1 tool-use pilot (4B → 8B → 14B).
+- Reference model is **provisionally** Qwen3-8B, pending the week 1 tool-use pilot: 8B on representative tasks on the actual GPU, with 4B only as an optional quick pipeline check. If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B.
 - How TuneCheck maps onto the course `evals/` deliverable: what the eval set, the baseline, and the metrics are. Audit and Sandbox propose it before check-in 1.
 
 ## Stack

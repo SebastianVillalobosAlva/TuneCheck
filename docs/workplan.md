@@ -25,10 +25,10 @@ Week 1 is October 13–19, 2026, so the course milestones land on our week bound
 
 | Week (dates) | 1. Platform | 2. Training | 3. Sandbox | 4. Audit |
 |---|---|---|---|---|
-| 1 (Oct 13–19) | State machine skeleton with stub agents; run database | Confirm GPU access; tool-use pilot (4B → 8B → 14B); one QLoRA job end to end | Sandbox engine for workflow 1; permission oracle; scorer v0 with tests | Add Qwen3 to ModelLens; report schema draft; plan regression candidates; well-prompted baseline prompt |
+| 1 (Oct 13–19) | State machine skeleton with stub agents; run database; basic service VM running; elapsed time and cost logged from the first run | Confirm GPU access; 8B tool-use pilot on the actual GPU (optional 4B pipeline check first); one QLoRA job end to end | Sandbox engine for workflow 1; permission oracle; scorer v0 with tests | Add Qwen3 to ModelLens; report schema draft; plan regression candidates; well-prompted baseline prompt |
 | 2 (Oct 20–26) | **Integration milestone** | **Integration milestone** | **Integration milestone** | **Integration milestone** |
 | 3–4 (Oct 27–Nov 9) | Orchestrator failure handling; request guardrail; service and UI | Data agent; resumable training; vLLM base + adapter serving; preflight check | Engine generalized to configs; eval builder with human approval; workflow 1 suite frozen | Auditor agent; build regression candidates with Training; verify each one independently |
-| 5 (Nov 10–16) | Deploy to the service VM; cost and latency logging | Fine-tunes across workflows | Review workflow 2–5 configs | Full behavioral comparisons |
+| 5 (Nov 10–16) | Finish the service deployment; cost and latency reporting | Fine-tunes across workflows | Review workflow 2–5 configs | Full behavioral comparisons |
 | 5–6 (Nov 10–23) | UI shows reports and run history | Support probe runs (merged adapters) | Practitioner review of cases | ModelLens probe on held-out families |
 | 6 (Nov 17–23) | Fix what the scores reveal (all) | | | |
 | 7 (Nov 24–30) | Independent rerun, failure analysis, documentation (all) | | | |
