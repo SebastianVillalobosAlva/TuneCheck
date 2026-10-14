@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# Caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Models and large artifacts: do not commit weights
+*.gguf
+*.safetensors
+*.bin
+models/
+
+# Jupyter
+.ipynb_checkpoints
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Scratch
+.scratchpad/
+
+# Paper build artifacts, keep the PDF
+deliverables/paper/*.aux
+deliverables/paper/*.log
+deliverables/paper/*.out
+deliverables/paper/*.bbl
+deliverables/paper/*.blg
+deliverables/paper/_site/

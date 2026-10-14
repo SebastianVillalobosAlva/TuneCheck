@@ -1,0 +1,2 @@
+{"id": "example-001", "input": "Replace this file with your eval set.", "expected": "One JSON object per line. Delete these two rows."}
+{"id": "example-002", "input": "Keys are yours beyond id, input and expected.", "expected": "Document every field in README.md."}
