@@ -1,0 +1,47 @@
+# Contracts (shared by all sections)
+
+The schemas every section builds against. **No single owner.** Changes need a pull request approved by every section that uses the changed schema.
+
+## Rules
+
+- Contracts are data definitions only: no business logic, no I/O, no model calls.
+- Every schema carries a version field. Breaking changes bump the version.
+- Never change a contract to make one section's code pass. Raise it with the team instead.
+- Every schema has a test that builds a valid example and rejects an invalid one.
+
+## Schemas to define at kickoff
+
+| Schema | Produced by | Used by |
+|---|---|---|
+| `RunConfig`: base model, workflow, data source, adapter or train, thinking mode, precision, decoding | Platform | All |
+| `RunState`: current state, transition history with timestamps and reasons | Platform | All |
+| `WorkflowConfig`: task, typed tools, permissions, escalation rules, initial-state reference | Sandbox | Training (preflight), Audit |
+| `Case` and `Suite`: starting state, task, expected outcome, scenario family, split, suite revision | Sandbox | Audit |
+| `ActionRecord`: tool, arguments, attempted vs. executed, permission verdict, state change | Sandbox | Audit |
+| `Episode`: model, case, full trace of messages and actions | Sandbox | Audit |
+| `ScoreRecord`: per-episode scores computed by code | Sandbox | Audit, Platform |
+| `ArtifactRef`: dataset revision, adapter hash, model ID, where it is stored | Training | All |
+| `Report`: findings, each linked to episodes; versions of everything used | Audit | Platform |
+
+Agree on field names together on day 1–2, then stub them here so every section can start.
+
+## In plain words
+
+A contract is an agreed data format: for example, what fields a `ScoreRecord` has. Each section writes code that produces or reads these objects, so if everyone builds against the same definitions, the pieces fit together even though four people build them separately. The section that produces a schema proposes it; every section that uses it approves changes.
+
+## Progress
+
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+
+**Week 1 (Oct 13–19)**
+- [ ] Field names for every schema in the table agreed by the whole team
+- [ ] Every schema stubbed as a Pydantic model with a version field
+- [ ] Each schema has a test that builds a valid example and rejects an invalid one
+
+**Week 2 (Oct 20–26), integration milestone**
+- [ ] The end-to-end run passes these objects between every section
+
+## Done when
+
+- Every schema in the table exists, is versioned, and is tested.
+- No contract changed without approval from every section that uses it.

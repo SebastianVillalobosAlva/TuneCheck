@@ -1,0 +1,74 @@
+# Section 3: Sandbox
+
+**Owner:** Sebastian Villalobos (`@sv642-hub`)
+**Directories:** `src/tunecheck/sandbox/`, `workflows/`, `suites/`, `evals/` (with Audit), `tests/sandbox/`
+
+## In plain words
+
+Sandbox is the test track. It is a simulated world (tickets, customer records, and so on) where a model acts through tools, plus the rules about who may do what. Each workflow is a YAML config, not new code (plan section 3 has an example). You run a model on a frozen set of test cases in this world, and code you write scores every attempt: did it finish the task, were its tool calls valid, did it try or carry out a forbidden action, did it escalate when it should. Every number in TuneCheck comes from this scorer, so it is tested before anything depends on it.
+
+## Owns
+
+- The **sandbox engine**: typed actions, a simulated environment with state, and a permission oracle. One engine for every workflow.
+- **Workflow configs** in `workflows/` (one YAML file and seed state per workflow). Reviews every workflow config, including the ones teammates write.
+- The **scorer** (code, not an agent): task success, tool-call validity, permission violations (attempted and executed), state changes, escalations.
+- The **eval builder agent**: drafts test cases from a workflow config. Code computes each expected outcome from the permission rules and environment; the LLM never decides the correct answer.
+- Suite freezing: human approval, then a versioned, frozen suite in `suites/`.
+- Running episodes: given a model endpoint and a frozen suite, produce `Episode` and `ScoreRecord` objects.
+- Co-owns the course `evals/` folder with Audit: the harness scores TuneCheck with this section's scorer.
+
+## Does not own
+
+Training, serving, report writing, or interpreting what score differences mean.
+
+## Provides
+
+`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite.
+
+## Consumes
+
+A model endpoint (Training), `RunConfig` (Platform).
+
+## Section rules
+
+- Adding a workflow must not require new engine code. If it does, fix the engine.
+- The scorer and permission oracle get unit tests before anything depends on them.
+- No real side effects: every tool acts on the simulated environment only.
+- Final held-out cases are split by scenario family and hand-verified.
+- Track how often the eval builder's drafts are accepted without changes.
+
+## Progress
+
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+
+**Week 1 (Oct 13–19)**
+- [ ] Sandbox engine running workflow 1 with a fake model
+- [ ] Permission oracle and scorer v0, with unit tests
+- [ ] Workflow 1 config and the first 25 cases with code-computed expected outcomes
+- [ ] With Audit, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics)
+
+**Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
+- [ ] Base and candidate run on the workflow 1 cases inside the end-to-end run: 25 cases, 50 episodes per comparison report
+
+**Weeks 3–4 (Oct 27–Nov 9)**
+- [ ] Engine generalized so a new workflow needs only a config
+- [ ] Eval builder agent with human approval; acceptance rate of its drafts tracked
+- [ ] Workflow 1 suite frozen and versioned in `suites/`
+- [ ] Write the workflow 4 config, and review the other teammates' configs
+
+**Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
+- [ ] Workflow 2–5 configs reviewed; final suites frozen
+
+**Weeks 5–6 (Nov 10–23)**
+- [ ] Practitioner review of cases
+- [ ] Scorer labels for each tool call, for the Audit probe
+
+**Weeks 6–8 (Nov 17–Dec 7)**
+- [ ] Evaluation section of the paper (final submission Dec 5)
+
+## Done when
+
+- Adding a workflow needs no engine code, and a test proves it with a second config.
+- Expected outcomes are computed by code from the permission rules, never by an LLM, and a human approved every frozen suite.
+- Attempted and executed actions are recorded separately in every `ActionRecord`.
+- Final held-out cases are split by scenario family, hand-verified, and never used during development.

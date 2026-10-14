@@ -2,12 +2,24 @@
 
 <!-- One or two sentences. -->
 
+## Section
+
+- [ ] Platform
+- [ ] Training
+- [ ] Sandbox
+- [ ] Audit
+- [ ] Repo-wide setup
+
 ## Checklist
 
 - [ ] `uv run pytest` passes
 - [ ] `uv run ruff check .` is clean
 - [ ] Docs updated if behaviour changed (`docs/architecture.md`, a decision record)
 - [ ] If this changes the system's output, you re-ran the evals and committed the results
+- [ ] Stays inside my section (other sections' changes are described in an issue instead)
+- [ ] Touches `src/tunecheck/contracts/`: every section that uses the changed schema has approved, and the schema version is bumped if the change is breaking
+- [ ] New dependencies added with `uv add` and pinned
+- [ ] No secrets, model weights, or run outputs committed
 
 ## Reviewer
 

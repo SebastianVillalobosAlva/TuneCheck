@@ -1,10 +1,10 @@
 """Entry point for the system.
 
 Run it:
-    uv run python -m project.main --help
+    uv run python -m tunecheck.main --help
 
 Keep main() as control flow: parse arguments, then call into the agents. Business
-logic belongs in src/project/agents/ and src/project/tools/.
+logic belongs in the section packages under src/tunecheck/ (see each AGENTS.md).
 """
 
 import argparse
@@ -28,12 +28,14 @@ def _build_parser() -> argparse.ArgumentParser:
         The configured parser.
     """
     parser = argparse.ArgumentParser(
-        description="TODO: one line describing what your system does.",
+        description=(
+            "Compare a base model and its fine-tuned version on the actions they take as agents."
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Example usage:
-    uv run python -m project.main --task "..."
-    uv run python -m project.main --task "..." --max-iterations 10 --debug
+    uv run python -m tunecheck.main --task "..."
+    uv run python -m tunecheck.main --task "..." --max-iterations 10 --debug
 """,
     )
     parser.add_argument(
