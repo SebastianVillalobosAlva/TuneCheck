@@ -1,0 +1,20 @@
+# Section owners. See docs/workplan.md.
+# The last matching line wins, so the team-wide default comes first.
+*                          @ishikagobin @verness @sv642-hub @saiatl2354
+/src/tunecheck/platform/   @ishikagobin
+/src/tunecheck/main.py     @ishikagobin
+/deploy/                   @ishikagobin
+/benchmarks/               @ishikagobin
+/tests/platform/           @ishikagobin
+/src/tunecheck/training/   @verness
+/tests/training/           @verness
+/src/tunecheck/sandbox/    @sv642-hub
+/workflows/                @sv642-hub
+/suites/                   @sv642-hub
+/tests/sandbox/            @sv642-hub
+/evals/                    @saiatl2354 @sv642-hub
+/src/tunecheck/audit/      @saiatl2354
+/experiments/              @saiatl2354
+/tests/audit/              @saiatl2354
+/src/tunecheck/contracts/  @ishikagobin @verness @sv642-hub @saiatl2354
+/tests/contracts/          @ishikagobin @verness @sv642-hub @saiatl2354

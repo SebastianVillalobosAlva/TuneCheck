@@ -9,6 +9,40 @@ produce lands here.
 Replace this file with your own README once you know what you are building. Until then,
 read it as the spec.
 
+## TuneCheck team setup
+
+TuneCheck compares a base model and its fine-tuned version on the actions they take as
+agents. Plan: [docs/tunecheck-project.md](docs/tunecheck-project.md). Owners and
+schedule: [docs/workplan.md](docs/workplan.md).
+
+1. Clone and install:
+
+   ```bash
+   git clone https://github.com/gu-dsan6725/fall-2026-final-project-team-04.git
+   cd fall-2026-final-project-team-04
+   uv sync --all-extras
+   uv run pytest
+   ```
+
+2. Set your section so Claude Code only edits your part of the repo (`platform`,
+   `training`, `sandbox`, or `audit`):
+
+   ```bash
+   echo sandbox > .claude/section.local
+   ```
+
+   Or `export TUNECHECK_SECTION=sandbox` before starting Claude Code. See "Section lock"
+   in [AGENTS.md](AGENTS.md).
+
+3. Work on a branch and open a pull request. Claude Code sessions are blocked from
+   committing or pushing to `main`.
+
+   ```bash
+   git switch -c sandbox/scorer-v0
+   git push -u origin sandbox/scorer-v0
+   gh pr create --fill
+   ```
+
 ## Start here
 
 1. Read [DELIVERABLES.md](DELIVERABLES.md). Five things are due at the end of the
@@ -22,7 +56,7 @@ read it as the spec.
 ```bash
 uv sync
 cp .env.example .env     # add any keys your project needs
-uv run python -m project.main --help
+uv run python -m tunecheck.main --help
 uv run pytest
 ```
 

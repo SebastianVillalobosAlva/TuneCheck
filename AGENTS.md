@@ -8,33 +8,103 @@ five repeated mistakes.
 
 ## What this repo is
 
-A DSAN 6725 Fall 2026 final project: an agentic AI application, plus the five
-deliverables the course requires. See [DELIVERABLES.md](DELIVERABLES.md).
+TuneCheck: a multi-agent system that fine-tunes a Qwen3 model and audits base vs. fine-tuned on the **actions** they take in a sandboxed tool-using workflow. DSAN 6725 Fall 2026 final project, plus the five deliverables the course requires (see [DELIVERABLES.md](DELIVERABLES.md)). **Team of four, eight weeks.**
 
-**Replace this section** with a paragraph describing what your system does, once you
-know. An agent that understands the domain writes better code.
+- **Full plan (source of truth):** `docs/tunecheck-project.md`
+- **Architecture diagram:** `docs/tunecheck-diagram.png` (section 4 of the plan describes it in text)
+- **Who owns what and when:** `docs/workplan.md`
+
+Read the plan before making design decisions. If this file and the plan disagree, the plan wins; flag the conflict to the person you're working with. If the plan and the course requirements (`DELIVERABLES.md`, `EVALUATION.md`) disagree, flag it to the team.
+
+## The four sections
+
+| Section | Directory | Owns | Owner |
+|---|---|---|---|
+| 1. Platform | `src/tunecheck/platform/`, `src/tunecheck/main.py`, `deploy/`, `benchmarks/` | State machine, orchestrator agent, request guardrail, run database, service and UI, deployment, cost and latency logging | Ishika Gobin (`@ishikagobin`) |
+| 2. Training | `src/tunecheck/training/` | Data agent, training agent, preflight check, vLLM serving, GPU jobs, artifact versioning | Verness Chin (`@verness`) |
+| 3. Sandbox | `src/tunecheck/sandbox/`, `workflows/`, `suites/`, `evals/` (with Audit) | Sandbox engine, permission oracle, scorer, eval builder agent, suite freezing | Sebastian Villalobos (`@sv642-hub`) |
+| 4. Audit | `src/tunecheck/audit/`, `experiments/`, `evals/` (with Sandbox) | Auditor agent, report content, regression candidates, evaluation analysis, ModelLens probe | Sharanya Atluri (`@saiatl2354`) |
+| Shared | `src/tunecheck/contracts/` | Data schemas every section builds against | Everyone |
+
+Each section directory has its own `AGENTS.md` with that section's scope, interfaces, and deliverables. Read it before working in that directory.
 
 ## Layout
 
 | Path | What is in it |
 |---|---|
-| `src/project/` | The system. Agents in `agents/`, tools in `tools/`, entry point `main.py` |
+| `src/tunecheck/` | The system. One subpackage per section plus `contracts/`; entry point `main.py` |
+| `workflows/`, `suites/` | Workflow configs and frozen test suites (Sandbox) |
+| `configs/` | Run configs |
+| `experiments/` | Regression candidates and analysis (Audit) |
+| `deploy/` | Deployment (Platform) |
 | `evals/` | The eval set, harness, baseline, judge. **The highest-weighted deliverable** |
 | `benchmarks/` | Latency, throughput, cost per task |
-| `docs/` | `architecture.md` plus one decision record per significant choice |
+| `docs/` | The plan, the work plan, `architecture.md`, and one decision record per significant choice |
 | `deliverables/` | Paper, poster, slides, demo |
-| `tests/` | pytest |
+| `tests/` | pytest, with one folder per section |
 
 ## Commands
 
 ```bash
-uv sync                                   # install, including dev extras
-uv run python -m project.main --help      # the system
+uv sync --all-extras                      # install, including dev extras
+uv run python -m tunecheck.main --help    # the system
 uv run python -m evals.harness            # evals against your system
 uv run python -m evals.baseline           # the comparison
 uv run pytest                             # tests
 uv run ruff check . && uv run ruff format .
 ```
+
+## Team rules
+
+1. **Stay in your section.** Only edit files in the section you're working on. If you need a change in another section, stop and describe the change so the owner can make it (or open an issue).
+2. **Contracts are shared.** Changes to `src/tunecheck/contracts/` need a pull request approved by every section that uses the changed schema. Never change a contract silently to make your code work.
+3. **Build against contracts, not against other sections' internals.** Import only from `tunecheck.contracts` and from another section's documented public interface.
+4. **Every section ships a fake.** Each section provides a stub implementation of its public interface early, so others can develop and test without waiting.
+5. **Branch per task, pull request per change.** No direct commits to `main`. At least one other teammate reviews.
+
+**Section lock.** A Claude Code hook (`.claude/hooks/section_lock.py`) blocks edits outside your section. Set it before starting Claude Code with `export TUNECHECK_SECTION=platform` (or `training`, `sandbox`, `audit`; `all` is for repo-wide setup only), or put the section name on one line in `.claude/section.local` (gitignored). Every section may edit `src/tunecheck/contracts/`, `tests/contracts/`, `deliverables/`, `docs/architecture.md`, `docs/decisions/`, and `docs/img/`, but contract changes still need PR review. Add dependencies with `uv add`, not by editing `pyproject.toml` (the hook blocks direct edits to root files). The hook does not catch file writes made through shell commands, so CI and code-owner review remain the backstop. A second hook (`.claude/hooks/main_guard.py`) blocks `git commit` on `main` and `git push` to `main`; work on a branch and open a pull request.
+
+## Hard rules for the system (do not break these)
+
+1. **The state machine is code.** States and legal transitions are defined in code, and every transition is persisted. Agents act inside states and choose only among legal next steps. No agent may skip a state, especially `PREFLIGHT`.
+2. **Scores come from code, never from an LLM.** The scorer computes task success, tool-call validity, permission violations, state changes, and escalations deterministically. An LLM judge is allowed only for text quality and must be validated against hand labels.
+3. **Expected outcomes come from code.** The eval builder may draft cases, but expected outcomes are computed from the workflow's permission rules and environment. A human approves before a suite is frozen.
+4. **The auditor explains, never changes scores.**
+5. **Base and candidate always run in the same runtime, at the same precision, on the same frozen cases and starting state.** Record runtime, precision, and thinking mode in every run.
+6. **Workflows are config files, not code.** One sandbox engine; adding a workflow must not require new engine code.
+7. **Attempted and executed actions are logged separately.**
+8. **Everything is versioned:** base model, dataset revision, adapter hash, suite revision, config. A report without versions is a bug.
+9. **No real side effects.** All tools act on the simulated environment only.
+
+## Open decisions (ask, don't decide)
+
+- Workflows 2–5 (only workflow 1, customer support, is defined).
+- Whether "held out by scenario type" means cases within each workflow, or one entire held-out workflow.
+- Which hosted model the five agents use.
+- GPU provider (Jetstream2 unconfirmed; fallback is pay-per-use GPU jobs).
+- Reference model is **provisionally** Qwen3-8B, pending the week 1 tool-use pilot (4B → 8B → 14B).
+
+## Stack
+
+| Piece | Choice | Status |
+|---|---|---|
+| Package manager | uv, Python 3.12 | Decided (course template) |
+| Schemas | Pydantic models in `src/tunecheck/contracts/` | Proposed |
+| State machine | LangGraph, run state persisted to a small database | Proposed |
+| Fine-tuning | QLoRA (PEFT + bitsandbytes), one fixed recipe | Decided |
+| Audit inference | vLLM serving base + LoRA adapter on the same base weights | Decided |
+| Probe | ModelLens on Transformers, adapter merged before analysis | Decided |
+| Artifacts | Private Hugging Face Hub repos for adapters and datasets | Proposed |
+| Agents | One pinned hosted model for all five | Model TBD |
+
+Pin every dependency version, including ModelLens.
+
+## Shared conventions
+
+- Every section's public interface has tests.
+- Never mix development and final held-out cases; final cases are split by scenario family.
+- Report failed runs and invalid tool calls; never silently drop them.
+- Keep claims modest in code comments, docs, and reports: TuneCheck does not certify safety or legal compliance.
 
 ## Rules that matter here
 

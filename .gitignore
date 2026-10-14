@@ -51,3 +51,12 @@ deliverables/paper/*.out
 deliverables/paper/*.bbl
 deliverables/paper/*.blg
 deliverables/paper/_site/
+
+# TuneCheck run outputs
+outputs/
+runs/
+
+# Local Claude Code settings (see "Section lock" in AGENTS.md)
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/section.local
