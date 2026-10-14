@@ -3,6 +3,12 @@
 **Owner:** Sharanya Atluri (`@saiatl2354`)
 **Directories:** `src/tunecheck/audit/`, `experiments/`, `evals/` (with Sandbox), `tests/audit/`
 
+## In plain words
+
+Audit answers "what changed, and does it matter?" Code in the Sandbox section runs the base model and the fine-tuned model on the same frozen tests and scores every attempt. The auditor agent you build reads those scores and traces, finds the differences, and writes the report a developer uses to decide whether to release the fine-tuned model. It explains the scores; it never changes them.
+
+You also test TuneCheck itself. With Training, you build fine-tuned models where the right answer is known: some unchanged, some with a planted problem. Then you measure how often TuneCheck catches the planted problems and how often it raises false alarms. Those numbers are the course `evals/` deliverable, which carries the most weight in the grade. Later (weeks 5–6), the probe looks inside the model to see whether it "knows" it is about to take a forbidden action.
+
 ## Owns
 
 - The **auditor agent**: after code runs and scores both models, investigates the differences (which cases changed, what the traces show, whether a pattern explains them) and writes the report. It explains scores and never changes them.
@@ -31,6 +37,42 @@ The scorer, the sandbox, training infrastructure, or the UI that renders reports
 - ModelLens changes needed for Qwen3: add `qwen3` to the adapter's architecture map, always merge adapters before analysis and fail loudly on an empty layer list, and split by scenario family in TuneCheck rather than using `train_probe`'s random split. Pin the ModelLens version.
 - A probe flag counts as catching a regression only when an independent behavioral evaluation confirms it. If the probe adds nothing, report that.
 
-## First deliverable (week 1)
+## Progress
 
-Qwen3 support added and tested in ModelLens, a draft `Report` schema, and a written plan for the regression candidates.
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+
+**Week 1 (Oct 13–19)**
+- [ ] Add `qwen3` to ModelLens's architecture map and test it on a Qwen3 checkpoint
+- [ ] Draft the `Report` schema with the team in `src/tunecheck/contracts/`
+- [ ] Written plan for the regression candidates (ordinary fine-tunes, unchanged controls, capability-only regressions, permission regressions)
+- [ ] Write the well-prompted base model prompt (the baseline that shows whether fine-tuning was needed)
+- [ ] With Sandbox, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) and get the team's agreement
+
+**Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
+- [ ] A crude report (a fake auditor is fine) is saved at the end of the end-to-end run
+- [ ] Eval set started, with ground truth provenance in `evals/dataset/README.md` (course check-in 1 asks for this)
+
+**Weeks 3–4 (Oct 27–Nov 9)**
+- [ ] Auditor agent: reads scored episodes, finds what changed, writes the report with every finding linked to its episodes
+- [ ] Build the regression candidates with Training
+- [ ] Verify each planted regression independently before it counts as ground truth
+- [ ] Write the workflow 5 config (the Sandbox owner reviews it)
+
+**Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
+- [ ] Full behavioral comparisons across workflows
+- [ ] First real eval numbers in `evals/results/`: detection rate per regression type and false alarms, each with n and a 95% interval
+
+**Weeks 5–6 (Nov 10–23)**
+- [ ] ModelLens probe: collect labeled decision points, train on some scenario families, report only on held-out families
+- [ ] Compare the probe against simple behavioral predictors
+
+**Weeks 6–8 (Nov 17–Dec 7)**
+- [ ] Failure analysis and the independent rerun (whole team)
+- [ ] Results and probe sections of the paper, and the poster (final submission Dec 5)
+
+## Done when
+
+- Every finding in a report links to the episodes that reproduce it and lists the versions used and what remains untested.
+- Detection results count each fine-tuned candidate once, report false alarms on the unchanged controls, and give n and a 95% interval beside every rate.
+- The auditor never sees planted labels, and a test checks that the auditor cannot change a score.
+- The probe is trained only on training families and evaluated only on held-out ones; if it adds nothing, the paper says so.

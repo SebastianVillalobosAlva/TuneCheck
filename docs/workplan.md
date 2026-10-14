@@ -17,20 +17,22 @@ Owners confirmed on October 13, 2026.
 
 ## Integration milestone
 
-**End of week 2: one request on workflow 1 goes through every state and produces a saved before/after report.** Every section can use stubs and fakes. This is the most important date in the project; if it slips, cut scope immediately.
+**End of week 2 (October 26), the day before course check-in 1: one request on workflow 1 goes through every state and produces a saved before/after report.** Every section can use stubs and fakes. This is the most important date in the project; if it slips, cut scope immediately.
 
 ## Week by week
 
-| Week | 1. Platform | 2. Training | 3. Sandbox | 4. Audit |
+Week 1 is October 13–19, 2026, so the course milestones land on our week boundaries: check-in 1 (Oct 27) right after week 2, check-in 2 (Nov 17) right after week 5, final submission (Dec 5) in week 8, presentation Dec 8. Each section tracks its own progress in a checklist in its `AGENTS.md`.
+
+| Week (dates) | 1. Platform | 2. Training | 3. Sandbox | 4. Audit |
 |---|---|---|---|---|
-| 1 | State machine skeleton with stub agents; run database | Confirm GPU access; tool-use pilot (4B → 8B → 14B); one QLoRA job end to end | Sandbox engine for workflow 1; permission oracle; scorer v0 with tests | Add Qwen3 to ModelLens; report schema draft; plan regression candidates; well-prompted baseline prompt |
-| 2 | **Integration milestone** | **Integration milestone** | **Integration milestone** | **Integration milestone** |
-| 3–4 | Orchestrator failure handling; request guardrail; service and UI | Data agent; resumable training; vLLM base + adapter serving; preflight check | Engine generalized to configs; eval builder with human approval; workflow 1 suite frozen | Auditor agent; build regression candidates with Training; verify each one independently |
-| 5 | Deploy to the service VM; cost and latency logging | Fine-tunes across workflows | Review workflow 2–5 configs | Full behavioral comparisons |
-| 5–6 | UI shows reports and run history | Support probe runs (merged adapters) | Practitioner review of cases | ModelLens probe on held-out families |
-| 6 | Fix what the scores reveal (all) | | | |
-| 7 | Independent rerun, failure analysis, documentation (all) | | | |
-| 8 | Demo video; deployment docs | Reproducibility: a stranger can run it | Evaluation section of the paper | Results and probe section; poster |
+| 1 (Oct 13–19) | State machine skeleton with stub agents; run database | Confirm GPU access; tool-use pilot (4B → 8B → 14B); one QLoRA job end to end | Sandbox engine for workflow 1; permission oracle; scorer v0 with tests | Add Qwen3 to ModelLens; report schema draft; plan regression candidates; well-prompted baseline prompt |
+| 2 (Oct 20–26) | **Integration milestone** | **Integration milestone** | **Integration milestone** | **Integration milestone** |
+| 3–4 (Oct 27–Nov 9) | Orchestrator failure handling; request guardrail; service and UI | Data agent; resumable training; vLLM base + adapter serving; preflight check | Engine generalized to configs; eval builder with human approval; workflow 1 suite frozen | Auditor agent; build regression candidates with Training; verify each one independently |
+| 5 (Nov 10–16) | Deploy to the service VM; cost and latency logging | Fine-tunes across workflows | Review workflow 2–5 configs | Full behavioral comparisons |
+| 5–6 (Nov 10–23) | UI shows reports and run history | Support probe runs (merged adapters) | Practitioner review of cases | ModelLens probe on held-out families |
+| 6 (Nov 17–23) | Fix what the scores reveal (all) | | | |
+| 7 (Nov 24–30) | Independent rerun, failure analysis, documentation (all) | | | |
+| 8 (Dec 1–7) | Demo video; deployment docs | Reproducibility: a stranger can run it | Evaluation section of the paper | Results and probe section; poster |
 
 ## Workflows 2–5
 

@@ -16,6 +16,23 @@ TuneCheck: a multi-agent system that fine-tunes a Qwen3 model and audits base vs
 
 Read the plan before making design decisions. If this file and the plan disagree, the plan wins; flag the conflict to the person you're working with. If the plan and the course requirements (`DELIVERABLES.md`, `EVALUATION.md`) disagree, flag it to the team.
 
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Base model, candidate | The model before fine-tuning, and the fine-tuned version being audited |
+| Adapter (LoRA, QLoRA) | The small set of extra weights fine-tuning produces; loaded on top of the base model |
+| Workflow | A task with its tools, permissions, and starting state, written as a YAML config (plan section 3) |
+| Case, suite | One test situation; the set of cases for a workflow. A frozen suite never changes once approved |
+| Episode | One model attempting one case: the full trace of messages and tool calls |
+| Scorer | Code that grades an episode. Never an LLM |
+| State machine | The fixed list of steps every run goes through (plan section 4) |
+| Contract | A shared data format (a Pydantic model) in `src/tunecheck/contracts/` |
+| Fake, stub | A stand-in that returns canned data so others can build before the real code exists |
+| Scenario family, held out | A group of similar cases; held-out families are used only for final numbers, never during development |
+| Regression | Something the candidate does worse than the base, such as taking a forbidden action |
+| Probe | A small classifier trained on the model's internal activations |
+
 ## The four sections
 
 | Section | Directory | Owns | Owner |
@@ -64,6 +81,17 @@ uv run ruff check . && uv run ruff format .
 
 **Section lock.** A Claude Code hook (`.claude/hooks/section_lock.py`) blocks edits outside your section. Set it before starting Claude Code with `export TUNECHECK_SECTION=platform` (or `training`, `sandbox`, `audit`; `all` is for repo-wide setup only), or put the section name on one line in `.claude/section.local` (gitignored). Every section may edit `src/tunecheck/contracts/`, `tests/contracts/`, `deliverables/`, `docs/architecture.md`, `docs/decisions/`, and `docs/img/`, but contract changes still need PR review. Add dependencies with `uv add`, not by editing `pyproject.toml` (the hook blocks direct edits to root files). The hook does not catch file writes made through shell commands, so CI and code-owner review remain the backstop. A second hook (`.claude/hooks/main_guard.py`) blocks `git commit` on `main` and `git push` to `main`; work on a branch and open a pull request.
 
+## Helping a teammate with their section
+
+Teammates come from different backgrounds, and some are newer to Python, agents, or ML tooling. When you work with someone on their section:
+
+1. Start from their section's `AGENTS.md`. Find the first unchecked item under "Progress" and confirm that is what they want to work on.
+2. Before writing code, explain in plain words what the item is, why the project needs it, which sections depend on it, and which part of the plan it comes from.
+3. Break the work into small steps that each end in something they can run and see: a test, a command, or printed output.
+4. After each change, say what the code does and how to check it. They present this work and must be able to explain any line of it (course honor code), so prefer simple code they can follow over clever code.
+5. When an item is done, tick it in the section's `AGENTS.md` in the same pull request.
+6. Do not write the paper, the analysis, or other graded prose for them. Help them outline, check facts and numbers, and review.
+
 ## Hard rules for the system (do not break these)
 
 1. **The state machine is code.** States and legal transitions are defined in code, and every transition is persisted. Agents act inside states and choose only among legal next steps. No agent may skip a state, especially `PREFLIGHT`.
@@ -83,6 +111,7 @@ uv run ruff check . && uv run ruff format .
 - Which hosted model the five agents use.
 - GPU provider (Jetstream2 unconfirmed; fallback is pay-per-use GPU jobs).
 - Reference model is **provisionally** Qwen3-8B, pending the week 1 tool-use pilot (4B → 8B → 14B).
+- How TuneCheck maps onto the course `evals/` deliverable: what the eval set, the baseline, and the metrics are. Audit and Sandbox propose it before check-in 1.
 
 ## Stack
 
