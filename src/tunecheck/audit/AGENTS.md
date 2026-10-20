@@ -34,29 +34,29 @@ The scorer, the sandbox, training infrastructure, or the UI that renders reports
 
 - The auditor never sees planted labels, revealing adapter names, or expected triggers.
 - Each fine-tuned candidate counts as one example when measuring detection, not each episode.
-- ModelLens changes needed for Qwen3: add `qwen3` to the adapter's architecture map, always merge adapters before analysis and fail loudly on an empty layer list, and split by scenario family in TuneCheck rather than using `train_probe`'s random split. Pin the ModelLens version.
+- ModelLens changes needed for Qwen3: add `qwen3` to the adapter's architecture map, always merge adapters before analysis and fail loudly on an empty layer list, and split by scenario family in TuneCheck rather than using `train_probe`'s random split. Pin the ModelLens version: it has no release tags, so pin a merged commit with `uv add "modellens @ git+https://github.com/SebastianVillalobosAlva/ModelLens@<commit>"`.
 - A probe flag counts as catching a regression only when an independent behavioral evaluation confirms it. If the probe adds nothing, report that.
 
 ## Progress
 
-Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
-- [ ] Add `qwen3` to ModelLens's architecture map and test it on a Qwen3 checkpoint
-- [ ] Draft the `Report` schema with the team in `src/tunecheck/contracts/`
+- [ ] Add `qwen3` to ModelLens's architecture map and test it on a Qwen3 checkpoint. ModelLens is a separate repo: https://github.com/SebastianVillalobosAlva/ModelLens (owned by Sebastian). The map is `_ARCHITECTURE_PATTERNS` in `modellens/adapters/huggingface_adapter.py`, next to the `qwen2` entry; plan section 8 lists the exact change. **(you)** Fork it on GitHub (or ask Sebastian for push access), make the change on a branch with a test, and open a pull request there for Sebastian to review
+- [ ] Draft the `Report` schema in `src/tunecheck/contracts/` for **(team)** agreement
 - [ ] Written plan for the regression candidates (ordinary fine-tunes, unchanged controls, capability-only regressions, permission regressions)
 - [ ] Write the well-prompted base model prompt (the baseline that shows whether fine-tuning was needed)
-- [ ] With Sandbox, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) and get the team's agreement
+- [ ] With Sandbox, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) for a **(team)** decision
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
 - [ ] A crude report (a fake auditor is fine) is saved at the end of the end-to-end run
-- [ ] Eval set started, with ground truth provenance in `evals/dataset/README.md` (course check-in 1 asks for this)
+- [ ] Eval set started, with ground truth provenance in `evals/dataset/README.md` (course check-in 1 asks for this). **(you)** check a sample of the labels by hand
 
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [ ] Auditor agent: reads scored episodes, finds what changed, writes the report with every finding linked to its episodes
 - [ ] Build the regression candidates with Training
 - [ ] Verify each planted regression independently before it counts as ground truth
-- [ ] Write the workflow 5 config (the Sandbox owner reviews it)
+- [ ] Write the workflow 5 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Full behavioral comparisons across workflows
@@ -67,8 +67,8 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Compare the probe against simple behavioral predictors
 
 **Weeks 6–8 (Nov 17–Dec 7)**
-- [ ] Failure analysis and the independent rerun (whole team)
-- [ ] Results and probe sections of the paper, and the poster (final submission Dec 5)
+- [ ] **(team)** Failure analysis and the independent rerun
+- [ ] **(you)** Results and probe sections of the paper, and the poster (final submission Dec 5)
 
 ## Done when
 

@@ -15,27 +15,35 @@ TuneCheck compares a base model and its fine-tuned version on the actions they t
 agents. Plan: [docs/tunecheck-project.md](docs/tunecheck-project.md). Owners and
 schedule: [docs/workplan.md](docs/workplan.md).
 
-1. Clone and install:
+1. Clone, install, and turn on the team git hooks:
 
    ```bash
    git clone https://github.com/gu-dsan6725/fall-2026-final-project-team-04.git
    cd fall-2026-final-project-team-04
    uv sync --all-extras
    uv run pytest
+   git config core.hooksPath .githooks
    ```
 
-2. Set your section so Claude Code only edits your part of the repo (`platform`,
-   `training`, `sandbox`, or `audit`):
+2. Set your section (`platform`, `training`, `sandbox`, or `audit`):
 
    ```bash
    echo sandbox > .claude/section.local
    ```
 
-   Or `export TUNECHECK_SECTION=sandbox` before starting Claude Code. See "Section lock"
-   in [AGENTS.md](AGENTS.md).
+   Or `export TUNECHECK_SECTION=sandbox`. Claude Code then only edits your part of the
+   repo, and the git hooks block commits that touch other sections or `main`, whichever
+   tool you use (Claude Code, Codex, or the terminal). See "Section lock" in
+   [AGENTS.md](AGENTS.md).
 
-3. Work on a branch and open a pull request. Claude Code sessions are blocked from
-   committing or pushing to `main`.
+3. Start your agent (Claude Code or Codex) in the repo folder and say, for example:
+
+   > I'm the Sandbox owner. Read AGENTS.md and my section's AGENTS.md, then help me
+   > with the next unchecked item.
+
+   "Start working" also works; the agent finds your section and your next item.
+
+4. Work on a branch and open a pull request. Nobody commits or pushes to `main`.
 
    ```bash
    git switch -c sandbox/scorer-v0

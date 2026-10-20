@@ -81,6 +81,21 @@ uv run ruff check . && uv run ruff format .
 
 **Section lock.** A Claude Code hook (`.claude/hooks/section_lock.py`) blocks edits outside your section. Set it before starting Claude Code with `export TUNECHECK_SECTION=platform` (or `training`, `sandbox`, `audit`; `all` is for repo-wide setup only), or put the section name on one line in `.claude/section.local` (gitignored). Every section may edit `src/tunecheck/contracts/`, `tests/contracts/`, `deliverables/`, `docs/architecture.md`, `docs/decisions/`, and `docs/img/`, but contract changes still need PR review. Add dependencies with `uv add`, not by editing `pyproject.toml` (the hook blocks direct edits to root files). The hook does not catch file writes made through shell commands, so CI and code-owner review remain the backstop. A second hook (`.claude/hooks/main_guard.py`) blocks `git commit` on `main` and `git push` to `main`; work on a branch and open a pull request.
 
+**Git hooks, for every tool.** Codex, other agents, and the terminal do not run the Claude Code hooks. The git hooks in `.githooks/` apply the same rules when you commit and push: no commits on `main`, no commits that touch another section's files, no pushes to `main`. Turn them on once per clone with `git config core.hooksPath .githooks`.
+
+## Starting a session
+
+When someone opens a session with a short request such as "start working" or "what's next", do this before anything else:
+
+1. Find their section: `TUNECHECK_SECTION`, or else the first line of `.claude/section.local`. If neither is set, ask which section they own (see the table above) and offer to write it to `.claude/section.local`.
+2. Read `src/tunecheck/<section>/AGENTS.md` in full. Codex and other tools do not load it on their own when you start at the repo root.
+3. Check the repo. Run `git status`; if there is no work in progress, `git switch main && git pull`. Check that `git config core.hooksPath` prints `.githooks`; if not, ask them to turn the git hooks on (or to let you run the command).
+4. Run `uv sync --all-extras` and `uv run pytest` so you start from a passing state.
+5. Find the first unchecked item under "Progress", earliest week first. Explain it in plain words and confirm it is what they want to work on. Then create a branch named `<section>/<short-task>`.
+6. Follow "Helping a teammate with their section" below.
+
+**Items marked (you) or (team).** A **(you)** item needs a person: accounts, access, credentials, hardware, payments, talking to people, or graded writing. Never attempt it or fake it with placeholders; walk the person through it and record the result they give you. A **(team)** item needs a team decision; draft a proposal for the team and do not decide it.
+
 ## Helping a teammate with their section
 
 Teammates come from different backgrounds, and some are newer to Python, agents, or ML tooling. When you work with someone on their section:

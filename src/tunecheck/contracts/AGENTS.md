@@ -31,10 +31,10 @@ A contract is an agreed data format: for example, what fields a `ScoreRecord` ha
 
 ## Progress
 
-Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
-- [ ] Field names for every schema in the table agreed by the whole team
+- [ ] **(team)** Field names for every schema in the table agreed by the whole team
 - [ ] Every schema stubbed as a Pydantic model with a version field
 - [ ] Each schema has a test that builds a valid example and rejects an invalid one
 

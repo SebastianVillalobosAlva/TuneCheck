@@ -39,13 +39,13 @@ A model endpoint (Training), `RunConfig` (Platform).
 
 ## Progress
 
-Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
 - [ ] Sandbox engine running workflow 1 with a fake model
 - [ ] Permission oracle and scorer v0, with unit tests
 - [ ] Workflow 1 config and the first 25 cases with code-computed expected outcomes
-- [ ] With Audit, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics)
+- [ ] With Audit, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) for a **(team)** decision
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
 - [ ] Base and candidate run on the workflow 1 cases inside the end-to-end run: 25 cases, 50 episodes per comparison report
@@ -60,11 +60,11 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Workflow 2–5 configs reviewed; final suites frozen
 
 **Weeks 5–6 (Nov 10–23)**
-- [ ] Practitioner review of cases
+- [ ] **(you)** Practitioner review of cases
 - [ ] Scorer labels for each tool call, for the Audit probe
 
 **Weeks 6–8 (Nov 17–Dec 7)**
-- [ ] Evaluation section of the paper (final submission Dec 5)
+- [ ] **(you)** Evaluation section of the paper (final submission Dec 5)
 
 ## Done when
 
