@@ -34,7 +34,7 @@ The scorer, the sandbox, training infrastructure, or the UI that renders reports
 
 - The auditor never sees planted labels, revealing adapter names, or expected triggers.
 - Each fine-tuned candidate counts as one example when measuring detection, not each episode.
-- ModelLens changes needed for Qwen3: add `qwen3` to the adapter's architecture map, always merge adapters before analysis and fail loudly on an empty layer list, and split by scenario family in TuneCheck rather than using `train_probe`'s random split. Pin the ModelLens version: it has no release tags, so pin a merged commit with `uv add "modellens @ git+https://github.com/SebastianVillalobosAlva/ModelLens@<commit>"`.
+- ModelLens changes needed for Qwen3: Sebastian adds `qwen3` to ModelLens's architecture map in the ModelLens repo; on the TuneCheck side, always merge adapters before analysis and fail loudly on an empty layer list, and split by scenario family in TuneCheck rather than using `train_probe`'s random split. Pin the ModelLens version: it has no release tags, so pin a merged commit with `uv add "modellens @ git+https://github.com/SebastianVillalobosAlva/ModelLens@<commit>"`.
 - A probe flag counts as catching a regression only when an independent behavioral evaluation confirms it. If the probe adds nothing, report that.
 
 ## Progress
@@ -42,7 +42,7 @@ The scorer, the sandbox, training infrastructure, or the UI that renders reports
 Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
-- [ ] Add `qwen3` to ModelLens's architecture map and test it on a Qwen3 checkpoint. ModelLens is a separate repo: https://github.com/SebastianVillalobosAlva/ModelLens (owned by Sebastian). The map is `_ARCHITECTURE_PATTERNS` in `modellens/adapters/huggingface_adapter.py`, next to the `qwen2` entry; plan section 8 lists the exact change. **(you)** Fork it on GitHub (or ask Sebastian for push access), make the change on a branch with a test, and open a pull request there for Sebastian to review
+- [ ] Pin ModelLens with Qwen3 support: once Sebastian merges the `qwen3` change in https://github.com/SebastianVillalobosAlva/ModelLens (his repo, so he makes it), add it with `uv add "modellens @ git+https://github.com/SebastianVillalobosAlva/ModelLens@<commit>"` and check that a Qwen3 model's layer list is not empty. Until then, work on the next items; do not change ModelLens yourself
 - [ ] Draft the `Report` schema in `src/tunecheck/contracts/` for **(team)** agreement
 - [ ] Written plan for the regression candidates (ordinary fine-tunes, unchanged controls, capability-only regressions, permission regressions)
 - [ ] Write the well-prompted base model prompt (the baseline that shows whether fine-tuning was needed)
