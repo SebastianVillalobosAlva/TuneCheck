@@ -83,12 +83,37 @@ def read_section(root: Path) -> str:
     return value.lower()
 
 
-def _owner_of(rel: str) -> str:
-    """Name the section or sections a repo-relative path belongs to."""
+def owner_of(rel: str) -> str:
+    """Name the section or sections a repo-relative path belongs to.
+
+    Args:
+        rel: Path relative to the repo root, with forward slashes.
+
+    Returns:
+        The owning section names, or a note that the path is repo-wide setup.
+    """
     owners = [name for name, prefixes in SECTIONS.items() if rel.startswith(prefixes)]
     if owners:
         return " and ".join(owners)
     return "repo-wide setup (only editable with TUNECHECK_SECTION=all)"
+
+
+def is_allowed(
+    rel: str,
+    section: str,
+) -> bool:
+    """Return True if a session in this section may change this path.
+
+    Args:
+        rel: Path relative to the repo root, with forward slashes.
+        section: A valid section name, or "all".
+
+    Returns:
+        Whether the path is inside the section, a shared area, or the section is "all".
+    """
+    if section == "all":
+        return True
+    return rel.startswith(SECTIONS[section] + SHARED)
 
 
 def main() -> None:
@@ -123,14 +148,11 @@ def main() -> None:
             "or put the section name on one line in .claude/section.local."
         )
 
-    if section == "all":
-        sys.exit(0)
-
-    if rel.startswith(SECTIONS[section] + SHARED):
+    if is_allowed(rel, section):
         sys.exit(0)
 
     _block(
-        f"section_lock: blocked edit to {rel}. It belongs to {_owner_of(rel)}, "
+        f"section_lock: blocked edit to {rel}. It belongs to {owner_of(rel)}, "
         f"but this session is working in the {section} section. Do not edit it "
         "here; describe the change so that section's owner can make it "
         "(or open an issue)."

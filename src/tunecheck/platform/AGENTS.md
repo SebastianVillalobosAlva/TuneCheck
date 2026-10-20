@@ -39,12 +39,12 @@ Data and training steps (Training), preflight result (Training), suite and score
 
 ## Progress
 
-Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
 - [ ] Sketch every state and legal transition from plan section 4 in LangGraph, each state wired to a stub
 - [ ] Persist each transition (state, timestamp, reason) to the run database
-- [ ] A basic service VM running (with Training, who confirms Jetstream2 access)
+- [ ] **(you)** A basic service VM running (with Training, who confirms Jetstream2 access). An agent can help with the setup commands once you have access
 - [ ] Elapsed time and cost logged from the first run, so the early milestone has measurements
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
@@ -54,17 +54,17 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
 - [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured
 - [ ] Service and UI: start a run, watch its state, approve a suite, view a report, record the developer's decision
-- [ ] Write the workflow 2 config (the Sandbox owner reviews it)
+- [ ] Write the workflow 2 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
-- [ ] Finish the service deployment on the VM
+- [ ] Finish the service deployment on the VM (**(you)** for VM access)
 - [ ] Cost and latency reported for every comparison report, training cost separately
 - [ ] UI shows reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] Benchmarks recorded in `benchmarks/README.md`: p50 and p95 latency, throughput, and cost per comparison report
 - [ ] Deployment docs a stranger can follow
-- [ ] Demo video, and the Platform section of the paper (final submission Dec 5)
+- [ ] **(you)** Demo video, and the Platform section of the paper (final submission Dec 5)
 
 ## Done when
 

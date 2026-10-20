@@ -39,15 +39,15 @@ The sandbox, the scorer, or deciding which candidates count as regressions.
 
 ## Progress
 
-Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`).
+Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
-- [ ] Confirm Jetstream2 GPU access and exact GPU memory, or choose the pay-per-use fallback
+- [ ] **(you)** Confirm Jetstream2 GPU access and exact GPU memory, or choose the pay-per-use fallback
 - [ ] Optional: quick pipeline check with 4B
-- [ ] Tool-use pilot: 8B on representative tasks on the actual GPU; record the result, memory use, and speed. If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B
-- [ ] Pin the thinking-mode setting (with the team, who also pin the agent model)
-- [ ] One QLoRA job end to end, adapter pushed to a private Hub repo
-- [ ] Serve base + adapter in vLLM; record elapsed time, memory, and cost
+- [ ] Tool-use pilot (**(you)** run it on the GPU): 8B on representative tasks on the actual GPU; record the result, memory use, and speed. If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B
+- [ ] **(team)** Pin the thinking-mode setting and the agent model
+- [ ] One QLoRA job end to end, adapter pushed to a private Hub repo (**(you)** for the Hugging Face account and token)
+- [ ] Serve base + adapter in vLLM (**(you)** run it on the GPU); record elapsed time, memory, and cost
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
 - [ ] The end-to-end run uses a served model, or a fake that returns the same shape
@@ -58,7 +58,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Resumable training with a retry limit
 - [ ] vLLM serving of base + adapter for audit runs, same base weights and precision
 - [ ] Build the regression candidates with Audit
-- [ ] Write the workflow 3 config (the Sandbox owner reviews it)
+- [ ] Write the workflow 3 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Fine-tunes across workflows
@@ -68,7 +68,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] Reproducibility: a stranger can run training and serving from the docs
-- [ ] Training section of the paper (final submission Dec 5)
+- [ ] **(you)** Training section of the paper (final submission Dec 5)
 
 ## Done when
 
