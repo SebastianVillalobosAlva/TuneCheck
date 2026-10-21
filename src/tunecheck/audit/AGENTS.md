@@ -42,7 +42,7 @@ The scorer, the sandbox, training infrastructure, or the UI that renders reports
 Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
-- [ ] Pin ModelLens with Qwen3 support: Sebastian merged the `qwen3` change in https://github.com/SebastianVillalobosAlva/ModelLens (commit `0d900a5`, see issue #3); add it with `uv add "modellens @ git+https://github.com/SebastianVillalobosAlva/ModelLens@0d900a56f7766e494da5a2f5bf5a4dcbe76a29f5"` and check that a Qwen3 model's layer list is not empty. Do not change ModelLens yourself; ask Sebastian
+- [x] Pin ModelLens with Qwen3 support: Sebastian merged the `qwen3` change in https://github.com/SebastianVillalobosAlva/ModelLens (commit `0d900a5`, see issue #3); add it with `uv add "modellens @ git+https://github.com/SebastianVillalobosAlva/ModelLens@0d900a56f7766e494da5a2f5bf5a4dcbe76a29f5"` and check that a Qwen3 model's layer list is not empty. Do not change ModelLens yourself; ask Sebastian
 - [ ] Draft the `Report` schema in `src/tunecheck/contracts/` for **(team)** agreement
 - [ ] Written plan for the regression candidates (ordinary fine-tunes, unchanged controls, capability-only regressions, permission regressions)
 - [ ] Write the well-prompted base model prompt (the baseline that shows whether fine-tuning was needed)
