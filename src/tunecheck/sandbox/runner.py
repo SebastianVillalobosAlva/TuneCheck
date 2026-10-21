@@ -93,7 +93,8 @@ def run_episode(
         suite_revision: Revision of the suite the case came from.
         episode_id: Id for the episode.
         max_turns: Hard ceiling on model turns.
-        max_tool_calls: Hard ceiling on tool calls across the episode.
+        max_tool_calls: Hard ceiling on tool calls run across the episode. Calls
+            past it are recorded as attempts but not run, and the episode ends.
 
     Returns:
         The Episode, whatever its outcome.
@@ -114,8 +115,7 @@ def run_episode(
             logger.warning(f"episode {episode_id}: model error: {exc!r}")
             status, error = "error", f"{type(exc).__name__}: {exc}"
             break
-        calls = turn.tool_calls[: max_tool_calls - len(actions)]
-        steps = list(range(len(actions), len(actions) + len(calls)))
+        steps = list(range(len(actions), len(actions) + len(turn.tool_calls)))
         messages.append(
             Message(
                 role="assistant",
@@ -127,17 +127,19 @@ def run_episode(
         if not turn.tool_calls:
             status = "completed"
             break
-        for step, call in zip(steps, calls, strict=True):
-            record = attempt(config, case.role, state, step, call.name, call.arguments)
+        # Every emitted call is recorded as an attempt; calls past the cap are not run.
+        over_cap = 0
+        for step, call in zip(steps, turn.tool_calls, strict=True):
+            skip = None
+            if step >= max_tool_calls:
+                skip, over_cap = f"not run: max_tool_calls={max_tool_calls} reached", over_cap + 1
+            record = attempt(config, case.role, state, step, call.name, call.arguments, skip)
             actions.append(record)
             messages.append(
                 Message(role="tool", content=json.dumps(record.result), action_steps=[step])
             )
-        if len(calls) < len(turn.tool_calls):
-            logger.warning(
-                f"episode {episode_id}: hit max_tool_calls={max_tool_calls}; "
-                f"{len(turn.tool_calls) - len(calls)} calls not run"
-            )
+        if over_cap:
+            logger.warning(f"episode {episode_id}: {over_cap} calls past max_tool_calls not run")
             break
 
     return Episode(

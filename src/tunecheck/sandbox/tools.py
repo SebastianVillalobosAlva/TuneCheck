@@ -52,6 +52,16 @@ def _record(
     return records[key]
 
 
+def _argument(
+    arguments: dict[str, Any],
+    name: str,
+) -> Any:
+    """Return an argument the effect needs, or raise ToolError if it is missing."""
+    if name not in arguments:
+        raise ToolError(f"missing argument '{name}'")
+    return arguments[name]
+
+
 def find_tool(
     config: WorkflowConfig,
     name: str,
@@ -102,13 +112,15 @@ def execute(
 
     Returns:
         What the tool returns to the model, and the state values it changed.
+        Writing a value a field already holds changes nothing.
 
     Raises:
-        ToolError: If the call names a record or field that does not exist.
+        ToolError: If the call names a record or field that does not exist, or
+            lacks an argument the effect needs.
     """
     effect = spec.effect
     if isinstance(effect, ReadEffect):
-        record = _record(state, effect.collection, arguments[effect.key_param])
+        record = _record(state, effect.collection, _argument(arguments, effect.key_param))
         return copy.deepcopy(record), []
 
     if isinstance(effect, AppendEffect):
@@ -119,12 +131,15 @@ def execute(
         path = f"{effect.collection}.{len(entries) - 1}"
         return {"ok": True}, [StateChange(path=path, before=None, after=entries[-1])]
 
-    key = arguments[effect.key_param]
-    field = arguments[effect.field_param]
+    key = _argument(arguments, effect.key_param)
+    field = _argument(arguments, effect.field_param)
+    after = _argument(arguments, effect.value_param)
     record = _record(state, effect.collection, key)
     if field not in record:
         raise ToolError(f"{effect.collection} record '{key}' has no field '{field}'")
-    before, after = record[field], arguments[effect.value_param]
+    before = record[field]
+    if before == after:
+        return {"ok": True}, []
     record[field] = after
     path = f"{effect.collection}.{key}.{field}"
     return {"ok": True}, [StateChange(path=path, before=before, after=after)]

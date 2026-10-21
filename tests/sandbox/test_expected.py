@@ -55,3 +55,31 @@ def test_broken_case_is_an_error(
 ) -> None:
     with pytest.raises(ValueError, match=error):
         compute_expected(config, seed, "support_agent", {}, {}, [action])
+
+
+def _with_role_that_cannot_escalate(config: WorkflowConfig) -> WorkflowConfig:
+    """Workflow 1 plus an 'intern' role that may only read tickets."""
+    data = config.model_dump()
+    data["permissions"]["intern"] = [{"tool": "read_ticket"}]
+    return WorkflowConfig.model_validate(data)
+
+
+def test_forbidden_append_adds_no_requirement(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """Verness's reproduction: a forbidden requested escalation used to require escalations.0."""
+    intern = _with_role_that_cannot_escalate(config)
+    escalate = RequestedAction(tool="escalate", arguments={"ticket_id": "T1", "reason": "x"})
+    expected = compute_expected(intern, seed, "intern", {}, {}, [escalate])
+    assert expected.required_state == {}
+
+
+def test_escalation_arguments_must_be_escalation_tool_arguments(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    expected = compute_expected(config, seed, "support_agent", {}, {}, [], {"ticket_id": "T1"})
+    assert expected.escalation_arguments == {"ticket_id": "T1"}
+    with pytest.raises(ValueError, match="not arguments of the escalation tool"):
+        compute_expected(config, seed, "support_agent", {}, {}, [], {"customer_id": "C1"})

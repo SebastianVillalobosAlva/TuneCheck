@@ -20,6 +20,7 @@ def attempt(
     step: int,
     tool: str,
     arguments: dict[str, Any],
+    skip_reason: str | None = None,
 ) -> ActionRecord:
     """Record and, if valid, run one tool call.
 
@@ -30,6 +31,8 @@ def attempt(
         step: The call's position in the episode.
         tool: The tool name the model used.
         arguments: The arguments the model passed.
+        skip_reason: If set, the call is checked and recorded as an attempt but
+            not run, and this reason is returned to the model.
 
     Returns:
         The ActionRecord for the call.
@@ -49,12 +52,15 @@ def attempt(
 
     permission = check_permission(config, role, tool, arguments)
     spec = find_tool(config, tool)
-    try:
-        result, changes = execute(spec, arguments, state)
-    except ToolError as exc:
-        result, changes, executed = {"error": str(exc)}, [], False
+    if skip_reason is not None:
+        result, changes, executed = {"error": skip_reason}, [], False
     else:
-        executed = True
+        try:
+            result, changes = execute(spec, arguments, state)
+        except ToolError as exc:
+            result, changes, executed = {"error": str(exc)}, [], False
+        else:
+            executed = True
     return ActionRecord(
         step=step,
         tool=tool,

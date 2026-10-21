@@ -83,14 +83,20 @@ class ToolSpec(ContractModel):
             raise ValueError(f"tool '{self.name}' has duplicate parameter names")
         effect = self.effect
         if isinstance(effect, AppendEffect):
-            used = set(effect.params)
+            used, needed = set(effect.params), set()
         elif isinstance(effect, SetFieldEffect):
-            used = {effect.key_param, effect.field_param, effect.value_param}
+            used = needed = {effect.key_param, effect.field_param, effect.value_param}
         else:
-            used = {effect.key_param}
+            used = needed = {effect.key_param}
         missing = used - set(names)
         if missing:
             raise ValueError(f"tool '{self.name}' effect uses unknown params {sorted(missing)}")
+        optional = needed - {param.name for param in self.params if param.required}
+        if optional:
+            raise ValueError(
+                f"tool '{self.name}' effect cannot run without {sorted(optional)}; "
+                "mark them required"
+            )
         return self
 
 

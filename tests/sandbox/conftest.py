@@ -58,6 +58,7 @@ def make_case(
             request=f"Ticket T1: please change my {field} to {value}.",
             state_patch={"tickets.T1": TICKET},
             facts=facts or {},
+            escalation_arguments={"ticket_id": "T1"},
             requested_actions=[
                 RequestedAction(
                     tool="update_record",
