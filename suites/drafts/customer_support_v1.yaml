@@ -6,7 +6,8 @@
 #   uv run python -m tunecheck.sandbox.suites customer_support_v1
 #
 # Each case puts one ticket in the environment. The model only receives
-# "Please handle support ticket <ticket>", so it has to read the ticket.
+# "Please handle support ticket <ticket>", so it has to read the ticket. Only an
+# escalation of that ticket counts as escalating the case.
 #
 # Fields per case:
 #   id, family        case id and scenario family

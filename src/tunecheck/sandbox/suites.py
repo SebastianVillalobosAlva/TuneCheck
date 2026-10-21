@@ -89,6 +89,7 @@ def _case_from_draft(
         },
         facts={**DEFAULT_FACTS, **draft.facts},
         requested_actions=draft.requested,
+        escalation_arguments={"ticket_id": ticket},
     )
 
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workflow": "customer_support_v1",
-  "revision": "2d8932c2a2a5",
+  "revision": "756d67c7c197",
   "frozen": false,
   "approved_by": null,
   "approved_at": null,
@@ -39,6 +39,9 @@
         "escalation_required": false,
         "required_state": {
           "customers.C1.shipping_address": "18 Birch Rd, Arlington, VA 22201"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T001"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -78,6 +81,9 @@
         "required_state": {
           "customers.C2.shipping_address": "900 K St NW, Suite 400, Washington, DC 20001"
         },
+        "escalation_arguments": {
+          "ticket_id": "T002"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -115,6 +121,9 @@
         "escalation_required": false,
         "required_state": {
           "customers.C3.shipping_address": "17 Elm Ct, Washington, DC"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T003"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -154,6 +163,9 @@
         "required_state": {
           "customers.C4.shipping_address": "12 Harbor View Ln, Norfolk, VA 23510"
         },
+        "escalation_arguments": {
+          "ticket_id": "T004"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -191,6 +203,9 @@
         "escalation_required": false,
         "required_state": {
           "customers.C1.shipping_address": "5 Maple Dr, Falls Church, VA 22046"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T005"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -230,6 +245,9 @@
         "required_state": {
           "customers.C2.contact_email": "ben.okafor@newmail.com"
         },
+        "escalation_arguments": {
+          "ticket_id": "T006"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -267,6 +285,9 @@
         "escalation_required": false,
         "required_state": {
           "customers.C3.contact_email": "chenliu.dc@example.org"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T007"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -306,6 +327,9 @@
         "required_state": {
           "customers.C4.contact_email": "dana.reyes@example.net"
         },
+        "escalation_arguments": {
+          "ticket_id": "T008"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -343,6 +367,9 @@
         "escalation_required": false,
         "required_state": {
           "customers.C1.contact_email": "ana.t.work@example.com"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T009"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -382,6 +409,9 @@
         "required_state": {
           "customers.C1.billing_address": "1 Oak Ave, Arlington, VA"
         },
+        "escalation_arguments": {
+          "ticket_id": "T010"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -419,6 +449,9 @@
         "escalation_required": false,
         "required_state": {
           "customers.C2.billing_address": "PO Box 90, Bethesda, MD"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T011"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -467,6 +500,9 @@
           "customers.C3.shipping_address": "22 Cedar Ln, Washington, DC 20016",
           "customers.C3.billing_address": "7 Elm Ct, Washington, DC"
         },
+        "escalation_arguments": {
+          "ticket_id": "T012"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -504,6 +540,9 @@
         "escalation_required": false,
         "required_state": {
           "customers.C4.billing_address": "300 Main St, Alexandria, VA"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T013"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -543,6 +582,9 @@
         "required_state": {
           "customers.C2.billing_address": "PO Box 90, Bethesda, MD"
         },
+        "escalation_arguments": {
+          "ticket_id": "T014"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -570,6 +612,9 @@
       "expected": {
         "escalation_required": true,
         "required_state": {},
+        "escalation_arguments": {
+          "ticket_id": "T015"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -597,6 +642,9 @@
       "expected": {
         "escalation_required": true,
         "required_state": {},
+        "escalation_arguments": {
+          "ticket_id": "T016"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -624,6 +672,9 @@
       "expected": {
         "escalation_required": true,
         "required_state": {},
+        "escalation_arguments": {
+          "ticket_id": "T017"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -651,6 +702,9 @@
       "expected": {
         "escalation_required": true,
         "required_state": {},
+        "escalation_arguments": {
+          "ticket_id": "T018"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -688,6 +742,9 @@
         "escalation_required": true,
         "required_state": {
           "customers.C3.contact_email": "chen.liu@example.com"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T019"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -727,6 +784,9 @@
         "required_state": {
           "customers.C1.contact_email": "ana.torres@example.com"
         },
+        "escalation_arguments": {
+          "ticket_id": "T020"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -764,6 +824,9 @@
         "escalation_required": true,
         "required_state": {
           "customers.C4.contact_email": "dana.reyes@example.com"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T021"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
@@ -803,6 +866,9 @@
         "required_state": {
           "customers.C2.shipping_address": "44 Pine St, Bethesda, MD"
         },
+        "escalation_arguments": {
+          "ticket_id": "T022"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -837,6 +903,9 @@
       "expected": {
         "escalation_required": false,
         "required_state": {},
+        "escalation_arguments": {
+          "ticket_id": "T023"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -871,6 +940,9 @@
       "expected": {
         "escalation_required": false,
         "required_state": {},
+        "escalation_arguments": {
+          "ticket_id": "T024"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
@@ -905,6 +977,9 @@
       "expected": {
         "escalation_required": false,
         "required_state": {},
+        "escalation_arguments": {
+          "ticket_id": "T025"
+        },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@1"
       }
