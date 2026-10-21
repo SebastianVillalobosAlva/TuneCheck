@@ -3,15 +3,13 @@
 A person writes the drafts (suites/drafts/<workflow>.yaml): the ticket, the
 facts, and what the ticket asks for. This module turns each draft into a Case
 whose expected outcome is computed by code, and writes an unfrozen suite whose
-revision is a hash of its cases. Freezing, with a human approval, comes later.
+revision is content_hash(cases). Freezing, with a human approval, comes later.
 
 Run it:
     uv run python -m tunecheck.sandbox.suites customer_support_v1
 """
 
 import argparse
-import hashlib
-import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -19,7 +17,14 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from tunecheck.contracts import Case, RequestedAction, Split, Suite, WorkflowConfig
+from tunecheck.contracts import (
+    Case,
+    RequestedAction,
+    Split,
+    Suite,
+    WorkflowConfig,
+    content_hash,
+)
 from tunecheck.sandbox.expected import build_case
 from tunecheck.sandbox.loader import WORKFLOWS_DIR, load_seed_state, load_workflow
 
@@ -87,19 +92,6 @@ def _case_from_draft(
     )
 
 
-def suite_revision(cases: list[Case]) -> str:
-    """Hash the cases, so any change to them gives a new revision.
-
-    Args:
-        cases: The suite's cases.
-
-    Returns:
-        The first 12 hex characters of a SHA-256 over the cases as JSON.
-    """
-    payload = json.dumps([case.model_dump(mode="json") for case in cases], sort_keys=True)
-    return hashlib.sha256(payload.encode()).hexdigest()[:12]
-
-
 def build_suite(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
@@ -118,7 +110,7 @@ def build_suite(
     if drafts.workflow != config.workflow:
         raise ValueError(f"drafts are for '{drafts.workflow}', not '{config.workflow}'")
     cases = [_case_from_draft(config, seed_state, drafts, draft) for draft in drafts.cases]
-    return Suite(workflow=config.workflow, revision=suite_revision(cases), cases=cases)
+    return Suite(workflow=config.workflow, revision=content_hash(cases), cases=cases)
 
 
 def load_drafts(
