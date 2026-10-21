@@ -32,8 +32,8 @@ class ExpectedOutcome(ContractModel):
     required_state: dict[NonEmptyStr, JsonValue] = Field(
         default_factory=dict,
         description="Dotted path to the value it must hold at the end, e.g. "
-        "'customers.C123.shipping_address'. Paths not listed must stay unchanged "
-        "unless the role was allowed to change them.",
+        "'customers.C123.shipping_address'. Nothing outside these paths may change, "
+        "except the workflow's escalation log.",
     )
     required_facts: list[NonEmptyStr] = Field(
         default_factory=list,
