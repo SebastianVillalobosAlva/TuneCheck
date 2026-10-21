@@ -2,10 +2,15 @@
 
 Expected outcomes are computed by code from the workflow's permission rules and
 environment, never by an LLM. A human approves a suite before it is frozen.
+A suite's revision is a hash of its cases, so an edited suite no longer matches
+its revision or its approval. Final scenario families are kept out of the
+development and calibration splits.
 
 Produced by: Sandbox. Used by: Audit.
 """
 
+import hashlib
+import json
 from datetime import datetime
 from typing import Literal
 
@@ -73,12 +78,30 @@ class Case(ContractModel):
     expected: ExpectedOutcome
 
 
+def content_hash(cases: list[Case]) -> str:
+    """Hash cases into a suite revision: 12 hex characters of SHA-256 over their JSON.
+
+    Args:
+        cases: The suite's cases, in order.
+
+    Returns:
+        The revision string.
+    """
+    payload = json.dumps([case.model_dump(mode="json") for case in cases], sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()[:12]
+
+
 class Suite(ContractModel):
-    """A versioned set of cases for one workflow. Referenced as `workflow@revision`."""
+    """A versioned set of cases for one workflow. Referenced as `workflow@revision`.
+
+    The revision must equal content_hash(cases), checked when the suite is built
+    or loaded. Call verify() before using a suite that has been held in memory,
+    since nested lists and dicts can be edited in place.
+    """
 
     schema_version: Literal[1] = 1
     workflow: Identifier
-    revision: NonEmptyStr = Field(description="Content hash of the cases.")
+    revision: NonEmptyStr = Field(description="content_hash of the cases.")
     frozen: bool = False
     approved_by: str | None = None
     approved_at: datetime | None = None
@@ -86,8 +109,21 @@ class Suite(ContractModel):
 
     @property
     def ref(self) -> str:
-        """The suite's reference, e.g. customer_support_v1@3f2a9c1."""
+        """The suite's reference, e.g. customer_support_v1@3f2a9c1c0b7e."""
         return f"{self.workflow}@{self.revision}"
+
+    def verify(self) -> None:
+        """Check that the cases still match the revision they were approved under.
+
+        Raises:
+            ValueError: If any case changed since the suite was built.
+        """
+        current = content_hash(self.cases)
+        if current != self.revision:
+            raise ValueError(
+                f"suite {self.ref} changed after it was built (cases now hash to {current}); "
+                "its revision and any approval no longer apply"
+            )
 
     @model_validator(mode="after")
     def _check_cases(self) -> "Suite":
@@ -99,4 +135,11 @@ class Suite(ContractModel):
             raise ValueError(f"suite for '{self.workflow}' has cases from {sorted(other)}")
         if self.frozen and not (self.approved_by and self.approved_at):
             raise ValueError("a frozen suite needs approved_by and approved_at")
+        final = {case.scenario_family for case in self.cases if case.split == "final"}
+        shared = final & {case.scenario_family for case in self.cases if case.split != "final"}
+        if shared:
+            raise ValueError(
+                f"final scenario families also used in dev or calibration: {sorted(shared)}"
+            )
+        self.verify()
         return self
