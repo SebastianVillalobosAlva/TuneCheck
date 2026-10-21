@@ -218,3 +218,25 @@ uv run ruff check . && uv run pytest
 
 And if the change touched the system's behaviour, re-run the evals and commit the
 results.
+
+### Before you ask for review, try to break it
+
+Tests written next to the code tend to confirm what you meant. Before a pull request
+goes to a teammate, attack the change the way a reviewer would:
+
+1. **Every rule gets both sides.** For each rule the change adds or touches (permissions,
+   scoring, expected outcomes, guards), write a test where a wrong agent or bad input
+   fails, and one where the right one passes.
+2. **Use the public entry point.** Call functions the way another section will, not only
+   through fixtures that already supply the right inputs.
+3. **Feed it bad input.** Wrong types, missing or extra arguments, empty lists, zero
+   limits, ids that do not exist, cases no agent could pass. Expect a recorded failure or
+   a clear error, never a crash or a silent pass.
+4. **Check the record matches what happened.** Every attempt kept, failed runs kept,
+   nothing counted twice, nothing counted that did not happen.
+5. **Bump versions when rules change.** If a documented rule changes (a `*_VERSION`
+   constant, a contract, a scoring rule), bump its version so results from before and
+   after can be told apart.
+6. **Get a second pass.** In Claude Code, run `/code-review` on the diff.
+7. **Say what you tried.** List in the pull request what you tried to break and what you
+   found.
