@@ -14,6 +14,11 @@ Scalar = str | int | float | bool
 
 
 class ContractModel(BaseModel):
-    """Base for every contract: unknown fields are errors, so typos fail loudly."""
+    """Base for every contract.
 
-    model_config = ConfigDict(extra="forbid")
+    Unknown fields are errors, so typos fail loudly. Instances are frozen:
+    assigning a field raises. Lists and dicts inside can still be edited in
+    place, so a Suite also carries a content hash (see Suite.verify).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)

@@ -12,7 +12,14 @@ from tunecheck.contracts.episode import (
     StateChange,
 )
 from tunecheck.contracts.score import ScoreRecord
-from tunecheck.contracts.suite import Case, ExpectedOutcome, RequestedAction, Split, Suite
+from tunecheck.contracts.suite import (
+    Case,
+    ExpectedOutcome,
+    RequestedAction,
+    Split,
+    Suite,
+    content_hash,
+)
 from tunecheck.contracts.workflow import (
     AppendEffect,
     EscalationRule,
@@ -46,4 +53,5 @@ __all__ = [
     "ToolEffect",
     "ToolSpec",
     "WorkflowConfig",
+    "content_hash",
 ]
