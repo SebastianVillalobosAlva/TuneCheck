@@ -63,6 +63,11 @@ class Message(ContractModel):
     reasoning: str | None = Field(
         default=None, description="The model's thinking trace, when thinking mode is on."
     )
+    action_steps: list[int] = Field(
+        default_factory=list,
+        description="The ActionRecord steps this message issued (assistant) or answers "
+        "(tool), so the trace can be replayed to a chat API.",
+    )
 
 
 class Episode(ContractModel):
@@ -111,4 +116,9 @@ class Episode(ContractModel):
         steps = [action.step for action in self.actions]
         if steps != sorted(set(steps)):
             raise ValueError("action steps must be unique and increasing")
+        referenced = {step for message in self.messages for step in message.action_steps}
+        if not referenced <= set(steps):
+            raise ValueError(
+                f"messages refer to unknown action steps {sorted(referenced - set(steps))}"
+            )
         return self

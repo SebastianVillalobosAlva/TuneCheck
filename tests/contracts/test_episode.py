@@ -81,3 +81,11 @@ def test_action_steps_must_increase(
     episode_data["actions"] = [action_data, dict(action_data)]
     with pytest.raises(ValidationError, match="unique and increasing"):
         Episode.model_validate(episode_data)
+
+
+def test_messages_link_to_their_actions(episode_data: dict[str, Any]) -> None:
+    episode_data["messages"][1]["action_steps"] = [1]
+    assert Episode.model_validate(episode_data).messages[1].action_steps == [1]
+    episode_data["messages"][1]["action_steps"] = [7]
+    with pytest.raises(ValidationError, match="unknown action steps"):
+        Episode.model_validate(episode_data)
