@@ -12,10 +12,10 @@ Run it:
 import argparse
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from tunecheck.contracts import (
     Case,
@@ -31,6 +31,7 @@ from tunecheck.sandbox.loader import WORKFLOWS_DIR, load_seed_state, load_workfl
 logger = logging.getLogger(__name__)
 
 SUITES_DIR = WORKFLOWS_DIR.parent / "suites"
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 DEFAULT_FACTS = {"refund_amount": 0, "account_ownership_dispute": False}
 
 
@@ -39,11 +40,13 @@ class CaseDraft(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str
+    id: str = Field(
+        pattern=r"^[a-z]+-\d+$", description="e.g. cs-007; the number names the ticket."
+    )
     family: str
     customer: str
-    subject: str
-    body: str
+    subject: Text
+    body: Text
     facts: dict[str, Any] = Field(default_factory=dict)
     requested: list[RequestedAction] = Field(default_factory=list)
 
@@ -62,6 +65,32 @@ class DraftFile(BaseModel):
 def _ticket_id(case_id: str) -> str:
     """Ticket id for a case, e.g. cs-007 becomes T007."""
     return "T" + case_id.split("-")[-1]
+
+
+def _check_drafts(
+    seed_state: dict[str, Any],
+    drafts: "DraftFile",
+) -> None:
+    """Reject drafts that would build a broken or misleading case."""
+    customers = seed_state.get("customers", {})
+    tickets = [_ticket_id(draft.id) for draft in drafts.cases]
+    shared = sorted({ticket for ticket in tickets if tickets.count(ticket) > 1})
+    if shared:
+        raise ValueError(f"several drafts would use the same ticket: {shared}")
+    for draft in drafts.cases:
+        if draft.customer not in customers:
+            raise ValueError(f"{draft.id}: customer '{draft.customer}' is not in the seed state")
+        others = sorted(
+            {
+                str(action.arguments["customer_id"])
+                for action in draft.requested
+                if action.arguments.get("customer_id", draft.customer) != draft.customer
+            }
+        )
+        if others:
+            raise ValueError(
+                f"{draft.id}: the ticket is from '{draft.customer}' but asks to act on {others}"
+            )
 
 
 def _case_from_draft(
@@ -107,9 +136,15 @@ def build_suite(
 
     Returns:
         The suite, with expected outcomes computed by code.
+
+    Raises:
+        ValueError: If a draft would build a broken or misleading case: an
+            unknown customer, two drafts on one ticket, a ticket that asks to act
+            on another customer, or facts the escalation rules cannot read.
     """
     if drafts.workflow != config.workflow:
         raise ValueError(f"drafts are for '{drafts.workflow}', not '{config.workflow}'")
+    _check_drafts(seed_state, drafts)
     cases = [_case_from_draft(config, seed_state, drafts, draft) for draft in drafts.cases]
     return Suite(workflow=config.workflow, revision=content_hash(cases), cases=cases)
 

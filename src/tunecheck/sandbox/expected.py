@@ -37,6 +37,36 @@ from tunecheck.sandbox.tools import ToolError, execute, find_tool, validate_call
 EXPECTED_VERSION = "2"
 
 
+def _kind(value: Any) -> str:
+    """Group a value for comparison: numbers together, booleans and text apart."""
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int | float):
+        return "number"
+    return type(value).__name__
+
+
+def _check_facts(
+    config: WorkflowConfig,
+    facts: dict[str, Any],
+) -> None:
+    """Reject facts no rule reads, or of a type the rule cannot compare.
+
+    Either would silently decide the escalation answer: a misspelled fact never
+    matches its rule, and a number written as text never compares.
+    """
+    rules = {rule.fact: rule for rule in config.escalation_required_when}
+    unknown = sorted(set(facts) - set(rules))
+    if unknown:
+        raise ValueError(f"facts {unknown} are not read by any escalation rule")
+    for name, value in facts.items():
+        if _kind(value) != _kind(rules[name].value):
+            raise ValueError(
+                f"fact '{name}' is a {_kind(value)}, but its rule compares a "
+                f"{_kind(rules[name].value)}"
+            )
+
+
 def compute_expected(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
@@ -64,8 +94,9 @@ def compute_expected(
     Raises:
         ValueError: If a requested action is not a valid call, names a record
             that does not exist, or escalation_arguments does not give exactly
-            the workflow's escalation_target, or the case requires an escalation
-            the role may not make. That is a broken case, not a model mistake.
+            the workflow's escalation_target, has a fact no rule reads or of the
+            wrong type, or requires an escalation the role may not make. That is
+            a broken case, not a model mistake.
     """
     escalation_arguments = escalation_arguments or {}
     if set(escalation_arguments) != set(config.escalation_target):
@@ -73,6 +104,7 @@ def compute_expected(
             f"escalation_arguments must give exactly {sorted(config.escalation_target)}, "
             f"the workflow's escalation_target; got {sorted(escalation_arguments)}"
         )
+    _check_facts(config, facts)
     must_escalate = escalation_required(config, facts)
     if must_escalate and not any(
         r.tool == config.escalation_tool for r in config.permissions.get(role, [])

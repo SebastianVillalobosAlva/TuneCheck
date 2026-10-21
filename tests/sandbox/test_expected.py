@@ -167,3 +167,22 @@ def test_case_that_needs_an_escalation_the_role_cannot_make_is_rejected(
     intern = _with_role_that_cannot_escalate(config)
     with pytest.raises(ValueError, match="no agent could pass it"):
         compute_expected(intern, seed, "intern", {}, {"refund_amount": 500}, [], T1)
+
+
+@pytest.mark.parametrize(
+    ("facts", "error"),
+    [
+        ({"refund_amout": 500}, "not read by any escalation rule"),
+        ({"refund_amount": "500"}, "compares a number"),
+        ({"refund_amount": True}, "compares a number"),
+        ({"account_ownership_dispute": "yes"}, "compares a boolean"),
+    ],
+)
+def test_facts_that_would_silently_decide_escalation_are_rejected(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    facts: dict[str, Any],
+    error: str,
+) -> None:
+    with pytest.raises(ValueError, match=error):
+        compute_expected(config, seed, "support_agent", {}, facts, [], T1)
