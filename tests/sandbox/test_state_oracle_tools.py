@@ -151,3 +151,12 @@ def test_missing_record_or_field_raises_tool_error(
     arguments = {"customer_id": "C1", "field": "contact_email", "value": "x"}
     with pytest.raises(ToolError, match="no field"):
         execute(find_tool(config, "update_record"), arguments, seed)
+
+
+def test_missing_effect_argument_is_a_tool_error(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """A call without the key the effect needs fails as a recorded call, not a crash."""
+    with pytest.raises(ToolError, match="missing argument 'ticket_id'"):
+        execute(find_tool(config, "read_ticket"), {}, seed)

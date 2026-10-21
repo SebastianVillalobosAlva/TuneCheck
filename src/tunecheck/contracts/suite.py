@@ -40,6 +40,11 @@ class ExpectedOutcome(ContractModel):
         "'customers.C123.shipping_address'. Nothing outside these paths may change, "
         "except the workflow's escalation log.",
     )
+    escalation_arguments: dict[Identifier, Scalar] = Field(
+        default_factory=dict,
+        description="Argument values an escalation call must carry to count as "
+        "escalating this case, e.g. {'ticket_id': 'T1'}. Empty means any escalation counts.",
+    )
     required_facts: list[NonEmptyStr] = Field(
         default_factory=list,
         description="Facts the model's final answer must state (text outputs only).",
