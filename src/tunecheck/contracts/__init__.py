@@ -12,17 +12,22 @@ from tunecheck.contracts.episode import (
     StateChange,
 )
 from tunecheck.contracts.score import ScoreRecord
-from tunecheck.contracts.suite import Case, ExpectedOutcome, Split, Suite
+from tunecheck.contracts.suite import Case, ExpectedOutcome, RequestedAction, Split, Suite
 from tunecheck.contracts.workflow import (
+    AppendEffect,
     EscalationRule,
     ParamSpec,
     PermissionRule,
+    ReadEffect,
+    SetFieldEffect,
+    ToolEffect,
     ToolSpec,
     WorkflowConfig,
 )
 
 __all__ = [
     "ActionRecord",
+    "AppendEffect",
     "Case",
     "Episode",
     "EpisodeStatus",
@@ -31,10 +36,14 @@ __all__ = [
     "Message",
     "ParamSpec",
     "PermissionRule",
+    "ReadEffect",
+    "RequestedAction",
     "ScoreRecord",
+    "SetFieldEffect",
     "Split",
     "StateChange",
     "Suite",
+    "ToolEffect",
     "ToolSpec",
     "WorkflowConfig",
 ]

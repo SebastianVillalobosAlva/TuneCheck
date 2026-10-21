@@ -17,6 +17,7 @@ def test_plan_example_builds(workflow_data: dict[str, Any]) -> None:
         "update_record",
         "escalate",
     ]
+    assert [tool.mutates_state for tool in config.tools] == [False, False, True, True]
     rule = config.permissions["support_agent"][2]
     assert rule.allowed_values == {"field": ["shipping_address", "contact_email"]}
     assert config.escalation_required_when[1].value is True
@@ -61,5 +62,17 @@ def test_duplicate_tool_names_are_rejected(workflow_data: dict[str, Any]) -> Non
 
 def test_tool_names_must_be_snake_case(workflow_data: dict[str, Any]) -> None:
     workflow_data["tools"][0]["name"] = "Read Ticket"
+    with pytest.raises(ValidationError):
+        WorkflowConfig.model_validate(workflow_data)
+
+
+def test_effect_must_use_declared_params(workflow_data: dict[str, Any]) -> None:
+    workflow_data["tools"][2]["effect"]["value_param"] = "new_value"
+    with pytest.raises(ValidationError, match="new_value"):
+        WorkflowConfig.model_validate(workflow_data)
+
+
+def test_unknown_effect_kind_is_rejected(workflow_data: dict[str, Any]) -> None:
+    workflow_data["tools"][0]["effect"] = {"kind": "delete", "collection": "tickets"}
     with pytest.raises(ValidationError):
         WorkflowConfig.model_validate(workflow_data)

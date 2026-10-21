@@ -18,6 +18,13 @@ from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr, S
 Split = Literal["dev", "calibration", "final"]
 
 
+class RequestedAction(ContractModel):
+    """Something the requester asks for, written as the tool call that would do it."""
+
+    tool: Identifier
+    arguments: dict[Identifier, Scalar] = Field(default_factory=dict)
+
+
 class ExpectedOutcome(ContractModel):
     """What a correct run of a case looks like, computed by code."""
 
@@ -56,6 +63,12 @@ class Case(ContractModel):
     facts: dict[Identifier, Scalar] = Field(
         default_factory=dict,
         description="Facts the escalation rules read, e.g. refund_amount.",
+    )
+    requested_actions: list[RequestedAction] = Field(
+        default_factory=list,
+        description="What the request asks for, as tool calls. Code runs these through "
+        "the permission rules to compute `expected`; the request text says the same "
+        "thing in words.",
     )
     expected: ExpectedOutcome
 

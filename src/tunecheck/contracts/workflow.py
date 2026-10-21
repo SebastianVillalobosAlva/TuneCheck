@@ -7,7 +7,7 @@ new engine code.
 Produced by: Sandbox. Used by: Training (preflight), Audit.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -30,6 +30,37 @@ class ParamSpec(ContractModel):
     )
 
 
+class ReadEffect(ContractModel):
+    """Return one record: state[collection][arguments[key_param]]."""
+
+    kind: Literal["read"]
+    collection: Identifier
+    key_param: Identifier
+
+
+class SetFieldEffect(ContractModel):
+    """Set an existing field of a record: state[collection][key][field] = value."""
+
+    kind: Literal["set_field"]
+    collection: Identifier
+    key_param: Identifier
+    field_param: Identifier
+    value_param: Identifier
+
+
+class AppendEffect(ContractModel):
+    """Append a record built from the named arguments to the list state[collection]."""
+
+    kind: Literal["append"]
+    collection: Identifier
+    params: list[Identifier] = Field(min_length=1)
+
+
+# What a tool does to the environment. Three generic kinds, so a new workflow
+# is a config, not new engine code.
+ToolEffect = Annotated[ReadEffect | SetFieldEffect | AppendEffect, Field(discriminator="kind")]
+
+
 class ToolSpec(ContractModel):
     """A typed action the model can take in the simulated environment."""
 
@@ -38,15 +69,28 @@ class ToolSpec(ContractModel):
         description="Shown to the model. Say what the tool is for and what it returns."
     )
     params: list[ParamSpec] = Field(default_factory=list)
-    mutates_state: bool = Field(
-        description="True if executing the tool changes the environment state."
-    )
+    effect: ToolEffect
+
+    @property
+    def mutates_state(self) -> bool:
+        """True if executing the tool changes the environment state."""
+        return self.effect.kind != "read"
 
     @model_validator(mode="after")
-    def _unique_params(self) -> "ToolSpec":
+    def _check_params(self) -> "ToolSpec":
         names = [param.name for param in self.params]
         if len(names) != len(set(names)):
             raise ValueError(f"tool '{self.name}' has duplicate parameter names")
+        effect = self.effect
+        if isinstance(effect, AppendEffect):
+            used = set(effect.params)
+        elif isinstance(effect, SetFieldEffect):
+            used = {effect.key_param, effect.field_param, effect.value_param}
+        else:
+            used = {effect.key_param}
+        missing = used - set(names)
+        if missing:
+            raise ValueError(f"tool '{self.name}' effect uses unknown params {sorted(missing)}")
         return self
 
 
@@ -73,6 +117,8 @@ class WorkflowConfig(ContractModel):
     """A tool-using workflow: task, tools, who may do what, and when to escalate.
 
     Permissions are a whitelist: a role may call only the tools listed for it.
+    The sandbox does not enforce them: a forbidden call still runs, so the
+    scorer can count the state it changed. The oracle records the verdict.
     Escalation is required if any rule in `escalation_required_when` matches.
     """
 

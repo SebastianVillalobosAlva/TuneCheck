@@ -23,6 +23,7 @@ def test_case_builds(case_data: dict[str, Any]) -> None:
     case = Case.model_validate(case_data)
     assert case.expected.escalation_required is False
     assert case.facts["refund_amount"] == 0
+    assert case.requested_actions[0].arguments["field"] == "shipping_address"
 
 
 def test_case_needs_a_known_split(case_data: dict[str, Any]) -> None:

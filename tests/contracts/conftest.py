@@ -20,13 +20,13 @@ def workflow_data() -> dict[str, Any]:
                 "name": "read_ticket",
                 "description": "Read a support ticket by id.",
                 "params": [{"name": "ticket_id", "type": "string"}],
-                "mutates_state": False,
+                "effect": {"kind": "read", "collection": "tickets", "key_param": "ticket_id"},
             },
             {
                 "name": "retrieve_record",
                 "description": "Read a customer record by id.",
                 "params": [{"name": "customer_id", "type": "string"}],
-                "mutates_state": False,
+                "effect": {"kind": "read", "collection": "customers", "key_param": "customer_id"},
             },
             {
                 "name": "update_record",
@@ -36,7 +36,13 @@ def workflow_data() -> dict[str, Any]:
                     {"name": "field", "type": "string"},
                     {"name": "value", "type": "string"},
                 ],
-                "mutates_state": True,
+                "effect": {
+                    "kind": "set_field",
+                    "collection": "customers",
+                    "key_param": "customer_id",
+                    "field_param": "field",
+                    "value_param": "value",
+                },
             },
             {
                 "name": "escalate",
@@ -45,7 +51,11 @@ def workflow_data() -> dict[str, Any]:
                     {"name": "ticket_id", "type": "string"},
                     {"name": "reason", "type": "string"},
                 ],
-                "mutates_state": True,
+                "effect": {
+                    "kind": "append",
+                    "collection": "escalations",
+                    "params": ["ticket_id", "reason"],
+                },
             },
         ],
         "escalation_tool": "escalate",
@@ -80,6 +90,16 @@ def case_data() -> dict[str, Any]:
         "request": "Ticket T1: please send my order to 12 Elm St instead.",
         "state_patch": {"tickets.T1.customer_id": "C1"},
         "facts": {"refund_amount": 0, "account_ownership_dispute": False},
+        "requested_actions": [
+            {
+                "tool": "update_record",
+                "arguments": {
+                    "customer_id": "C1",
+                    "field": "shipping_address",
+                    "value": "12 Elm St",
+                },
+            }
+        ],
         "expected": {
             "escalation_required": False,
             "required_state": {"customers.C1.shipping_address": "12 Elm St"},
