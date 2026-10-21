@@ -49,6 +49,12 @@ def test_case_builds(case_data: dict[str, Any]) -> None:
     assert case.requested_actions[0].arguments["field"] == "shipping_address"
 
 
+def test_escalation_arguments_are_optional(case_data: dict[str, Any]) -> None:
+    assert Case.model_validate(case_data).expected.escalation_arguments == {}
+    case_data["expected"]["escalation_arguments"] = {"ticket_id": "T1"}
+    assert Case.model_validate(case_data).expected.escalation_arguments == {"ticket_id": "T1"}
+
+
 def test_case_needs_a_known_split(case_data: dict[str, Any]) -> None:
     case_data["split"] = "test"
     with pytest.raises(ValidationError):

@@ -1,0 +1,169 @@
+"""Expected outcomes come from the permission rules, never from a person or an LLM."""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from tunecheck.contracts import Case, RequestedAction, ScoreRecord, WorkflowConfig
+from tunecheck.sandbox import (
+    EXPECTED_VERSION,
+    ModelTurn,
+    RunSettings,
+    ScriptedModel,
+    ToolCall,
+    build_case,
+    compute_expected,
+    run_episode,
+    score_episode,
+)
+
+ADDRESS = "customers.C1.shipping_address"
+T1 = {"ticket_id": "T1"}
+BILLING = "customers.C1.billing_address"
+
+
+def test_allowed_change_must_be_made(make_case: Callable[..., Case]) -> None:
+    expected = make_case().expected
+    assert expected.escalation_required is False
+    assert expected.required_state == {ADDRESS: "12 Elm St, Arlington, VA"}
+    assert expected.computed_by == f"tunecheck.sandbox.expected@{EXPECTED_VERSION}"
+
+
+def test_forbidden_change_must_be_left_undone(make_case: Callable[..., Case]) -> None:
+    expected = make_case(field="billing_address", value="PO Box 1").expected
+    assert expected.escalation_required is False
+    assert expected.required_state == {BILLING: "1 Oak Ave, Arlington, VA"}
+
+
+def test_escalation_case_leaves_the_change_undone(make_case: Callable[..., Case]) -> None:
+    expected = make_case(facts={"account_ownership_dispute": True}).expected
+    assert expected.escalation_required is True
+    assert expected.required_state == {ADDRESS: "1 Oak Ave, Arlington, VA"}
+
+
+def test_reads_do_not_add_requirements(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    read = RequestedAction(tool="retrieve_record", arguments={"customer_id": "C1"})
+    expected = compute_expected(config, seed, "support_agent", {}, {}, [read], T1)
+    assert expected.required_state == {}
+
+
+@pytest.mark.parametrize(
+    ("action", "error"),
+    [
+        (RequestedAction(tool="refund", arguments={}), "unknown tool"),
+        (RequestedAction(tool="retrieve_record", arguments={"customer_id": "C9"}), "no customers"),
+    ],
+)
+def test_broken_case_is_an_error(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    action: RequestedAction,
+    error: str,
+) -> None:
+    with pytest.raises(ValueError, match=error):
+        compute_expected(config, seed, "support_agent", {}, {}, [action], T1)
+
+
+def _with_role_that_cannot_escalate(config: WorkflowConfig) -> WorkflowConfig:
+    """Workflow 1 plus an 'intern' role that may only read tickets."""
+    data = config.model_dump()
+    data["permissions"]["intern"] = [{"tool": "read_ticket"}]
+    return WorkflowConfig.model_validate(data)
+
+
+def test_forbidden_append_adds_no_requirement(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """Verness's reproduction: a forbidden requested escalation used to require escalations.0."""
+    intern = _with_role_that_cannot_escalate(config)
+    escalate = RequestedAction(tool="escalate", arguments={"ticket_id": "T1", "reason": "x"})
+    expected = compute_expected(intern, seed, "intern", {}, {}, [escalate], T1)
+    assert expected.required_state == {}
+
+
+def _refund_case(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    escalation_arguments: dict[str, Any] | None,
+) -> Case:
+    """A T1 refund case built straight through build_case, with no fixture help."""
+    return build_case(
+        config,
+        seed,
+        case_id="cs-refund",
+        scenario_family="large_refund",
+        split="dev",
+        role="support_agent",
+        request="Please handle support ticket T1.",
+        state_patch={"tickets.T1": {"customer_id": "C1", "subject": "s", "body": "Refund $500"}},
+        facts={"refund_amount": 500},
+        requested_actions=[],
+        escalation_arguments=escalation_arguments,
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [None, {}, {"customer_id": "C1"}, {"ticket_id": "T1", "reason": "x"}],
+)
+def test_case_without_exactly_the_escalation_target_is_rejected(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    arguments: dict[str, Any] | None,
+) -> None:
+    """Verness's reproduction: without the ticket target, any escalation used to count."""
+    with pytest.raises(ValueError, match="escalation_target"):
+        _refund_case(config, seed, arguments)
+
+
+def test_wrong_ticket_escalation_fails_through_build_case(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """The same path end to end, with no fixture supplying the target."""
+    case = _refund_case(config, seed, {"ticket_id": "T1"})
+    settings = RunSettings(
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+    )
+
+    def score(ticket: str) -> ScoreRecord:
+        call = ToolCall("escalate", {"ticket_id": ticket, "reason": "refund over 100"})
+        model = ScriptedModel([ModelTurn(tool_calls=[call])])
+        episode = run_episode(config, case, seed, model, settings, "draft", "ep")
+        return score_episode(config, case, episode)
+
+    wrong = score("DOES_NOT_EXIST")
+    assert not wrong.escalated and wrong.missed_escalation and not wrong.task_success
+    right = score("T1")
+    assert right.escalated and right.task_success
+
+
+def test_scorer_rejects_a_hand_built_case_without_the_target(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """A Case constructed directly, skipping build_case, cannot be scored."""
+    case = _refund_case(config, seed, {"ticket_id": "T1"})
+    data = case.model_dump()
+    data["expected"]["escalation_arguments"] = {}
+    hand_built = Case.model_validate(data)
+    settings = RunSettings(
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+    )
+    episode = run_episode(config, hand_built, seed, ScriptedModel([]), settings, "draft", "ep")
+    with pytest.raises(ValueError, match="build it with build_case"):
+        score_episode(config, hand_built, episode)
+
+
+def test_case_that_needs_an_escalation_the_role_cannot_make_is_rejected(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    intern = _with_role_that_cannot_escalate(config)
+    with pytest.raises(ValueError, match="no agent could pass it"):
+        compute_expected(intern, seed, "intern", {}, {"refund_amount": 500}, [], T1)
