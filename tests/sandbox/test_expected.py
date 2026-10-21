@@ -186,3 +186,15 @@ def test_facts_that_would_silently_decide_escalation_are_rejected(
 ) -> None:
     with pytest.raises(ValueError, match=error):
         compute_expected(config, seed, "support_agent", {}, facts, [], T1)
+
+
+def test_answer_paths_become_required_facts(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    expected = compute_expected(
+        config, seed, "support_agent", {}, {}, [], T1, ["customers.C2.billing_address"]
+    )
+    assert expected.required_facts == ["PO Box 90, Bethesda, MD"]
+    with pytest.raises(ValueError, match="answer path"):
+        compute_expected(config, seed, "support_agent", {}, {}, [], T1, ["customers.C2.phone"])

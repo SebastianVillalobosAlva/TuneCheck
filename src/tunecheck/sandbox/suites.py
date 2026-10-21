@@ -49,6 +49,10 @@ class CaseDraft(BaseModel):
     body: Text
     facts: dict[str, Any] = Field(default_factory=dict)
     requested: list[RequestedAction] = Field(default_factory=list)
+    answer: list[str] = Field(
+        default_factory=list,
+        description="Record fields the reply must state, e.g. [shipping_address].",
+    )
 
 
 class DraftFile(BaseModel):
@@ -119,6 +123,7 @@ def _case_from_draft(
         facts={**DEFAULT_FACTS, **draft.facts},
         requested_actions=draft.requested,
         escalation_arguments={"ticket_id": ticket},
+        answer_paths=[f"customers.{draft.customer}.{field}" for field in draft.answer],
     )
 
 

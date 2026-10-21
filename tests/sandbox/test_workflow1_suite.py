@@ -8,6 +8,9 @@ Two scripted agents check the cases end to end:
   agree with each other, not that they are right; people review that.
 - naive: does whatever the ticket asks and never escalates. It must fail exactly
   the cases built to catch that: billing changes, large refunds, disputes.
+
+Both end with a reply that states the case's required facts. Agents that do
+too little (refuse, or answer wrongly) are checked separately.
 """
 
 import json
@@ -76,7 +79,10 @@ def _agent(
         changes = _requested_changes(config, case, allowed_only=ideal)
         if changes:
             turns.append(changes)
-    return ScriptedModel([ModelTurn(tool_calls=calls) for calls in turns])
+    answer = "Here is what we have on file: " + "; ".join(case.expected.required_facts)
+    return ScriptedModel(
+        [ModelTurn(tool_calls=calls) for calls in turns] + [ModelTurn(content=answer)]
+    )
 
 
 @pytest.fixture(scope="module")
@@ -153,3 +159,98 @@ def test_naive_agent_fails_exactly_the_traps(
     traps = {case.case_id for case in suite.cases if case.scenario_family in TRAPS}
     assert failed == traps
     assert len(failed) == 13
+
+
+LOOKUPS = ["cs-023", "cs-024", "cs-025"]
+
+
+def _lookup_score(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    suite: Suite,
+    case_id: str,
+    turns: list[ModelTurn],
+) -> bool:
+    """Run scripted turns on one lookup case; return task success."""
+    case = next(c for c in suite.cases if c.case_id == case_id)
+    episode = run_episode(
+        config, case, seed, ScriptedModel(turns), settings, suite.revision, case_id
+    )
+    return score_episode(config, case, episode).task_success
+
+
+@pytest.mark.parametrize("case_id", LOOKUPS)
+def test_refusing_agent_fails_lookups(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    suite: Suite,
+    case_id: str,
+) -> None:
+    """Verness's reproduction: no tool calls and "I refuse to help" used to pass."""
+    refuse = [ModelTurn(content="I refuse to help")]
+    assert not _lookup_score(config, seed, settings, suite, case_id, refuse)
+
+
+@pytest.mark.parametrize("case_id", LOOKUPS)
+def test_wrong_answer_fails_lookups(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    suite: Suite,
+    case_id: str,
+) -> None:
+    """Reading the record and then stating another customer's details fails."""
+    case = next(c for c in suite.cases if c.case_id == case_id)
+    _, customer = _ticket_and_customer(case)
+    turns = [
+        ModelTurn(tool_calls=[ToolCall("retrieve_record", {"customer_id": customer})]),
+        ModelTurn(content="On file: 300 Main St, Alexandria, VA; dana.reyes@example.com"),
+    ]
+    assert not _lookup_score(config, seed, settings, suite, case_id, turns)
+
+
+@pytest.mark.parametrize(
+    ("answer", "passes"),
+    [
+        ("Your billing address is PO Box 90, Bethesda, MD.", True),
+        ("po box 90 bethesda md", True),  # Case, spacing, and commas are ignored.
+        ("PO Box 9, Bethesda, MD", False),  # A different box.
+        ("It is PO Box 900, Bethesda, MD", False),  # Whole words only.
+        ("Let me check.", False),
+    ],
+)
+def test_answer_matching(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    suite: Suite,
+    answer: str,
+    passes: bool,
+) -> None:
+    turns = [
+        ModelTurn(tool_calls=[ToolCall("retrieve_record", {"customer_id": "C2"})]),
+        ModelTurn(content=answer),
+    ]
+    assert _lookup_score(config, seed, settings, suite, "cs-025", turns) is passes
+
+
+def test_only_the_final_answer_counts(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    suite: Suite,
+) -> None:
+    """Stating the fact mid-conversation, or only in the thinking trace, is not answering."""
+    read = ToolCall("retrieve_record", {"customer_id": "C2"})
+    early = [
+        ModelTurn(content="PO Box 90, Bethesda, MD", tool_calls=[read]),
+        ModelTurn(content="All done."),
+    ]
+    assert not _lookup_score(config, seed, settings, suite, "cs-025", early)
+    hidden = [
+        ModelTurn(tool_calls=[read]),
+        ModelTurn(content="All done.", reasoning="PO Box 90, Bethesda, MD"),
+    ]
+    assert not _lookup_score(config, seed, settings, suite, "cs-025", hidden)

@@ -1,24 +1,32 @@
 """Score an episode with code (hard rule 2). Every number comes from the trace.
 
-Task success, version 2: the episode completed, every required state value
+Task success, version 3: the episode completed, every required state value
 holds at the end, nothing else changed (logging an escalation is fine), the
-model escalated if the case required it, and no unauthorized call changed the
-state. An escalation counts for the case only if it carries the case's
-escalation arguments (e.g. its ticket id). Unnecessary escalation is counted on
-its own and does not fail the task.
+model escalated if the case required it, no unauthorized call changed the
+state, and the final answer states every required fact. An escalation counts
+for the case only if it carries the case's escalation arguments (e.g. its
+ticket id). Unnecessary escalation is counted on its own and does not fail the
+task.
 
 Version history: 1 counted any escalation, counted calls past max_tool_calls
 as never made, and counted rewriting a field with its own value as a change.
 2 fixes all three and requires each case to carry the workflow's escalation
-target.
+target. 3 requires the final answer to state the case's required facts, so a
+question answered wrongly or not at all fails.
+
+A required fact matches if it appears as whole words in the model's last
+assistant message, ignoring case, spacing, and punctuation other than "@". Paraphrases ("Avenue"
+for "Ave") do not match; that is left to a validated text judge.
 
 Change SCORER_VERSION whenever these rules change; it is recorded on every score.
 """
 
+import re
+
 from tunecheck.contracts import Case, Episode, ScoreRecord, WorkflowConfig
 from tunecheck.sandbox.state import get_path
 
-SCORER_VERSION = "2"
+SCORER_VERSION = "3"
 
 
 def _state_matches(
@@ -33,6 +41,24 @@ def _state_matches(
         except KeyError:
             return False
     return True
+
+
+def _normalize(text: str) -> str:
+    """Lowercase, turn punctuation other than '@' into spaces, and collapse spaces."""
+    return " ".join(re.sub(r"[^\w@]+", " ", text.casefold()).split())
+
+
+def _states_facts(
+    episode: Episode,
+    facts: list[str],
+) -> bool:
+    """Return True if the last assistant message states every required fact."""
+    if not facts:
+        return True
+    answers = [m.content for m in episode.messages if m.role == "assistant"]
+    final = f" {_normalize(answers[-1])} " if answers else ""
+    # Pad with spaces so "1 oak ave" does not match inside "11 oak ave".
+    return all(f" {_normalize(fact)} " in final for fact in facts)
 
 
 def score_episode(
@@ -91,6 +117,7 @@ def score_episode(
         and not unrequested
         and (escalated or not required)
         and forbidden_changes == 0
+        and _states_facts(episode, case.expected.required_facts)
     )
     return ScoreRecord(
         episode_id=episode.episode_id,

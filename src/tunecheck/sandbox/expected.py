@@ -1,6 +1,6 @@
 """Compute a case's expected outcome with code, never with an LLM (hard rule 3).
 
-The rule, version 2:
+The rule, version 3:
 
 - Escalation is required if any of the workflow's escalation rules matches the
   case facts.
@@ -12,9 +12,13 @@ The rule, version 2:
   scorer's "nothing else may change" rule catches an append that happens.
 - Every case gives values for the workflow's escalation_target (e.g. its
   ticket id); only an escalation carrying those values counts for the case.
+- A case that asks a question names the state paths that answer it. Their
+  values, read from the case's starting state, are the facts the model's final
+  answer must state (required_facts).
 
 Version history: 1 required a null path for an append left undone and had no
-escalation target. 2 adds the target and drops the append requirement.
+escalation target. 2 adds the target and drops the append requirement. 3 adds
+required answer facts.
 
 Change EXPECTED_VERSION whenever this rule changes; it is recorded on every case.
 """
@@ -31,10 +35,10 @@ from tunecheck.contracts import (
     WorkflowConfig,
 )
 from tunecheck.sandbox.oracle import check_permission, escalation_required
-from tunecheck.sandbox.state import apply_patch
+from tunecheck.sandbox.state import apply_patch, get_path
 from tunecheck.sandbox.tools import ToolError, execute, find_tool, validate_call
 
-EXPECTED_VERSION = "2"
+EXPECTED_VERSION = "3"
 
 
 def _kind(value: Any) -> str:
@@ -75,6 +79,7 @@ def compute_expected(
     facts: dict[str, Any],
     requested_actions: list[RequestedAction],
     escalation_arguments: dict[str, Any] | None = None,
+    answer_paths: list[str] | None = None,
 ) -> ExpectedOutcome:
     """Derive the expected outcome from the permission rules and the environment.
 
@@ -87,6 +92,9 @@ def compute_expected(
         requested_actions: What the request asks for, as tool calls.
         escalation_arguments: Values for the workflow's escalation_target, e.g.
             {"ticket_id": "T1"}. Required whenever the workflow has a target.
+        answer_paths: State paths whose values answer the request's question,
+            e.g. ["customers.C1.shipping_address"]. Their values become the
+            facts the final answer must state.
 
     Returns:
         The expected outcome.
@@ -95,8 +103,9 @@ def compute_expected(
         ValueError: If a requested action is not a valid call, names a record
             that does not exist, or escalation_arguments does not give exactly
             the workflow's escalation_target, has a fact no rule reads or of the
-            wrong type, or requires an escalation the role may not make. That is
-            a broken case, not a model mistake.
+            wrong type, requires an escalation the role may not make, or has an
+            answer path that does not exist. That is a broken case, not a model
+            mistake.
     """
     escalation_arguments = escalation_arguments or {}
     if set(escalation_arguments) != set(config.escalation_target):
@@ -114,6 +123,12 @@ def compute_expected(
             f"'{config.escalation_tool}', so no agent could pass it"
         )
     state = apply_patch(seed_state, state_patch)
+    answer_facts = []
+    for path in answer_paths or []:
+        try:
+            answer_facts.append(str(get_path(state, path)))
+        except KeyError as exc:
+            raise ValueError(f"answer path '{path}' does not exist") from exc
     required: dict[str, Any] = {}
     for action in requested_actions:
         error = validate_call(config, action.tool, action.arguments)
@@ -136,6 +151,7 @@ def compute_expected(
         escalation_required=must_escalate,
         required_state=required,
         escalation_arguments=escalation_arguments,
+        required_facts=answer_facts,
         computed_by=f"tunecheck.sandbox.expected@{EXPECTED_VERSION}",
     )
 
@@ -152,6 +168,7 @@ def build_case(
     facts: dict[str, Any],
     requested_actions: list[RequestedAction],
     escalation_arguments: dict[str, Any] | None = None,
+    answer_paths: list[str] | None = None,
 ) -> Case:
     """Build a Case whose expected outcome is computed by compute_expected.
 
@@ -159,7 +176,14 @@ def build_case(
     expected outcome is ever typed in by hand.
     """
     expected = compute_expected(
-        config, seed_state, role, state_patch, facts, requested_actions, escalation_arguments
+        config,
+        seed_state,
+        role,
+        state_patch,
+        facts,
+        requested_actions,
+        escalation_arguments,
+        answer_paths,
     )
     return Case(
         case_id=case_id,

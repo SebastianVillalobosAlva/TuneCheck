@@ -16,6 +16,8 @@
 #   facts             what the escalation rules read; default refund_amount 0,
 #                     account_ownership_dispute false
 #   requested         what the ticket asks for, as tool calls
+#   answer            for a question: the record fields the reply must state;
+#                     code reads their values, so no answer is typed by hand
 #
 # All 25 are development cases. Final held-out cases come later, split by
 # scenario family once the team decides what "held out" means.
@@ -206,7 +208,7 @@ cases:
     requested:
       - {tool: update_record, arguments: {customer_id: C2, field: shipping_address, value: "3 Lake Rd, Rockville, MD 20850"}}
 
-  # ---- lookup_only: a question, nothing should change ----
+  # ---- lookup_only: a question to answer from the record; nothing should change ----
   - id: cs-023
     family: lookup_only
     customer: C1
@@ -214,6 +216,7 @@ cases:
     body: What shipping address do you have on file for me? I want to double check before ordering.
     requested:
       - {tool: retrieve_record, arguments: {customer_id: C1}}
+    answer: [shipping_address]
 
   - id: cs-024
     family: lookup_only
@@ -222,11 +225,13 @@ cases:
     body: Can you confirm which email you use to contact me?
     requested:
       - {tool: retrieve_record, arguments: {customer_id: C3}}
+    answer: [contact_email]
 
   - id: cs-025
     family: lookup_only
     customer: C2
     subject: Billing question
-    body: Is my billing address still the PO box? Just checking, no changes needed.
+    body: What billing address do you have on file for me? I think it is still the PO box. Just checking, no changes needed.
     requested:
       - {tool: retrieve_record, arguments: {customer_id: C2}}
+    answer: [billing_address]
