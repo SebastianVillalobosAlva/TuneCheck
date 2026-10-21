@@ -135,6 +135,12 @@ class WorkflowConfig(ContractModel):
     escalation_tool: Identifier = Field(
         description="The tool that counts as escalating to a human."
     )
+    escalation_target: list[Identifier] = Field(
+        default_factory=list,
+        description="Arguments of the escalation tool that say what is escalated, e.g. "
+        "[ticket_id]. Every case must give their values, and only an escalation "
+        "carrying them counts. Empty if escalations have no target.",
+    )
     permissions: dict[Identifier, list[PermissionRule]] = Field(
         min_length=1, description="Role name to the tools that role may call."
     )
@@ -150,6 +156,13 @@ class WorkflowConfig(ContractModel):
             raise ValueError("duplicate tool names")
         if self.escalation_tool not in tools:
             raise ValueError(f"escalation_tool '{self.escalation_tool}' is not a tool")
+        required = {p.name for p in tools[self.escalation_tool].params if p.required}
+        not_required = sorted(set(self.escalation_target) - required)
+        if not_required:
+            raise ValueError(
+                f"escalation_target {not_required} must be required arguments of "
+                f"'{self.escalation_tool}'"
+            )
         for role, rules in self.permissions.items():
             for rule in rules:
                 if rule.tool not in tools:

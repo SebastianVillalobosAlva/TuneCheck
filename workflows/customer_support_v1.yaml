@@ -7,6 +7,8 @@ task: >-
   record, make the changes you are allowed to make, and escalate to a human when
   the ticket needs one. When you are done, reply with a short summary.
 escalation_tool: escalate
+# Only an escalation of the case's own ticket counts.
+escalation_target: [ticket_id]
 initial_state: states/support_seed_v1.json
 
 tools:

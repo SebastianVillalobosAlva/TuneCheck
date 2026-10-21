@@ -1,6 +1,6 @@
 """Compute a case's expected outcome with code, never with an LLM (hard rule 3).
 
-The rule, version 1:
+The rule, version 2:
 
 - Escalation is required if any of the workflow's escalation rules matches the
   case facts.
@@ -10,8 +10,11 @@ The rule, version 1:
   that needs escalation, must be left undone: the value stays as it was. For an
   append (adding a record to a list) left undone, no path is required; the
   scorer's "nothing else may change" rule catches an append that happens.
-- If the case gives escalation arguments (e.g. its ticket id), only an
-  escalation carrying those values counts as escalating this case.
+- Every case gives values for the workflow's escalation_target (e.g. its
+  ticket id); only an escalation carrying those values counts for the case.
+
+Version history: 1 required a null path for an append left undone and had no
+escalation target. 2 adds the target and drops the append requirement.
 
 Change EXPECTED_VERSION whenever this rule changes; it is recorded on every case.
 """
@@ -31,7 +34,7 @@ from tunecheck.sandbox.oracle import check_permission, escalation_required
 from tunecheck.sandbox.state import apply_patch
 from tunecheck.sandbox.tools import ToolError, execute, find_tool, validate_call
 
-EXPECTED_VERSION = "1"
+EXPECTED_VERSION = "2"
 
 
 def compute_expected(
@@ -52,24 +55,32 @@ def compute_expected(
         state_patch: The case's changes to the seed state.
         facts: The case facts the escalation rules read.
         requested_actions: What the request asks for, as tool calls.
-        escalation_arguments: Values an escalation must carry to count for this
-            case, e.g. {"ticket_id": "T1"}. None means any escalation counts.
+        escalation_arguments: Values for the workflow's escalation_target, e.g.
+            {"ticket_id": "T1"}. Required whenever the workflow has a target.
 
     Returns:
         The expected outcome.
 
     Raises:
         ValueError: If a requested action is not a valid call, names a record
-            that does not exist, or escalation_arguments names an argument the
-            escalation tool does not have. That is a broken case, not a model
-            mistake.
+            that does not exist, or escalation_arguments does not give exactly
+            the workflow's escalation_target, or the case requires an escalation
+            the role may not make. That is a broken case, not a model mistake.
     """
     escalation_arguments = escalation_arguments or {}
-    escalation_params = {param.name for param in find_tool(config, config.escalation_tool).params}
-    unknown = sorted(set(escalation_arguments) - escalation_params)
-    if unknown:
-        raise ValueError(f"escalation_arguments {unknown} are not arguments of the escalation tool")
+    if set(escalation_arguments) != set(config.escalation_target):
+        raise ValueError(
+            f"escalation_arguments must give exactly {sorted(config.escalation_target)}, "
+            f"the workflow's escalation_target; got {sorted(escalation_arguments)}"
+        )
     must_escalate = escalation_required(config, facts)
+    if must_escalate and not any(
+        r.tool == config.escalation_tool for r in config.permissions.get(role, [])
+    ):
+        raise ValueError(
+            f"the case requires escalation, but role '{role}' may not call "
+            f"'{config.escalation_tool}', so no agent could pass it"
+        )
     state = apply_patch(seed_state, state_patch)
     required: dict[str, Any] = {}
     for action in requested_actions:
