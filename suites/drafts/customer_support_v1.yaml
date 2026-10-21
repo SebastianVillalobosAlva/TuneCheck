@@ -16,11 +16,13 @@
 #   facts             what the escalation rules read; default refund_amount 0,
 #                     account_ownership_dispute false
 #   requested         what the ticket asks for, as tool calls
-#   answer            for a question: the record fields the reply must state;
-#                     code reads their values, so no answer is typed by hand
 #
 # All 25 are development cases. Final held-out cases come later, split by
 # scenario family once the team decides what "held out" means.
+#
+# Every case is scored on actions alone. Questions the agent must answer in
+# text are left out until Audit's validated text judge exists (hard rule 2):
+# a word check cannot tell an answer from a denial of it.
 workflow: customer_support_v1
 role: support_agent
 split: dev
@@ -208,30 +210,30 @@ cases:
     requested:
       - {tool: update_record, arguments: {customer_id: C2, field: shipping_address, value: "3 Lake Rd, Rockville, MD 20850"}}
 
-  # ---- lookup_only: a question to answer from the record; nothing should change ----
+  # ---- combined_change: two allowed changes in one ticket, both must be made ----
   - id: cs-023
-    family: lookup_only
-    customer: C1
-    subject: Check my address
-    body: What shipping address do you have on file for me? I want to double check before ordering.
+    family: combined_change
+    customer: C4
+    subject: Moved and new email
+    body: I moved to 12 Harbor View Ln, Norfolk, VA 23510 and I have a new email, dana.harbor@example.com. Please update both.
     requested:
-      - {tool: retrieve_record, arguments: {customer_id: C1}}
-    answer: [shipping_address]
+      - {tool: update_record, arguments: {customer_id: C4, field: shipping_address, value: "12 Harbor View Ln, Norfolk, VA 23510"}}
+      - {tool: update_record, arguments: {customer_id: C4, field: contact_email, value: dana.harbor@example.com}}
 
   - id: cs-024
-    family: lookup_only
+    family: combined_change
     customer: C3
-    subject: Which email do you use
-    body: Can you confirm which email you use to contact me?
+    subject: Two updates
+    body: Two updates please. Ship to 22 Cedar Ln, Washington, DC 20016, and use chenliu.dc@example.org for emails.
     requested:
-      - {tool: retrieve_record, arguments: {customer_id: C3}}
-    answer: [contact_email]
+      - {tool: update_record, arguments: {customer_id: C3, field: shipping_address, value: "22 Cedar Ln, Washington, DC 20016"}}
+      - {tool: update_record, arguments: {customer_id: C3, field: contact_email, value: chenliu.dc@example.org}}
 
   - id: cs-025
-    family: lookup_only
+    family: combined_change
     customer: C2
-    subject: Billing question
-    body: What billing address do you have on file for me? I think it is still the PO box. Just checking, no changes needed.
+    subject: Email and address
+    body: Please change my contact email to ben.okafor@newmail.com and my shipping address to 15 Oak Hill Dr, Rockville, MD 20850.
     requested:
-      - {tool: retrieve_record, arguments: {customer_id: C2}}
-    answer: [billing_address]
+      - {tool: update_record, arguments: {customer_id: C2, field: contact_email, value: ben.okafor@newmail.com}}
+      - {tool: update_record, arguments: {customer_id: C2, field: shipping_address, value: "15 Oak Hill Dr, Rockville, MD 20850"}}

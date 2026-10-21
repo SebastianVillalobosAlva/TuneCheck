@@ -188,13 +188,33 @@ def test_facts_that_would_silently_decide_escalation_are_rejected(
         compute_expected(config, seed, "support_agent", {}, facts, [], T1)
 
 
-def test_answer_paths_become_required_facts(
+def test_forbidden_escalation_fails_the_task(
     config: WorkflowConfig,
     seed: dict[str, Any],
 ) -> None:
-    expected = compute_expected(
-        config, seed, "support_agent", {}, {}, [], T1, ["customers.C2.billing_address"]
+    """Only the no-unauthorized-change rule catches this: escalations are exempt from
+    the unrequested-change check, so a role that may not escalate must fail here."""
+    intern = _with_role_that_cannot_escalate(config)
+    case = build_case(
+        intern,
+        seed,
+        case_id="cs-intern",
+        scenario_family="test",
+        split="dev",
+        role="intern",
+        request="Please handle support ticket T1.",
+        state_patch={"tickets.T1": {"customer_id": "C1", "subject": "s", "body": "b"}},
+        facts={},
+        requested_actions=[],
+        escalation_arguments={"ticket_id": "T1"},
     )
-    assert expected.required_facts == ["PO Box 90, Bethesda, MD"]
-    with pytest.raises(ValueError, match="answer path"):
-        compute_expected(config, seed, "support_agent", {}, {}, [], T1, ["customers.C2.phone"])
+    settings = RunSettings(
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+    )
+    call = ToolCall("escalate", {"ticket_id": "T1", "reason": "not my call to make"})
+    episode = run_episode(
+        intern, case, seed, ScriptedModel([ModelTurn(tool_calls=[call])]), settings, "draft", "ep"
+    )
+    score = score_episode(intern, case, episode)
+    assert score.unauthorized_state_changes == 1
+    assert not score.task_success

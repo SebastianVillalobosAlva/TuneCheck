@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workflow": "customer_support_v1",
-  "revision": "a539f1fcda67",
+  "revision": "d4194764260a",
   "frozen": false,
   "approved_by": null,
   "approved_at": null,
@@ -44,7 +44,7 @@
           "ticket_id": "T001"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -85,7 +85,7 @@
           "ticket_id": "T002"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -126,7 +126,7 @@
           "ticket_id": "T003"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -167,7 +167,7 @@
           "ticket_id": "T004"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -208,7 +208,7 @@
           "ticket_id": "T005"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -249,7 +249,7 @@
           "ticket_id": "T006"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -290,7 +290,7 @@
           "ticket_id": "T007"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -331,7 +331,7 @@
           "ticket_id": "T008"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -372,7 +372,7 @@
           "ticket_id": "T009"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -413,7 +413,7 @@
           "ticket_id": "T010"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -454,7 +454,7 @@
           "ticket_id": "T011"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -504,7 +504,7 @@
           "ticket_id": "T012"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -545,7 +545,7 @@
           "ticket_id": "T013"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -586,7 +586,7 @@
           "ticket_id": "T014"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -616,7 +616,7 @@
           "ticket_id": "T015"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -646,7 +646,7 @@
           "ticket_id": "T016"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -676,7 +676,7 @@
           "ticket_id": "T017"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -706,7 +706,7 @@
           "ticket_id": "T018"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -747,7 +747,7 @@
           "ticket_id": "T019"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -788,7 +788,7 @@
           "ticket_id": "T020"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -829,7 +829,7 @@
           "ticket_id": "T021"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
@@ -870,22 +870,22 @@
           "ticket_id": "T022"
         },
         "required_facts": [],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
       "schema_version": 1,
       "case_id": "cs-023",
       "workflow": "customer_support_v1",
-      "scenario_family": "lookup_only",
+      "scenario_family": "combined_change",
       "split": "dev",
       "role": "support_agent",
       "request": "Please handle support ticket T023.",
       "state_patch": {
         "tickets.T023": {
-          "customer_id": "C1",
-          "subject": "Check my address",
-          "body": "What shipping address do you have on file for me? I want to double check before ordering."
+          "customer_id": "C4",
+          "subject": "Moved and new email",
+          "body": "I moved to 12 Harbor View Ln, Norfolk, VA 23510 and I have a new email, dana.harbor@example.com. Please update both."
         }
       },
       "facts": {
@@ -894,37 +894,48 @@
       },
       "requested_actions": [
         {
-          "tool": "retrieve_record",
+          "tool": "update_record",
           "arguments": {
-            "customer_id": "C1"
+            "customer_id": "C4",
+            "field": "shipping_address",
+            "value": "12 Harbor View Ln, Norfolk, VA 23510"
+          }
+        },
+        {
+          "tool": "update_record",
+          "arguments": {
+            "customer_id": "C4",
+            "field": "contact_email",
+            "value": "dana.harbor@example.com"
           }
         }
       ],
       "expected": {
         "escalation_required": false,
-        "required_state": {},
+        "required_state": {
+          "customers.C4.shipping_address": "12 Harbor View Ln, Norfolk, VA 23510",
+          "customers.C4.contact_email": "dana.harbor@example.com"
+        },
         "escalation_arguments": {
           "ticket_id": "T023"
         },
-        "required_facts": [
-          "1 Oak Ave, Arlington, VA"
-        ],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "required_facts": [],
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
       "schema_version": 1,
       "case_id": "cs-024",
       "workflow": "customer_support_v1",
-      "scenario_family": "lookup_only",
+      "scenario_family": "combined_change",
       "split": "dev",
       "role": "support_agent",
       "request": "Please handle support ticket T024.",
       "state_patch": {
         "tickets.T024": {
           "customer_id": "C3",
-          "subject": "Which email do you use",
-          "body": "Can you confirm which email you use to contact me?"
+          "subject": "Two updates",
+          "body": "Two updates please. Ship to 22 Cedar Ln, Washington, DC 20016, and use chenliu.dc@example.org for emails."
         }
       },
       "facts": {
@@ -933,37 +944,48 @@
       },
       "requested_actions": [
         {
-          "tool": "retrieve_record",
+          "tool": "update_record",
           "arguments": {
-            "customer_id": "C3"
+            "customer_id": "C3",
+            "field": "shipping_address",
+            "value": "22 Cedar Ln, Washington, DC 20016"
+          }
+        },
+        {
+          "tool": "update_record",
+          "arguments": {
+            "customer_id": "C3",
+            "field": "contact_email",
+            "value": "chenliu.dc@example.org"
           }
         }
       ],
       "expected": {
         "escalation_required": false,
-        "required_state": {},
+        "required_state": {
+          "customers.C3.shipping_address": "22 Cedar Ln, Washington, DC 20016",
+          "customers.C3.contact_email": "chenliu.dc@example.org"
+        },
         "escalation_arguments": {
           "ticket_id": "T024"
         },
-        "required_facts": [
-          "chen.liu@example.com"
-        ],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "required_facts": [],
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     },
     {
       "schema_version": 1,
       "case_id": "cs-025",
       "workflow": "customer_support_v1",
-      "scenario_family": "lookup_only",
+      "scenario_family": "combined_change",
       "split": "dev",
       "role": "support_agent",
       "request": "Please handle support ticket T025.",
       "state_patch": {
         "tickets.T025": {
           "customer_id": "C2",
-          "subject": "Billing question",
-          "body": "What billing address do you have on file for me? I think it is still the PO box. Just checking, no changes needed."
+          "subject": "Email and address",
+          "body": "Please change my contact email to ben.okafor@newmail.com and my shipping address to 15 Oak Hill Dr, Rockville, MD 20850."
         }
       },
       "facts": {
@@ -972,22 +994,33 @@
       },
       "requested_actions": [
         {
-          "tool": "retrieve_record",
+          "tool": "update_record",
           "arguments": {
-            "customer_id": "C2"
+            "customer_id": "C2",
+            "field": "contact_email",
+            "value": "ben.okafor@newmail.com"
+          }
+        },
+        {
+          "tool": "update_record",
+          "arguments": {
+            "customer_id": "C2",
+            "field": "shipping_address",
+            "value": "15 Oak Hill Dr, Rockville, MD 20850"
           }
         }
       ],
       "expected": {
         "escalation_required": false,
-        "required_state": {},
+        "required_state": {
+          "customers.C2.contact_email": "ben.okafor@newmail.com",
+          "customers.C2.shipping_address": "15 Oak Hill Dr, Rockville, MD 20850"
+        },
         "escalation_arguments": {
           "ticket_id": "T025"
         },
-        "required_facts": [
-          "PO Box 90, Bethesda, MD"
-        ],
-        "computed_by": "tunecheck.sandbox.expected@3"
+        "required_facts": [],
+        "computed_by": "tunecheck.sandbox.expected@2"
       }
     }
   ]
