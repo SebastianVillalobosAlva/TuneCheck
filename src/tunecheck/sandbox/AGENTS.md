@@ -44,7 +44,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 **Week 1 (Oct 13–19)**
 - [x] Sandbox engine running workflow 1 with a fake model
 - [x] Permission oracle and scorer v0, with unit tests
-- [ ] Workflow 1 config and the first 25 cases with code-computed expected outcomes
+- [x] Workflow 1 config and the first 25 cases with code-computed expected outcomes
 - [ ] With Audit, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) for a **(team)** decision
 - [x] For Audit: add `qwen3` to `_ARCHITECTURE_PATTERNS` in `modellens/adapters/huggingface_adapter.py` in https://github.com/SebastianVillalobosAlva/ModelLens (plan section 8), with a test that a Qwen3 model's layer list is correct and fails loudly when empty. Send Sharanya the merged commit to pin. Done: SebastianVillalobosAlva/ModelLens#14, commit `0d900a5`, handed off in issue #3
 
