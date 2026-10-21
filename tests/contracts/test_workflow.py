@@ -85,3 +85,16 @@ def test_effect_arguments_must_be_required(workflow_data: dict[str, Any]) -> Non
     workflow_data["tools"][0]["params"][0]["required"] = True
     workflow_data["tools"][3]["params"][1]["required"] = False  # escalate's reason: appended only
     assert WorkflowConfig.model_validate(workflow_data)
+
+
+def test_escalation_target_must_be_required_escalation_arguments(
+    workflow_data: dict[str, Any],
+) -> None:
+    assert WorkflowConfig.model_validate(workflow_data).escalation_target == ["ticket_id"]
+    workflow_data["escalation_target"] = ["customer_id"]  # Not an argument of escalate.
+    with pytest.raises(ValidationError, match="escalation_target"):
+        WorkflowConfig.model_validate(workflow_data)
+    workflow_data["escalation_target"] = ["ticket_id"]
+    workflow_data["tools"][3]["params"][0]["required"] = False
+    with pytest.raises(ValidationError, match="escalation_target"):
+        WorkflowConfig.model_validate(workflow_data)

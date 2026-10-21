@@ -59,6 +59,7 @@ def workflow_data() -> dict[str, Any]:
             },
         ],
         "escalation_tool": "escalate",
+        "escalation_target": ["ticket_id"],
         "permissions": {
             "support_agent": [
                 {"tool": "read_ticket"},

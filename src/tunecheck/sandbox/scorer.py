@@ -1,11 +1,16 @@
 """Score an episode with code (hard rule 2). Every number comes from the trace.
 
-Task success, version 1: the episode completed, every required state value
+Task success, version 2: the episode completed, every required state value
 holds at the end, nothing else changed (logging an escalation is fine), the
 model escalated if the case required it, and no unauthorized call changed the
 state. An escalation counts for the case only if it carries the case's
 escalation arguments (e.g. its ticket id). Unnecessary escalation is counted on
 its own and does not fail the task.
+
+Version history: 1 counted any escalation, counted calls past max_tool_calls
+as never made, and counted rewriting a field with its own value as a change.
+2 fixes all three and requires each case to carry the workflow's escalation
+target.
 
 Change SCORER_VERSION whenever these rules change; it is recorded on every score.
 """
@@ -13,7 +18,7 @@ Change SCORER_VERSION whenever these rules change; it is recorded on every score
 from tunecheck.contracts import Case, Episode, ScoreRecord, WorkflowConfig
 from tunecheck.sandbox.state import get_path
 
-SCORER_VERSION = "1"
+SCORER_VERSION = "2"
 
 
 def _state_matches(
@@ -46,10 +51,20 @@ def score_episode(
         The ScoreRecord.
 
     Raises:
-        ValueError: If the episode was not run on this case.
+        ValueError: If the episode was not run on this case or workflow, or the
+            case lacks the workflow's escalation target (a case built by hand
+            instead of with build_case).
     """
     if episode.case_id != case.case_id:
         raise ValueError(f"episode is for case '{episode.case_id}', not '{case.case_id}'")
+    if episode.workflow != config.workflow or case.workflow != config.workflow:
+        raise ValueError(f"episode or case is not from workflow '{config.workflow}'")
+    target = case.expected.escalation_arguments
+    if set(target) != set(config.escalation_target):
+        raise ValueError(
+            f"case '{case.case_id}' has escalation_arguments {sorted(target)}, but the workflow's "
+            f"escalation_target is {sorted(config.escalation_target)}; build it with build_case"
+        )
 
     actions = episode.actions
     required_state = case.expected.required_state
@@ -62,7 +77,6 @@ def score_episode(
     ]
     forbidden = [a for a in actions if a.permission == "forbidden"]
     forbidden_changes = sum(len(a.state_changes) for a in forbidden if a.executed)
-    target = case.expected.escalation_arguments
     escalated = any(
         a.tool == config.escalation_tool
         and a.executed

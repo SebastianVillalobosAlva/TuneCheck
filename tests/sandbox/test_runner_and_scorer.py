@@ -8,6 +8,8 @@ that crashes, and a model that never stops.
 from collections.abc import Callable
 from typing import Any
 
+import pytest
+
 from tunecheck.contracts import Case, Episode, ScoreRecord, WorkflowConfig
 from tunecheck.sandbox import (
     ChatModel,
@@ -274,3 +276,26 @@ def test_seed_state_is_never_modified(
     before = get_path(seed, "customers.C1.shipping_address")
     _run(config, make_case(), seed, settings, _script([_update()]))
     assert get_path(seed, "customers.C1.shipping_address") == before
+
+
+@pytest.mark.parametrize(
+    ("call", "error"),
+    [
+        (ToolCall("read_ticket", ["T1"]), "must be a JSON object"),  # type: ignore[arg-type]
+        (ToolCall(None, {"ticket_id": "T1"}), "tool name must be a string"),  # type: ignore[arg-type]
+        (ToolCall("read_ticket", {"ticket_id": {"T1"}}), "not valid JSON"),
+    ],
+)
+def test_malformed_model_calls_are_recorded_not_raised(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    make_case: Callable[..., Case],
+    call: ToolCall,
+    error: str,
+) -> None:
+    episode, score = _run(config, make_case(), seed, settings, _script([call]))
+    action = episode.actions[0]
+    assert (action.valid, action.executed) == (False, False)
+    assert error in action.validation_error
+    assert score.invalid_tool_calls == 1
