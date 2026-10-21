@@ -1,4 +1,8 @@
-"""Build a workflow's suite from hand-written case drafts.
+"""Build a ticket-based support workflow's suite from hand-written case drafts.
+
+This builder knows the support workflow's shape: one ticket per case, records
+in `customers`, and escalation targeted by `ticket_id`. Other workflows are
+rejected with a clear error until it is generalized (weeks 3-4).
 
 A person writes the drafts (suites/drafts/<workflow>.yaml): the ticket, the
 facts, and what the ticket asks for. This module turns each draft into a Case
@@ -14,7 +18,6 @@ import logging
 from pathlib import Path
 from typing import Annotated, Any
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from tunecheck.contracts import (
@@ -26,13 +29,12 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.sandbox.expected import build_case
-from tunecheck.sandbox.loader import WORKFLOWS_DIR, load_seed_state, load_workflow
+from tunecheck.sandbox.loader import WORKFLOWS_DIR, load_seed_state, load_workflow, load_yaml
 
 logger = logging.getLogger(__name__)
 
 SUITES_DIR = WORKFLOWS_DIR.parent / "suites"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-DEFAULT_FACTS = {"refund_amount": 0, "account_ownership_dispute": False}
 
 
 class CaseDraft(BaseModel):
@@ -116,7 +118,7 @@ def _case_from_draft(
                 "body": draft.body,
             }
         },
-        facts={**DEFAULT_FACTS, **draft.facts},
+        facts=draft.facts,
         requested_actions=draft.requested,
         escalation_arguments={"ticket_id": ticket},
     )
@@ -144,6 +146,17 @@ def build_suite(
     """
     if drafts.workflow != config.workflow:
         raise ValueError(f"drafts are for '{drafts.workflow}', not '{config.workflow}'")
+    shape_ok = (
+        isinstance(seed_state.get("tickets"), dict)
+        and isinstance(seed_state.get("customers"), dict)
+        and config.escalation_target == ["ticket_id"]
+    )
+    if not shape_ok:
+        raise ValueError(
+            f"'{config.workflow}' is not a ticket-based support workflow (tickets and "
+            "customers in the seed, escalation targeted by ticket_id); this builder "
+            "does not handle it yet"
+        )
     _check_drafts(seed_state, drafts)
     cases = [_case_from_draft(config, seed_state, drafts, draft) for draft in drafts.cases]
     return Suite(workflow=config.workflow, revision=content_hash(cases), cases=cases)
@@ -154,7 +167,7 @@ def load_drafts(
     suites_dir: Path = SUITES_DIR,
 ) -> DraftFile:
     """Load and validate suites/drafts/<workflow>.yaml."""
-    data = yaml.safe_load((suites_dir / "drafts" / f"{workflow}.yaml").read_text())
+    data = load_yaml((suites_dir / "drafts" / f"{workflow}.yaml").read_text())
     return DraftFile.model_validate(data)
 
 

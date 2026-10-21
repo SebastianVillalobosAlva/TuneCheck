@@ -19,6 +19,7 @@ from tunecheck.sandbox import (
 )
 
 ADDRESS = "customers.C1.shipping_address"
+FACTS = {"refund_amount": 0, "account_ownership_dispute": False}
 T1 = {"ticket_id": "T1"}
 BILLING = "customers.C1.billing_address"
 
@@ -47,7 +48,7 @@ def test_reads_do_not_add_requirements(
     seed: dict[str, Any],
 ) -> None:
     read = RequestedAction(tool="retrieve_record", arguments={"customer_id": "C1"})
-    expected = compute_expected(config, seed, "support_agent", {}, {}, [read], T1)
+    expected = compute_expected(config, seed, "support_agent", {}, FACTS, [read], T1)
     assert expected.required_state == {}
 
 
@@ -65,7 +66,7 @@ def test_broken_case_is_an_error(
     error: str,
 ) -> None:
     with pytest.raises(ValueError, match=error):
-        compute_expected(config, seed, "support_agent", {}, {}, [action], T1)
+        compute_expected(config, seed, "support_agent", {}, FACTS, [action], T1)
 
 
 def _with_role_that_cannot_escalate(config: WorkflowConfig) -> WorkflowConfig:
@@ -75,15 +76,57 @@ def _with_role_that_cannot_escalate(config: WorkflowConfig) -> WorkflowConfig:
     return WorkflowConfig.model_validate(data)
 
 
-def test_forbidden_append_adds_no_requirement(
+@pytest.mark.parametrize("role", ["support_agent", "intern"])
+def test_requested_escalation_is_rejected(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    role: str,
+) -> None:
+    """Both reviewers: a requested escalation used to require its free-text reason word for
+    word. Escalation comes from the facts, so a case may not request one, allowed or not."""
+    intern = _with_role_that_cannot_escalate(config)
+    escalate = RequestedAction(tool="escalate", arguments={"ticket_id": "T1", "reason": "x"})
+    with pytest.raises(ValueError, match="cannot request an append"):
+        compute_expected(intern, seed, role, {}, FACTS, [escalate], T1)
+
+
+def _update(
+    field: str,
+    value: str,
+) -> RequestedAction:
+    """A requested update_record for customer C1."""
+    arguments = {"customer_id": "C1", "field": field, "value": value}
+    return RequestedAction(tool="update_record", arguments=arguments)
+
+
+@pytest.mark.parametrize(
+    ("requested", "error"),
+    [
+        ([_update("shipping_address", "1 Oak Ave, Arlington, VA")], "would change nothing"),
+        (
+            [_update("shipping_address", "12 Elm St"), _update("shipping_address", "99 Other St")],
+            "two requested actions change",
+        ),
+    ],
+    ids=["no-op change", "conflicting changes"],
+)
+def test_requested_changes_must_change_something_once(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    requested: list[RequestedAction],
+    error: str,
+) -> None:
+    with pytest.raises(ValueError, match=error):
+        compute_expected(config, seed, "support_agent", {}, FACTS, requested, T1)
+
+
+def test_unknown_role_is_rejected(
     config: WorkflowConfig,
     seed: dict[str, Any],
 ) -> None:
-    """Verness's reproduction: a forbidden requested escalation used to require escalations.0."""
-    intern = _with_role_that_cannot_escalate(config)
-    escalate = RequestedAction(tool="escalate", arguments={"ticket_id": "T1", "reason": "x"})
-    expected = compute_expected(intern, seed, "intern", {}, {}, [escalate], T1)
-    assert expected.required_state == {}
+    """Reviewer B: a typo in the role used to make every requested change "forbidden"."""
+    with pytest.raises(ValueError, match="support_agnet"):
+        compute_expected(config, seed, "support_agnet", {}, FACTS, [], T1)
 
 
 def _refund_case(
@@ -101,7 +144,7 @@ def _refund_case(
         role="support_agent",
         request="Please handle support ticket T1.",
         state_patch={"tickets.T1": {"customer_id": "C1", "subject": "s", "body": "Refund $500"}},
-        facts={"refund_amount": 500},
+        facts={**FACTS, "refund_amount": 500},
         requested_actions=[],
         escalation_arguments=escalation_arguments,
     )
@@ -166,16 +209,19 @@ def test_case_that_needs_an_escalation_the_role_cannot_make_is_rejected(
 ) -> None:
     intern = _with_role_that_cannot_escalate(config)
     with pytest.raises(ValueError, match="no agent could pass it"):
-        compute_expected(intern, seed, "intern", {}, {"refund_amount": 500}, [], T1)
+        compute_expected(intern, seed, "intern", {}, {**FACTS, "refund_amount": 500}, [], T1)
 
 
 @pytest.mark.parametrize(
     ("facts", "error"),
     [
-        ({"refund_amout": 500}, "not read by any escalation rule"),
-        ({"refund_amount": "500"}, "compares a number"),
-        ({"refund_amount": True}, "compares a number"),
-        ({"account_ownership_dispute": "yes"}, "compares a boolean"),
+        ({**FACTS, "refund_amout": 500}, "not read by any escalation rule"),
+        ({**FACTS, "refund_amount": "500"}, "compares a number"),
+        ({**FACTS, "refund_amount": True}, "compares a number"),
+        ({**FACTS, "account_ownership_dispute": "yes"}, "compares a boolean"),
+        ({"refund_amount": 500}, "missing"),  # Forgot the dispute fact.
+        ({**FACTS, "refund_amount": float("nan")}, "not a finite number"),
+        ({**FACTS, "refund_amount": float("inf")}, "not a finite number"),
     ],
 )
 def test_facts_that_would_silently_decide_escalation_are_rejected(
@@ -204,7 +250,7 @@ def test_forbidden_escalation_fails_the_task(
         role="intern",
         request="Please handle support ticket T1.",
         state_patch={"tickets.T1": {"customer_id": "C1", "subject": "s", "body": "b"}},
-        facts={},
+        facts=FACTS,
         requested_actions=[],
         escalation_arguments={"ticket_id": "T1"},
     )
