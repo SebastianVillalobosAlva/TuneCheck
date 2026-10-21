@@ -43,7 +43,31 @@ schedule: [docs/workplan.md](docs/workplan.md).
 
    "Start working" also works; the agent finds your section and your next item.
 
-4. Work on a branch and open a pull request. Nobody commits or pushes to `main`.
+4. Install the review tool once. Every pull request gets an adversarial review with
+   [pstack](https://github.com/cursor/plugins/tree/main/pstack)'s `interrogate` skill
+   before a teammate reviews it (see "Before you ask for review" in
+   [AGENTS.md](AGENTS.md)).
+
+   - **Claude Code.** If `claude` is not a command in your terminal, install it first
+     (`curl -fsSL https://claude.ai/install.sh | bash`, then open a new terminal tab).
+     Then:
+
+     ```bash
+     claude plugin marketplace add cursor/plugins
+     claude plugin install pstack@cursor-plugins
+     ```
+
+     In a new session, run `/pstack:setup-pstack` once. For the `interrogate reviewers`
+     role, pick two different models (for example Opus and Fable): two copies of one
+     model share blind spots.
+   - **Cursor.** Run `/add-plugin pstack`, then `/setup-pstack`.
+   - **Codex.** pstack does not run in Codex. Install Claude Code as above and run the
+     review there.
+
+   To review your branch, open a session in the repo and type `/pstack:interrogate`
+   (`/interrogate` in Cursor).
+
+5. Work on a branch and open a pull request. Nobody commits or pushes to `main`.
 
    ```bash
    git switch -c sandbox/scorer-v0

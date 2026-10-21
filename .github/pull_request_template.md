@@ -20,6 +20,7 @@
 - [ ] Touches `src/tunecheck/contracts/`: every section that uses the changed schema has approved, and the schema version is bumped if the change is breaking
 - [ ] New dependencies added with `uv add` and pinned
 - [ ] No secrets, model weights, or run outputs committed
+- [ ] Ran `/pstack:interrogate` and fixed every "act on" item (or explained why not below)
 
 ## Reviewer
 

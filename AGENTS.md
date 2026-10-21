@@ -237,6 +237,11 @@ goes to a teammate, attack the change the way a reviewer would:
 5. **Bump versions when rules change.** If a documented rule changes (a `*_VERSION`
    constant, a contract, a scoring rule), bump its version so results from before and
    after can be told apart.
-6. **Get a second pass.** In Claude Code, run `/code-review` on the diff.
-7. **Say what you tried.** List in the pull request what you tried to break and what you
-   found.
+6. **Run the team review: `/pstack:interrogate`.** Every pull request gets it before a
+   teammate is asked to review. It starts independent reviewers that try to break the
+   change and returns a verdict: act on, consider, noted, dismissed. Fix every "act on"
+   item, or say in the pull request why not, before you push. Only a person can start
+   it, so an agent asks the person to type `/pstack:interrogate`. One-time setup is in
+   the README ("Install the review tool").
+7. **Say what you tried.** List in the pull request what you tried to break, what the
+   review found, and what you fixed.
