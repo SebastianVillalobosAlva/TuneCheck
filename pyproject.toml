@@ -15,6 +15,7 @@ dependencies = [
     "modellens",
     "pydantic>=2.14.1",
     "python-dotenv>=1.0.0",
+    "pyyaml>=6.0.3",
 ]
 
 [project.optional-dependencies]

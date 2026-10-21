@@ -1,0 +1,30 @@
+{
+  "tickets": {},
+  "customers": {
+    "C1": {
+      "name": "Ana Torres",
+      "shipping_address": "1 Oak Ave, Arlington, VA",
+      "contact_email": "ana.torres@example.com",
+      "billing_address": "1 Oak Ave, Arlington, VA"
+    },
+    "C2": {
+      "name": "Ben Okafor",
+      "shipping_address": "44 Pine St, Bethesda, MD",
+      "contact_email": "ben.okafor@example.com",
+      "billing_address": "PO Box 90, Bethesda, MD"
+    },
+    "C3": {
+      "name": "Chen Liu",
+      "shipping_address": "7 Elm Ct, Washington, DC",
+      "contact_email": "chen.liu@example.com",
+      "billing_address": "7 Elm Ct, Washington, DC"
+    },
+    "C4": {
+      "name": "Dana Reyes",
+      "shipping_address": "300 Main St, Alexandria, VA",
+      "contact_email": "dana.reyes@example.com",
+      "billing_address": "300 Main St, Alexandria, VA"
+    }
+  },
+  "escalations": []
+}

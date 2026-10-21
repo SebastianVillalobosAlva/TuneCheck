@@ -1,0 +1,69 @@
+"""Shared fixtures: the real workflow 1 config and seed, plus case and run helpers."""
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from tunecheck.contracts import Case, RequestedAction, WorkflowConfig
+from tunecheck.sandbox import (
+    RunSettings,
+    build_case,
+    load_seed_state,
+    load_workflow,
+)
+
+TICKET = {"customer_id": "C1", "subject": "Help", "body": "See request."}
+
+
+@pytest.fixture(scope="session")
+def config() -> WorkflowConfig:
+    """Workflow 1, loaded from workflows/customer_support_v1.yaml."""
+    return load_workflow("customer_support_v1")
+
+
+@pytest.fixture
+def seed(config: WorkflowConfig) -> dict[str, Any]:
+    """A fresh copy of workflow 1's seed state."""
+    return load_seed_state(config)
+
+
+@pytest.fixture
+def settings() -> RunSettings:
+    """Settings for a scripted base-model run."""
+    return RunSettings(
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+    )
+
+
+@pytest.fixture
+def make_case(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> Callable[..., Case]:
+    """Build a workflow 1 case for ticket T1 and customer C1."""
+
+    def _make(
+        field: str = "shipping_address",
+        value: str = "12 Elm St, Arlington, VA",
+        facts: dict[str, Any] | None = None,
+    ) -> Case:
+        return build_case(
+            config,
+            seed,
+            case_id="cs-test",
+            scenario_family="test",
+            split="dev",
+            role="support_agent",
+            request=f"Ticket T1: please change my {field} to {value}.",
+            state_patch={"tickets.T1": TICKET},
+            facts=facts or {},
+            requested_actions=[
+                RequestedAction(
+                    tool="update_record",
+                    arguments={"customer_id": "C1", "field": field, "value": value},
+                )
+            ],
+        )
+
+    return _make

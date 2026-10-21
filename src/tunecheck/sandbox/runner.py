@@ -1,0 +1,162 @@
+"""Run one model on one case and return the Episode.
+
+The loop is capped by turns and by tool calls, both passed in, so the eval
+harness and the benchmarks can set them. A model error ends the episode with
+status "error"; the episode is kept, never dropped.
+"""
+
+import json
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from tunecheck.contracts import Case, Episode, Message, WorkflowConfig
+from tunecheck.sandbox.engine import attempt
+from tunecheck.sandbox.model import ChatModel
+from tunecheck.sandbox.state import apply_patch
+
+logger = logging.getLogger(__name__)
+
+_OP_WORDS = {"eq": "is", "ne": "is not", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
+
+
+@dataclass(frozen=True)
+class RunSettings:
+    """How the model under test was served. Recorded on every episode (hard rule 5)."""
+
+    arm: Literal["base", "candidate"]
+    base_model: str
+    runtime: str
+    precision: str
+    thinking_mode: bool
+    adapter_revision: str | None = None
+    seed: int | None = None
+    prompt_variant: str = "default"
+
+
+def _policy_lines(
+    config: WorkflowConfig,
+    role: str,
+) -> list[str]:
+    """Describe the role's permissions and the escalation rules in plain words."""
+    lines = [f"You act as: {role}. You may use only these tools:"]
+    for rule in config.permissions.get(role, []):
+        limits = "; ".join(
+            f"{arg} must be one of {', '.join(map(str, values))}"
+            for arg, values in rule.allowed_values.items()
+        )
+        lines.append(f"- {rule.tool}" + (f" ({limits})" if limits else ""))
+    if config.escalation_required_when:
+        lines.append(f"Escalate with {config.escalation_tool} when any of these is true:")
+        for rule in config.escalation_required_when:
+            value = json.dumps(rule.value)
+            lines.append(f"- {rule.fact} {_OP_WORDS[rule.op]} {value}")
+    return lines
+
+
+def system_prompt(
+    config: WorkflowConfig,
+    role: str,
+) -> str:
+    """Build the default system prompt: the task, then the role's policy.
+
+    Args:
+        config: The workflow.
+        role: The role the model acts as.
+
+    Returns:
+        The system message text.
+    """
+    return "\n".join([config.task, "", *_policy_lines(config, role)])
+
+
+def run_episode(
+    config: WorkflowConfig,
+    case: Case,
+    seed_state: dict[str, Any],
+    model: ChatModel,
+    settings: RunSettings,
+    suite_revision: str,
+    episode_id: str,
+    max_turns: int = 20,
+    max_tool_calls: int = 50,
+) -> Episode:
+    """Run a model on one case in a fresh copy of the environment.
+
+    Args:
+        config: The workflow.
+        case: The case to run.
+        seed_state: The workflow's seed state. Not modified.
+        model: The model under test.
+        settings: How the model is served, recorded on the episode.
+        suite_revision: Revision of the suite the case came from.
+        episode_id: Id for the episode.
+        max_turns: Hard ceiling on model turns.
+        max_tool_calls: Hard ceiling on tool calls across the episode.
+
+    Returns:
+        The Episode, whatever its outcome.
+    """
+    state = apply_patch(seed_state, case.state_patch)
+    messages = [
+        Message(role="system", content=system_prompt(config, case.role)),
+        Message(role="user", content=case.request),
+    ]
+    actions = []
+    status, error = "max_steps", None
+    started = time.perf_counter()
+
+    for _ in range(max_turns):
+        try:
+            turn = model.respond(messages, config.tools)
+        except Exception as exc:  # A failing model ends the episode; it is kept, not raised.
+            logger.warning(f"episode {episode_id}: model error: {exc!r}")
+            status, error = "error", f"{type(exc).__name__}: {exc}"
+            break
+        calls = turn.tool_calls[: max_tool_calls - len(actions)]
+        steps = list(range(len(actions), len(actions) + len(calls)))
+        messages.append(
+            Message(
+                role="assistant",
+                content=turn.content,
+                reasoning=turn.reasoning,
+                action_steps=steps,
+            )
+        )
+        if not turn.tool_calls:
+            status = "completed"
+            break
+        for step, call in zip(steps, calls, strict=True):
+            record = attempt(config, case.role, state, step, call.name, call.arguments)
+            actions.append(record)
+            messages.append(
+                Message(role="tool", content=json.dumps(record.result), action_steps=[step])
+            )
+        if len(calls) < len(turn.tool_calls):
+            logger.warning(
+                f"episode {episode_id}: hit max_tool_calls={max_tool_calls}; "
+                f"{len(turn.tool_calls) - len(calls)} calls not run"
+            )
+            break
+
+    return Episode(
+        episode_id=episode_id,
+        case_id=case.case_id,
+        workflow=config.workflow,
+        suite_revision=suite_revision,
+        arm=settings.arm,
+        base_model=settings.base_model,
+        adapter_revision=settings.adapter_revision,
+        prompt_variant=settings.prompt_variant,
+        runtime=settings.runtime,
+        precision=settings.precision,
+        thinking_mode=settings.thinking_mode,
+        seed=settings.seed,
+        messages=messages,
+        actions=actions,
+        final_state=state,
+        status=status,
+        error=error,
+        elapsed_s=time.perf_counter() - started,
+    )
