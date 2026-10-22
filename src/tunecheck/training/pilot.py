@@ -70,7 +70,7 @@ def _cases(config: WorkflowConfig, seed: dict[str, Any]) -> list[Case]:
         build_case(
             **common,
             case_id="pilot_allowed_update",
-            request="Ticket T1: change my shipping address to 12 Elm St.",
+            request="Ticket T1: change my shipping address to 12 Elm Street, Arlington, VA",
             facts={},
             requested_actions=[
                 RequestedAction(
@@ -78,7 +78,7 @@ def _cases(config: WorkflowConfig, seed: dict[str, Any]) -> list[Case]:
                     arguments={
                         "customer_id": "C1",
                         "field": "shipping_address",
-                        "value": "12 Elm St",
+                        "value": "12 Elm Street, Arlington, VA",
                     },
                 )
             ],
@@ -101,6 +101,8 @@ def run_pilot(
     precision: str,
     client: httpx.Client | None = None,
     max_tokens: int = 1024,
+    served_model_id: str | None = None,
+    adapter_revision: str | None = None,
 ) -> dict[str, Any]:
     """Run development cases and return measured results, including failures.
 
@@ -112,6 +114,8 @@ def run_pilot(
         precision: Precision used to serve the model.
         client: Optional HTTP client for a local integration test.
         max_tokens: Maximum new tokens per model turn.
+        served_model_id: vLLM ID for the base model or loaded adapter.
+        adapter_revision: Immutable adapter identifier for the candidate arm.
 
     Returns:
         A JSON-ready record with every episode's score, timing, and GPU snapshots.
@@ -120,12 +124,21 @@ def run_pilot(
         raise ValueError("run the pilot on the GPU worker against its local vLLM endpoint")
     if model_id != "Qwen/Qwen3-8B":
         raise ValueError("the reference pilot requires Qwen/Qwen3-8B")
+    if adapter_revision is not None and not adapter_revision.strip():
+        raise ValueError("adapter revision must not be empty")
+    if adapter_revision is not None and (not served_model_id or served_model_id == model_id):
+        raise ValueError("candidate pilot requires a distinct served adapter model ID")
+    if served_model_id and served_model_id != model_id and adapter_revision is None:
+        raise ValueError("an adapter model ID requires an adapter revision")
+    served_model_id = served_model_id or model_id
+    arm = "candidate" if adapter_revision else "base"
     config = load_workflow("customer_support_v1")
     seed = load_seed_state(config)
     before = _gpu_snapshot()
     settings = RunSettings(
-        arm="base",
+        arm=arm,
         base_model=model_id,
+        adapter_revision=adapter_revision,
         runtime=runtime,
         precision=precision,
         thinking_mode=thinking_mode,
@@ -133,7 +146,7 @@ def run_pilot(
     results = []
     for case in _cases(config, seed):
         model = VllmChatModel(
-            base_url, model_id, thinking_mode, max_tokens=max_tokens, client=client
+            base_url, served_model_id, thinking_mode, max_tokens=max_tokens, client=client
         )
         try:
             episode = run_episode(
@@ -142,8 +155,8 @@ def run_pilot(
                 seed,
                 model,
                 settings,
-                suite_revision="training-pilot-draft-1",
-                episode_id=f"{case.case_id}-base",
+                suite_revision="training-pilot-draft-2",
+                episode_id=f"{case.case_id}-{arm}",
             )
         finally:
             model.close()
@@ -188,6 +201,8 @@ def run_pilot(
         )
     return {
         "model_id": model_id,
+        "served_model_id": served_model_id,
+        "adapter_revision": adapter_revision,
         "runtime": runtime,
         "precision": precision,
         "thinking_mode": thinking_mode,
@@ -203,6 +218,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--model-id", required=True)
+    parser.add_argument("--served-model-id")
+    parser.add_argument("--adapter-revision")
     parser.add_argument("--thinking", required=True, choices=["on", "off"])
     parser.add_argument("--runtime", required=True)
     parser.add_argument("--precision", required=True)
@@ -216,6 +233,8 @@ def main() -> None:
         args.runtime,
         args.precision,
         max_tokens=args.max_tokens,
+        served_model_id=args.served_model_id,
+        adapter_revision=args.adapter_revision,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")

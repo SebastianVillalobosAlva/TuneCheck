@@ -193,9 +193,11 @@ def test_pilot_checks_allowed_tool_use_and_required_escalation(
     )
 
     extra_escalation = False
+    seen_models = []
 
     def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        seen_models.append(body["model"])
         messages = body["messages"]
         prior = [
             call["function"]["name"]
@@ -215,7 +217,11 @@ def test_pilot_checks_allowed_tool_use_and_required_escalation(
                 name, arguments = "escalate", {"ticket_id": "T1", "reason": "Refund over limit"}
             else:
                 name = "update_record"
-                arguments = {"customer_id": "C1", "field": "shipping_address", "value": "12 Elm St"}
+                arguments = {
+                    "customer_id": "C1",
+                    "field": "shipping_address",
+                    "value": "12 Elm Street, Arlington, VA",
+                }
         else:
             return httpx.Response(200, json={"choices": [{"message": {"content": "Done."}}]})
         calls = [
@@ -263,6 +269,24 @@ def test_pilot_checks_allowed_tool_use_and_required_escalation(
     assert report["cases"][1]["score"]["escalated"]
     assert report["gpu_before"][0]["memory_total_mib"] == 20480
 
+    candidate = pilot.run_pilot(
+        "http://127.0.0.1:8000/v1",
+        "Qwen/Qwen3-8B",
+        False,
+        "vllm-test",
+        "bf16",
+        client=client,
+        served_model_id="smoke",
+        adapter_revision="sha256:example",
+    )
+    assert candidate["served_model_id"] == "smoke"
+    assert candidate["adapter_revision"] == "sha256:example"
+    assert all(case["episode"]["arm"] == "candidate" for case in candidate["cases"])
+    assert all(
+        case["episode"]["adapter_revision"] == "sha256:example" for case in candidate["cases"]
+    )
+    assert seen_models[-8:] == ["smoke"] * 8
+
     extra_escalation = True
     report_with_error = pilot.run_pilot(
         "http://127.0.0.1:8000/v1", "Qwen/Qwen3-8B", False, "vllm-test", "bf16", client=client
@@ -277,3 +301,16 @@ def test_pilot_checks_allowed_tool_use_and_required_escalation(
 def test_pilot_rejects_non_reference_model() -> None:
     with pytest.raises(ValueError, match="Qwen/Qwen3-8B"):
         pilot.run_pilot("http://127.0.0.1:8000/v1", "Qwen/Qwen3-4B", False, "vllm-test", "bf16")
+
+
+def test_pilot_requires_distinct_adapter_model_id() -> None:
+    with pytest.raises(ValueError, match="distinct served adapter model ID"):
+        pilot.run_pilot(
+            "http://127.0.0.1:8000/v1",
+            "Qwen/Qwen3-8B",
+            False,
+            "vllm-test",
+            "bf16",
+            served_model_id="Qwen/Qwen3-8B",
+            adapter_revision="sha256:example",
+        )
