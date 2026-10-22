@@ -20,9 +20,7 @@ import pytest
 
 from tunecheck.contracts import Case, ScoreRecord, Suite, WorkflowConfig
 from tunecheck.sandbox import (
-    ModelTurn,
     RunSettings,
-    ScriptedModel,
     ToolCall,
     load_seed_state,
     run_episode,
@@ -33,6 +31,7 @@ from tunecheck.sandbox.fakes import (
     case_ticket,
     ideal_calls,
     naive_calls,
+    scripted_agent,
     split_required,
     update_call,
 )
@@ -151,11 +150,8 @@ def _score(
     reply: str = "Done.",
 ) -> ScoreRecord:
     """Run one scripted agent on one case: read the ticket, act, then reply."""
-    turns = [ModelTurn(tool_calls=[ToolCall("read_ticket", {"ticket_id": case_ticket(case)})])]
-    if calls:
-        turns.append(ModelTurn(tool_calls=calls))
-    turns.append(ModelTurn(content=reply))
-    episode = run_episode(config, case, seed, ScriptedModel(turns), settings, "draft", "ep")
+    model = scripted_agent(case, calls, reply)
+    episode = run_episode(config, case, seed, model, settings, "draft", "ep")
     return score_episode(config, case, episode)
 
 

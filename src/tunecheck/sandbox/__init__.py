@@ -9,15 +9,20 @@ Typical use:
 
 Whole suites, and base vs candidate:
 
-    suite = load_suite("customer_support_v1")
-    comparison = compare(config, suite, seed, base_for_case, candidate_for_case,
-                         base_settings, candidate_settings, run_id)
+    suite = load_draft_suite("customer_support_v1")
+    comparison = compare(
+        config, suite, seed,
+        base_model_for_case=base_for_case, candidate_model_for_case=candidate_for_case,
+        base_settings=base_settings, candidate_settings=candidate_settings,
+        run_id=run_id, out_dir=Path("runs") / run_id,
+    )
+    comparison = load_comparison(Path("runs") / run_id, config, suite)  # Later, from disk.
 
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
 
-from tunecheck.sandbox.compare import (
+from tunecheck.sandbox.comparison import (
     Comparison,
     SuiteRun,
     check_parity,
@@ -36,7 +41,7 @@ from tunecheck.sandbox.model import (
 )
 from tunecheck.sandbox.runner import RunSettings, run_episode, system_prompt
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
-from tunecheck.sandbox.suites import load_suite
+from tunecheck.sandbox.suites import load_draft_suite
 
 __all__ = [
     "EXPECTED_VERSION",
@@ -53,8 +58,8 @@ __all__ = [
     "compare",
     "compute_expected",
     "load_comparison",
+    "load_draft_suite",
     "load_seed_state",
-    "load_suite",
     "load_workflow",
     "run_episode",
     "run_suite",

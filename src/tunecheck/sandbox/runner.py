@@ -19,11 +19,16 @@ from tunecheck.sandbox.state import apply_patch
 logger = logging.getLogger(__name__)
 
 _OP_WORDS = {"eq": "is", "ne": "is not", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
+# Prompts the runner can build. A variant is added here together with its prompt.
+PROMPT_VARIANTS = ("default",)
 
 
 @dataclass(frozen=True)
 class RunSettings:
-    """How the model under test was served. Recorded on every episode (hard rule 5)."""
+    """How the model under test was served. Recorded on every episode (hard rule 5).
+
+    Checked when built, so a bad setting fails before any episode runs.
+    """
 
     arm: Literal["base", "candidate"]
     base_model: str
@@ -33,6 +38,32 @@ class RunSettings:
     adapter_revision: str | None = None
     seed: int | None = None
     prompt_variant: str = "default"
+
+    def __post_init__(self) -> None:
+        if self.arm == "base" and self.adapter_revision is not None:
+            raise ValueError("the base arm has no adapter_revision")
+        if self.arm == "candidate" and not self.adapter_revision:
+            raise ValueError("the candidate arm needs an adapter_revision")
+        if self.prompt_variant not in PROMPT_VARIANTS:
+            raise ValueError(
+                f"prompt_variant {self.prompt_variant!r} is not built yet; "
+                f"the runner has {list(PROMPT_VARIANTS)}"
+            )
+
+
+def check_limits(
+    max_turns: int,
+    max_tool_calls: int,
+) -> None:
+    """Refuse loop ceilings that would end an episode before the model acts.
+
+    Raises:
+        ValueError: If either ceiling is below 1.
+    """
+    if max_turns < 1 or max_tool_calls < 1:
+        raise ValueError(
+            f"max_turns and max_tool_calls must be at least 1, got {max_turns} and {max_tool_calls}"
+        )
 
 
 def _policy_lines(
@@ -98,7 +129,11 @@ def run_episode(
 
     Returns:
         The Episode, whatever its outcome.
+
+    Raises:
+        ValueError: If a ceiling is below 1.
     """
+    check_limits(max_turns, max_tool_calls)
     state = apply_patch(seed_state, case.state_patch)
     messages = [
         Message(role="system", content=system_prompt(config, case.role)),

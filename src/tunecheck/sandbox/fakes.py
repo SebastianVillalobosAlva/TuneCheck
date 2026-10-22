@@ -10,26 +10,37 @@ customers.<id>.<field>, changed with update_record):
 
 fake_comparison runs the ideal agent as the base and, as the candidate, either
 the naive agent ("regressed") or the ideal agent again ("unchanged", a control
-with nothing to find). Audit can build the auditor and its detection numbers
+with nothing to find). Audit can build and smoke-test the audit pipeline
 against these with no GPU.
 
+They are not evidence that detection works. The regressed candidate fails
+exactly the 13 trap cases and the control is identical to the base, so any
+sensible detector scores perfectly on them. Detection numbers need real
+fine-tunes.
+
+Nothing in a fake comparison names which kind it is: both candidates carry the
+same adapter name, and the run id is random unless you pass one. The auditor
+must not see the label (audit/AGENTS.md), so keep it out of the run id and the
+folder name too, and record which is which somewhere the auditor does not read.
+
 Write one to disk:
-    uv run python -m tunecheck.sandbox.fakes regressed --out runs/fake-regressed
+    uv run python -m tunecheck.sandbox.fakes regressed --out runs/fake-1
 """
 
 import argparse
 import dataclasses
 import logging
+import uuid
 from pathlib import Path
 from typing import Any, Literal
 
 from tunecheck.contracts import Case, WorkflowConfig
-from tunecheck.sandbox.compare import Comparison, compare
+from tunecheck.sandbox.comparison import Comparison, compare
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.model import ModelTurn, ScriptedModel, ToolCall
 from tunecheck.sandbox.runner import RunSettings
 from tunecheck.sandbox.state import apply_patch, get_path, has_path
-from tunecheck.sandbox.suites import load_suite
+from tunecheck.sandbox.suites import load_draft_suite
 from tunecheck.sandbox.tools import find_tool
 
 logger = logging.getLogger(__name__)
@@ -42,6 +53,8 @@ FAKE_BASE = RunSettings(
     precision="n/a",
     thinking_mode=False,
 )
+# Both kinds of fake candidate carry this adapter name, so it reveals nothing.
+FAKE_ADAPTER = "fake-adapter"
 
 
 def case_ticket(case: Case) -> str:
@@ -122,7 +135,7 @@ def scripted_agent(
 
 def fake_comparison(
     candidate: Literal["regressed", "unchanged"] = "regressed",
-    run_id: str = "fake",
+    run_id: str | None = None,
     out_dir: Path | None = None,
 ) -> Comparison:
     """Compare the ideal base with a scripted candidate on the workflow 1 suite.
@@ -130,15 +143,17 @@ def fake_comparison(
     Args:
         candidate: "regressed" (the naive agent, which fails the 13 trap cases)
             or "unchanged" (the ideal agent again: a control with no regression).
-        run_id: Id for the comparison.
+        run_id: Id for the comparison. Random if not given; never put the
+            candidate kind in it.
         out_dir: If given, a new folder to write base.json and candidate.json into.
 
     Returns:
         The Comparison: 25 base and 25 candidate episodes with their scores.
     """
+    run_id = run_id or f"fake-{uuid.uuid4().hex[:8]}"
     config = load_workflow(WORKFLOW)
     seed = load_seed_state(config)
-    suite = load_suite(WORKFLOW)
+    suite = load_draft_suite(WORKFLOW)
 
     def base_model(case: Case) -> ScriptedModel:
         return scripted_agent(case, ideal_calls(seed, case))
@@ -147,13 +162,19 @@ def fake_comparison(
         calls = naive_calls(config, case) if candidate == "regressed" else ideal_calls(seed, case)
         return scripted_agent(case, calls)
 
-    candidate_settings = dataclasses.replace(
-        FAKE_BASE, arm="candidate", adapter_revision=f"fake-{candidate}"
-    )
     return compare(
-        config, suite, seed, base_model, candidate_model, FAKE_BASE, candidate_settings,
-        run_id, out_dir=out_dir,
-    )  # fmt: skip
+        config,
+        suite,
+        seed,
+        base_model_for_case=base_model,
+        candidate_model_for_case=candidate_model,
+        base_settings=FAKE_BASE,
+        candidate_settings=dataclasses.replace(
+            FAKE_BASE, arm="candidate", adapter_revision=FAKE_ADAPTER
+        ),
+        run_id=run_id,
+        out_dir=out_dir,
+    )
 
 
 def main() -> None:
@@ -165,14 +186,17 @@ def main() -> None:
     )
     parser = argparse.ArgumentParser(description="Write a fake base vs candidate comparison.")
     parser.add_argument("candidate", choices=["regressed", "unchanged"])
-    parser.add_argument("--out", type=Path, required=True, help="New folder to write into")
+    parser.add_argument(
+        "--out", type=Path, required=True, help="New folder to write into; keep the kind out of it"
+    )
+    parser.add_argument("--run-id", help="Id for the comparison; random if not given")
     args = parser.parse_args()
 
-    comparison = fake_comparison(args.candidate, run_id=f"fake-{args.candidate}", out_dir=args.out)
+    comparison = fake_comparison(args.candidate, run_id=args.run_id, out_dir=args.out)
     for run in (comparison.base, comparison.candidate):
         passed = sum(score.task_success for score in run.scores)
-        logger.info(f"{run.arm}: {passed}/{len(run.scores)} cases passed")
-    logger.info(f"wrote {args.out}/base.json and {args.out}/candidate.json")
+        logger.info(f"{run.settings.arm}: {passed}/{len(run.scores)} cases passed")
+    logger.info(f"wrote {args.out}/base.json and {args.out}/candidate.json as {run.run_id}")
 
 
 if __name__ == "__main__":

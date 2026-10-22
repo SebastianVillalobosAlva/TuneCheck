@@ -51,7 +51,7 @@ def load_workflow(
     Returns:
         The validated config.
     """
-    data = load_yaml((workflows_dir / f"{name}.yaml").read_text())
+    data = load_yaml((workflows_dir / f"{name}.yaml").read_text(encoding="utf-8"))
     config = WorkflowConfig.model_validate(data)
     if config.workflow != name:
         raise ValueError(f"{name}.yaml declares workflow '{config.workflow}'")
@@ -71,4 +71,4 @@ def load_seed_state(
     Returns:
         The seed state.
     """
-    return json.loads((workflows_dir / config.initial_state).read_text())
+    return json.loads((workflows_dir / config.initial_state).read_text(encoding="utf-8"))

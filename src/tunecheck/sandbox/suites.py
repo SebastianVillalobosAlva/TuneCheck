@@ -167,7 +167,7 @@ def load_drafts(
     suites_dir: Path = SUITES_DIR,
 ) -> DraftFile:
     """Load and validate suites/drafts/<workflow>.yaml."""
-    data = load_yaml((suites_dir / "drafts" / f"{workflow}.yaml").read_text())
+    data = load_yaml((suites_dir / "drafts" / f"{workflow}.yaml").read_text(encoding="utf-8"))
     return DraftFile.model_validate(data)
 
 
@@ -179,20 +179,24 @@ def draft_suite_path(
     return suites_dir / f"{workflow}.draft.json"
 
 
-def load_suite(
+def load_draft_suite(
     workflow: str,
     suites_dir: Path = SUITES_DIR,
 ) -> Suite:
-    """Load a workflow's built suite. Loading checks its revision against its cases.
+    """Load a workflow's built, unfrozen suite. Loading checks its revision against its cases.
+
+    Frozen suites get their own loader when freezing exists; runs record whether
+    their suite was frozen.
 
     Args:
         workflow: Workflow id, e.g. customer_support_v1.
         suites_dir: Folder holding the built suites.
 
     Returns:
-        The suite.
+        The draft suite.
     """
-    return Suite.model_validate_json(draft_suite_path(workflow, suites_dir).read_text())
+    text = draft_suite_path(workflow, suites_dir).read_text(encoding="utf-8")
+    return Suite.model_validate_json(text)
 
 
 def main() -> None:
@@ -209,7 +213,7 @@ def main() -> None:
     config = load_workflow(args.workflow)
     suite = build_suite(config, load_seed_state(config), load_drafts(args.workflow))
     path = draft_suite_path(args.workflow)
-    path.write_text(suite.model_dump_json(indent=2) + "\n")
+    path.write_text(suite.model_dump_json(indent=2) + "\n", encoding="utf-8")
     logger.info(f"wrote {len(suite.cases)} cases to {path} as {suite.ref}")
 
 
