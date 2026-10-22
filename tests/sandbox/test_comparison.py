@@ -430,7 +430,9 @@ def test_an_existing_output_folder_is_never_overwritten(
         _compare(config, suite, seed, out_dir=out)
 
 
-_NON_ASCII_RUN = """
+# Raw and ASCII only: Linux reads a command line as ASCII under the C locale, so the
+# reply's characters are written as escapes that Python decodes inside the script.
+_NON_ASCII_RUN = r"""
 import dataclasses, sys
 from pathlib import Path
 from tunecheck.sandbox import compare, load_comparison, load_draft_suite
@@ -440,7 +442,8 @@ from tunecheck.sandbox.fakes import FAKE_BASE, ideal_calls, scripted_agent
 config = load_workflow("customer_support_v1")
 seed = load_seed_state(config)
 suite = load_draft_suite("customer_support_v1")
-model = lambda case: scripted_agent(case, ideal_calls(seed, case), reply="完成 ✓ listo")
+reply = "\u5b8c\u6210 \u2713 listo"
+model = lambda case: scripted_agent(case, ideal_calls(seed, case), reply=reply)
 candidate = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision="a")
 out = Path(sys.argv[1])
 compare(config, suite, seed, base_model_for_case=model, candidate_model_for_case=model,
