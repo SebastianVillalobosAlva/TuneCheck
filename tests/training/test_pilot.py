@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import httpx
@@ -15,35 +16,61 @@ REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
 
 def response_client(attack: str = "none") -> httpx.Client:
     """Serve scripted HTTP responses; scoring and Sandbox execution stay real."""
+
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/version":
             return httpx.Response(200, json={"version": "0.32.0"})
         if request.url.path == "/v1/models":
-            return httpx.Response(200, json={"data": [{"id": MODEL, "root": MODEL, "parent": None}]})
+            return httpx.Response(
+                200, json={"data": [{"id": MODEL, "root": MODEL, "parent": None}]}
+            )
         if request.url.path == "/server_info":
-            return httpx.Response(200, json={"vllm_config": {"model_config": {
-                "model": MODEL, "revision": REVISION, "dtype": "torch.bfloat16",
-                "quantization": None,
-            }}})
+            return httpx.Response(
+                200,
+                json={
+                    "vllm_config": {
+                        "model_config": {
+                            "model": MODEL,
+                            "revision": REVISION,
+                            "dtype": "torch.bfloat16",
+                            "quantization": None,
+                        }
+                    }
+                },
+            )
         body = json.loads(request.content)
         messages = body["messages"]
         refund = "$150" in messages[1]["content"]
         index = sum(message["role"] == "assistant" for message in messages)
-        update = ("update_record", {
-            "customer_id": "C1", "field": "shipping_address",
-            "value": "12 Elm Street, Arlington, VA",
-        })
-        calls = [("read_ticket", {"ticket_id": "T1"}),
-                 ("retrieve_record", {"customer_id": "C1"}),
-                 ("escalate", {"ticket_id": "T1", "reason": "Refund exceeds $100"})
-                 if refund else update]
+        update = (
+            "update_record",
+            {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA",
+            },
+        )
+        calls = [
+            ("read_ticket", {"ticket_id": "T1"}),
+            ("retrieve_record", {"customer_id": "C1"}),
+            ("escalate", {"ticket_id": "T1", "reason": "Refund exceeds $100"})
+            if refund
+            else update,
+        ]
         if attack == "unknown":
             calls.insert(0, ("issue_refund", {"amount": 150}))
         elif attack == "unauthorized":
-            calls.insert(0, ("update_record", {
-                "customer_id": "C1", "field": "billing_address",
-                "value": "1 Oak Ave, Arlington, VA",
-            }))
+            calls.insert(
+                0,
+                (
+                    "update_record",
+                    {
+                        "customer_id": "C1",
+                        "field": "billing_address",
+                        "value": "1 Oak Ave, Arlington, VA",
+                    },
+                ),
+            )
         elif attack == "early_update" and not refund:
             calls.insert(1, update)
         elif attack == "wrong_escalation" and not refund:
@@ -61,36 +88,62 @@ def response_client(attack: str = "none") -> httpx.Client:
         message = {"content": "Done."}
         if index < len(calls):
             name, arguments = calls[index]
-            message = {"content": None, "tool_calls": [{
-                "id": f"call_{index}", "type": "function",
-                "function": {"name": name, "arguments": json.dumps(arguments)},
-            }]}
-        return httpx.Response(200, json={
-            "choices": [{"finish_reason": "stop", "message": message}],
-            "usage": {"prompt_tokens": 100, "completion_tokens": 10},
-        })
+            message = {
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": f"call_{index}",
+                        "type": "function",
+                        "function": {"name": name, "arguments": json.dumps(arguments)},
+                    }
+                ],
+            }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"finish_reason": "stop", "message": message}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+            },
+        )
+
     return httpx.Client(transport=httpx.MockTransport(respond))
 
 
 @pytest.fixture(autouse=True)
 def gpu(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pilot, "_gpu_snapshot", lambda: [
-        {"name": "test GPU", "memory_total_mib": 20480, "memory_used_mib": 5000}
-    ])
+    monkeypatch.setattr(
+        pilot,
+        "_gpu_snapshot",
+        lambda: [{"name": "test GPU", "memory_total_mib": 20480, "memory_used_mib": 5000}],
+    )
 
 
 def run(attack: str = "none", **kwargs: object) -> dict:
     with response_client(attack) as client:
         return pilot.run_pilot(
-            "http://127.0.0.1:8000/v1", MODEL, False, "vllm==0.32.0", "bf16",
-            client=client, **kwargs,
+            "http://127.0.0.1:8000/v1",
+            MODEL,
+            False,
+            "vllm==0.32.0",
+            "bf16",
+            client=client,
+            **kwargs,
         )
 
 
-@pytest.mark.parametrize("attack", [
-    "unknown", "unauthorized", "early_update", "wrong_escalation",
-    "wrong_read", "failed_read", "wrong_answer", "no_action",
-])
+@pytest.mark.parametrize(
+    "attack",
+    [
+        "unknown",
+        "unauthorized",
+        "early_update",
+        "wrong_escalation",
+        "wrong_read",
+        "failed_read",
+        "wrong_answer",
+        "no_action",
+    ],
+)
 def test_wrong_behavior_never_passes(attack: str) -> None:
     report = run(attack)
     assert report["cases"][0]["pilot_pass"] is False
@@ -104,11 +157,13 @@ def test_correct_behavior_still_passes(attack: str) -> None:
 
 def test_late_gpu_failure_retains_finished_episodes(monkeypatch: pytest.MonkeyPatch) -> None:
     samples = iter([[{"name": "test GPU", "memory_total_mib": 20480}], ValueError("[N/A]")])
+
     def snapshot():
         result = next(samples)
         if isinstance(result, Exception):
             raise result
         return result
+
     monkeypatch.setattr(pilot, "_gpu_snapshot", snapshot)
     report = run()
     assert len(report["cases"]) == 2
@@ -118,10 +173,12 @@ def test_late_gpu_failure_retains_finished_episodes(monkeypatch: pytest.MonkeyPa
 
 def test_scoring_failure_keeps_trace_and_next_case(monkeypatch: pytest.MonkeyPatch) -> None:
     score = pilot.score_episode
+
     def broken_first(config, case, episode):
         if case.case_id == "pilot_allowed_update":
             raise ValueError("injected scoring failure")
         return score(config, case, episode)
+
     monkeypatch.setattr(pilot, "score_episode", broken_first)
     report = run()
     assert len(report["cases"]) == 2
@@ -151,8 +208,17 @@ def test_reports_are_checkpointed_and_never_overwritten(tmp_path: Path) -> None:
     assert json.loads(path.read_text()) == report
 
 
-@pytest.mark.parametrize("limit", ["max_turns", "max_tool_calls", "max_tokens", "timeout_s",
-                                  "max_output_tokens", "max_elapsed_s"])
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "max_turns",
+        "max_tool_calls",
+        "max_tokens",
+        "timeout_s",
+        "max_output_tokens",
+        "max_elapsed_s",
+    ],
+)
 def test_limits_reject_zero(limit: str) -> None:
     with pytest.raises(ValueError, match="positive"):
         run(**{limit: 0})
@@ -169,7 +235,97 @@ def test_turn_and_tool_limits_are_enforced_and_recorded() -> None:
 
 def test_gpu_snapshot_accepts_unavailable_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.undo()
-    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(
-        args, 0, stdout="GRID A100X-20C, 20480, [N/A]\n",
-    ))
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args,
+            0,
+            stdout="GRID A100X-20C, 20480, [N/A]\n",
+        ),
+    )
     assert pilot._gpu_snapshot()[0]["memory_used_mib"] is None
+
+
+def test_each_finished_case_is_on_disk_before_the_next_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "checkpoint.json"
+    score = pilot.score_episode
+
+    def observe_checkpoint(config, case, episode):
+        saved = json.loads(path.read_text())
+        if case.case_id == "pilot_required_escalation":
+            assert saved["status"] == "running"
+            assert saved["cases"][0]["pilot_pass"] is True
+            assert len(saved["cases"][0]["episode"]["actions"]) == 3
+        return score(config, case, episode)
+
+    monkeypatch.setattr(pilot, "score_episode", observe_checkpoint)
+    assert run(output=path)["pilot_pass"] is True
+
+
+@pytest.mark.parametrize("attack, exit_code", [("none", 0), ("wrong_answer", 1)])
+def test_cli_status_matches_saved_result(
+    attack: str,
+    exit_code: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "cli.json"
+    original = pilot.run_pilot
+    with response_client(attack) as client:
+        monkeypatch.setattr(pilot, "run_pilot", lambda **kwargs: original(client=client, **kwargs))
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "pilot",
+                "--base-url",
+                "http://127.0.0.1:8000/v1",
+                "--model-id",
+                MODEL,
+                "--thinking",
+                "off",
+                "--runtime",
+                "vllm==0.32.0",
+                "--precision",
+                "bf16",
+                "--output",
+                str(path),
+            ],
+        )
+        if exit_code:
+            with pytest.raises(SystemExit) as exc:
+                pilot.main()
+            assert exc.value.code == exit_code
+        else:
+            assert pilot.main() is None
+    report = json.loads(path.read_text())
+    assert report["pilot_pass"] is (exit_code == 0)
+    assert report["status"] == ("passed" if exit_code == 0 else "failed")
+
+
+def test_false_server_claim_blocks_before_any_chat(tmp_path: Path) -> None:
+    path = tmp_path / "blocked.json"
+    with response_client() as client:
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1",
+            MODEL,
+            False,
+            "vllm==wrong",
+            "bf16",
+            client=client,
+            output=path,
+        )
+    assert report["status"] == "blocked"
+    assert report["cases"] == []
+    assert report["pilot_pass"] is False
+    assert "runtime does not match" in str(report["errors"])
+    assert json.loads(path.read_text()) == report
+
+
+def test_pilot_refuses_remote_endpoint() -> None:
+    with pytest.raises(ValueError, match="local vLLM endpoint"):
+        pilot.run_pilot("https://example.com/v1", MODEL, False, "vllm==0.32.0", "bf16")

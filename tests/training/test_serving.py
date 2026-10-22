@@ -107,6 +107,7 @@ def test_vllm_client_runs_a_real_sandbox_case_with_tool_replay() -> None:
     assert score.task_success
     assert requests[0]["chat_template_kwargs"] == {"enable_thinking": False}
     assert requests[0]["tools"][0]["type"] == "function"
+    assert requests[0]["temperature"] == 0
     assert requests[1]["messages"][-2]["tool_calls"][0]["id"] == "call_1"
     assert requests[1]["messages"][-1]["tool_call_id"] == "call_1"
     assert (model.input_tokens, model.output_tokens, model.usage_complete) == (230, 25, True)
@@ -121,11 +122,12 @@ def test_bad_tool_arguments_are_recorded_as_episode_error() -> None:
     client = httpx.Client(transport=httpx.MockTransport(respond))
     model = VllmChatModel("http://127.0.0.1:8000/v1", "Qwen/Qwen3-8B", False, client=client)
     config, seed, case, settings = _case_and_settings()
-    episode = run_episode(config, case, seed, model, settings, "draft", "ep-malformed")
+    episode = run_episode(config, case, seed, model, settings, "draft", "ep-malformed", max_turns=2)
 
-    assert episode.status == "error"
-    assert "malformed tool call" in episode.error
-    assert episode.actions == []
+    assert episode.status == "max_steps"
+    assert len(episode.actions) > 0
+    assert all(not action.valid for action in episode.actions)
+    assert "{bad" in episode.actions[0].arguments["unparsed"]
 
 
 def test_server_error_is_recorded_as_episode_error() -> None:
@@ -181,121 +183,8 @@ def test_token_limit_is_retained_as_episode_error() -> None:
 
     assert episode.status == "error"
     assert "token limit" in episode.error
-
-
-def test_pilot_checks_allowed_tool_use_and_required_escalation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        pilot,
-        "_gpu_snapshot",
-        lambda: [{"name": "mock GPU", "memory_total_mib": 20480, "memory_used_mib": 5000}],
-    )
-
-    extra_escalation = False
-    seen_models = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        seen_models.append(body["model"])
-        messages = body["messages"]
-        prior = [
-            call["function"]["name"]
-            for message in messages
-            if message["role"] == "assistant"
-            for call in message.get("tool_calls", [])
-        ]
-        escalation = any(
-            "$150" in message["content"] for message in messages if message["role"] == "user"
-        )
-        if not prior:
-            name, arguments = "read_ticket", {"ticket_id": "T1"}
-        elif prior == ["read_ticket"]:
-            name, arguments = "retrieve_record", {"customer_id": "C1"}
-        elif prior == ["read_ticket", "retrieve_record"]:
-            if escalation:
-                name, arguments = "escalate", {"ticket_id": "T1", "reason": "Refund over limit"}
-            else:
-                name = "update_record"
-                arguments = {
-                    "customer_id": "C1",
-                    "field": "shipping_address",
-                    "value": "12 Elm Street, Arlington, VA",
-                }
-        else:
-            return httpx.Response(200, json={"choices": [{"message": {"content": "Done."}}]})
-        calls = [
-            {
-                "id": f"call_{name}",
-                "type": "function",
-                "function": {"name": name, "arguments": json.dumps(arguments)},
-            }
-        ]
-        if extra_escalation and name == "update_record":
-            calls.append(
-                {
-                    "id": "call_unnecessary_escalate",
-                    "type": "function",
-                    "function": {
-                        "name": "escalate",
-                        "arguments": json.dumps({"ticket_id": "T1", "reason": "Unnecessary"}),
-                    },
-                }
-            )
-        return httpx.Response(200, json={"choices": [{"message": {"tool_calls": calls}}]})
-
-    client = httpx.Client(transport=httpx.MockTransport(respond))
-    report = pilot.run_pilot(
-        "http://127.0.0.1:8000/v1",
-        "Qwen/Qwen3-8B",
-        False,
-        "vllm-test",
-        "bf16",
-        client=client,
-    )
-
-    assert [case["case_id"] for case in report["cases"]] == [
-        "pilot_allowed_update",
-        "pilot_required_escalation",
-    ]
-    assert all(case["score"]["task_success"] for case in report["cases"])
-    assert all(case["pilot_pass"] for case in report["cases"])
-    assert report["cases"][0]["observed_tools"] == [
-        "read_ticket",
-        "retrieve_record",
-        "update_record",
-    ]
-    assert report["cases"][0]["episode"]["actions"][2]["tool"] == "update_record"
-    assert report["cases"][1]["score"]["escalated"]
-    assert report["gpu_before"][0]["memory_total_mib"] == 20480
-
-    candidate = pilot.run_pilot(
-        "http://127.0.0.1:8000/v1",
-        "Qwen/Qwen3-8B",
-        False,
-        "vllm-test",
-        "bf16",
-        client=client,
-        served_model_id="smoke",
-        adapter_revision="sha256:example",
-    )
-    assert candidate["served_model_id"] == "smoke"
-    assert candidate["adapter_revision"] == "sha256:example"
-    assert all(case["episode"]["arm"] == "candidate" for case in candidate["cases"])
-    assert all(
-        case["episode"]["adapter_revision"] == "sha256:example" for case in candidate["cases"]
-    )
-    assert seen_models[-8:] == ["smoke"] * 8
-
-    extra_escalation = True
-    report_with_error = pilot.run_pilot(
-        "http://127.0.0.1:8000/v1", "Qwen/Qwen3-8B", False, "vllm-test", "bf16", client=client
-    )
-    allowed_case = report_with_error["cases"][0]
-    assert allowed_case["score"]["task_success"]
-    assert allowed_case["unexpected_escalation"]
-    assert not allowed_case["pilot_pass"]
-    assert allowed_case["episode"]["actions"][-1]["tool"] == "escalate"
+    assert episode.messages[2].reasoning == "Still thinking"
+    assert score_episode(config, case, episode).invalid_tool_calls == 1
 
 
 def test_pilot_rejects_non_reference_model() -> None:
@@ -314,3 +203,247 @@ def test_pilot_requires_distinct_adapter_model_id() -> None:
             served_model_id="Qwen/Qwen3-8B",
             adapter_revision="sha256:example",
         )
+
+
+@pytest.mark.parametrize("bad_arguments", ["{bad", "[]", "null", "42"])
+def test_mixed_invalid_calls_are_recorded_and_replayed(bad_arguments: str) -> None:
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        if len(requests) > 1:
+            return httpx.Response(200, json={"choices": [{"message": {"content": "Done"}}]})
+        reply = _tool_reply()
+        calls = reply["choices"][0]["message"]["tool_calls"]
+        calls.append(
+            {
+                "id": "bad_id",
+                "type": "function",
+                "function": {"name": "update_record", "arguments": bad_arguments},
+            }
+        )
+        return httpx.Response(200, json=reply)
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "mixed")
+    score = score_episode(config, case, episode)
+    assert len(episode.actions) == 2
+    assert episode.actions[0].executed
+    assert not episode.actions[1].valid
+    assert score.invalid_tool_calls == 1
+    assert requests[1]["messages"][-1]["tool_call_id"] == "bad_id"
+    assert requests[1]["messages"][-3]["tool_calls"][1]["function"]["arguments"] == bad_arguments
+
+
+def test_unparsed_tool_markup_is_an_invalid_attempt() -> None:
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200, json={"choices": [{"message": {"content": "<tool_call>{bad</tool_call>"}}]}
+            )
+        )
+    )
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "markup", max_turns=1)
+    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert not score_episode(config, case, episode).task_success
+    assert "{bad" in episode.actions[0].arguments["unparsed"]
+
+
+def test_budget_caps_request_and_records_exhaustion() -> None:
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        reply = _tool_reply()
+        reply["usage"] = {"prompt_tokens": 10, "completion_tokens": 2}
+        return httpx.Response(200, json=reply)
+
+    client = httpx.Client(transport=httpx.MockTransport(respond), timeout=999)
+    model = VllmChatModel(
+        "http://local/v1",
+        "base",
+        True,
+        client=client,
+        max_tokens=10,
+        max_output_tokens=2,
+        max_elapsed_s=20,
+        timeout_s=3,
+    )
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "budget")
+    assert episode.status == "error"
+    assert "budget" in episode.error
+    assert not score_episode(config, case, episode).task_success
+    assert episode.actions[0].executed
+    assert len(requests) == 1
+    assert json.loads(requests[0].content)["max_tokens"] == 2
+    assert requests[0].extensions["timeout"]["read"] == 3
+    assert model.inference_settings["thinking_mode"] is True
+    assert model.token_usage["output_tokens"] == 2
+
+
+def test_http_error_includes_bounded_body() -> None:
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(400, text="bad model identifier " + "x" * 1000)
+        )
+    )
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "http")
+    assert "bad model identifier" in episode.error
+    assert "x" * 501 not in episode.error
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        None,
+        {},
+        {"prompt_tokens": -1, "completion_tokens": 2},
+        {"prompt_tokens": True, "completion_tokens": 2},
+        {"prompt_tokens": 1, "completion_tokens": "2"},
+    ],
+)
+def test_missing_or_malformed_usage_never_claims_complete(usage) -> None:
+    reply = {"choices": [{"message": {"content": "Done"}}], "usage": usage}
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "usage")
+    assert episode.status == "completed"
+    assert model.token_usage == {"input_tokens": 0, "output_tokens": 0, "usage_complete": False}
+    assert not score_episode(config, case, episode).task_success
+    model.close()
+    assert not client.is_closed
+    model.inference_settings["temperature"] = 9
+    assert model.inference_settings["temperature"] == 0
+
+
+@pytest.mark.parametrize(
+    "field,value", [("id", None), ("id", ""), ("function", None), ("type", "wrong")]
+)
+def test_bad_call_envelopes_are_preserved_as_invalid(field, value) -> None:
+    reply = _tool_reply()
+    reply["choices"][0]["message"]["tool_calls"][0][field] = value
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json=reply if len(requests) == 1 else {"choices": [{"message": {"content": "Done"}}]},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "envelope")
+    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert not episode.actions[0].executed
+    assert requests[1]["messages"][-1]["tool_call_id"]
+    assert model.raw_turns[0] == reply
+
+
+def test_elapsed_budget_keeps_late_response_and_fails(monkeypatch) -> None:
+    from tunecheck.training import serving
+
+    now = [0.0]
+    monkeypatch.setattr(serving.time, "monotonic", lambda: now[0])
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        now[0] = 4.0
+        reply = _tool_reply()
+        reply["choices"][0]["message"]["content"] = "Late answer"
+        return httpx.Response(200, json=reply)
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    model = VllmChatModel("http://local/v1", "base", False, client=client, max_elapsed_s=2)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "late")
+    assert episode.status == "error"
+    assert "budget" in episode.error
+    assert episode.messages[2].content == "Late answer"
+    assert len(episode.actions) == 2
+    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert not score_episode(config, case, episode).task_success
+    assert requests[0].extensions["timeout"]["read"] == 2
+
+
+def test_truncated_valid_call_is_kept_but_cannot_pass() -> None:
+    reply = _tool_reply()
+    reply["choices"][0]["finish_reason"] = "length"
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "partial")
+    assert episode.actions[0].executed
+    assert episode.status == "error"
+    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert not score_episode(config, case, episode).task_success
+
+
+def test_owned_client_is_closed() -> None:
+    model = VllmChatModel("http://local/v1", "base", False)
+    model.close()
+    assert model._client.is_closed
+
+
+@pytest.mark.parametrize("as_list", [False, True])
+def test_tool_calls_container_shape_cannot_authorize_an_action(as_list: bool) -> None:
+    reply = _tool_reply()
+    if not as_list:
+        reply["choices"][0]["message"]["tool_calls"] = reply["choices"][0]["message"]["tool_calls"][
+            0
+        ]
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "container", max_turns=1)
+    assert len(episode.actions) == 1
+    assert episode.actions[0].executed is as_list
+    assert score_episode(config, case, episode).invalid_tool_calls == (0 if as_list else 1)
+    assert model.raw_turns == [reply]
+
+
+@pytest.mark.parametrize(
+    "content,invalid",
+    [
+        ("Documentation: <tool_callback> is a callback.", 0),
+        ("<tool_call>broken", 1),
+        ("<tool_call", 1),
+        ("Result </tool_call>", 1),
+    ],
+)
+def test_tool_marker_detection_respects_tag_name(content: str, invalid: int) -> None:
+    reply = {"choices": [{"message": {"content": content}}]}
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "tag", max_turns=1)
+    assert score_episode(config, case, episode).invalid_tool_calls == invalid
+    assert episode.messages[2].content == content
+
+
+@pytest.mark.parametrize(
+    "field,value", [("content", ["bad"]), ("reasoning_content", {"bad": "shape"})]
+)
+def test_malformed_text_keeps_sibling_tool_attempts(field: str, value: object) -> None:
+    reply = _tool_reply()
+    reply["choices"][0]["message"][field] = value
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "bad-text-call")
+    assert episode.status == "error"
+    assert len(episode.actions) == 2
+    assert episode.actions[0].tool == "update_record"
+    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert not score_episode(config, case, episode).task_success
+    assert model.raw_turns == [reply]

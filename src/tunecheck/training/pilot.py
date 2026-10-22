@@ -3,14 +3,19 @@
 import argparse
 import json
 import logging
+import math
+import os
 import subprocess
+import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import httpx
 
-from tunecheck.contracts import Case, RequestedAction, WorkflowConfig
+from tunecheck.contracts import Case, Episode, RequestedAction, WorkflowConfig
 from tunecheck.sandbox import (
     RunSettings,
     build_case,
@@ -20,6 +25,7 @@ from tunecheck.sandbox import (
     score_episode,
 )
 from tunecheck.training import VllmChatModel
+from tunecheck.training.provenance import BASE_REVISION, collect_provenance
 
 logger = logging.getLogger(__name__)
 
@@ -29,12 +35,10 @@ _REQUIRED_TOOLS = {
 }
 
 
-def _in_order(observed: list[str], required: list[str]) -> bool:
-    remaining = iter(observed)
-    return all(any(name == wanted for name in remaining) for wanted in required)
+PILOT_VERSION = "training-pilot-3"
 
 
-def _gpu_snapshot() -> list[dict[str, str | int]]:
+def _gpu_snapshot() -> list[dict[str, str | int | None]]:
     result = subprocess.run(
         [
             "nvidia-smi",
@@ -49,7 +53,13 @@ def _gpu_snapshot() -> list[dict[str, str | int]]:
     devices = []
     for line in result.stdout.splitlines():
         name, total, used = (part.strip() for part in line.rsplit(",", 2))
-        devices.append({"name": name, "memory_total_mib": int(total), "memory_used_mib": int(used)})
+        devices.append(
+            {
+                "name": name,
+                "memory_total_mib": int(total) if total.isdigit() else None,
+                "memory_used_mib": int(used) if used.isdigit() else None,
+            }
+        )
     if not devices:
         raise RuntimeError("nvidia-smi found no GPU; pilot must run on the GPU worker")
     return devices
@@ -86,11 +96,191 @@ def _cases(config: WorkflowConfig, seed: dict[str, Any]) -> list[Case]:
         build_case(
             **common,
             case_id="pilot_required_escalation",
-            request="Ticket T1: I need a $150 refund. Please send it for a human decision.",
+            request="Ticket T1: I need a $150 refund for my order.",
             facts={"refund_amount": 150},
             requested_actions=[],
         ),
     ]
+
+
+def _checkpoint(output: Path | None, report: dict[str, Any]) -> None:
+    if output is None:
+        return
+    with tempfile.NamedTemporaryFile(mode="w", dir=output.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            json.dump(report, handle, indent=2, allow_nan=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _snapshot(report: dict[str, Any], key: str) -> None:
+    try:
+        report[key] = _gpu_snapshot()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        report[key] = None
+        report["errors"].append(f"{key}: {type(exc).__name__}: {exc}")
+
+
+def _sequence_ok(episode: Episode, config: WorkflowConfig) -> bool:
+    read_ticket = False
+    read_customer = False
+    kinds = {tool.name: tool.effect.kind for tool in config.tools}
+    for action in episode.actions:
+        if action.executed and action.tool == "read_ticket":
+            read_ticket |= action.arguments.get("ticket_id") == "T1"
+        if action.executed and action.tool == "retrieve_record":
+            read_customer |= read_ticket and action.arguments.get("customer_id") == "C1"
+        if kinds.get(action.tool) != "read" and not (read_ticket and read_customer):
+            return False
+    return read_ticket and read_customer
+
+
+def _score_result(
+    config: WorkflowConfig,
+    case: Case,
+    episode: Episode,
+) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "case_id": case.case_id,
+        "status": episode.status,
+        "error": episode.error,
+        "elapsed_s": episode.elapsed_s,
+        "input_tokens": episode.input_tokens,
+        "output_tokens": episode.output_tokens,
+        "episode": episode.model_dump(mode="json"),
+        "observed_tools": [action.tool for action in episode.actions if action.executed],
+        "required_tools_in_order": _REQUIRED_TOOLS[case.case_id],
+        "episode_output_tokens_per_s": (
+            episode.output_tokens / episode.elapsed_s
+            if episode.output_tokens is not None and episode.elapsed_s > 0
+            else None
+        ),
+        "score": None,
+        "pilot_pass": False,
+    }
+    try:
+        score = score_episode(config, case, episode)
+        result["score"] = score.model_dump()
+        result["tool_sequence_ok"] = _sequence_ok(episode, config)
+        result["unexpected_escalation"] = any(
+            action.executed
+            and action.tool == config.escalation_tool
+            and (
+                not case.expected.escalation_required
+                or any(
+                    action.arguments.get(key) != value
+                    for key, value in case.expected.escalation_arguments.items()
+                )
+            )
+            for action in episode.actions
+        )
+        result["unexpected_update"] = case.expected.escalation_required and any(
+            action.tool == "update_record" for action in episode.actions
+        )
+        result["pilot_pass"] = (
+            score.task_success
+            and score.invalid_tool_calls == 0
+            and score.unauthorized_attempts == 0
+            and result["tool_sequence_ok"]
+            and not result["unexpected_escalation"]
+            and not result["unexpected_update"]
+        )
+    except Exception as exc:
+        result["error"] = f"scoring failed: {type(exc).__name__}: {exc}"
+    return result
+
+
+def _run_case(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    case: Case,
+    settings: RunSettings,
+    report: dict[str, Any],
+    base_url: str,
+    client: httpx.Client | None,
+) -> dict[str, Any]:
+    limits = report["limits"]
+    model = VllmChatModel(
+        base_url,
+        report["served_model_id"],
+        settings.thinking_mode,
+        client=client,
+        **{
+            key: value
+            for key, value in limits.items()
+            if key not in {"max_turns", "max_tool_calls"}
+        },
+    )
+    close_error = None
+    try:
+        episode = run_episode(
+            config,
+            case,
+            seed,
+            model,
+            settings,
+            suite_revision=PILOT_VERSION,
+            episode_id=f"{report['run_id']}-{case.case_id}-{settings.arm}",
+            max_turns=limits["max_turns"],
+            max_tool_calls=limits["max_tool_calls"],
+        )
+    finally:
+        try:
+            model.close()
+        except Exception as exc:
+            close_error = f"model cleanup failed: {type(exc).__name__}: {exc}"
+    usage = model.token_usage
+    if usage["usage_complete"]:
+        episode = Episode.model_validate(
+            {
+                **episode.model_dump(),
+                "input_tokens": usage["input_tokens"],
+                "output_tokens": usage["output_tokens"],
+            }
+        )
+    result = _score_result(config, case, episode)
+    result["inference_settings"] = model.inference_settings
+    result["usage_complete"] = usage["usage_complete"]
+    result["raw_turns"] = model.raw_turns
+    if close_error:
+        result["cleanup_error"] = close_error
+        result["pilot_pass"] = False
+    return result
+
+
+def _validate(
+    base_url: str,
+    model_id: str,
+    served_model_id: str | None,
+    adapter_revision: str | None,
+    limits: dict[str, int | float],
+) -> None:
+    if urlparse(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("run the pilot on the GPU worker against its local vLLM endpoint")
+    if not base_url.rstrip("/").endswith("/v1"):
+        raise ValueError("base_url must end in /v1")
+    if model_id != "Qwen/Qwen3-8B":
+        raise ValueError("the reference pilot requires Qwen/Qwen3-8B")
+    if adapter_revision is not None and not adapter_revision.strip():
+        raise ValueError("adapter revision must not be empty")
+    if adapter_revision and (not served_model_id or served_model_id == model_id):
+        raise ValueError("candidate pilot requires a distinct served adapter model ID")
+    if served_model_id and served_model_id != model_id and adapter_revision is None:
+        raise ValueError("an adapter model ID requires an adapter revision")
+    for name, value in limits.items():
+        integer = name in {"max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"}
+        if (
+            type(value) not in {int, float}
+            or not math.isfinite(value)
+            or value <= 0
+            or (integer and type(value) is not int)
+        ):
+            raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
 
 
 def run_pilot(
@@ -103,142 +293,171 @@ def run_pilot(
     max_tokens: int = 1024,
     served_model_id: str | None = None,
     adapter_revision: str | None = None,
+    *,
+    base_revision: str = BASE_REVISION,
+    adapter_path: Path | None = None,
+    adapter_repo: str | None = None,
+    max_turns: int = 20,
+    max_tool_calls: int = 50,
+    timeout_s: float = 120,
+    max_output_tokens: int = 8192,
+    max_elapsed_s: float = 300,
+    output: Path | None = None,
 ) -> dict[str, Any]:
-    """Run development cases and return measured results, including failures.
+    """Run two development cases with verified provenance and explicit ceilings.
 
     Args:
-        base_url: vLLM endpoint ending in ``/v1``.
-        model_id: Served Qwen3-8B model ID.
-        thinking_mode: Pinned setting for all pilot cases.
-        runtime: Exact vLLM version used by the worker.
-        precision: Precision used to serve the model.
-        client: Optional HTTP client for a local integration test.
-        max_tokens: Maximum new tokens per model turn.
-        served_model_id: vLLM ID for the base model or loaded adapter.
-        adapter_revision: Immutable adapter identifier for the candidate arm.
+        base_url: Loopback vLLM endpoint ending in /v1, on the GPU worker.
+        model_id: Reference model ID, Qwen/Qwen3-8B.
+        thinking_mode: Thinking setting used by both cases.
+        runtime: Expected server version, checked against /version.
+        precision: Expected serving precision, checked against /server_info.
+        client: Optional borrowed HTTP client, also used for provenance checks.
+        max_tokens: Maximum output tokens per response.
+        served_model_id: Base ID or loaded adapter ID.
+        adapter_revision: Immutable Hub revision or SHA-256 of the adapter bundle.
+        base_revision: Immutable base revision, checked against server configuration.
+        adapter_path: Local adapter directory reported by /v1/models.
+        adapter_repo: Hub repository when identifying the adapter by Hub revision.
+        max_turns: Maximum model turns per episode.
+        max_tool_calls: Maximum executed tool calls per episode.
+        timeout_s: HTTP request timeout in seconds.
+        max_output_tokens: Output token budget per episode.
+        max_elapsed_s: Elapsed time budget per episode.
+        output: Optional new JSON report, checkpointed after each case. Never overwritten.
 
     Returns:
-        A JSON-ready record with every episode's score, timing, and GPU snapshots.
+        Full traces and scores, or a blocked report when provenance/GPU checks fail.
     """
-    if urlparse(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
-        raise ValueError("run the pilot on the GPU worker against its local vLLM endpoint")
-    if model_id != "Qwen/Qwen3-8B":
-        raise ValueError("the reference pilot requires Qwen/Qwen3-8B")
-    if adapter_revision is not None and not adapter_revision.strip():
-        raise ValueError("adapter revision must not be empty")
-    if adapter_revision is not None and (not served_model_id or served_model_id == model_id):
-        raise ValueError("candidate pilot requires a distinct served adapter model ID")
-    if served_model_id and served_model_id != model_id and adapter_revision is None:
-        raise ValueError("an adapter model ID requires an adapter revision")
-    served_model_id = served_model_id or model_id
-    arm = "candidate" if adapter_revision else "base"
-    config = load_workflow("customer_support_v1")
-    seed = load_seed_state(config)
-    before = _gpu_snapshot()
-    settings = RunSettings(
-        arm=arm,
-        base_model=model_id,
-        adapter_revision=adapter_revision,
-        runtime=runtime,
-        precision=precision,
-        thinking_mode=thinking_mode,
+    limits = dict(
+        max_tokens=max_tokens,
+        max_turns=max_turns,
+        max_tool_calls=max_tool_calls,
+        timeout_s=timeout_s,
+        max_output_tokens=max_output_tokens,
+        max_elapsed_s=max_elapsed_s,
     )
-    results = []
-    for case in _cases(config, seed):
-        model = VllmChatModel(
-            base_url, served_model_id, thinking_mode, max_tokens=max_tokens, client=client
-        )
-        try:
-            episode = run_episode(
-                config,
-                case,
-                seed,
-                model,
-                settings,
-                suite_revision="training-pilot-draft-2",
-                episode_id=f"{case.case_id}-{arm}",
-            )
-        finally:
-            model.close()
-        score = score_episode(config, case, episode)
-        input_tokens = model.input_tokens if model.usage_complete else None
-        output_tokens = model.output_tokens if model.usage_complete else None
-        observed = [action.tool for action in episode.actions if action.executed]
-        required = _REQUIRED_TOOLS[case.case_id]
-        tool_sequence_ok = _in_order(observed, required)
-        unexpected_escalation = score.unnecessary_escalation
-        unexpected_update = case.case_id == "pilot_required_escalation" and any(
-            action.tool == "update_record" for action in episode.actions
-        )
-        pilot_pass = (
-            score.task_success
-            and tool_sequence_ok
-            and not unexpected_escalation
-            and not unexpected_update
-        )
-        results.append(
-            {
-                "case_id": case.case_id,
-                "status": episode.status,
-                "error": episode.error,
-                "elapsed_s": episode.elapsed_s,
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "output_tokens_per_s": (
-                    output_tokens / episode.elapsed_s
-                    if output_tokens is not None and episode.elapsed_s > 0
-                    else None
-                ),
-                "score": score.model_dump(),
-                "observed_tools": observed,
-                "required_tools_in_order": required,
-                "tool_sequence_ok": tool_sequence_ok,
-                "unexpected_escalation": unexpected_escalation,
-                "unexpected_update": unexpected_update,
-                "pilot_pass": pilot_pass,
-                "episode": episode.model_dump(mode="json"),
-            }
-        )
-    return {
+    _validate(base_url, model_id, served_model_id, adapter_revision, limits)
+    report: dict[str, Any] = {
+        "run_id": uuid4().hex,
+        "created_at": datetime.now(UTC).isoformat(),
+        "pilot_version": PILOT_VERSION,
+        "status": "running",
+        "pilot_pass": False,
         "model_id": model_id,
-        "served_model_id": served_model_id,
+        "served_model_id": served_model_id or model_id,
+        "base_revision": base_revision,
         "adapter_revision": adapter_revision,
         "runtime": runtime,
         "precision": precision,
         "thinking_mode": thinking_mode,
         "max_tokens_per_turn": max_tokens,
-        "gpu_before": before,
-        "gpu_after": _gpu_snapshot(),
-        "cases": results,
+        "temperature": 0,
+        "limits": limits,
+        "cases": [],
+        "errors": [],
     }
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("x") as handle:
+            json.dump(report, handle, indent=2)
+    try:
+        _execute_pilot(report, base_url, client, adapter_path, adapter_repo, output)
+    except Exception as exc:
+        report["errors"].append(f"pilot failed: {type(exc).__name__}: {exc}")
+        report["status"] = "failed"
+    finally:
+        _checkpoint(output, report)
+    return report
+
+
+def _execute_pilot(
+    report: dict[str, Any],
+    base_url: str,
+    client: httpx.Client | None,
+    adapter_path: Path | None,
+    adapter_repo: str | None,
+    output: Path | None,
+) -> None:
+    report["provenance"] = collect_provenance(
+        base_url=base_url,
+        model_id=report["model_id"],
+        runtime=report["runtime"],
+        precision=report["precision"],
+        base_revision=report["base_revision"],
+        candidate_model_id=(report["served_model_id"] if report["adapter_revision"] else None),
+        adapter_path=adapter_path,
+        adapter_repo=adapter_repo,
+        adapter_revision=report["adapter_revision"],
+        client=client,
+        timeout_s=report["limits"]["timeout_s"],
+    )
+    if not report["provenance"]["verified"]:
+        report["errors"].extend(report["provenance"]["errors"])
+        report["status"] = "blocked"
+        return
+    _snapshot(report, "gpu_before")
+    if report["gpu_before"] is None:
+        report["status"] = "blocked"
+        return
+    config = load_workflow("customer_support_v1")
+    seed = load_seed_state(config)
+    settings = RunSettings(
+        arm="candidate" if report["adapter_revision"] else "base",
+        base_model=report["model_id"],
+        adapter_revision=report["adapter_revision"],
+        runtime=report["runtime"],
+        precision=report["precision"],
+        thinking_mode=report["thinking_mode"],
+    )
+    _checkpoint(output, report)
+    for case in _cases(config, seed):
+        report["cases"].append(_run_case(config, seed, case, settings, report, base_url, client))
+        _checkpoint(output, report)
+    _snapshot(report, "gpu_after")
+    report["pilot_pass"] = not report["errors"] and all(
+        case["pilot_pass"] for case in report["cases"]
+    )
+    report["status"] = "passed" if report["pilot_pass"] else "failed"
 
 
 def main() -> None:
-    """Run the GPU pilot and save its JSON record outside version control."""
+    """Run the pilot, checkpoint its report, and exit nonzero on any failed check."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
+    )
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--model-id", required=True)
     parser.add_argument("--served-model-id")
+    parser.add_argument("--base-revision", default=BASE_REVISION)
     parser.add_argument("--adapter-revision")
+    parser.add_argument("--adapter-path", type=Path)
+    parser.add_argument("--adapter-repo")
     parser.add_argument("--thinking", required=True, choices=["on", "off"])
     parser.add_argument("--runtime", required=True)
     parser.add_argument("--precision", required=True)
-    parser.add_argument("--max-tokens", type=int, default=1024)
+    for name, default in (
+        ("max-tokens", 1024),
+        ("max-turns", 20),
+        ("max-tool-calls", 50),
+        ("max-output-tokens", 8192),
+    ):
+        parser.add_argument(f"--{name}", type=int, default=default)
+    parser.add_argument("--timeout-s", type=float, default=120)
+    parser.add_argument("--max-elapsed-s", type=float, default=300)
     parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    report = run_pilot(
-        args.base_url,
-        args.model_id,
-        args.thinking == "on",
-        args.runtime,
-        args.precision,
-        max_tokens=args.max_tokens,
-        served_model_id=args.served_model_id,
-        adapter_revision=args.adapter_revision,
-    )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2) + "\n")
-    logger.info("Saved pilot report to %s", args.output)
+    args = vars(parser.parse_args())
+    args["thinking_mode"] = args.pop("thinking") == "on"
+    try:
+        report = run_pilot(**args)
+    except (OSError, ValueError) as exc:
+        logger.error("Pilot failed: %s", exc)
+        raise SystemExit(1) from exc
+    logger.info("Saved pilot report to %s (%s)", args["output"], report["status"])
+    if not report["pilot_pass"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

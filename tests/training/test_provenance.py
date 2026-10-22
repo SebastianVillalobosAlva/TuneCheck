@@ -1,0 +1,209 @@
+"""Wrong provenance must block even when an endpoint looks healthy."""
+
+import json
+
+import httpx
+import pytest
+
+from tunecheck.training.provenance import collect_provenance
+
+REVISION = "a" * 40
+ADAPTER_REVISION = "b" * 40
+MODEL = "Qwen/Qwen3-8B"
+
+
+def _client(overrides=None):
+    responses = {
+        "/version": {"version": "0.32.0"},
+        "/v1/models": {"data": [{"id": MODEL, "root": MODEL, "parent": None}]},
+        "/server_info": {
+            "vllm_config": {
+                "model_config": {
+                    "model": MODEL,
+                    "revision": REVISION,
+                    "dtype": "torch.bfloat16",
+                    "quantization": None,
+                }
+            }
+        },
+    }
+    responses.update(overrides or {})
+    return httpx.Client(
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=responses[req.url.path]))
+    )
+
+
+def _collect(client, **kwargs):
+    return collect_provenance(
+        base_url="http://localhost:8000/v1",
+        model_id=MODEL,
+        runtime="vllm-0.32.0",
+        precision="bf16",
+        base_revision=REVISION,
+        client=client,
+        **kwargs,
+    )
+
+
+def test_verified_base():
+    with _client() as client:
+        result = _collect(client)
+    assert result["verified"] is True
+    assert result["errors"] == []
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("revision", "main"),
+        ("dtype", "torch.float16"),
+        ("quantization", "bitsandbytes"),
+        ("model", "wrong/model"),
+    ],
+)
+def test_wrong_server_config_blocks(field, value):
+    config = {"model": MODEL, "revision": REVISION, "dtype": "torch.bfloat16", "quantization": None}
+    config[field] = value
+    with _client({"/server_info": {"vllm_config": {"model_config": config}}}) as client:
+        assert _collect(client)["verified"] is False
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"/version": {"version": "0.31.0"}},
+        {"/v1/models": {"data": []}},
+        {"/server_info": {}},
+    ],
+)
+def test_missing_or_wrong_evidence_blocks(overrides):
+    with _client(overrides) as client:
+        assert _collect(client)["verified"] is False
+
+
+def test_candidate_config_tampering_and_parent_mismatch_block(tmp_path, monkeypatch):
+    local = tmp_path / "local"
+    reference = tmp_path / "reference"
+    for path in [local, reference]:
+        path.mkdir()
+        (path / "adapter_model.safetensors").write_bytes(b"weights")
+        (path / "adapter_config.json").write_text(
+            json.dumps(
+                {
+                    "base_model_name_or_path": MODEL,
+                    "revision": REVISION,
+                }
+            )
+        )
+    monkeypatch.setattr(
+        "tunecheck.training.provenance.hf_hub_download",
+        lambda **kwargs: str(reference / kwargs["filename"]),
+    )
+    models = {
+        "data": [
+            {"id": MODEL, "root": MODEL, "parent": None},
+            {"id": "candidate", "root": str(local), "parent": MODEL},
+        ]
+    }
+    kwargs = dict(
+        candidate_model_id="candidate",
+        adapter_path=local,
+        adapter_repo="owner/adapter",
+        adapter_revision=ADAPTER_REVISION,
+    )
+    with _client({"/v1/models": models}) as client:
+        result = _collect(client, **kwargs)
+        assert result["verified"] is True
+        assert set(result["evidence"]["adapter_files_sha256"]) == {
+            "adapter_model.safetensors",
+            "adapter_config.json",
+        }
+        (local / "adapter_config.json").write_text('{"r": 99}')
+        assert _collect(client, **kwargs)["verified"] is False
+        (local / "adapter_config.json").write_bytes(
+            (reference / "adapter_config.json").read_bytes()
+        )
+        models["data"][1]["parent"] = "wrong-model"
+        assert _collect(client, **kwargs)["verified"] is False
+
+
+def test_bundle_identity_covers_weights_and_config(tmp_path):
+    from tunecheck.training.provenance import adapter_digest
+
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"weights")
+    (tmp_path / "adapter_config.json").write_text(json.dumps({"base_model_name_or_path": MODEL}))
+    identity = f"sha256:{adapter_digest(tmp_path)}"
+    models = {
+        "data": [
+            {"id": MODEL, "root": MODEL, "parent": None},
+            {"id": "candidate", "root": str(tmp_path), "parent": MODEL},
+        ]
+    }
+    with _client({"/v1/models": models}) as client:
+        kwargs = dict(
+            candidate_model_id="candidate", adapter_path=tmp_path, adapter_revision=identity
+        )
+        assert _collect(client, **kwargs)["verified"] is True
+        (tmp_path / "adapter_model.safetensors").write_bytes(b"wrong weights")
+        assert _collect(client, **kwargs)["verified"] is False
+
+
+def test_endpoint_error_is_recorded_without_disclosing_response():
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda req: httpx.Response(500, text="SECRET"))
+    ) as client:
+        result = _collect(client)
+    assert result["verified"] is False
+    assert "SECRET" not in str(result)
+
+
+@pytest.mark.parametrize("tamper", [None, "hash", "revision", "base", "malformed"])
+def test_training_declaration_is_bound_to_artifacts_and_cannot_override_server(tmp_path, tamper):
+    from tunecheck.training.provenance import _file_hashes, adapter_digest
+
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"weights")
+    (tmp_path / "adapter_config.json").write_text(json.dumps({"base_model_name_or_path": MODEL}))
+    identity = f"sha256:{adapter_digest(tmp_path)}"
+    metadata = {
+        "base_model": MODEL,
+        "base_revision": REVISION,
+        "adapter_revision": identity,
+        "adapter_files_sha256": _file_hashes(tmp_path),
+        "training_quantization": "nf4+double-quant",
+        "precision": "FAKE",
+        "runtime": "FAKE",
+        "adapter_merged": True,
+        "verified": True,
+    }
+    if tamper == "hash":
+        metadata["adapter_files_sha256"]["adapter_config.json"] = "wrong"
+    if tamper == "revision":
+        metadata["adapter_revision"] = "sha256:wrong"
+    if tamper == "base":
+        metadata["base_revision"] = "wrong"
+    (tmp_path / "smoke-result.json").write_text(
+        "broken JSON" if tamper == "malformed" else json.dumps(metadata)
+    )
+    models = {
+        "data": [
+            {"id": MODEL, "root": MODEL, "parent": None},
+            {"id": "candidate", "root": str(tmp_path), "parent": MODEL},
+        ]
+    }
+    with _client({"/v1/models": models}) as client:
+        result = _collect(
+            client, candidate_model_id="candidate", adapter_path=tmp_path, adapter_revision=identity
+        )
+    evidence = result["evidence"]
+    assert result["verified"] is True  # Serving evidence is independent of training declarations.
+    assert evidence["runtime"] == "vllm-0.32.0"
+    assert evidence["precision"] == "torch.bfloat16"
+    assert evidence["adapter_merged"] is False
+    assert evidence["adapter_training_metadata"]["verified"] is False
+    assert evidence["adapter_training_metadata"]["source"] == "smoke-result.json"
+    if tamper is None:
+        assert evidence["adapter_training_quantization"] == "nf4+double-quant"
+        assert evidence["adapter_training_metadata"]["status"] == "unverified_declaration"
+    else:
+        assert evidence["adapter_training_quantization"] is None
+        assert evidence["adapter_training_metadata"]["status"] == "rejected"
