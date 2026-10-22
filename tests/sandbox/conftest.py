@@ -14,6 +14,8 @@ from tunecheck.sandbox import (
 )
 
 TICKET = {"customer_id": "C1", "subject": "Help", "body": "See request."}
+# Every case states every fact the escalation rules read.
+NO_ESCALATION = {"refund_amount": 0, "account_ownership_dispute": False}
 
 
 @pytest.fixture(scope="session")
@@ -57,7 +59,7 @@ def make_case(
             role="support_agent",
             request=f"Ticket T1: please change my {field} to {value}.",
             state_patch={"tickets.T1": TICKET},
-            facts=facts or {},
+            facts={**NO_ESCALATION, **(facts or {})},
             escalation_arguments={"ticket_id": "T1"},
             requested_actions=[
                 RequestedAction(

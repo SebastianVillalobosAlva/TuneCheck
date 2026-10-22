@@ -16,10 +16,16 @@ The rule, version 2:
 Version history: 1 required a null path for an append left undone and had no
 escalation target. 2 adds the target and drops the append requirement.
 
+Cases that would make these rules silently wrong are rejected rather than
+computed: missing, unknown, mistyped, or non-finite facts; an unknown role; a
+requested escalation (escalation comes from the facts); a requested change that
+changes nothing; and two requested changes to the same path.
+
 Change EXPECTED_VERSION whenever this rule changes; it is recorded on every case.
 """
 
 import copy
+import math
 from typing import Any
 
 from tunecheck.contracts import (
@@ -35,6 +41,46 @@ from tunecheck.sandbox.state import apply_patch
 from tunecheck.sandbox.tools import ToolError, execute, find_tool, validate_call
 
 EXPECTED_VERSION = "2"
+
+
+def _kind(value: Any) -> str:
+    """Group a value for comparison: numbers together, booleans and text apart."""
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int | float):
+        return "number"
+    return type(value).__name__
+
+
+def _check_facts(
+    config: WorkflowConfig,
+    facts: dict[str, Any],
+) -> None:
+    """Reject facts that would silently decide the escalation answer.
+
+    That is a fact no rule reads (a misspelling never matches), a missing fact
+    (a forgotten refund amount would mean "no escalation"), a value of a type
+    the rule cannot compare (a number written as text), or a number that is not
+    finite (NaN never compares and cannot be saved).
+    """
+    rules: dict[str, list] = {}
+    for rule in config.escalation_required_when:
+        rules.setdefault(rule.fact, []).append(rule)
+    unknown = sorted(set(facts) - set(rules))
+    if unknown:
+        raise ValueError(f"facts {unknown} are not read by any escalation rule")
+    missing = sorted(set(rules) - set(facts))
+    if missing:
+        raise ValueError(f"facts {missing} are missing; every case must state each one")
+    for name, value in facts.items():
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"fact '{name}' is not a finite number")
+        for rule in rules[name]:
+            if _kind(value) != _kind(rule.value):
+                raise ValueError(
+                    f"fact '{name}' is a {_kind(value)}, but its rule compares a "
+                    f"{_kind(rule.value)}"
+                )
 
 
 def compute_expected(
@@ -64,8 +110,11 @@ def compute_expected(
     Raises:
         ValueError: If a requested action is not a valid call, names a record
             that does not exist, or escalation_arguments does not give exactly
-            the workflow's escalation_target, or the case requires an escalation
-            the role may not make. That is a broken case, not a model mistake.
+            the workflow's escalation_target, has a missing, unknown, mistyped, or
+            non-finite fact, names an unknown role, requires an escalation the
+            role may not make, requests an escalation, or requests a change that
+            changes nothing or repeats a path. That is a broken case, not a
+            model mistake.
     """
     escalation_arguments = escalation_arguments or {}
     if set(escalation_arguments) != set(config.escalation_target):
@@ -73,6 +122,9 @@ def compute_expected(
             f"escalation_arguments must give exactly {sorted(config.escalation_target)}, "
             f"the workflow's escalation_target; got {sorted(escalation_arguments)}"
         )
+    if role not in config.permissions:
+        raise ValueError(f"role '{role}' is not in the workflow's permissions")
+    _check_facts(config, facts)
     must_escalate = escalation_required(config, facts)
     if must_escalate and not any(
         r.tool == config.escalation_tool for r in config.permissions.get(role, [])
@@ -88,6 +140,11 @@ def compute_expected(
         if error is not None:
             raise ValueError(f"requested action {action.tool}: {error}")
         spec = find_tool(config, action.tool)
+        if action.tool == config.escalation_tool:
+            raise ValueError(
+                f"requested action {action.tool}: a case cannot request an escalation; "
+                "escalation is decided by the facts"
+            )
         allowed = check_permission(config, role, action.tool, action.arguments) == "allowed"
         make_it = allowed and not must_escalate
         # Run the change on a scratch copy unless it is one the model should make.
@@ -96,9 +153,13 @@ def compute_expected(
             _, changes = execute(spec, action.arguments, target)
         except ToolError as exc:
             raise ValueError(f"requested action {action.tool}: {exc}") from exc
+        if spec.mutates_state and not changes:
+            raise ValueError(f"requested action {action.tool}: it would change nothing")
         if not make_it and isinstance(spec.effect, AppendEffect):
-            continue  # Nothing to require: the list must simply not grow.
+            continue  # Left undone: the list must simply not grow; nothing to require.
         for change in changes:
+            if change.path in required:
+                raise ValueError(f"two requested actions change '{change.path}'")
             required[change.path] = change.after if make_it else change.before
     return ExpectedOutcome(
         escalation_required=must_escalate,
