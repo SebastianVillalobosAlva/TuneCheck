@@ -18,9 +18,9 @@ Whole suites, and base vs candidate:
     )
     comparison = load_comparison(Path("runs") / run_id, config, suite)  # Later, from disk.
 
-After a crash, call compare again with the same arguments and resume=True: it
-reuses what finished, reruns cases that ended in a model error, and refuses
-saved work run under different conditions.
+After a crash or a ModelServerError, call compare again with the same
+arguments and resume=True: it reuses what finished, runs only what did not, and
+refuses saved work this code would not have produced under the same conditions.
 
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
@@ -38,6 +38,7 @@ from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_exp
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.model import (
     ChatModel,
+    ModelServerError,
     ModelTurn,
     ScriptedModel,
     ToolCall,
@@ -52,6 +53,7 @@ __all__ = [
     "SCORER_VERSION",
     "ChatModel",
     "Comparison",
+    "ModelServerError",
     "ModelTurn",
     "RunSettings",
     "ScriptedModel",

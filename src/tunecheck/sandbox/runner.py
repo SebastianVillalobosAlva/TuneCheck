@@ -2,7 +2,8 @@
 
 The loop is capped by turns and by tool calls, both passed in, so the eval
 harness and the benchmarks can set them. A model error ends the episode with
-status "error"; the episode is kept, never dropped.
+status "error"; the episode is kept, never dropped. A ModelServerError is not
+the model's doing, so it is not an episode outcome: it stops the run instead.
 """
 
 import json
@@ -13,7 +14,7 @@ from typing import Any, Literal
 
 from tunecheck.contracts import Case, Episode, Message, WorkflowConfig
 from tunecheck.sandbox.engine import attempt
-from tunecheck.sandbox.model import ChatModel
+from tunecheck.sandbox.model import ChatModel, ModelServerError
 from tunecheck.sandbox.state import apply_patch
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,7 @@ def run_episode(
 
     Raises:
         ValueError: If a ceiling is below 1.
+        ModelServerError: If the model server failed. No episode is returned.
     """
     check_limits(max_turns, max_tool_calls)
     state = apply_patch(seed_state, case.state_patch)
@@ -146,6 +148,8 @@ def run_episode(
     for _ in range(max_turns):
         try:
             turn = model.respond(messages, config.tools)
+        except ModelServerError:
+            raise  # The server failed, not the model: stop, so the run can resume later.
         except Exception as exc:  # A failing model ends the episode; it is kept, not raised.
             logger.warning(f"episode {episode_id}: model error: {exc!r}")
             status, error = "error", f"{type(exc).__name__}: {exc}"
