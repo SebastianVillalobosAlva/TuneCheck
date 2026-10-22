@@ -75,6 +75,13 @@ LEGAL_TRANSITIONS: dict[State, frozenset[State]] = {
 }
 
 
+# CONFIGURED starts two branches, so a run that enters it is in it twice, once
+# per branch. AUDIT_RUN joins them, so it can only be left once both branches
+# have arrived. A move to FAILED needs only one branch.
+BRANCHES_STARTED: dict[State, int] = {State.CONFIGURED: 2}
+BRANCHES_JOINED: dict[State, int] = {State.AUDIT_RUN: 2}
+
+
 class IllegalTransitionError(ValueError):
     """Raised when something asks for a move the state machine does not allow."""
 

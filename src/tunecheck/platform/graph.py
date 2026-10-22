@@ -7,7 +7,9 @@ graph cannot contain a move the state machine does not allow.
 
 CONFIGURED splits the run in two: the training branch (PREFLIGHT, DATA,
 TRAINING) and the eval branch (SUITE_CHECK onward) run in parallel. AUDIT_RUN
-waits until both have arrived: the adapter is ready and the suite is frozen.
+is a deferred node: LangGraph runs it once, after both branches have finished
+their other steps, so the adapter is ready and the suite is frozen. The run
+database refuses to leave AUDIT_RUN unless both branches arrived.
 """
 
 import logging
@@ -25,7 +27,12 @@ from tunecheck.platform.handlers import (
     Step,
     stub_handlers,
 )
-from tunecheck.platform.states import LEGAL_TRANSITIONS, TERMINAL_STATES, State
+from tunecheck.platform.states import (
+    BRANCHES_JOINED,
+    LEGAL_TRANSITIONS,
+    TERMINAL_STATES,
+    State,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,18 +95,6 @@ def _save(
     return State(step.next_state).value
 
 
-def _adapter_and_suite_ready(
-    db: RunDatabase,
-    run_id: str,
-) -> bool:
-    """True once both TRAINING and SUITE_FROZEN have moved into AUDIT_RUN."""
-    moves = {(row.from_state, row.to_state) for row in db.transitions(run_id)}
-    return (State.TRAINING, State.AUDIT_RUN) in moves and (
-        State.SUITE_FROZEN,
-        State.AUDIT_RUN,
-    ) in moves
-
-
 def _make_node(
     state: State,
     db: RunDatabase,
@@ -112,9 +107,6 @@ def _make_node(
     ) -> dict[str, Any]:
         run_id = graph_state["run_id"]
         if db.terminal_state(run_id) is not None:
-            return {"next": {state.value: END}}
-        # AUDIT_RUN is reached once from each branch. The first arrival waits.
-        if state is State.AUDIT_RUN and not _adapter_and_suite_ready(db, run_id):
             return {"next": {state.value: END}}
         step = _run_handler(state, handler, RunContext(run_id, graph_state["request"]))
         return {"next": {state.value: _save(db, run_id, state, step)}}
@@ -156,11 +148,11 @@ def _fail_open_run(
     run_id: str,
     reason: str,
 ) -> None:
-    """End a run in FAILED from its latest state, unless it already ended."""
-    if db.terminal_state(run_id) is not None:
+    """End a run in FAILED from the newest state it is in, unless it already ended."""
+    active = db.active_states(run_id)
+    if not active:
         return
-    latest = db.transitions(run_id)[-1].to_state
-    db.record_transition(run_id, latest, State.FAILED, reason)
+    db.record_transition(run_id, active[0], State.FAILED, reason)
 
 
 def build_graph(
@@ -183,7 +175,12 @@ def build_graph(
     graph = StateGraph(_GraphState)
     graph.add_node(State.CONFIGURED.value, _make_configured_node(db))
     for state, handler in handlers.items():
-        graph.add_node(state.value, _make_node(state, db, handler))
+        # The join waits for every branch, then runs once (plan section 4).
+        graph.add_node(
+            state.value,
+            _make_node(state, db, handler),
+            defer=state in BRANCHES_JOINED,
+        )
 
     graph.add_edge(START, State.REQUEST.value)
     graph.add_edge(State.CONFIGURED.value, State.PREFLIGHT.value)

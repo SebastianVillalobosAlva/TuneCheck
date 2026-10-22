@@ -5,6 +5,9 @@ state, a handler that crashes or asks for an illegal move, the two branches
 arriving at AUDIT_RUN in either order, and a run that never stops.
 """
 
+import sqlite3
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -13,6 +16,7 @@ from tunecheck.platform.database import (
     RunDatabase,
     RunFinishedError,
     RunNotFoundError,
+    Transition,
 )
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import RunContext, Step, stub_handlers
@@ -25,6 +29,37 @@ from tunecheck.platform.states import (
 )
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
+
+# Plan section 4, copied edge by edge from the diagram and the table, so a
+# change to the transition table that the plan does not draw fails a test.
+PLAN_EDGES: set[tuple[State, State]] = {
+    (State.REQUEST, State.CONFIGURED),
+    (State.REQUEST, State.REJECTED),
+    (State.CONFIGURED, State.PREFLIGHT),
+    (State.CONFIGURED, State.SUITE_CHECK),
+    (State.PREFLIGHT, State.DATA),
+    (State.PREFLIGHT, State.BLOCKED),
+    (State.DATA, State.TRAINING),
+    (State.DATA, State.NEEDS_REVIEW),
+    (State.TRAINING, State.AUDIT_RUN),
+    (State.TRAINING, State.TRAINING_FAILED),
+    (State.TRAINING_FAILED, State.TRAINING),
+    (State.TRAINING_FAILED, State.FAILED),
+    (State.SUITE_CHECK, State.EVAL_DRAFT),
+    (State.SUITE_CHECK, State.SUITE_FROZEN),  # a frozen suite already exists
+    (State.EVAL_DRAFT, State.AWAITING_APPROVAL),
+    (State.AWAITING_APPROVAL, State.SUITE_FROZEN),
+    (State.SUITE_FROZEN, State.AUDIT_RUN),
+    (State.AUDIT_RUN, State.INVESTIGATE),
+    (State.INVESTIGATE, State.REPORT_READY),
+    (State.REPORT_READY, State.DONE),
+}
+
+# Not drawn in the plan; proposed in PR #14 for the team to confirm.
+PROPOSED_EDGES: set[tuple[State, State]] = {
+    (State.NEEDS_REVIEW, State.TRAINING),
+    (State.NEEDS_REVIEW, State.BLOCKED),
+}
 
 
 def _always(
@@ -59,15 +94,33 @@ def db(tmp_path: Path) -> RunDatabase:
 # The transition table
 
 
+def test_transition_table_matches_the_plan() -> None:
+    table = {(src, dst) for src, targets in LEGAL_TRANSITIONS.items() for dst in targets}
+    to_failed = {(state, State.FAILED) for state in State if state not in TERMINAL_STATES}
+    assert table == PLAN_EDGES | PROPOSED_EDGES | to_failed
+
+
 @pytest.mark.parametrize(
     ("from_state", "to_state"),
-    [(src, dst) for src, targets in LEGAL_TRANSITIONS.items() for dst in targets],
+    sorted(PLAN_EDGES | PROPOSED_EDGES),
 )
 def test_every_legal_transition_is_accepted(
     from_state: State,
     to_state: State,
 ) -> None:
     check_transition(from_state, to_state)
+
+
+def test_every_move_the_plan_does_not_allow_raises() -> None:
+    allowed = PLAN_EDGES | PROPOSED_EDGES
+    for from_state in State:
+        for to_state in State:
+            if (from_state, to_state) in allowed:
+                continue
+            if to_state is State.FAILED and from_state not in TERMINAL_STATES:
+                continue
+            with pytest.raises(IllegalTransitionError):
+                check_transition(from_state, to_state)
 
 
 @pytest.mark.parametrize(
@@ -111,8 +164,94 @@ def test_database_refuses_illegal_move_and_saves_nothing(db: RunDatabase) -> Non
 
 def test_database_refuses_move_from_a_state_the_run_never_entered(db: RunDatabase) -> None:
     run_id = db.create_run(REQUEST)
-    with pytest.raises(ValueError, match="never entered"):
+    with pytest.raises(ValueError, match="not in PREFLIGHT"):
         db.record_transition(run_id, State.PREFLIGHT, State.DATA, "not there yet")
+
+
+def _to_suite_frozen(
+    db: RunDatabase,
+) -> str:
+    """A run whose eval branch reached SUITE_FROZEN and training branch PREFLIGHT."""
+    run_id = db.create_run(REQUEST)
+    db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "ok")
+    db.record_transition(run_id, State.CONFIGURED, State.PREFLIGHT, "training branch")
+    db.record_transition(run_id, State.CONFIGURED, State.SUITE_CHECK, "eval branch")
+    db.record_transition(run_id, State.SUITE_CHECK, State.SUITE_FROZEN, "suite exists")
+    return run_id
+
+
+# Each move is legal in the table, but not from where the run is now. The
+# database must refuse it even when code calls it directly, skipping the graph.
+@pytest.mark.parametrize(
+    ("setup", "bad_move", "message"),
+    [
+        # A drafted suite frozen with no human approval (hard rule 3).
+        (
+            [(State.SUITE_CHECK, State.EVAL_DRAFT)],
+            (State.SUITE_CHECK, State.SUITE_FROZEN),
+            "not in SUITE_CHECK",
+        ),
+        # The dataset review skipped.
+        (
+            [(State.PREFLIGHT, State.DATA), (State.DATA, State.NEEDS_REVIEW)],
+            (State.DATA, State.TRAINING),
+            "not in DATA",
+        ),
+        # The run started again after it moved on.
+        ([], (State.REQUEST, State.CONFIGURED), "not in REQUEST"),
+        # A third branch after both have started.
+        ([], (State.CONFIGURED, State.PREFLIGHT), "not in CONFIGURED"),
+    ],
+)
+def test_database_refuses_skips_and_replays(
+    db: RunDatabase,
+    setup: list[tuple[State, State]],
+    bad_move: tuple[State, State],
+    message: str,
+) -> None:
+    run_id = db.create_run(REQUEST)
+    db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "ok")
+    db.record_transition(run_id, State.CONFIGURED, State.PREFLIGHT, "training branch")
+    db.record_transition(run_id, State.CONFIGURED, State.SUITE_CHECK, "eval branch")
+    for from_state, to_state in setup:
+        db.record_transition(run_id, from_state, to_state, "setup")
+    before = _moves(db, run_id)
+    with pytest.raises(ValueError, match=message):
+        db.record_transition(run_id, *bad_move, "bad")
+    assert _moves(db, run_id) == before
+
+
+def test_database_refuses_starting_one_branch_twice(db: RunDatabase) -> None:
+    run_id = db.create_run(REQUEST)
+    db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "ok")
+    db.record_transition(run_id, State.CONFIGURED, State.PREFLIGHT, "training branch")
+    with pytest.raises(ValueError, match="already started the PREFLIGHT branch"):
+        db.record_transition(run_id, State.CONFIGURED, State.PREFLIGHT, "training again")
+    db.record_transition(run_id, State.CONFIGURED, State.SUITE_CHECK, "eval branch")
+    assert set(db.active_states(run_id)) == {State.PREFLIGHT, State.SUITE_CHECK}
+
+
+def test_database_audit_starts_only_after_both_branches_arrive(db: RunDatabase) -> None:
+    run_id = _to_suite_frozen(db)
+    db.record_transition(run_id, State.SUITE_FROZEN, State.AUDIT_RUN, "suite ready")
+    with pytest.raises(ValueError, match="both branches"):
+        db.record_transition(run_id, State.AUDIT_RUN, State.INVESTIGATE, "no adapter yet")
+
+    db.record_transition(run_id, State.PREFLIGHT, State.DATA, "ok")
+    db.record_transition(run_id, State.DATA, State.TRAINING, "ok")
+    db.record_transition(run_id, State.TRAINING, State.AUDIT_RUN, "adapter ready")
+    db.record_transition(run_id, State.AUDIT_RUN, State.INVESTIGATE, "scored")
+    with pytest.raises(ValueError, match="not in AUDIT_RUN"):
+        db.record_transition(run_id, State.AUDIT_RUN, State.INVESTIGATE, "scored again")
+    assert db.active_states(run_id) == [State.INVESTIGATE]
+
+
+def test_database_a_half_joined_run_can_still_fail(db: RunDatabase) -> None:
+    run_id = _to_suite_frozen(db)
+    db.record_transition(run_id, State.SUITE_FROZEN, State.AUDIT_RUN, "suite ready")
+    assert set(db.active_states(run_id)) == {State.AUDIT_RUN, State.PREFLIGHT}
+    db.record_transition(run_id, State.AUDIT_RUN, State.FAILED, "stopped by developer")
+    assert db.active_states(run_id) == []
 
 
 def test_database_refuses_empty_reason(db: RunDatabase) -> None:
@@ -126,6 +265,42 @@ def test_database_refuses_moves_after_the_run_ended(db: RunDatabase) -> None:
     db.record_transition(run_id, State.REQUEST, State.REJECTED, "guardrail")
     with pytest.raises(RunFinishedError):
         db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "try again")
+
+
+def test_database_schema_refuses_a_second_terminal_row(db: RunDatabase) -> None:
+    run_id = db.create_run(REQUEST)
+    db.record_transition(run_id, State.REQUEST, State.REJECTED, "guardrail")
+    with sqlite3.connect(db.path) as conn, pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO transitions (run_id, from_state, to_state, reason, created_at)"
+            " VALUES (?, 'REQUEST', 'FAILED', 'raw write', 'now')",
+            (run_id,),
+        )
+
+
+def test_two_database_objects_racing_to_end_a_run_end_it_once(tmp_path: Path) -> None:
+    # Like the CLI and the web service: two objects, one file, no shared lock.
+    path = tmp_path / "runs.db"
+    first, second = RunDatabase(path), RunDatabase(path)
+    run_id = first.create_run(REQUEST)
+    barrier = threading.Barrier(8)
+    outcomes: list[str] = []
+
+    def end_run(db: RunDatabase) -> None:
+        barrier.wait()
+        try:
+            db.record_transition(run_id, State.REQUEST, State.REJECTED, "guardrail")
+            outcomes.append("saved")
+        except RunFinishedError:
+            outcomes.append("refused")
+
+    threads = [threading.Thread(target=end_run, args=(db,)) for db in [first, second] * 4]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(outcomes) == ["refused"] * 7 + ["saved"]
+    assert _terminal_rows(first, run_id) == [State.REJECTED]
 
 
 def test_database_unknown_run_id(db: RunDatabase) -> None:
@@ -280,6 +455,40 @@ def test_adapter_arrives_first_and_audit_waits_for_suite(db: RunDatabase) -> Non
     )
 
 
+class _SlowReads(RunDatabase):
+    """A database whose reads are slow, like a busy disk or a preempted thread."""
+
+    def transitions(
+        self,
+        run_id: str,
+    ) -> list[Transition]:
+        time.sleep(0.05)
+        return super().transitions(run_id)
+
+
+def test_audit_runs_once_when_the_suite_is_frozen_alongside_the_first_arrival(
+    tmp_path: Path,
+) -> None:
+    # The stubs put the first AUDIT_RUN trigger and SUITE_FROZEN in the same
+    # LangGraph step. Slow reads let SUITE_FROZEN save before AUDIT_RUN looks,
+    # which made the old "is everyone here?" check run the audit twice.
+    db = _SlowReads(tmp_path / "runs.db")
+    audit_calls = []
+
+    def audit(run: RunContext) -> Step:
+        audit_calls.append(run.run_id)
+        return Step(State.INVESTIGATE, "scored")
+
+    handlers = stub_handlers()
+    handlers[State.AUDIT_RUN] = audit
+    end = run_request(REQUEST, db, handlers)
+    moves = _moves(db, end.run_id)
+    assert end.to_state is State.DONE
+    assert audit_calls == [end.run_id]
+    assert moves.count((State.AUDIT_RUN, State.INVESTIGATE)) == 1
+    assert moves.count((State.INVESTIGATE, State.REPORT_READY)) == 1
+
+
 def test_eval_branch_failure_stops_the_training_branch(db: RunDatabase) -> None:
     handlers = stub_handlers()
     handlers[State.SUITE_CHECK] = _always(State.FAILED, "workflow config invalid")
@@ -297,6 +506,20 @@ def test_endless_retry_hits_step_limit_and_fails(db: RunDatabase) -> None:
     assert end.to_state is State.FAILED
     assert "max_steps=12" in end.reason
     assert _terminal_rows(db, end.run_id) == [State.FAILED]
+
+
+@pytest.mark.parametrize("max_steps", range(1, 12))
+def test_step_limit_at_any_point_fails_from_a_state_the_run_is_in(
+    db: RunDatabase,
+    max_steps: int,
+) -> None:
+    # The database refuses a FAILED row from a state the run is not in, so this
+    # would raise if the limit were blamed on the wrong branch.
+    end = run_request(REQUEST, db, max_steps=max_steps)
+    assert end.to_state in {State.FAILED, State.DONE}
+    assert _terminal_rows(db, end.run_id) == [end.to_state]
+    if end.to_state is State.FAILED:
+        assert f"max_steps={max_steps}" in end.reason
 
 
 @pytest.mark.parametrize("max_steps", [0, -1])

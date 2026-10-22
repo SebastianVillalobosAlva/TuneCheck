@@ -4,17 +4,26 @@ SQLite from the standard library, stored in one file. Every transition is saved
 with its timestamp and reason before the run moves on (hard rule 1). The
 database checks each transition against the state machine itself, so an illegal
 move cannot be saved even by code that skips the graph.
+
+A run can be in two states at once, one per branch. A move must leave a state
+the run is in now, not one it left earlier, so no state can be skipped or
+replayed. Each check and its save happen in one SQLite transaction, so two
+writers (threads, or the CLI and the web service) cannot both end a run.
 """
 
 import logging
 import sqlite3
-import threading
 import uuid
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from tunecheck.platform.states import (
+    BRANCHES_JOINED,
+    BRANCHES_STARTED,
     STATE_MACHINE_VERSION,
     TERMINAL_STATES,
     State,
@@ -38,12 +47,26 @@ CREATE TABLE IF NOT EXISTS transitions (
     reason TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS transitions_by_run ON transitions(run_id);
+-- A run ends at most once: the database itself refuses a second terminal row.
+CREATE UNIQUE INDEX IF NOT EXISTS one_terminal_state_per_run ON transitions(run_id)
+    WHERE to_state IN ('DONE', 'REJECTED', 'BLOCKED', 'FAILED');
 """
 
 
 def _now() -> str:
     """The current time in UTC, as an ISO 8601 string."""
     return datetime.now(UTC).isoformat()
+
+
+def _branches_used(
+    from_state: State,
+    to_state: State,
+) -> int:
+    """How many branches a move uses up: two to leave a join, else one."""
+    if to_state is State.FAILED:
+        return 1
+    return BRANCHES_JOINED.get(from_state, 1)
 
 
 class RunNotFoundError(KeyError):
@@ -65,11 +88,25 @@ class Transition:
     created_at: str
 
 
+def _active(
+    rows: list[Transition],
+) -> Counter[State]:
+    """How many branches are in each state now, replayed from the saved moves."""
+    branches: Counter[State] = Counter()
+    for row in rows:
+        if row.to_state in TERMINAL_STATES:
+            return Counter()
+        if row.from_state is not None:
+            branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
+        branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
+    return branches
+
+
 class RunDatabase:
     """Saves runs and their transitions to a SQLite file.
 
     The eval branch runs in parallel with training, so two threads may save at
-    the same time. A lock makes each check-then-save step happen as one unit.
+    the same time. Each check-then-save step runs in one write transaction.
     """
 
     def __init__(
@@ -82,14 +119,34 @@ class RunDatabase:
             path: Where the SQLite file lives.
         """
         self.path = path
-        self._lock = threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
 
-    def _connect(self) -> sqlite3.Connection:
-        """Open a fresh connection. One per call keeps threads from sharing one."""
-        return sqlite3.connect(self.path)
+    @contextmanager
+    def _connect(
+        self,
+        write: bool = False,
+    ) -> Iterator[sqlite3.Connection]:
+        """Open a fresh connection, and close it after use.
+
+        One connection per call keeps threads from sharing one. With write=True,
+        everything inside runs in one BEGIN IMMEDIATE transaction: other writers
+        wait until it commits, so a check and its save cannot be split.
+        """
+        conn = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            if write:
+                conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            if write:
+                conn.execute("COMMIT")
+        except BaseException:
+            if write:
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
 
     def create_run(
         self,
@@ -105,7 +162,7 @@ class RunDatabase:
         """
         run_id = uuid.uuid4().hex
         now = _now()
-        with self._lock, self._connect() as conn:
+        with self._connect(write=True) as conn:
             conn.execute(
                 "INSERT INTO runs VALUES (?, ?, ?, ?)",
                 (run_id, request, STATE_MACHINE_VERSION, now),
@@ -129,7 +186,7 @@ class RunDatabase:
 
         Args:
             run_id: The run that is moving.
-            from_state: The state it is leaving. The run must have entered it.
+            from_state: The state it is leaving. The run must be in it now.
             to_state: The state it is entering.
             reason: Why it moved. Must not be empty.
 
@@ -137,18 +194,29 @@ class RunDatabase:
             RunNotFoundError: If the run does not exist.
             RunFinishedError: If the run already reached a terminal state.
             IllegalTransitionError: If the move is not legal.
-            ValueError: If the reason is empty, or the run never entered from_state.
+            ValueError: If the reason is empty, the run is not in from_state now, a
+                join is left before every branch arrived, or a branch is
+                started twice.
         """
         if not reason.strip():
             raise ValueError("a transition needs a reason")
         check_transition(from_state, to_state)
-        with self._lock, self._connect() as conn:
+        with self._connect(write=True) as conn:
             rows = self._rows(conn, run_id)
             finished = [row for row in rows if row.to_state in TERMINAL_STATES]
             if finished:
                 raise RunFinishedError(f"run {run_id} already ended in {finished[0].to_state}")
-            if from_state not in {row.to_state for row in rows}:
-                raise ValueError(f"run {run_id} never entered {from_state}")
+            active = _active(rows)[from_state]
+            if active < 1:
+                raise ValueError(f"run {run_id} is not in {from_state}")
+            if active < _branches_used(from_state, to_state):
+                raise ValueError(
+                    f"run {run_id} cannot leave {from_state} until both branches arrive"
+                )
+            if from_state in BRANCHES_STARTED and any(
+                (row.from_state, row.to_state) == (from_state, to_state) for row in rows
+            ):
+                raise ValueError(f"run {run_id} already started the {to_state} branch")
             conn.execute(
                 "INSERT INTO transitions (run_id, from_state, to_state, reason, created_at)"
                 " VALUES (?, ?, ?, ?, ?)",
@@ -170,6 +238,20 @@ class RunDatabase:
         """
         with self._connect() as conn:
             return self._rows(conn, run_id)
+
+    def active_states(
+        self,
+        run_id: str,
+    ) -> list[State]:
+        """The states the run is in now, newest first. Empty once it has ended.
+
+        Args:
+            run_id: The run to read.
+        """
+        rows = self.transitions(run_id)
+        active = _active(rows)
+        newest_first = dict.fromkeys(row.to_state for row in reversed(rows))
+        return [state for state in newest_first if active[state] > 0]
 
     def terminal_state(
         self,
