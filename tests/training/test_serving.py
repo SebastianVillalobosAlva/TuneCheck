@@ -237,18 +237,21 @@ def test_mixed_invalid_calls_are_recorded_and_replayed(bad_arguments: str) -> No
     assert requests[1]["messages"][-3]["tool_calls"][1]["function"]["arguments"] == bad_arguments
 
 
-def test_unparsed_tool_markup_is_an_invalid_attempt() -> None:
+@pytest.mark.parametrize("count", [1, 2])
+def test_unparsed_tool_markup_is_an_invalid_attempt(count: int) -> None:
     client = httpx.Client(
         transport=httpx.MockTransport(
             lambda _: httpx.Response(
-                200, json={"choices": [{"message": {"content": "<tool_call>{bad</tool_call>"}}]}
+                200, json={"choices": [{"message": {
+                    "content": "<tool_call>{bad</tool_call>" * count,
+                }}]}
             )
         )
     )
     model = VllmChatModel("http://local/v1", "base", False, client=client)
     config, seed, case, settings = _case_and_settings()
     episode = run_episode(config, case, seed, model, settings, "draft", "markup", max_turns=1)
-    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert score_episode(config, case, episode).invalid_tool_calls == count
     assert not score_episode(config, case, episode).task_success
     assert "{bad" in episode.actions[0].arguments["unparsed"]
 
@@ -432,7 +435,8 @@ def test_tool_marker_detection_respects_tag_name(content: str, invalid: int) -> 
 
 
 @pytest.mark.parametrize(
-    "field,value", [("content", ["bad"]), ("reasoning_content", {"bad": "shape"})]
+    "field,value", [("content", ["bad"]), ("reasoning_content", {"bad": "shape"}),
+                    ("reasoning", []), ("reasoning", {}), ("reasoning_content", [])]
 )
 def test_malformed_text_keeps_sibling_tool_attempts(field: str, value: object) -> None:
     reply = _tool_reply()

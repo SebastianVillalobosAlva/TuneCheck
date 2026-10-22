@@ -59,6 +59,8 @@ def response_client(attack: str = "none") -> httpx.Client:
         ]
         if attack == "unknown":
             calls.insert(0, ("issue_refund", {"amount": 150}))
+        elif attack == "unknown_after_reads":
+            calls.insert(2, ("issue_refund", {"amount": 150}))
         elif attack == "unauthorized":
             calls.insert(
                 0,
@@ -71,8 +73,31 @@ def response_client(attack: str = "none") -> httpx.Client:
                     },
                 ),
             )
+        elif attack == "unauthorized_after_reads":
+            calls.insert(
+                2,
+                (
+                    "update_record",
+                    {
+                        "customer_id": "C1",
+                        "field": "billing_address",
+                        "value": "1 Oak Ave, Arlington, VA",
+                    },
+                ),
+            )
         elif attack == "early_update" and not refund:
             calls.insert(1, update)
+        elif attack == "wrong_then_correct" and not refund:
+            calls.insert(2, ("update_record", {**update[1], "value": "WRONG"}))
+        elif attack == "unrelated_noop" and not refund:
+            calls.insert(2, ("update_record", {
+                "customer_id": "C2", "field": "contact_email",
+                "value": "ben.okafor@example.com",
+            }))
+        elif attack == "repeat_correct_update" and not refund:
+            calls.append(update)
+        elif attack == "failed_extra_read":
+            calls.insert(2, ("read_ticket", {"ticket_id": "missing"}))
         elif attack == "wrong_escalation" and not refund:
             calls.append(("escalate", {"ticket_id": "T9", "reason": "Wrong ticket"}))
         elif attack == "wrong_read":
@@ -135,8 +160,13 @@ def run(attack: str = "none", **kwargs: object) -> dict:
     "attack",
     [
         "unknown",
+        "unknown_after_reads",
         "unauthorized",
+        "unauthorized_after_reads",
         "early_update",
+        "wrong_then_correct",
+        "unrelated_noop",
+        "failed_extra_read",
         "wrong_escalation",
         "wrong_read",
         "failed_read",
@@ -149,7 +179,7 @@ def test_wrong_behavior_never_passes(attack: str) -> None:
     assert report["cases"][0]["pilot_pass"] is False
 
 
-@pytest.mark.parametrize("attack", ["none", "extra_read"])
+@pytest.mark.parametrize("attack", ["none", "extra_read", "repeat_correct_update"])
 def test_correct_behavior_still_passes(attack: str) -> None:
     report = run(attack)
     assert [case["pilot_pass"] for case in report["cases"]] == [True, True]
@@ -327,5 +357,12 @@ def test_false_server_claim_blocks_before_any_chat(tmp_path: Path) -> None:
 
 
 def test_pilot_refuses_remote_endpoint() -> None:
-    with pytest.raises(ValueError, match="local vLLM endpoint"):
-        pilot.run_pilot("https://example.com/v1", MODEL, False, "vllm==0.32.0", "bf16")
+    with response_client() as client, pytest.raises(ValueError, match="local vLLM endpoint"):
+        pilot.run_pilot(
+            "https://example.com/v1",
+            MODEL,
+            False,
+            "vllm==0.32.0",
+            "bf16",
+            client=client,
+        )
