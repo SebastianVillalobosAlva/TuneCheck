@@ -242,9 +242,16 @@ def test_unparsed_tool_markup_is_an_invalid_attempt(count: int) -> None:
     client = httpx.Client(
         transport=httpx.MockTransport(
             lambda _: httpx.Response(
-                200, json={"choices": [{"message": {
-                    "content": "<tool_call>{bad</tool_call>" * count,
-                }}]}
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": "<tool_call>{bad</tool_call>" * count,
+                            }
+                        }
+                    ]
+                },
             )
         )
     )
@@ -435,8 +442,14 @@ def test_tool_marker_detection_respects_tag_name(content: str, invalid: int) -> 
 
 
 @pytest.mark.parametrize(
-    "field,value", [("content", ["bad"]), ("reasoning_content", {"bad": "shape"}),
-                    ("reasoning", []), ("reasoning", {}), ("reasoning_content", [])]
+    "field,value",
+    [
+        ("content", ["bad"]),
+        ("reasoning_content", {"bad": "shape"}),
+        ("reasoning", []),
+        ("reasoning", {}),
+        ("reasoning_content", []),
+    ],
 )
 def test_malformed_text_keeps_sibling_tool_attempts(field: str, value: object) -> None:
     reply = _tool_reply()
