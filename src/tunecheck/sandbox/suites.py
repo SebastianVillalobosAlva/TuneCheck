@@ -179,6 +179,22 @@ def draft_suite_path(
     return suites_dir / f"{workflow}.draft.json"
 
 
+def load_suite(
+    workflow: str,
+    suites_dir: Path = SUITES_DIR,
+) -> Suite:
+    """Load a workflow's built suite. Loading checks its revision against its cases.
+
+    Args:
+        workflow: Workflow id, e.g. customer_support_v1.
+        suites_dir: Folder holding the built suites.
+
+    Returns:
+        The suite.
+    """
+    return Suite.model_validate_json(draft_suite_path(workflow, suites_dir).read_text())
+
+
 def main() -> None:
     """Build the draft suite for a workflow and write it to suites/."""
     logging.basicConfig(

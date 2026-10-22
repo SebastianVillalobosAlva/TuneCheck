@@ -6,8 +6,25 @@ Typical use:
     seed = load_seed_state(config)
     episode = run_episode(config, case, seed, model, settings, suite_revision, episode_id)
     score = score_episode(config, case, episode)
+
+Whole suites, and base vs candidate:
+
+    suite = load_suite("customer_support_v1")
+    comparison = compare(config, suite, seed, base_for_case, candidate_for_case,
+                         base_settings, candidate_settings, run_id)
+
+Scripted agents and ready-made comparisons for building without a GPU are in
+tunecheck.sandbox.fakes.
 """
 
+from tunecheck.sandbox.compare import (
+    Comparison,
+    SuiteRun,
+    check_parity,
+    compare,
+    load_comparison,
+    run_suite,
+)
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.model import (
@@ -19,20 +36,28 @@ from tunecheck.sandbox.model import (
 )
 from tunecheck.sandbox.runner import RunSettings, run_episode, system_prompt
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
+from tunecheck.sandbox.suites import load_suite
 
 __all__ = [
     "EXPECTED_VERSION",
     "SCORER_VERSION",
     "ChatModel",
+    "Comparison",
     "ModelTurn",
     "RunSettings",
     "ScriptedModel",
+    "SuiteRun",
     "ToolCall",
     "build_case",
+    "check_parity",
+    "compare",
     "compute_expected",
+    "load_comparison",
     "load_seed_state",
+    "load_suite",
     "load_workflow",
     "run_episode",
+    "run_suite",
     "score_episode",
     "system_prompt",
     "to_openai_tools",
