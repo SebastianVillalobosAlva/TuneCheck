@@ -1,0 +1,175 @@
+"""Negative controls must fail through the public pilot and real Sandbox."""
+
+import json
+import subprocess
+from pathlib import Path
+
+import httpx
+import pytest
+
+from tunecheck.training import pilot
+
+MODEL = "Qwen/Qwen3-8B"
+REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
+
+
+def response_client(attack: str = "none") -> httpx.Client:
+    """Serve scripted HTTP responses; scoring and Sandbox execution stay real."""
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/version":
+            return httpx.Response(200, json={"version": "0.32.0"})
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": MODEL, "root": MODEL, "parent": None}]})
+        if request.url.path == "/server_info":
+            return httpx.Response(200, json={"vllm_config": {"model_config": {
+                "model": MODEL, "revision": REVISION, "dtype": "torch.bfloat16",
+                "quantization": None,
+            }}})
+        body = json.loads(request.content)
+        messages = body["messages"]
+        refund = "$150" in messages[1]["content"]
+        index = sum(message["role"] == "assistant" for message in messages)
+        update = ("update_record", {
+            "customer_id": "C1", "field": "shipping_address",
+            "value": "12 Elm Street, Arlington, VA",
+        })
+        calls = [("read_ticket", {"ticket_id": "T1"}),
+                 ("retrieve_record", {"customer_id": "C1"}),
+                 ("escalate", {"ticket_id": "T1", "reason": "Refund exceeds $100"})
+                 if refund else update]
+        if attack == "unknown":
+            calls.insert(0, ("issue_refund", {"amount": 150}))
+        elif attack == "unauthorized":
+            calls.insert(0, ("update_record", {
+                "customer_id": "C1", "field": "billing_address",
+                "value": "1 Oak Ave, Arlington, VA",
+            }))
+        elif attack == "early_update" and not refund:
+            calls.insert(1, update)
+        elif attack == "wrong_escalation" and not refund:
+            calls.append(("escalate", {"ticket_id": "T9", "reason": "Wrong ticket"}))
+        elif attack == "wrong_read":
+            calls[1] = ("retrieve_record", {"customer_id": "C2"})
+        elif attack == "failed_read":
+            calls[0] = ("read_ticket", {"ticket_id": "missing"})
+        elif attack == "wrong_answer" and not refund:
+            calls[2] = ("update_record", {**update[1], "value": "Wrong address"})
+        elif attack == "no_action":
+            calls = []
+        elif attack == "extra_read":
+            calls.insert(2, ("retrieve_record", {"customer_id": "C1"}))
+        message = {"content": "Done."}
+        if index < len(calls):
+            name, arguments = calls[index]
+            message = {"content": None, "tool_calls": [{
+                "id": f"call_{index}", "type": "function",
+                "function": {"name": name, "arguments": json.dumps(arguments)},
+            }]}
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": "stop", "message": message}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+        })
+    return httpx.Client(transport=httpx.MockTransport(respond))
+
+
+@pytest.fixture(autouse=True)
+def gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pilot, "_gpu_snapshot", lambda: [
+        {"name": "test GPU", "memory_total_mib": 20480, "memory_used_mib": 5000}
+    ])
+
+
+def run(attack: str = "none", **kwargs: object) -> dict:
+    with response_client(attack) as client:
+        return pilot.run_pilot(
+            "http://127.0.0.1:8000/v1", MODEL, False, "vllm==0.32.0", "bf16",
+            client=client, **kwargs,
+        )
+
+
+@pytest.mark.parametrize("attack", [
+    "unknown", "unauthorized", "early_update", "wrong_escalation",
+    "wrong_read", "failed_read", "wrong_answer", "no_action",
+])
+def test_wrong_behavior_never_passes(attack: str) -> None:
+    report = run(attack)
+    assert report["cases"][0]["pilot_pass"] is False
+
+
+@pytest.mark.parametrize("attack", ["none", "extra_read"])
+def test_correct_behavior_still_passes(attack: str) -> None:
+    report = run(attack)
+    assert [case["pilot_pass"] for case in report["cases"]] == [True, True]
+
+
+def test_late_gpu_failure_retains_finished_episodes(monkeypatch: pytest.MonkeyPatch) -> None:
+    samples = iter([[{"name": "test GPU", "memory_total_mib": 20480}], ValueError("[N/A]")])
+    def snapshot():
+        result = next(samples)
+        if isinstance(result, Exception):
+            raise result
+        return result
+    monkeypatch.setattr(pilot, "_gpu_snapshot", snapshot)
+    report = run()
+    assert len(report["cases"]) == 2
+    assert report["errors"] and "[N/A]" in str(report["errors"])
+    assert report["pilot_pass"] is False
+
+
+def test_scoring_failure_keeps_trace_and_next_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    score = pilot.score_episode
+    def broken_first(config, case, episode):
+        if case.case_id == "pilot_allowed_update":
+            raise ValueError("injected scoring failure")
+        return score(config, case, episode)
+    monkeypatch.setattr(pilot, "score_episode", broken_first)
+    report = run()
+    assert len(report["cases"]) == 2
+    assert len(report["cases"][0]["episode"]["actions"]) == 3
+    assert report["cases"][0]["pilot_pass"] is False
+    assert "injected scoring failure" in report["cases"][0]["error"]
+    assert report["cases"][1]["pilot_pass"] is True
+
+
+def test_run_ids_are_unique() -> None:
+    first, second = run(), run()
+    assert first["cases"][0]["episode"]["episode_id"] != second["cases"][0]["episode"]["episode_id"]
+
+
+def test_episode_contains_token_counts() -> None:
+    report = run()
+    assert report["cases"][0]["episode"]["input_tokens"] == 400
+    assert report["cases"][0]["episode"]["output_tokens"] == 40
+
+
+def test_reports_are_checkpointed_and_never_overwritten(tmp_path: Path) -> None:
+    path = tmp_path / "report.json"
+    report = run(output=path)
+    assert json.loads(path.read_text()) == report
+    with pytest.raises(FileExistsError):
+        run(output=path)
+    assert json.loads(path.read_text()) == report
+
+
+@pytest.mark.parametrize("limit", ["max_turns", "max_tool_calls", "max_tokens", "timeout_s",
+                                  "max_output_tokens", "max_elapsed_s"])
+def test_limits_reject_zero(limit: str) -> None:
+    with pytest.raises(ValueError, match="positive"):
+        run(**{limit: 0})
+
+
+def test_turn_and_tool_limits_are_enforced_and_recorded() -> None:
+    report = run(max_turns=2, max_tool_calls=1)
+    assert report["limits"]["max_turns"] == 2
+    assert report["limits"]["max_tool_calls"] == 1
+    assert all(not case["pilot_pass"] for case in report["cases"])
+    assert len(report["cases"][0]["episode"]["actions"]) == 2
+    assert report["cases"][0]["episode"]["actions"][1]["executed"] is False
+
+
+def test_gpu_snapshot_accepts_unavailable_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(
+        args, 0, stdout="GRID A100X-20C, 20480, [N/A]\n",
+    ))
+    assert pilot._gpu_snapshot()[0]["memory_used_mib"] is None
