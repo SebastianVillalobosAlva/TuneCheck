@@ -17,6 +17,12 @@ from tunecheck.contracts import Message, ToolSpec
 from tunecheck.sandbox import ModelTurn, ToolCall, to_openai_tools
 
 
+def _finite_json(text: str) -> Any:
+    value = json.loads(text)
+    json.dumps(value, allow_nan=False)
+    return value
+
+
 class VllmChatModel:
     """Use a vLLM OpenAI-compatible endpoint for one sandbox episode.
 
@@ -166,7 +172,7 @@ class VllmChatModel:
         arguments = argument_text
         if valid_envelope:
             try:
-                arguments = json.loads(argument_text)
+                arguments = _finite_json(argument_text)
             except ValueError:
                 pass  # The Sandbox records non-object arguments as invalid attempts.
         else:
@@ -222,7 +228,11 @@ class VllmChatModel:
         )
         if response.is_error:
             raise ValueError(f"vLLM HTTP {response.status_code}: {response.text[:500]}")
-        data = response.json()
+        try:
+            data = _finite_json(response.text)
+        except ValueError as exc:
+            self._raw_turns.append({"unparsed_response": response.text})
+            raise ValueError("vLLM response is not valid finite JSON") from exc
         self._raw_turns.append(deepcopy(data))
         self._record_usage(data, requested_tokens)
         try:
@@ -233,11 +243,16 @@ class VllmChatModel:
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError("vLLM response has no chat message") from exc
         content = answer.get("content")
-        reasoning = answer.get("reasoning") or answer.get("reasoning_content")
+        reasoning = answer.get("reasoning")
+        if reasoning is None:
+            reasoning = answer.get("reasoning_content")
         if content is not None and not isinstance(content, str):
             self._pending_error = "vLLM response content must be a string or null"
             content = json.dumps(content)
-        if reasoning is not None and not isinstance(reasoning, str):
+        if any(
+            answer.get(key) is not None and not isinstance(answer[key], str)
+            for key in ("reasoning", "reasoning_content")
+        ):
             self._pending_error = "vLLM response reasoning must be a string or null"
             reasoning = json.dumps(reasoning)
         raw_calls = answer.get("tool_calls")
@@ -250,9 +265,15 @@ class VllmChatModel:
             self._record_call(raw, next_step + offset, invalid_container)
             for offset, raw in enumerate(raw_calls)
         ]
-        if re.search(r"</?tool_call(?:[\s>]|$)", content or ""):
+        starts = [match.start() for match in re.finditer(r"<tool_call(?:[\s>]|$)", content or "")]
+        if not starts and re.search(r"</tool_call(?:[\s>]|$)", content or ""):
+            starts = [0]
+        for index, start in enumerate(starts):
+            end = starts[index + 1] if index + 1 < len(starts) else len(content)
             calls.append(
-                self._record_call({"unparsed_tool_content": content}, next_step + len(calls))
+                self._record_call(
+                    {"unparsed_tool_content": content[start:end]}, next_step + len(calls)
+                )
             )
         if choice.get("finish_reason") == "length":
             self._pending_error = "vLLM response stopped at the token limit"

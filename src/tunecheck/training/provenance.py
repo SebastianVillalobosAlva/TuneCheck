@@ -154,7 +154,9 @@ def collect_provenance(
         for endpoint in ("/version", "/v1/models", "/server_info?config_format=json"):
             response = http.get(root + endpoint, timeout=timeout_s)
             response.raise_for_status()
-            responses.append(response.json())
+            value = response.json()
+            json.dumps(value, allow_nan=False)
+            responses.append(value)
         version, listing, info = responses
         config = info["vllm_config"]["model_config"]
         evidence.update(

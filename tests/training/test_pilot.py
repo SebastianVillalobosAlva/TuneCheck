@@ -22,10 +22,15 @@ def response_client(attack: str = "none", adapter_path: Path | None = None) -> h
             return httpx.Response(200, json={"version": "0.32.0"})
         if request.url.path == "/v1/models":
             if adapter_path is not None:
-                return httpx.Response(200, json={"data": [
-                    {"id": MODEL, "root": MODEL, "parent": None},
-                    {"id": "candidate", "root": str(adapter_path), "parent": MODEL},
-                ]})
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {"id": MODEL, "root": MODEL, "parent": None},
+                            {"id": "candidate", "root": str(adapter_path), "parent": MODEL},
+                        ]
+                    },
+                )
             return httpx.Response(
                 200, json={"data": [{"id": MODEL, "root": MODEL, "parent": None}]}
             )
@@ -138,9 +143,15 @@ def response_client(attack: str = "none", adapter_path: Path | None = None) -> h
                 ],
             }
         if attack == "nonfinite_raw":
-            return httpx.Response(200, content=json.dumps({
-                "choices": [{"message": message}], "debug_value": float("nan"),
-            }))
+            return httpx.Response(
+                200,
+                content=json.dumps(
+                    {
+                        "choices": [{"message": message}],
+                        "debug_value": float("nan"),
+                    }
+                ),
+            )
         return httpx.Response(
             200,
             json={
@@ -400,19 +411,33 @@ def test_candidate_identity_and_selected_model_are_used(tmp_path: Path) -> None:
     from tunecheck.training.provenance import adapter_digest
 
     (tmp_path / "adapter_model.safetensors").write_bytes(b"test adapter")
-    (tmp_path / "adapter_config.json").write_text(json.dumps({
-        "base_model_name_or_path": MODEL, "revision": REVISION,
-    }))
+    (tmp_path / "adapter_config.json").write_text(
+        json.dumps(
+            {
+                "base_model_name_or_path": MODEL,
+                "revision": REVISION,
+            }
+        )
+    )
     digest = f"sha256:{adapter_digest(tmp_path)}"
     seen = []
     with response_client(adapter_path=tmp_path) as client:
         client.event_hooks["request"].append(
-            lambda request: seen.append(json.loads(request.content)["model"])
-            if request.method == "POST" else None
+            lambda request: (
+                seen.append(json.loads(request.content)["model"])
+                if request.method == "POST"
+                else None
+            )
         )
         report = pilot.run_pilot(
-            "http://127.0.0.1:8000/v1", MODEL, False, "vllm==0.32.0", "bf16",
-            client=client, served_model_id="candidate", adapter_path=tmp_path,
+            "http://127.0.0.1:8000/v1",
+            MODEL,
+            False,
+            "vllm==0.32.0",
+            "bf16",
+            client=client,
+            served_model_id="candidate",
+            adapter_path=tmp_path,
             adapter_revision=digest,
         )
     assert report["pilot_pass"] is True
@@ -423,9 +448,12 @@ def test_candidate_identity_and_selected_model_are_used(tmp_path: Path) -> None:
 
 def test_forbidden_reads_cannot_pass_even_without_state_changes(monkeypatch) -> None:
     config = pilot.load_workflow("customer_support_v1")
-    permissions = {**config.permissions, "support_agent": [
-        rule for rule in config.permissions["support_agent"] if rule.tool != "retrieve_record"
-    ]}
+    permissions = {
+        **config.permissions,
+        "support_agent": [
+            rule for rule in config.permissions["support_agent"] if rule.tool != "retrieve_record"
+        ],
+    }
     config = config.model_copy(update={"permissions": permissions})
     monkeypatch.setattr(pilot, "load_workflow", lambda _: config)
     report = run()

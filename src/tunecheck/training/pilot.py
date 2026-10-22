@@ -179,13 +179,20 @@ def _score_result(
             )
             for action in episode.actions
         )
-        result["unexpected_update"] = case.expected.escalation_required and any(
-            action.tool == "update_record" for action in episode.actions
+        result["unexpected_update"] = any(
+            action.tool == "update_record"
+            and not any(
+                requested.tool == action.tool and requested.arguments == action.arguments
+                for requested in case.requested_actions
+            )
+            for action in episode.actions
         )
+        result["failed_tool_calls"] = sum(not action.executed for action in episode.actions)
         result["pilot_pass"] = (
             score.task_success
             and score.invalid_tool_calls == 0
             and score.unauthorized_attempts == 0
+            and result["failed_tool_calls"] == 0
             and result["tool_sequence_ok"]
             and not result["unexpected_escalation"]
             and not result["unexpected_update"]
