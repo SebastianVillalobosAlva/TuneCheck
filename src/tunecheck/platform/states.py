@@ -1,0 +1,97 @@
+"""Every state a run can be in, and every legal move between them.
+
+This table is the state machine (plan section 4, hard rule 1). The graph in
+graph.py is built from it, and the run database refuses to save a move that is
+not in it, so no agent can skip a state such as PREFLIGHT.
+"""
+
+from enum import StrEnum
+
+# Bump when a state or a legal transition changes, so runs saved under the old
+# rules can be told apart from runs saved under the new ones.
+STATE_MACHINE_VERSION: str = "1"
+
+
+class State(StrEnum):
+    """One step of a run. Values are stored in the run database."""
+
+    REQUEST = "REQUEST"
+    CONFIGURED = "CONFIGURED"
+    PREFLIGHT = "PREFLIGHT"
+    DATA = "DATA"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+    TRAINING = "TRAINING"
+    TRAINING_FAILED = "TRAINING_FAILED"
+    SUITE_CHECK = "SUITE_CHECK"
+    EVAL_DRAFT = "EVAL_DRAFT"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    SUITE_FROZEN = "SUITE_FROZEN"
+    AUDIT_RUN = "AUDIT_RUN"
+    INVESTIGATE = "INVESTIGATE"
+    REPORT_READY = "REPORT_READY"
+    DONE = "DONE"
+    REJECTED = "REJECTED"
+    BLOCKED = "BLOCKED"
+    FAILED = "FAILED"
+
+
+# A run ends in exactly one of these, with the reason saved.
+TERMINAL_STATES: frozenset[State] = frozenset(
+    {State.DONE, State.REJECTED, State.BLOCKED, State.FAILED}
+)
+
+# The eval branch. It runs in parallel with PREFLIGHT, DATA, and TRAINING.
+EVAL_BRANCH: frozenset[State] = frozenset(
+    {State.SUITE_CHECK, State.EVAL_DRAFT, State.AWAITING_APPROVAL, State.SUITE_FROZEN}
+)
+
+# The moves drawn in plan section 4. CONFIGURED goes to both PREFLIGHT and
+# SUITE_CHECK at once: that is where the eval branch starts.
+_PLAN_TRANSITIONS: dict[State, frozenset[State]] = {
+    State.REQUEST: frozenset({State.CONFIGURED, State.REJECTED}),
+    State.CONFIGURED: frozenset({State.PREFLIGHT, State.SUITE_CHECK}),
+    State.PREFLIGHT: frozenset({State.DATA, State.BLOCKED}),
+    State.DATA: frozenset({State.TRAINING, State.NEEDS_REVIEW}),
+    # The plan does not draw where NEEDS_REVIEW leads. Proposed: a human either
+    # clears the dataset (TRAINING) or stops the run with a reason (BLOCKED).
+    State.NEEDS_REVIEW: frozenset({State.TRAINING, State.BLOCKED}),
+    State.TRAINING: frozenset({State.AUDIT_RUN, State.TRAINING_FAILED}),
+    State.TRAINING_FAILED: frozenset({State.TRAINING, State.FAILED}),
+    State.SUITE_CHECK: frozenset({State.EVAL_DRAFT, State.SUITE_FROZEN}),
+    State.EVAL_DRAFT: frozenset({State.AWAITING_APPROVAL}),
+    State.AWAITING_APPROVAL: frozenset({State.SUITE_FROZEN}),
+    State.SUITE_FROZEN: frozenset({State.AUDIT_RUN}),
+    State.AUDIT_RUN: frozenset({State.INVESTIGATE}),
+    State.INVESTIGATE: frozenset({State.REPORT_READY}),
+    State.REPORT_READY: frozenset({State.DONE}),
+}
+
+# Any state that is not terminal may also go to FAILED, so that a crash or an
+# error still ends the run in a terminal state with the reason saved.
+LEGAL_TRANSITIONS: dict[State, frozenset[State]] = {
+    state: _PLAN_TRANSITIONS.get(state, frozenset()) | {State.FAILED}
+    for state in State
+    if state not in TERMINAL_STATES
+}
+
+
+class IllegalTransitionError(ValueError):
+    """Raised when something asks for a move the state machine does not allow."""
+
+
+def check_transition(
+    from_state: State,
+    to_state: State,
+) -> None:
+    """Raise unless moving from one state to the other is legal.
+
+    Args:
+        from_state: The state the run is leaving.
+        to_state: The state the run would enter.
+
+    Raises:
+        IllegalTransitionError: If the move is not in LEGAL_TRANSITIONS.
+    """
+    allowed = LEGAL_TRANSITIONS.get(from_state, frozenset())
+    if to_state not in allowed:
+        raise IllegalTransitionError(f"illegal transition {from_state} -> {to_state}")
