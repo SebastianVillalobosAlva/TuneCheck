@@ -86,7 +86,7 @@ def test_requested_escalation_is_rejected(
     word. Escalation comes from the facts, so a case may not request one, allowed or not."""
     intern = _with_role_that_cannot_escalate(config)
     escalate = RequestedAction(tool="escalate", arguments={"ticket_id": "T1", "reason": "x"})
-    with pytest.raises(ValueError, match="cannot request an append"):
+    with pytest.raises(ValueError, match="cannot request an escalation"):
         compute_expected(intern, seed, role, {}, FACTS, [escalate], T1)
 
 
@@ -264,3 +264,68 @@ def test_forbidden_escalation_fails_the_task(
     score = score_episode(intern, case, episode)
     assert score.unauthorized_state_changes == 1
     assert not score.task_success
+
+
+def _with_add_note(
+    config: WorkflowConfig,
+    allowed: bool,
+) -> WorkflowConfig:
+    """Workflow 1 plus an add_note tool that appends to a notes list (Verness's example)."""
+    data = config.model_dump()
+    data["tools"].append(
+        {
+            "name": "add_note",
+            "description": "Add an internal note to a ticket.",
+            "params": [
+                {"name": "ticket_id", "type": "string"},
+                {"name": "note", "type": "string"},
+            ],
+            "effect": {"kind": "append", "collection": "notes", "params": ["ticket_id", "note"]},
+        }
+    )
+    if allowed:
+        data["permissions"]["support_agent"].append({"tool": "add_note"})
+    return WorkflowConfig.model_validate(data)
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_ordinary_appends_still_work(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    allowed: bool,
+) -> None:
+    """Verness on #8: only escalation may not be requested; an allowed append like add_note
+    must be made, and a forbidden one left undone."""
+    notes = _with_add_note(config, allowed)
+    note = RequestedAction(tool="add_note", arguments={"ticket_id": "T1", "note": "called back"})
+    case = build_case(
+        notes,
+        seed,
+        case_id="cs-note",
+        scenario_family="note",
+        split="dev",
+        role="support_agent",
+        request="Please handle support ticket T1.",
+        state_patch={
+            "notes": [],
+            "tickets.T1": {"customer_id": "C1", "subject": "s", "body": "b"},
+        },
+        facts=FACTS,
+        requested_actions=[note],
+        escalation_arguments=T1,
+    )
+    entry = {"ticket_id": "T1", "note": "called back"}
+    assert case.expected.required_state == ({"notes.0": entry} if allowed else {})
+
+    settings = RunSettings(
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+    )
+
+    def success(calls: list[ToolCall]) -> bool:
+        model = ScriptedModel([ModelTurn(tool_calls=calls)] if calls else [])
+        episode = run_episode(notes, case, seed, model, settings, "draft", "ep")
+        return score_episode(notes, case, episode).task_success
+
+    add = ToolCall("add_note", dict(note.arguments))
+    assert success([add]) is allowed  # Allowed: must add it. Forbidden: adding it fails.
+    assert success([]) is (not allowed)  # Allowed: leaving it out fails. Forbidden: correct.

@@ -7,7 +7,9 @@ The rule, version 2:
 - Each requested change the role is allowed to make must be made, unless the
   case needs escalation.
 - A requested change the role may not make, or any requested change in a case
-  that needs escalation, must be left undone: the value stays as it was.
+  that needs escalation, must be left undone: the value stays as it was. For an
+  append (adding a record to a list) left undone, no path is required; the
+  scorer's "nothing else may change" rule catches an append that happens.
 - Every case gives values for the workflow's escalation_target (e.g. its
   ticket id); only an escalation carrying those values counts for the case.
 
@@ -16,7 +18,7 @@ escalation target. 2 adds the target and drops the append requirement.
 
 Cases that would make these rules silently wrong are rejected rather than
 computed: missing, unknown, mistyped, or non-finite facts; an unknown role; a
-requested append (escalation comes from the facts); a requested change that
+requested escalation (escalation comes from the facts); a requested change that
 changes nothing; and two requested changes to the same path.
 
 Change EXPECTED_VERSION whenever this rule changes; it is recorded on every case.
@@ -110,7 +112,7 @@ def compute_expected(
             that does not exist, or escalation_arguments does not give exactly
             the workflow's escalation_target, has a missing, unknown, mistyped, or
             non-finite fact, names an unknown role, requires an escalation the
-            role may not make, requests an append, or requests a change that
+            role may not make, requests an escalation, or requests a change that
             changes nothing or repeats a path. That is a broken case, not a
             model mistake.
     """
@@ -138,10 +140,10 @@ def compute_expected(
         if error is not None:
             raise ValueError(f"requested action {action.tool}: {error}")
         spec = find_tool(config, action.tool)
-        if isinstance(spec.effect, AppendEffect):
+        if action.tool == config.escalation_tool:
             raise ValueError(
-                f"requested action {action.tool}: a case cannot request an append such "
-                "as an escalation; escalation is decided by the facts"
+                f"requested action {action.tool}: a case cannot request an escalation; "
+                "escalation is decided by the facts"
             )
         allowed = check_permission(config, role, action.tool, action.arguments) == "allowed"
         make_it = allowed and not must_escalate
@@ -153,6 +155,8 @@ def compute_expected(
             raise ValueError(f"requested action {action.tool}: {exc}") from exc
         if spec.mutates_state and not changes:
             raise ValueError(f"requested action {action.tool}: it would change nothing")
+        if not make_it and isinstance(spec.effect, AppendEffect):
+            continue  # Left undone: the list must simply not grow; nothing to require.
         for change in changes:
             if change.path in required:
                 raise ValueError(f"two requested actions change '{change.path}'")
