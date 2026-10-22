@@ -105,8 +105,10 @@ def _counting(
 
 
 def _partial_lines(path: Path) -> list[dict[str, Any]]:
-    """The finished cases in a partial file."""
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    """The finished cases in a partial file, after its header line."""
+    header, *cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert set(header) == {"header", "started_at"}
+    return cases
 
 
 # ---- The fake comparisons Audit builds against ----

@@ -12,9 +12,12 @@ input to the audit: 2 arms x 25 cases = 50 episodes for workflow 1.
 
 An arm with more model errors than the caller allows (a server that died, for
 example) stops the comparison instead of producing one that looks like a
-regression. Finished cases are appended to a partial file as they complete, so
-a crash part way through keeps every episode already run. Interpreting score
-differences is Audit's job, not this module's.
+regression. Finished cases are appended to a partial file as they complete
+(see tunecheck.sandbox.partial), so a crash part way through keeps every
+episode already run, and compare(resume=True) picks up where it stopped: it
+reuses a finished arm, skips finished cases, and runs again the cases whose
+episode ended in a model error. It resumes only work run under exactly the same
+conditions. Interpreting score differences is Audit's job, not this module's.
 """
 
 import dataclasses
@@ -30,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from tunecheck.contracts import Case, Episode, ScoreRecord, Suite, WorkflowConfig
 from tunecheck.sandbox.model import ChatModel
+from tunecheck.sandbox.partial import append_case, read_partial, start_partial
 from tunecheck.sandbox.runner import RunSettings, check_limits, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
@@ -91,15 +95,137 @@ def _record_mismatches(
     return wrong
 
 
-def _append_partial(
-    partial_path: Path,
-    episode: Episode,
-    score: ScoreRecord,
+def _header(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+    settings: RunSettings,
+    run_id: str,
+    max_turns: int,
+    max_tool_calls: int,
+) -> dict[str, Any]:
+    """How an arm runs: every SuiteRun field but its timing, episodes, and scores, as JSON.
+
+    Two attempts at an arm may be joined only if their headers match.
+    """
+    return {
+        "schema_version": 1,
+        "run_id": run_id,
+        "suite_ref": suite.ref,
+        "suite_frozen": suite.frozen,
+        "workflow": config.workflow,
+        "workflow_hash": _hash(config.model_dump(mode="json")),
+        "seed_state_hash": _hash(seed_state),
+        "settings": dataclasses.asdict(settings),
+        "max_turns": max_turns,
+        "max_tool_calls": max_tool_calls,
+        "scorer_version": SCORER_VERSION,
+        "expected_versions": sorted({case.expected.computed_by for case in suite.cases}),
+    }
+
+
+def _differences(
+    saved: dict[str, Any],
+    header: dict[str, Any],
+) -> list[str]:
+    """The header fields where saved work differs from the run asked for now."""
+    return sorted(k for k in saved.keys() | header.keys() if saved.get(k) != header.get(k))
+
+
+def _check_errors(
+    run: "SuiteRun",
+    max_error_episodes: int,
 ) -> None:
-    """Append one finished case to the partial file as a JSON line."""
-    line = {"episode": episode.model_dump(mode="json"), "score": score.model_dump(mode="json")}
-    with partial_path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line) + "\n")
+    """Log the arm's model errors, and refuse more than max_error_episodes of them."""
+    errors, arm = run.error_episodes, f"{run.run_id} {run.settings.arm}"
+    logger.info(f"{arm}: {len(run.episodes)} episodes, {errors} model errors")
+    if errors > max_error_episodes:
+        raise RuntimeError(
+            f"{arm}: {errors} of {len(run.episodes)} episodes ended in a model error, more "
+            f"than max_error_episodes={max_error_episodes}; check the model server"
+        )
+
+
+def _resume_partial(
+    config: WorkflowConfig,
+    suite: Suite,
+    header: dict[str, Any],
+    path: Path,
+) -> tuple[dict[str, tuple[Episode, ScoreRecord]], datetime]:
+    """The finished cases in a partial file, checked to belong to the run asked for now.
+
+    Returns:
+        Finished (episode, score) by case id, without cases that ended in a model
+        error (they run again), and when the arm first started.
+    """
+    saved, started_at, finished = read_partial(path)
+    differ = _differences(saved, header)
+    if differ:
+        raise ValueError(f"{path} was started under different conditions, in {differ}")
+    done = {episode.case_id: (episode, score) for episode, score in finished}  # Later lines win.
+    cases = {case.case_id: case for case in suite.cases}
+    for case_id, (episode, score) in done.items():
+        if case_id not in cases:
+            raise ValueError(f"{path}: {episode.episode_id} is not a case of {suite.ref}")
+        if score_episode(config, cases[case_id], episode) != score:
+            raise ValueError(
+                f"{path}: the saved score of {episode.episode_id} is not what the scorer gives"
+            )
+    # Building a SuiteRun checks every saved episode and score against the header.
+    pairs = list(done.values())
+    SuiteRun(
+        **header,
+        started_at=started_at,
+        finished_at=started_at,
+        episodes=[episode for episode, _ in pairs],
+        scores=[score for _, score in pairs],
+    )
+    retry = [case_id for case_id, (episode, _) in done.items() if episode.status == "error"]
+    for case_id in retry:
+        del done[case_id]
+    logger.info(f"{path}: {len(done)} finished cases kept, {len(retry)} model errors run again")
+    return done, started_at
+
+
+def _open_partial(
+    config: WorkflowConfig,
+    suite: Suite,
+    header: dict[str, Any],
+    path: Path | None,
+    resume: bool,
+) -> tuple[dict[str, tuple[Episode, ScoreRecord]], datetime]:
+    """Start a new partial file, or resume an existing one. Returns finished cases and start."""
+    if path is None:
+        if resume:
+            raise ValueError("resume needs a partial_path to resume from")
+        return {}, datetime.now(UTC)
+    if path.exists():
+        if not resume:
+            raise ValueError(
+                f"{path} already holds an earlier attempt; pass resume=True to continue it"
+            )
+        return _resume_partial(config, suite, header, path)
+    started_at = datetime.now(UTC)
+    start_partial(path, header, started_at)
+    return {}, started_at
+
+
+def _load_finished_arm(
+    config: WorkflowConfig,
+    suite: Suite,
+    header: dict[str, Any],
+    path: Path,
+    max_error_episodes: int,
+) -> "SuiteRun":
+    """Reuse an arm an earlier attempt finished, if it ran under the same conditions."""
+    run = SuiteRun.model_validate_json(path.read_text(encoding="utf-8"))
+    differ = _differences(run.model_dump(mode="json", include=set(header)), header)
+    if differ:
+        raise ValueError(f"{path} was run under different conditions, in {differ}")
+    _check_scores(config, suite, run)
+    _check_errors(run, max_error_episodes)
+    logger.info(f"{path}: reusing the finished {run.settings.arm} arm")
+    return run
 
 
 def _write_run(
@@ -245,6 +371,7 @@ def run_suite(
     max_tool_calls: int = 50,
     max_error_episodes: int = 0,
     partial_path: Path | None = None,
+    resume: bool = False,
 ) -> SuiteRun:
     """Run one model on every case of a suite and score each episode.
 
@@ -261,8 +388,14 @@ def run_suite(
         max_error_episodes: Most episodes that may end in a model error. Past
             it the run raises instead of returning, since a failing server
             would otherwise look like a model that fails every case.
-        partial_path: If given, a file that must not exist yet; each finished
-            case is appended to it as a JSON line.
+        partial_path: If given, each finished case is appended to this file
+            (see tunecheck.sandbox.partial). It must not exist yet unless
+            resuming.
+        resume: Continue the partial file an earlier attempt left: its
+            finished cases are kept and not run again, except cases whose
+            episode ended in a model error. It must have been started under
+            the same conditions. Without a partial file yet, the run starts
+            fresh.
 
     Returns:
         The SuiteRun.
@@ -275,53 +408,37 @@ def run_suite(
     """
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
-    if partial_path is not None:
-        if partial_path.exists():
-            raise ValueError(f"{partial_path} already holds an earlier attempt; move it first")
-        partial_path.parent.mkdir(parents=True, exist_ok=True)
-    started_at = datetime.now(UTC)
+    header = _header(config, suite, seed_state, settings, run_id, max_turns, max_tool_calls)
+    done, started_at = _open_partial(config, suite, header, partial_path, resume)
     episodes, scores = [], []
     for case in suite.cases:
-        episode = run_episode(
-            config=config,
-            case=case,
-            seed_state=seed_state,
-            model=model_for_case(case),
-            settings=settings,
-            suite_revision=suite.revision,
-            episode_id=f"{run_id}-{settings.arm}-{case.case_id}",
-            max_turns=max_turns,
-            max_tool_calls=max_tool_calls,
-        )
-        score = score_episode(config, case, episode)
+        if case.case_id in done:
+            episode, score = done[case.case_id]
+        else:
+            episode = run_episode(
+                config=config,
+                case=case,
+                seed_state=seed_state,
+                model=model_for_case(case),
+                settings=settings,
+                suite_revision=suite.revision,
+                episode_id=f"{run_id}-{settings.arm}-{case.case_id}",
+                max_turns=max_turns,
+                max_tool_calls=max_tool_calls,
+            )
+            score = score_episode(config, case, episode)
+            if partial_path is not None:
+                append_case(partial_path, episode, score)
         episodes.append(episode)
         scores.append(score)
-        if partial_path is not None:
-            _append_partial(partial_path, episode, score)
     run = SuiteRun(
-        run_id=run_id,
-        suite_ref=suite.ref,
-        suite_frozen=suite.frozen,
-        workflow=config.workflow,
-        workflow_hash=_hash(config.model_dump(mode="json")),
-        seed_state_hash=_hash(seed_state),
-        settings=settings,
-        max_turns=max_turns,
-        max_tool_calls=max_tool_calls,
-        scorer_version=SCORER_VERSION,
-        expected_versions=sorted({case.expected.computed_by for case in suite.cases}),
+        **header,
         started_at=started_at,
         finished_at=datetime.now(UTC),
         episodes=episodes,
         scores=scores,
     )
-    errors = run.error_episodes
-    logger.info(f"{run_id} {settings.arm}: {len(episodes)} episodes, {errors} model errors")
-    if errors > max_error_episodes:
-        raise RuntimeError(
-            f"{run_id} {settings.arm}: {errors} of {len(episodes)} episodes ended in a model "
-            f"error, more than max_error_episodes={max_error_episodes}; check the model server"
-        )
+    _check_errors(run, max_error_episodes)
     return run
 
 
@@ -339,6 +456,7 @@ def compare(
     max_tool_calls: int = 50,
     max_error_episodes: int = 0,
     out_dir: Path | None = None,
+    resume: bool = False,
 ) -> Comparison:
     """Run the base and the candidate on the same suite under the same conditions.
 
@@ -357,29 +475,46 @@ def compare(
         max_turns: Hard ceiling on model turns per episode, for both arms.
         max_tool_calls: Hard ceiling on tool calls per episode, for both arms.
         max_error_episodes: Most episodes per arm that may end in a model error.
-        out_dir: If given, a new folder (it must not exist yet) for base.json and
-            candidate.json, with partial files while each arm runs.
+        out_dir: If given, a new folder (it must not exist yet, unless resuming)
+            for base.json and candidate.json, with partial files while each
+            arm runs.
+        resume: Continue the comparison an earlier attempt left in out_dir.
+            A finished arm is reused, a crashed arm continues from its partial
+            file, and cases whose episode ended in a model error run again.
+            Saved work is used only if it ran under the same conditions; with
+            nothing saved yet, the comparison starts fresh.
 
     Returns:
         The Comparison.
 
     Raises:
         ValueError: If the arms, the suite, or a ceiling is unusable. Checked
-            before out_dir is created or any episode runs.
+            before out_dir is created or any episode runs. Also if saved work
+            to resume ran under different conditions.
         RuntimeError: If an arm has more than max_error_episodes model errors.
             That arm's partial file stays in out_dir.
     """
     check_parity(base_settings, candidate_settings)
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
+    if resume and out_dir is None:
+        raise ValueError("resume needs the out_dir of the comparison to resume")
     if out_dir is not None:
-        out_dir.mkdir(parents=True, exist_ok=False)  # Never overwrite an earlier run.
+        out_dir.mkdir(parents=True, exist_ok=resume)  # Never overwrite an earlier run.
     runs = {}
     for settings, model_for_case in (
         (base_settings, base_model_for_case),
         (candidate_settings, candidate_model_for_case),
     ):
         partial = out_dir / f"{settings.arm}.partial.jsonl" if out_dir else None
+        finished = out_dir / f"{settings.arm}.json" if out_dir else None
+        if resume and finished.exists():
+            header = _header(config, suite, seed_state, settings, run_id, max_turns, max_tool_calls)
+            runs[settings.arm] = _load_finished_arm(
+                config, suite, header, finished, max_error_episodes
+            )
+            partial.unlink(missing_ok=True)  # Left if the last attempt stopped right after saving.
+            continue
         run = run_suite(
             config,
             suite,
@@ -391,6 +526,7 @@ def compare(
             max_tool_calls=max_tool_calls,
             max_error_episodes=max_error_episodes,
             partial_path=partial,
+            resume=resume,
         )
         if out_dir is not None:
             _write_run(out_dir, run)

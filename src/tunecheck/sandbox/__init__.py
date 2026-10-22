@@ -18,6 +18,10 @@ Whole suites, and base vs candidate:
     )
     comparison = load_comparison(Path("runs") / run_id, config, suite)  # Later, from disk.
 
+After a crash, call compare again with the same arguments and resume=True: it
+reuses what finished, reruns cases that ended in a model error, and refuses
+saved work run under different conditions.
+
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
