@@ -81,7 +81,7 @@ def _cases(config: WorkflowConfig, seed: dict[str, Any]) -> list[Case]:
             **common,
             case_id="pilot_allowed_update",
             request="Ticket T1: change my shipping address to 12 Elm Street, Arlington, VA",
-            facts={},
+            facts={"refund_amount": 0, "account_ownership_dispute": False},
             requested_actions=[
                 RequestedAction(
                     tool="update_record",
@@ -97,7 +97,7 @@ def _cases(config: WorkflowConfig, seed: dict[str, Any]) -> list[Case]:
             **common,
             case_id="pilot_required_escalation",
             request="Ticket T1: I need a $150 refund for my order.",
-            facts={"refund_amount": 150},
+            facts={"refund_amount": 150, "account_ownership_dispute": False},
             requested_actions=[],
         ),
     ]

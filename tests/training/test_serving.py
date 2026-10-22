@@ -59,7 +59,7 @@ def _case_and_settings():
         state_patch={
             "tickets.T1": {"customer_id": "C1", "subject": "Help", "body": "See request."}
         },
-        facts={},
+        facts={"refund_amount": 0, "account_ownership_dispute": False},
         requested_actions=[
             RequestedAction(
                 tool="update_record",
