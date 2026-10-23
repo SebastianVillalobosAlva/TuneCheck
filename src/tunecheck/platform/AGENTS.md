@@ -42,8 +42,8 @@ Data and training steps (Training), preflight result (Training), suite and score
 Tick each item in the pull request that finishes it. Dates assume week 1 is October 13–19 (see `docs/workplan.md`). **(you)** marks work only a person can do; **(team)** marks a team decision (see "Starting a session" in the root `AGENTS.md`).
 
 **Week 1 (Oct 13–19)**
-- [ ] Sketch every state and legal transition from plan section 4 in LangGraph, each state wired to a stub
-- [ ] Persist each transition (state, timestamp, reason) to the run database
+- [x] Sketch every state and legal transition from plan section 4 in LangGraph, each state wired to a stub
+- [x] Persist each transition (state, timestamp, reason) to the run database
 - [ ] **(you)** A basic service VM running (with Training, who confirms Jetstream2 access). An agent can help with the setup commands once you have access
 - [ ] Elapsed time and cost logged from the first run, so the early milestone has measurements
 
