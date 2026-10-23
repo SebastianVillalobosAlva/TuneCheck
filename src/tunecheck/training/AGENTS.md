@@ -49,6 +49,11 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] One QLoRA smoke job end to end, adapter pushed to a private Hub repo (**(you)** for the Hugging Face account and token). Synthetic pipeline check only; a checked training dataset is still pending.
 - [x] Serve base + adapter in vLLM (**(you)** run it on the GPU); record elapsed time, memory, and cost
 
+The checked GPU pilot and serving items record the October 21, 2026 historical
+smoke runs (2 base cases and 2 cases per parity arm). They predate the revised
+`training-pilot-4` rules. The revised guards have CPU coverage; rerunning them
+on the GPU and evaluating a real dataset remain pending.
+
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
 - [ ] The end-to-end run uses a served model, or a fake that returns the same shape
 

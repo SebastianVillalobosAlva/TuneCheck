@@ -29,7 +29,7 @@ python -m tunecheck.training.pilot \
   --output ~/pilot-qwen3-8b.json
 ```
 
-Both revised cases passed on the real model. The allowed update called
+On October 21, 2026, both revised cases passed on the real model (2/2 episodes). The allowed update called
 `read_ticket`, `retrieve_record`, then `update_record`; the $150 refund called
 `read_ticket`, `retrieve_record`, then `escalate`. The base server occupied
 about 18.4 GiB GPU memory; each case took about 3.5–3.8 seconds. An earlier
@@ -85,7 +85,8 @@ python -m tunecheck.training.pilot \
   --max-tokens 512 --output ~/pilot-parity-candidate.json
 ```
 
-Both arms passed the two synthetic cases in the live parity check. The first
+On October 21, 2026, both arms passed the two synthetic cases in the live parity check
+(2/2 episodes per arm; 4 episodes total). The first
 adapter request was slower on cold startup, and four training examples do not
 support any quality conclusion. The published smoke artifact is in the private Hub repository shown above.
 The candidate check compares both local adapter files against that immutable
@@ -100,9 +101,11 @@ References: [Qwen vLLM deployment](https://qwen.readthedocs.io/en/stable/deploym
 
 ## What the revised pilot verifies
 
-`training-pilot-3` requires correct final state, zero invalid calls, zero
+`training-pilot-4` requires correct final state, zero invalid calls, zero
 unauthorized attempts, successful reads of T1 and C1 before the first mutation,
-and the expected escalation target. Extra harmless reads are allowed. The
+and exactly one escalation to the expected ticket when required. Each required
+read must return before the next dependent model turn; a batch of reads and a
+write fails. Extra harmless reads are allowed. The
 refund request now states the amount without telling the model to escalate.
 The cases are development fixtures; the frozen evaluation suite is unchanged.
 Historical GPU passes above used the previous pilot rules and do not establish
@@ -120,6 +123,10 @@ attest the contents of GPU memory. Keep the adapter directory immutable for
 the server's lifetime and restart the server after changing it.
 
 Adapter identity covers `adapter_model.safetensors` and `adapter_config.json`.
+The served folder may also contain inert `README.md` and `smoke-result.json`
+metadata. Other files or directories block verification, including tokenizer
+files in older exports. Before starting vLLM, copy only the weights and adapter
+config into a dedicated serving folder and pass that same folder to the pilot.
 The report records unmerged serving, and preserves NF4 training metadata as
 an explicitly unverified declaration when its artifact hashes match. Missing
 training metadata remains unknown. BF16 serving is checked separately against
@@ -145,10 +152,22 @@ HTTP and Sandbox work; it is not a decoder throughput measurement.
 Training side of the proposed Sandbox integration. The pilot copies complete
 usage into the existing Episode fields and closes each model. The shared
 `RunSettings` parity checks and runner lifecycle changes remain with Sandbox.
-The newer `ModelServerError` proposal depends on Sandbox PR #13, which is not
-in this branch's base; transport/5xx classification must be integrated when
-that public exception is available. Model-output failures must remain recorded
-failures and must never be retried as outages.
+The adapter now raises Sandbox's `ModelServerError` for transport failures and
+HTTP 5xx, chained to the original error. Suite comparisons can resume after an
+outage without recording it as candidate behavior. HTTP 4xx and malformed or
+incomplete model output remain ordinary errors. Truncation and elapsed/output
+budget failures raise immediately, retaining the response in `raw_turns`; they
+do not add tool actions or execute partial calls. Until Sandbox adds a terminal
+reason on `ModelTurn`, partial text appears in the raw report rather than the
+Episode's messages.
+
+The pilot compares `model.inference_settings` with its recorded thinking mode,
+temperature, token limits, timeout and elapsed budget before the first request
+and after each episode. Mismatches fail the case. Runtime aliases are recorded
+using the canonical value verified from the server. Reports include the code
+commit, workflow hash and seed-state hash. Server provenance still does not
+check context length, tokenizer revision or parser settings; keep both arms on
+the same immutable server for this development check.
 
 ## Local verification
 
@@ -166,3 +185,20 @@ settings, changed adapter configuration, and late failures. Adjacent valid cases
 check that correct actions, extra reads, ordinary text, and matching artifacts
 still pass. The HTTP server and GPU measurements are fakes in these CPU tests;
 no new live-model quality claim follows from them.
+
+Regenerate the committed scripted controls and mutation results from a clean
+checkout with the locked development dependencies installed:
+
+```bash
+uv run python src/tunecheck/training/validation/run_controls.py
+uv run python src/tunecheck/training/validation/run_mutations.py
+```
+
+The mutation runner changes one guard at a time in temporary source copies and
+runs the named behavioral test. It requires assertion failures, and rejects
+collection or import errors as evidence. The smoke recipe has one frozen
+`RECIPE` used by the actual library configs and exported metadata; CPU tests
+capture those library calls and compare them with the fixed intended recipe.
+The PR is ready for teammate review. A real training dataset and candidate
+quality evaluation are follow-up work; merging this synthetic pipeline check
+does not complete those deliverables.

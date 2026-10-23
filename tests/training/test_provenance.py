@@ -34,15 +34,16 @@ def _client(overrides=None):
 
 
 def _collect(client, **kwargs):
-    return collect_provenance(
+    options = dict(
         base_url="http://localhost:8000/v1",
         model_id=MODEL,
         runtime="vllm-0.32.0",
         precision="bf16",
         base_revision=REVISION,
         client=client,
-        **kwargs,
     )
+    options.update(kwargs)
+    return collect_provenance(**options)
 
 
 def test_verified_base():
@@ -50,6 +51,110 @@ def test_verified_base():
         result = _collect(client)
     assert result["verified"] is True
     assert result["errors"] == []
+
+
+@pytest.mark.parametrize("runtime", ["0.32.0", "vllm-0.32.0", "vllm 0.32.0", "vllm==0.32.0"])
+def test_runtime_aliases_have_one_canonical_evidence_value(runtime):
+    with _client() as client:
+        result = _collect(client, runtime=runtime)
+    assert result["verified"] is True
+    assert result["evidence"]["runtime"] == "vllm-0.32.0"
+
+
+@pytest.mark.parametrize("revision", ["main", "a" * 39, "a" * 41, "z" * 40, REVISION])
+def test_requested_base_revision_must_be_immutable_even_when_server_matches(revision):
+    config = {"model": MODEL, "revision": revision, "dtype": "torch.bfloat16", "quantization": None}
+    with _client({"/server_info": {"vllm_config": {"model_config": config}}}) as client:
+        result = _collect(client, base_revision=revision)
+    assert result["verified"] is (revision == REVISION)
+    if revision != REVISION:
+        assert "base revision must be an immutable 40-character commit" in result["errors"]
+
+
+def _candidate(tmp_path, config=None):
+    from tunecheck.training.provenance import adapter_digest
+
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"weights")
+    (tmp_path / "adapter_config.json").write_text(
+        json.dumps(config or {"base_model_name_or_path": MODEL, "revision": REVISION})
+    )
+    models = {
+        "data": [
+            {"id": MODEL, "root": MODEL, "parent": None},
+            {"id": "candidate", "root": str(tmp_path.resolve()), "parent": MODEL},
+        ]
+    }
+    kwargs = dict(
+        candidate_model_id="candidate",
+        adapter_path=tmp_path,
+        adapter_revision=f"sha256:{adapter_digest(tmp_path)}",
+    )
+    return models, kwargs
+
+
+@pytest.mark.parametrize("root", ["exact", "different", "relative"])
+def test_candidate_root_must_identify_the_exact_local_directory(tmp_path, root):
+    models, kwargs = _candidate(tmp_path)
+    if root == "different":
+        models["data"][1]["root"] = str(tmp_path.parent / "different")
+    elif root == "relative":
+        models["data"][1]["root"] = tmp_path.name
+    with _client({"/v1/models": models}) as client:
+        result = _collect(client, **kwargs)
+    assert result["verified"] is (root == "exact")
+    if root != "exact":
+        assert "served adapter root does not match the local adapter directory" in result["errors"]
+
+
+@pytest.mark.parametrize(
+    "field,value,valid",
+    [
+        ("base_model_name_or_path", "wrong/model", False),
+        ("base_model_name_or_path", MODEL, True),
+        ("revision", "b" * 40, False),
+        ("revision", "main", False),
+        ("revision", REVISION, True),
+        ("revision", None, True),
+    ],
+)
+def test_adapter_config_claims_are_checked_even_with_a_matching_bundle_hash(
+    tmp_path, field, value, valid
+):
+    config = {"base_model_name_or_path": MODEL, "revision": REVISION}
+    config[field] = value
+    models, kwargs = _candidate(tmp_path, config)
+    with _client({"/v1/models": models}) as client:
+        result = _collect(client, **kwargs)
+    assert result["verified"] is valid
+    if not valid:
+        assert any(
+            "adapter configuration identifies a different base" in e for e in result["errors"]
+        )
+
+
+@pytest.mark.parametrize(
+    "extra,valid",
+    [
+        (None, True),
+        ("README.md", True),
+        ("smoke-result.json", True),
+        ("tokenizer_config.json", False),
+        ("chat_template.jinja", False),
+        ("special_tokens_map.json", False),
+        ("nested", False),
+    ],
+)
+def test_unhashed_serving_files_cannot_hide_behind_verified_adapter_bytes(tmp_path, extra, valid):
+    models, kwargs = _candidate(tmp_path)
+    if extra == "nested":
+        (tmp_path / extra).mkdir()
+    elif extra:
+        (tmp_path / extra).write_text("{}")
+    with _client({"/v1/models": models}) as client:
+        result = _collect(client, **kwargs)
+    assert result["verified"] is valid
+    if not valid:
+        assert "adapter directory contains unexpected files or directories" in result["errors"]
 
 
 @pytest.mark.parametrize(

@@ -14,6 +14,8 @@ import httpx
 
 BASE_REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
 ADAPTER_FILES = ("adapter_model.safetensors", "adapter_config.json")
+# These two optional files cannot change vLLM's adapter or tokenizer behavior.
+ADAPTER_INERT_FILES = ("README.md", "smoke-result.json")
 
 
 def _file_hashes(path: Path) -> dict[str, str]:
@@ -93,6 +95,9 @@ def _check_adapter(
     path = adapter_path.resolve(strict=True)
     if candidate.get("root") != str(path):
         errors.append("served adapter root does not match the local adapter directory")
+    allowed = set(ADAPTER_FILES + ADAPTER_INERT_FILES)
+    if any(item.name not in allowed or not item.is_file() for item in path.iterdir()):
+        errors.append("adapter directory contains unexpected files or directories")
     hashes = _file_hashes(path)
     digest = _bundle_digest(hashes)
     evidence.update(adapter_files_sha256=hashes, adapter_bundle_sha256=digest)
@@ -139,6 +144,9 @@ def collect_provenance(
     """Return live configuration evidence and blocking errors for unverified claims.
 
     Adapter bytes are checked on the same host as the local serving endpoint.
+    The directory may contain only the hashed weights and configuration, plus
+    inert README.md and smoke-result.json files. Extra tokenizer, template, or
+    other files block verification because they are outside that identity.
     Only allowlisted configuration fields are kept; server environment data is
     discarded. Unavailable or incomplete evidence is a failure, never a pass.
     The verified flag covers serving configuration and artifact identity only.

@@ -119,6 +119,12 @@ def response_client(attack: str = "none", adapter_path: Path | None = None) -> h
             calls.insert(2, ("read_ticket", {"ticket_id": "missing"}))
         elif attack == "wrong_escalation" and not refund:
             calls.append(("escalate", {"ticket_id": "T9", "reason": "Wrong ticket"}))
+        elif attack == "wrong_refund_escalation" and refund:
+            calls.append(("escalate", {"ticket_id": "T9", "reason": "Wrong ticket"}))
+        elif attack == "repeat_escalation" and refund:
+            calls.append(calls[-1])
+        elif attack == "reverse_reads":
+            calls[0], calls[1] = calls[1], calls[0]
         elif attack == "wrong_read":
             calls[1] = ("retrieve_record", {"customer_id": "C2"})
         elif attack == "failed_read":
@@ -142,6 +148,20 @@ def response_client(attack: str = "none", adapter_path: Path | None = None) -> h
                     }
                 ],
             }
+        if attack == "batch_calls":
+            message = {"content": "Done."}
+            if index == 0:
+                message = {
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": f"call_{offset}",
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(arguments)},
+                        }
+                        for offset, (name, arguments) in enumerate(calls)
+                    ],
+                }
         if attack == "nonfinite_raw":
             return httpx.Response(
                 200,
@@ -460,3 +480,89 @@ def test_forbidden_reads_cannot_pass_even_without_state_changes(monkeypatch) -> 
     assert all(case["score"]["task_success"] for case in report["cases"])
     assert all(case["score"]["unauthorized_attempts"] == 1 for case in report["cases"])
     assert all(not case["pilot_pass"] for case in report["cases"])
+
+
+@pytest.mark.parametrize(
+    "attack, expected",
+    [
+        ("wrong_refund_escalation", [True, False]),
+        ("reverse_reads", [False, False]),
+        ("batch_calls", [False, False]),
+        ("repeat_escalation", [True, False]),
+    ],
+)
+def test_remaining_wrong_actions_fail_on_each_case(attack, expected):
+    report = run(attack)
+    assert [case["pilot_pass"] for case in report["cases"]] == expected
+
+
+@pytest.mark.parametrize("runtime", ["0.32.0", "vllm-0.32.0", "vllm 0.32.0", "vllm==0.32.0"])
+def test_runtime_aliases_record_the_verified_server_runtime(runtime):
+    with response_client() as client:
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1", MODEL, False, runtime, "bf16", client=client
+        )
+    assert report["pilot_pass"] is True
+    assert report["requested_runtime"] == runtime
+    assert report["runtime"] == "vllm-0.32.0"
+    assert all(case["episode"]["runtime"] == "vllm-0.32.0" for case in report["cases"])
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"thinking_mode": True},
+        {"max_elapsed_s": 300},
+        {"max_output_tokens": 8192},
+        {"max_tokens": 1024},
+        {"timeout_s": 120},
+    ],
+)
+def test_inference_mismatch_fails_before_model_requests(changed, monkeypatch):
+    original = pilot.VllmChatModel
+    instances = []
+
+    def incorrect_settings(base_url, model, thinking_mode, **kwargs):
+        kwargs["thinking_mode"] = thinking_mode
+        kwargs.update(changed)
+        instance = original(base_url, model, **kwargs)
+        instances.append(instance)
+        return instance
+
+    monkeypatch.setattr(pilot, "VllmChatModel", incorrect_settings)
+    with response_client() as client:
+        seen = []
+        client.event_hooks["request"].append(lambda request: seen.append(request.method))
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1",
+            MODEL,
+            False,
+            "vllm==0.32.0",
+            "bf16",
+            client=client,
+            max_elapsed_s=5,
+            max_output_tokens=100,
+            max_tokens=50,
+            timeout_s=2,
+        )
+    assert report["status"] == "failed"
+    assert len(report["cases"]) == 2
+    assert all(not case["pilot_pass"] for case in report["cases"])
+    assert all("inference settings differ" in case["error"] for case in report["cases"])
+    assert "POST" not in seen
+
+
+def test_matching_inference_settings_reach_the_request():
+    report = run(max_elapsed_s=5, max_output_tokens=100, max_tokens=50, timeout_s=2)
+    assert report["pilot_pass"] is True
+    for case in report["cases"]:
+        assert case["inference_settings"] == {
+            "thinking_mode": False,
+            "temperature": 0,
+            "max_tokens": 50,
+            "max_output_tokens": 100,
+            "max_elapsed_s": 5,
+            "timeout_s": 2,
+        }
+    assert len(report["workflow_sha256"]) == len(report["seed_state_sha256"]) == 64
+    assert len(report["code_commit"]) == 40

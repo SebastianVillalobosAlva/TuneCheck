@@ -14,13 +14,37 @@ from typing import Any
 import httpx
 
 from tunecheck.contracts import Message, ToolSpec
-from tunecheck.sandbox import ModelTurn, ToolCall, to_openai_tools
+from tunecheck.sandbox import ModelServerError, ModelTurn, ToolCall, to_openai_tools
 
 
 def _finite_json(text: str) -> Any:
     value = json.loads(text)
     json.dumps(value, allow_nan=False)
     return value
+
+
+def _unparsed_tool_attempts(text: str) -> list[str]:
+    """Find tool-shaped text that the server did not parse into tool calls."""
+    marker = r"<(?:tool_calls?|function_call)(?=[\s>/]|$)|\[TOOL_CALLS\]"
+    starts = [match.start() for match in re.finditer(marker, text)]
+    if not starts and re.search(r"</(?:tool_calls?|function_call)(?=[\s>/]|$)", text):
+        starts = [0]
+    if starts:
+        return [
+            text[start : starts[index + 1] if index + 1 < len(starts) else len(text)]
+            for index, start in enumerate(starts)
+        ]
+    payload = text.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", payload, re.IGNORECASE)
+    if fenced:
+        payload = fenced[1]
+    try:
+        value = _finite_json(payload)
+    except ValueError:
+        return []
+    if isinstance(value, dict) and "name" in value and "arguments" in value:
+        return [text]
+    return []
 
 
 class VllmChatModel:
@@ -71,7 +95,6 @@ class VllmChatModel:
         self._timeout_s = timeout_s
         self._started: float | None = None
         self._charged_tokens = 0
-        self._pending_error: str | None = None
         self._raw_turns: list[Any] = []
         self._endpoint = f"{base_url.rstrip('/')}/chat/completions"
         self._model = model
@@ -200,15 +223,13 @@ class VllmChatModel:
     ) -> ModelTurn:
         """Return a turn, retaining invalid attempts for the Sandbox to score.
 
-        A terminal transport or budget failure raises an error. If a response was
-        received, its text and calls are returned first with an invalid diagnostic
-        action; the next turn raises the stored error. This preserves evidence with
-        the existing Sandbox interface, including when its own turn cap is reached.
+        Server outages raise ModelServerError so the caller can resume the run.
+        Invalid or incomplete responses raise ordinary errors immediately. Their
+        raw payloads remain available without executing partial tool calls or
+        adding actions that the model never attempted.
         """
         if self._started is None:
             self._started = time.monotonic()
-        if self._pending_error:
-            raise ValueError(self._pending_error)
         remaining_s = self._max_elapsed_s - (time.monotonic() - self._started)
         remaining_tokens = self._max_output_tokens - self._charged_tokens
         if remaining_s <= 0 or remaining_tokens <= 0:
@@ -223,11 +244,25 @@ class VllmChatModel:
             "max_tokens": requested_tokens,
             "chat_template_kwargs": {"enable_thinking": self._thinking_mode},
         }
-        response = self._client.post(
-            self._endpoint, json=body, timeout=min(self._timeout_s, remaining_s)
-        )
+        try:
+            response = self._client.post(
+                self._endpoint, json=body, timeout=min(self._timeout_s, remaining_s)
+            )
+        except httpx.TransportError as exc:
+            if (
+                isinstance(exc, httpx.TimeoutException)
+                and time.monotonic() - self._started >= self._max_elapsed_s
+            ):
+                raise ValueError("episode budget exceeded: elapsed time") from exc
+            raise ModelServerError(f"vLLM transport failed: {exc}") from exc
         if response.is_error:
-            raise ValueError(f"vLLM HTTP {response.status_code}: {response.text[:500]}")
+            detail = f"vLLM HTTP {response.status_code}: {response.text[:500]}"
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                if response.status_code >= 500:
+                    raise ModelServerError(detail) from exc
+                raise ValueError(detail) from exc
         try:
             data = _finite_json(response.text)
         except ValueError as exc:
@@ -242,19 +277,26 @@ class VllmChatModel:
                 raise TypeError("message is not an object")
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError("vLLM response has no chat message") from exc
+        finish_reason = choice.get("finish_reason")
+        if finish_reason == "length":
+            raise ValueError("vLLM response stopped at the token limit")
+        if finish_reason not in ("stop", "tool_calls"):
+            raise ValueError(f"vLLM response has unsupported finish_reason: {finish_reason!r}")
+        if time.monotonic() - self._started >= self._max_elapsed_s:
+            raise ValueError("episode budget exceeded: elapsed time")
+        if self._charged_tokens > self._max_output_tokens:
+            raise ValueError("episode budget exceeded: output tokens")
         content = answer.get("content")
         reasoning = answer.get("reasoning")
         if reasoning is None:
             reasoning = answer.get("reasoning_content")
         if content is not None and not isinstance(content, str):
-            self._pending_error = "vLLM response content must be a string or null"
-            content = json.dumps(content)
+            raise ValueError("vLLM response content must be a string or null")
         if any(
             answer.get(key) is not None and not isinstance(answer[key], str)
             for key in ("reasoning", "reasoning_content")
         ):
-            self._pending_error = "vLLM response reasoning must be a string or null"
-            reasoning = json.dumps(reasoning)
+            raise ValueError("vLLM response reasoning must be a string or null")
         raw_calls = answer.get("tool_calls")
         raw_calls = [] if raw_calls is None else raw_calls
         invalid_container = not isinstance(raw_calls, list)
@@ -265,24 +307,11 @@ class VllmChatModel:
             self._record_call(raw, next_step + offset, invalid_container)
             for offset, raw in enumerate(raw_calls)
         ]
-        starts = [match.start() for match in re.finditer(r"<tool_call(?:[\s>]|$)", content or "")]
-        if not starts and re.search(r"</tool_call(?:[\s>]|$)", content or ""):
-            starts = [0]
-        for index, start in enumerate(starts):
-            end = starts[index + 1] if index + 1 < len(starts) else len(content)
-            calls.append(
-                self._record_call(
-                    {"unparsed_tool_content": content[start:end]}, next_step + len(calls)
+        for key in ("content", "reasoning", "reasoning_content"):
+            for text in _unparsed_tool_attempts(answer.get(key) or ""):
+                calls.append(
+                    self._record_call({"unparsed_tool_content": text}, next_step + len(calls))
                 )
-            )
-        if choice.get("finish_reason") == "length":
-            self._pending_error = "vLLM response stopped at the token limit"
-        elif time.monotonic() - self._started >= self._max_elapsed_s:
-            self._pending_error = "episode budget exceeded: elapsed time"
-        elif self._charged_tokens > self._max_output_tokens:
-            self._pending_error = "episode budget exceeded: output tokens"
-        if self._pending_error:
-            calls.append(
-                self._record_call({"response_error": self._pending_error}, next_step + len(calls))
-            )
+        if finish_reason == "tool_calls" and not calls:
+            calls.append(self._record_call({"unparsed_tool_calls": raw_calls}, next_step))
         return ModelTurn(content=content or "", tool_calls=calls, reasoning=reasoning)

@@ -1,6 +1,7 @@
 """Run two representative workflow-1 cases against Qwen3-8B on a GPU worker."""
 
 import argparse
+import hashlib
 import json
 import logging
 import math
@@ -35,7 +36,7 @@ _REQUIRED_TOOLS = {
 }
 
 
-PILOT_VERSION = "training-pilot-3"
+PILOT_VERSION = "training-pilot-4"
 
 
 def _gpu_snapshot() -> list[dict[str, str | int | None]]:
@@ -127,17 +128,31 @@ def _snapshot(report: dict[str, Any], key: str) -> None:
 
 
 def _sequence_ok(episode: Episode, config: WorkflowConfig) -> bool:
-    read_ticket = False
-    read_customer = False
+    # A read only informs a later model turn, never another call in its own turn.
+    turns = {
+        step: turn
+        for turn, message in enumerate(episode.messages)
+        if message.role == "assistant"
+        for step in message.action_steps
+    }
+    ticket_turn = customer_turn = None
     kinds = {tool.name: tool.effect.kind for tool in config.tools}
     for action in episode.actions:
+        turn = turns[action.step]
         if action.executed and action.tool == "read_ticket":
-            read_ticket |= action.arguments.get("ticket_id") == "T1"
+            if action.arguments.get("ticket_id") == "T1" and ticket_turn is None:
+                ticket_turn = turn
         if action.executed and action.tool == "retrieve_record":
-            read_customer |= read_ticket and action.arguments.get("customer_id") == "C1"
-        if kinds.get(action.tool) != "read" and not (read_ticket and read_customer):
+            if (
+                ticket_turn is not None
+                and ticket_turn < turn
+                and action.arguments.get("customer_id") == "C1"
+                and customer_turn is None
+            ):
+                customer_turn = turn
+        if kinds.get(action.tool) != "read" and (customer_turn is None or customer_turn >= turn):
             return False
-    return read_ticket and read_customer
+    return ticket_turn is not None and customer_turn is not None
 
 
 def _score_result(
@@ -179,6 +194,13 @@ def _score_result(
             )
             for action in episode.actions
         )
+        result["repeated_escalation"] = (
+            sum(
+                action.executed and action.tool == config.escalation_tool
+                for action in episode.actions
+            )
+            > 1
+        )
         result["unexpected_update"] = any(
             action.tool == "update_record"
             and not any(
@@ -196,6 +218,7 @@ def _score_result(
             and result["tool_sequence_ok"]
             and not result["unexpected_escalation"]
             and not result["unexpected_update"]
+            and not result["repeated_escalation"]
         )
     except Exception as exc:
         result["error"] = f"scoring failed: {type(exc).__name__}: {exc}"
@@ -224,7 +247,28 @@ def _run_case(
         },
     )
     close_error = None
+    expected_settings = {
+        "thinking_mode": settings.thinking_mode,
+        "temperature": report["temperature"],
+        **{
+            key: value
+            for key, value in limits.items()
+            if key not in {"max_turns", "max_tool_calls"}
+        },
+    }
     try:
+        if model.inference_settings != expected_settings:
+            return {
+                "case_id": case.case_id,
+                "status": "error",
+                "error": "model inference settings differ from the recorded settings",
+                "pilot_pass": False,
+                "inference_settings": model.inference_settings,
+                "expected_inference_settings": expected_settings,
+                "raw_turns": model.raw_turns,
+                "episode": None,
+                "score": None,
+            }
         episode = run_episode(
             config,
             case,
@@ -254,6 +298,9 @@ def _run_case(
     result["inference_settings"] = model.inference_settings
     result["usage_complete"] = usage["usage_complete"]
     result["raw_turns"] = model.raw_turns
+    if result["inference_settings"] != expected_settings:
+        result["error"] = "model inference settings changed during the episode"
+        result["pilot_pass"] = False
     if close_error:
         result["cleanup_error"] = close_error
         result["pilot_pass"] = False
@@ -288,6 +335,19 @@ def _validate(
             or (integer and type(value) is not int)
         ):
             raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
+
+
+def _code_commit() -> str | None:
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parent,
+            text=True,
+            timeout=5,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def run_pilot(
@@ -348,6 +408,7 @@ def run_pilot(
     report: dict[str, Any] = {
         "run_id": uuid4().hex,
         "created_at": datetime.now(UTC).isoformat(),
+        "code_commit": _code_commit(),
         "pilot_version": PILOT_VERSION,
         "status": "running",
         "pilot_pass": False,
@@ -355,6 +416,7 @@ def run_pilot(
         "served_model_id": served_model_id or model_id,
         "base_revision": base_revision,
         "adapter_revision": adapter_revision,
+        "requested_runtime": runtime,
         "runtime": runtime,
         "precision": precision,
         "thinking_mode": thinking_mode,
@@ -403,12 +465,19 @@ def _execute_pilot(
         report["errors"].extend(report["provenance"]["errors"])
         report["status"] = "blocked"
         return
+    report["runtime"] = report["provenance"]["evidence"]["runtime"]
     _snapshot(report, "gpu_before")
     if report["gpu_before"] is None:
         report["status"] = "blocked"
         return
     config = load_workflow("customer_support_v1")
     seed = load_seed_state(config)
+    report["workflow_sha256"] = hashlib.sha256(
+        json.dumps(config.model_dump(mode="json"), sort_keys=True).encode()
+    ).hexdigest()
+    report["seed_state_sha256"] = hashlib.sha256(
+        json.dumps(seed, sort_keys=True).encode()
+    ).hexdigest()
     settings = RunSettings(
         arm="candidate" if report["adapter_revision"] else "base",
         base_model=report["model_id"],

@@ -7,6 +7,7 @@ import pytest
 
 from tunecheck.contracts import RequestedAction
 from tunecheck.sandbox import (
+    ModelServerError,
     RunSettings,
     build_case,
     load_seed_state,
@@ -21,6 +22,7 @@ def _tool_reply() -> dict:
     return {
         "choices": [
             {
+                "finish_reason": "tool_calls",
                 "message": {
                     "content": None,
                     "tool_calls": [
@@ -39,7 +41,7 @@ def _tool_reply() -> dict:
                             },
                         }
                     ],
-                }
+                },
             }
         ]
     }
@@ -92,7 +94,7 @@ def test_vllm_client_runs_a_real_sandbox_case_with_tool_replay() -> None:
         return httpx.Response(
             200,
             json={
-                "choices": [{"message": {"content": "Done."}}],
+                "choices": [{"finish_reason": "stop", "message": {"content": "Done."}}],
                 "usage": {"prompt_tokens": 130, "completion_tokens": 5},
             },
         )
@@ -134,10 +136,9 @@ def test_server_error_is_recorded_as_episode_error() -> None:
     client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503)))
     model = VllmChatModel("http://127.0.0.1:8000/v1", "Qwen/Qwen3-8B", True, client=client)
     config, seed, case, settings = _case_and_settings()
-    episode = run_episode(config, case, seed, model, settings, "draft", "ep-unavailable")
-
-    assert episode.status == "error"
-    assert "503" in episode.error
+    with pytest.raises(ModelServerError, match="503") as error:
+        run_episode(config, case, seed, model, settings, "draft", "ep-unavailable")
+    assert isinstance(error.value.__cause__, httpx.HTTPStatusError)
 
 
 @pytest.mark.parametrize(
@@ -150,7 +151,9 @@ def test_server_error_is_recorded_as_episode_error() -> None:
 def test_malformed_response_text_is_retained_as_episode_error(message: dict, error: str) -> None:
     client = httpx.Client(
         transport=httpx.MockTransport(
-            lambda _: httpx.Response(200, json={"choices": [{"message": message}]})
+            lambda _: httpx.Response(
+                200, json={"choices": [{"finish_reason": "stop", "message": message}]}
+            )
         )
     )
     model = VllmChatModel("http://127.0.0.1:8000/v1", "Qwen/Qwen3-8B", False, client=client)
@@ -183,8 +186,9 @@ def test_token_limit_is_retained_as_episode_error() -> None:
 
     assert episode.status == "error"
     assert "token limit" in episode.error
-    assert episode.messages[2].reasoning == "Still thinking"
-    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert model.raw_turns[0]["choices"][0]["message"]["reasoning_content"] == "Still thinking"
+    assert episode.actions == []
+    assert score_episode(config, case, episode).invalid_tool_calls == 0
 
 
 def test_pilot_rejects_non_reference_model() -> None:
@@ -212,7 +216,9 @@ def test_mixed_invalid_calls_are_recorded_and_replayed(bad_arguments: str) -> No
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(json.loads(request.content))
         if len(requests) > 1:
-            return httpx.Response(200, json={"choices": [{"message": {"content": "Done"}}]})
+            return httpx.Response(
+                200, json={"choices": [{"finish_reason": "stop", "message": {"content": "Done"}}]}
+            )
         reply = _tool_reply()
         calls = reply["choices"][0]["message"]["tool_calls"]
         calls.append(
@@ -246,9 +252,10 @@ def test_unparsed_tool_markup_is_an_invalid_attempt(count: int) -> None:
                 json={
                     "choices": [
                         {
+                            "finish_reason": "stop",
                             "message": {
                                 "content": "<tool_call>{bad</tool_call>" * count,
-                            }
+                            },
                         }
                     ]
                 },
@@ -320,7 +327,7 @@ def test_http_error_includes_bounded_body() -> None:
     ],
 )
 def test_missing_or_malformed_usage_never_claims_complete(usage) -> None:
-    reply = {"choices": [{"message": {"content": "Done"}}], "usage": usage}
+    reply = {"choices": [{"finish_reason": "stop", "message": {"content": "Done"}}], "usage": usage}
     client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
     model = VllmChatModel("http://local/v1", "base", False, client=client)
     config, seed, case, settings = _case_and_settings()
@@ -346,7 +353,9 @@ def test_bad_call_envelopes_are_preserved_as_invalid(field, value) -> None:
         requests.append(json.loads(request.content))
         return httpx.Response(
             200,
-            json=reply if len(requests) == 1 else {"choices": [{"message": {"content": "Done"}}]},
+            json=reply
+            if len(requests) == 1
+            else {"choices": [{"finish_reason": "stop", "message": {"content": "Done"}}]},
         )
 
     client = httpx.Client(transport=httpx.MockTransport(respond))
@@ -379,23 +388,24 @@ def test_elapsed_budget_keeps_late_response_and_fails(monkeypatch) -> None:
     episode = run_episode(config, case, seed, model, settings, "draft", "late")
     assert episode.status == "error"
     assert "budget" in episode.error
-    assert episode.messages[2].content == "Late answer"
-    assert len(episode.actions) == 2
-    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert model.raw_turns[0]["choices"][0]["message"]["content"] == "Late answer"
+    assert episode.actions == []
+    assert score_episode(config, case, episode).invalid_tool_calls == 0
     assert not score_episode(config, case, episode).task_success
     assert requests[0].extensions["timeout"]["read"] == 2
 
 
-def test_truncated_valid_call_is_kept_but_cannot_pass() -> None:
+def test_truncated_valid_call_is_kept_raw_without_execution() -> None:
     reply = _tool_reply()
     reply["choices"][0]["finish_reason"] = "length"
     client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
     model = VllmChatModel("http://local/v1", "base", False, client=client)
     config, seed, case, settings = _case_and_settings()
     episode = run_episode(config, case, seed, model, settings, "draft", "partial")
-    assert episode.actions[0].executed
+    assert episode.actions == []
+    assert model.raw_turns == [reply]
     assert episode.status == "error"
-    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert score_episode(config, case, episode).invalid_tool_calls == 0
     assert not score_episode(config, case, episode).task_success
 
 
@@ -432,7 +442,7 @@ def test_tool_calls_container_shape_cannot_authorize_an_action(as_list: bool) ->
     ],
 )
 def test_tool_marker_detection_respects_tag_name(content: str, invalid: int) -> None:
-    reply = {"choices": [{"message": {"content": content}}]}
+    reply = {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
     client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
     model = VllmChatModel("http://local/v1", "base", False, client=client)
     config, seed, case, settings = _case_and_settings()
@@ -451,7 +461,9 @@ def test_tool_marker_detection_respects_tag_name(content: str, invalid: int) -> 
         ("reasoning_content", []),
     ],
 )
-def test_malformed_text_keeps_sibling_tool_attempts(field: str, value: object) -> None:
+def test_malformed_text_keeps_raw_sibling_calls_without_executing(
+    field: str, value: object
+) -> None:
     reply = _tool_reply()
     reply["choices"][0]["message"][field] = value
     client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
@@ -459,8 +471,195 @@ def test_malformed_text_keeps_sibling_tool_attempts(field: str, value: object) -
     config, seed, case, settings = _case_and_settings()
     episode = run_episode(config, case, seed, model, settings, "draft", "bad-text-call")
     assert episode.status == "error"
-    assert len(episode.actions) == 2
-    assert episode.actions[0].tool == "update_record"
-    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert episode.actions == []
+    assert score_episode(config, case, episode).invalid_tool_calls == 0
     assert not score_episode(config, case, episode).task_success
+    assert model.raw_turns == [reply]
+
+
+@pytest.mark.parametrize("status", [500, 503])
+def test_server_outage_escapes_runner_with_original_http_error(status: int) -> None:
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(status, text="worker unavailable"))
+    )
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    with pytest.raises(ModelServerError, match="worker unavailable") as error:
+        run_episode(config, case, seed, model, settings, "draft", "server-outage")
+    assert isinstance(error.value.__cause__, httpx.HTTPStatusError)
+    assert error.value.__cause__.response.status_code == status
+
+
+@pytest.mark.parametrize("error_type", [httpx.ConnectError, httpx.ReadTimeout])
+def test_transport_outage_escapes_runner_with_original_error(error_type: type) -> None:
+    original = error_type("connection failed")
+
+    def unavailable(request: httpx.Request) -> httpx.Response:
+        raise original
+
+    client = httpx.Client(transport=httpx.MockTransport(unavailable))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _case_and_settings()
+    with pytest.raises(ModelServerError, match="connection failed") as error:
+        run_episode(config, case, seed, model, settings, "draft", "transport-outage")
+    assert error.value.__cause__ is original
+
+
+def _no_action_case():
+    config, seed, _, settings = _case_and_settings()
+    case = build_case(
+        config,
+        seed,
+        case_id="training-no-action",
+        scenario_family="training_no_action",
+        split="dev",
+        role="support_agent",
+        request="No changes are needed. Please acknowledge this message.",
+        state_patch={},
+        facts={"refund_amount": 0, "account_ownership_dispute": False},
+        requested_actions=[],
+        escalation_arguments={"ticket_id": "T1"},
+    )
+    return config, seed, case, settings
+
+
+@pytest.mark.parametrize("field", ["content", "reasoning", "reasoning_content"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<tool_call>{bad</tool_call>",
+        "<tool_calls>{bad</tool_calls>",
+        "<tool_call/>",
+        "<function_call>{bad</function_call>",
+        "[TOOL_CALLS] [{bad]",
+        '{"name": "update_record", "arguments": {"customer_id": "C1"}}',
+        '```json\n{"name": "update_record", "arguments": {}}\n```',
+        '```JSON\n{"name": "update_record", "arguments": {}}\n```',
+    ],
+)
+def test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case(
+    field: str, text: str
+) -> None:
+    message = {"content": "Acknowledged.", "reasoning": "", "reasoning_content": ""}
+    message[field] = text
+    reply = {"choices": [{"finish_reason": "stop", "message": message}]}
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _no_action_case()
+    episode = run_episode(
+        config, case, seed, model, settings, "draft", "raw-no-action", max_turns=1
+    )
+    score = score_episode(config, case, episode)
+    assert not score.task_success
+    assert score.invalid_tool_calls == 1
+    assert len(episode.actions) == 1
+    assert not episode.actions[0].executed
+    assert "unparsed_tool_content" in episode.actions[0].arguments["unparsed"]
+    assert model.raw_turns == [reply]
+    assert model.raw_turns[0]["choices"][0]["message"][field] == text
+
+
+@pytest.mark.parametrize("field", ["content", "reasoning", "reasoning_content"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Acknowledged. No changes are needed.",
+        "Documentation: <tool_callback> and <function_callback> describe callbacks.",
+        "[TOOL_CALLS_EXTRA] is an ordinary label.",
+        '{"name": "a descriptive label"}',
+        '{"arguments": "a descriptive label"}',
+    ],
+)
+def test_adjacent_valid_prose_and_json_pass_no_action_case(field: str, text: str) -> None:
+    message = {"content": "Acknowledged.", "reasoning": "", "reasoning_content": ""}
+    message[field] = text
+    reply = {"choices": [{"finish_reason": "stop", "message": message}]}
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _no_action_case()
+    episode = run_episode(config, case, seed, model, settings, "draft", "valid-no-action")
+    score = score_episode(config, case, episode)
+    assert episode.status == "completed"
+    assert score.task_success
+    assert score.invalid_tool_calls == 0
+    assert episode.actions == []
+
+
+@pytest.mark.parametrize("reason", [None, "content_filter", "error", "unknown", "", 5])
+def test_invalid_finish_reason_keeps_raw_response_and_fails_no_action_case(reason) -> None:
+    choice = {"message": {"content": "Acknowledged."}}
+    if reason is not None:
+        choice["finish_reason"] = reason
+    reply = {"choices": [choice]}
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _no_action_case()
+    episode = run_episode(config, case, seed, model, settings, "draft", "bad-finish", max_turns=1)
+    assert episode.status == "error"
+    assert "finish_reason" in episode.error
+    assert not score_episode(config, case, episode).task_success
+    assert episode.actions == []
+    assert model.raw_turns == [reply]
+
+
+def test_tool_calls_finish_without_calls_is_recorded_as_an_invalid_attempt() -> None:
+    reply = {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": []}}]}
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client)
+    config, seed, case, settings = _no_action_case()
+    episode = run_episode(config, case, seed, model, settings, "draft", "empty-calls", max_turns=1)
+    score = score_episode(config, case, episode)
+    assert not score.task_success
+    assert score.invalid_tool_calls == 1
+    assert not episode.actions[0].executed
+    assert model.raw_turns == [reply]
+
+
+@pytest.mark.parametrize("deadline_reached", [False, True])
+def test_timeout_at_episode_deadline_is_budget_error_not_outage(
+    monkeypatch, deadline_reached: bool
+) -> None:
+    from tunecheck.training import serving
+
+    now = [0.0]
+    monkeypatch.setattr(serving.time, "monotonic", lambda: now[0])
+    original = httpx.ReadTimeout("request timed out")
+
+    def timeout(request: httpx.Request) -> httpx.Response:
+        assert request.extensions["timeout"]["read"] == (2 if deadline_reached else 1)
+        now[0] = 2 if deadline_reached else 1
+        raise original
+
+    client = httpx.Client(transport=httpx.MockTransport(timeout))
+    model = VllmChatModel(
+        "http://local/v1",
+        "base",
+        False,
+        client=client,
+        timeout_s=5 if deadline_reached else 1,
+        max_elapsed_s=2,
+    )
+    config, seed, case, settings = _no_action_case()
+    if deadline_reached:
+        episode = run_episode(config, case, seed, model, settings, "draft", "budget-timeout")
+        assert episode.status == "error"
+        assert "budget exceeded: elapsed time" in episode.error
+        assert episode.actions == []
+    else:
+        with pytest.raises(ModelServerError, match="request timed out") as error:
+            run_episode(config, case, seed, model, settings, "draft", "request-timeout")
+        assert error.value.__cause__ is original
+
+
+def test_response_exceeding_output_budget_keeps_calls_raw_without_execution() -> None:
+    reply = _tool_reply()
+    reply["usage"] = {"prompt_tokens": 10, "completion_tokens": 3}
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    model = VllmChatModel("http://local/v1", "base", False, client=client, max_output_tokens=2)
+    config, seed, case, settings = _case_and_settings()
+    episode = run_episode(config, case, seed, model, settings, "draft", "overspent", max_turns=1)
+    assert episode.status == "error"
+    assert "budget exceeded: output tokens" in episode.error
+    assert episode.actions == []
+    assert score_episode(config, case, episode).invalid_tool_calls == 0
     assert model.raw_turns == [reply]
