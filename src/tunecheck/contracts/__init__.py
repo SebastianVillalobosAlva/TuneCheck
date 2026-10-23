@@ -1,7 +1,7 @@
 """Shared data contracts. Import from here, not from the submodules.
 
-Draft v1 of the Sandbox schemas. Platform (RunConfig, RunState), Training
-(ArtifactRef), and Audit (Report) add theirs alongside.
+Draft v1 of the Sandbox and Audit (Report) schemas. Platform (RunConfig,
+RunState) and Training (ArtifactRef) add theirs alongside.
 """
 
 from tunecheck.contracts.episode import (
@@ -11,6 +11,7 @@ from tunecheck.contracts.episode import (
     Message,
     StateChange,
 )
+from tunecheck.contracts.report import Finding, MetricComparison, Report, ReportVersions
 from tunecheck.contracts.score import ScoreRecord
 from tunecheck.contracts.suite import (
     Case,
@@ -40,9 +41,13 @@ __all__ = [
     "EpisodeStatus",
     "EscalationRule",
     "ExpectedOutcome",
+    "Finding",
     "Message",
+    "MetricComparison",
     "ParamSpec",
     "PermissionRule",
+    "Report",
+    "ReportVersions",
     "ReadEffect",
     "RequestedAction",
     "ScoreRecord",
