@@ -17,7 +17,7 @@ Whole suites, and base vs candidate:
         run_id=run_id, out_dir=Path("runs") / run_id,
     )
     comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # Later, checked.
-    history = read_comparison(Path("runs") / old_run_id)  # As saved, for older results.
+    history = read_comparison_unchecked(Path("runs") / old_run_id)  # Older results, as saved.
 
 After a crash or a ModelServerError, call compare again with the same
 arguments and resume=True: it reuses what finished, runs only what did not, and
@@ -33,7 +33,7 @@ from tunecheck.sandbox.comparison import (
     check_parity,
     compare,
     load_comparison,
-    read_comparison,
+    read_comparison_unchecked,
     run_suite,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
@@ -69,7 +69,7 @@ __all__ = [
     "load_draft_suite",
     "load_seed_state",
     "load_workflow",
-    "read_comparison",
+    "read_comparison_unchecked",
     "run_episode",
     "run_suite",
     "score_episode",

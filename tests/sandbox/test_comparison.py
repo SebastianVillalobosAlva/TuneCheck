@@ -27,7 +27,8 @@ from tunecheck.sandbox import (
     compare,
     load_comparison,
     load_draft_suite,
-    read_comparison,
+    read_comparison_unchecked,
+    run_episode,
     run_suite,
 )
 from tunecheck.sandbox.fakes import FAKE_BASE, fake_comparison, ideal_calls, scripted_agent
@@ -39,6 +40,7 @@ CANDIDATE = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision="ad
 SHARED = [
     "run_id",
     "suite_ref",
+    "case_ids",
     "suite_frozen",
     "workflow",
     "workflow_hash",
@@ -212,9 +214,8 @@ def test_arms_served_differently_are_refused(
         ({"arm": "base", "adapter_revision": "adapter-1"}, "base arm has no adapter"),
         ({"arm": "candidate", "adapter_revision": None}, "needs an adapter_revision"),
         ({"arm": "candidate", "adapter_revision": ""}, "needs an adapter_revision"),
-        ({"arm": "base", "prompt_variant": "well_prompted"}, "not built yet"),
     ],
-    ids=["base with adapter", "candidate without adapter", "empty adapter", "unknown prompt"],
+    ids=["base with adapter", "candidate without adapter", "empty adapter"],
 )
 def test_bad_settings_fail_when_built(
     settings: dict[str, Any],
@@ -223,6 +224,33 @@ def test_bad_settings_fail_when_built(
     common = {"base_model": "m", "runtime": "r", "precision": "p", "thinking_mode": False}
     with pytest.raises(ValueError, match=error):
         RunSettings(**common, **settings)
+
+
+def test_a_prompt_variant_the_runner_cannot_build_is_refused_before_anything_runs(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    calls = []
+    base = dataclasses.replace(FAKE_BASE, prompt_variant="well_prompted")
+    candidate = dataclasses.replace(CANDIDATE, prompt_variant="well_prompted")
+    with pytest.raises(ValueError, match="not built yet"):
+        _compare(
+            config,
+            suite,
+            seed,
+            base,
+            candidate,
+            out_dir=tmp_path / "c",
+            base_model_for_case=_counting(seed, calls),
+        )
+    assert calls == [] and not (tmp_path / "c").exists()
+    with pytest.raises(ValueError, match="not built yet"):
+        run_suite(config, suite, seed, _counting(seed, calls), base, "r")
+    with pytest.raises(ValueError, match="not built yet"):
+        run_episode(config, suite.cases[0], seed, _ideal(seed)(suite.cases[0]), base, "x", "e")
+    assert calls == []
 
 
 def test_swapped_arms_are_refused(
@@ -430,7 +458,7 @@ def test_saved_comparison_loads_back(
     comparison = _compare(config, suite, seed, out_dir=out)
     assert sorted(p.name for p in out.iterdir()) == ["base.json", "candidate.json"]
     assert load_comparison(out, config, suite, seed) == comparison
-    assert read_comparison(out) == comparison
+    assert read_comparison_unchecked(out) == comparison
 
 
 def test_an_existing_output_folder_is_never_overwritten(
@@ -550,7 +578,7 @@ def test_arms_must_share_every_condition(field: str) -> None:
     candidate = comparison.candidate.model_copy(
         update={field: changed.get(type(value), lambda v: v + "x")(value)}
     )
-    with pytest.raises(ValidationError, match="differ in|disagrees with its run"):
+    with pytest.raises(ValidationError, match="differ in|disagrees with its run|its suite's cases"):
         Comparison(base=comparison.base, candidate=candidate)
 
 
@@ -566,14 +594,16 @@ def test_saved_arms_served_differently_are_refused(
         Comparison(base=base, candidate=candidate)
 
 
-def test_arms_in_a_different_case_order_are_refused() -> None:
-    comparison = fake_comparison("unchanged", run_id="r1")
-    run = comparison.candidate
-    candidate = SuiteRun.model_validate(
-        {**run.model_dump(), "episodes": run.episodes[::-1], "scores": run.scores[::-1]}
-    )  # A valid run on its own: only its order differs from the base.
-    with pytest.raises(ValidationError, match="same order"):
-        Comparison(base=comparison.base, candidate=candidate)
+def test_a_run_must_cover_its_suites_cases_once_each_in_order() -> None:
+    """So both arms of a comparison always pair up case by case."""
+    run = fake_comparison("unchanged", run_id="r1").candidate
+    data = run.model_dump()
+    reordered = {**data, "episodes": run.episodes[::-1], "scores": run.scores[::-1]}
+    trimmed = {**data, "episodes": run.episodes[:-1], "scores": run.scores[:-1]}
+    empty = {**data, "episodes": [], "scores": []}
+    for broken in (reordered, trimmed, empty):
+        with pytest.raises(ValidationError, match="its suite's cases"):
+            SuiteRun.model_validate(broken)
 
 
 def test_an_edited_score_is_caught_by_rescoring(
@@ -604,13 +634,46 @@ def test_a_run_from_other_inputs_is_refused_on_load(
     shorter = Suite(
         workflow=suite.workflow, revision=content_hash(suite.cases[:-1]), cases=suite.cases[:-1]
     )
-    with pytest.raises(ValueError, match="ran suite"):
+    with pytest.raises(ValueError, match=r"different conditions, in \['suite_ref'"):
         load_comparison(out, config, shorter, seed)
-    with pytest.raises(ValueError, match="different version"):
+    with pytest.raises(ValueError, match=r"different conditions, in \['workflow_hash'\]"):
         load_comparison(out, config.model_copy(update={"task": "Do something else."}), suite, seed)
     older_seed = {**seed, "customers": {**seed["customers"], "C9": {"name": "Gone"}}}
-    with pytest.raises(ValueError, match="different seed state"):
+    with pytest.raises(ValueError, match=r"different conditions, in \['seed_state_hash'\]"):
         load_comparison(out, config, suite, older_seed)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("suite_frozen", True), ("expected_versions", ["tunecheck.sandbox.expected@0"])],
+)
+def test_load_checks_every_recorded_condition(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+    field: str,
+    value: Any,
+) -> None:
+    """The same check as resume, so the next recorded condition cannot be missed."""
+    out = _saved(tmp_path)
+    for arm in ("base", "candidate"):
+        _edit(out / f"{arm}.json", lambda run: run.update({field: value}))
+    with pytest.raises(ValueError, match=rf"different conditions, in \['{field}'\]"):
+        load_comparison(out, config, suite, seed)
+
+
+def test_load_refuses_episodes_started_from_another_prompt(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    out = _saved(tmp_path)
+    _edit(out / "base.json", lambda run: run["episodes"][0]["messages"][0].update(content="Old."))
+    with pytest.raises(ValueError, match="prompt this code no longer builds"):
+        load_comparison(out, config, suite, seed)
+    read_comparison_unchecked(out)  # Still readable as saved.
 
 
 def test_a_run_scored_by_another_scorer_is_read_as_saved_but_never_checked(
@@ -627,24 +690,50 @@ def test_a_run_scored_by_another_scorer_is_read_as_saved_but_never_checked(
         for score in run["scores"]:
             score["scorer_version"] = "tunecheck.sandbox.scorer@0"
 
+    def hide_a_failure(run: dict[str, Any]) -> None:
+        next(score for score in run["scores"] if not score["task_success"])["task_success"] = True
+
     for arm in ("base", "candidate"):
         _edit(out / f"{arm}.json", old_scorer)
+    _edit(out / "candidate.json", hide_a_failure)  # What that old scorer said.
     with pytest.raises(ValueError, match="cannot be checked"):
         load_comparison(out, config, suite, seed)
-    history = read_comparison(out)
-    assert (
-        history.base.scorer_version
-        == history.candidate.scorer_version
-        == "tunecheck.sandbox.scorer@0"
-    )
+    history = read_comparison_unchecked(out)
+    assert history.candidate.scorer_version == "tunecheck.sandbox.scorer@0"
+    assert sum(score.task_success for score in history.candidate.scores) == 13  # As saved.
 
 
 def test_reading_as_saved_still_refuses_a_broken_record(tmp_path: Path) -> None:
     out = _saved(tmp_path)
     _edit(out / "candidate.json", lambda run: run.update(scores=run["scores"][:-1]))
     with pytest.raises(ValidationError, match="line up"):
-        read_comparison(out)
+        read_comparison_unchecked(out)
     out = _saved(tmp_path / "again")
     _edit(out / "candidate.json", lambda run: run.update(max_turns=5))
     with pytest.raises(ValidationError, match="differ in"):
-        read_comparison(out)
+        read_comparison_unchecked(out)
+
+    def keep_every_other_case(run: dict[str, Any]) -> None:
+        kept = [i for i, score in enumerate(run["scores"]) if i % 2 == 0]
+        for key in ("episodes", "scores"):
+            run[key] = [run[key][i] for i in kept]
+
+    out = _saved(tmp_path / "trimmed")
+    for arm in ("base", "candidate"):  # The same cases cut from both arms.
+        _edit(out / f"{arm}.json", keep_every_other_case)
+    with pytest.raises(ValidationError, match="its suite's cases"):
+        read_comparison_unchecked(out)
+
+
+def test_reading_as_saved_does_not_depend_on_todays_prompt_variants(tmp_path: Path) -> None:
+    """A run made with a variant the runner later retired still reads."""
+    out = _saved(tmp_path)
+
+    def retired_variant(run: dict[str, Any]) -> None:
+        run["settings"]["prompt_variant"] = "terse_v0"
+        for episode in run["episodes"]:
+            episode["prompt_variant"] = "terse_v0"
+
+    for arm in ("base", "candidate"):
+        _edit(out / f"{arm}.json", retired_variant)
+    assert read_comparison_unchecked(out).base.settings.prompt_variant == "terse_v0"

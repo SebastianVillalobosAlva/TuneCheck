@@ -29,6 +29,7 @@ class RunConditions(BaseModel):
     schema_version: Literal[1] = 1
     run_id: str
     suite_ref: str
+    case_ids: list[str]
     suite_frozen: bool
     workflow: str
     workflow_hash: str
@@ -76,6 +77,7 @@ def run_conditions(
     return RunConditions(
         run_id=run_id,
         suite_ref=suite.ref,
+        case_ids=[case.case_id for case in suite.cases],
         suite_frozen=suite.frozen,
         workflow=config.workflow,
         workflow_hash=workflow_hash(config),

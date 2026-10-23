@@ -367,13 +367,21 @@ def test_the_models_own_failures_are_kept_on_resume(
     assert resumed.candidate.scores == uninterrupted.candidate.scores
 
 
-@pytest.mark.parametrize("finished", [False, True], ids=["partial arm", "finished arm"])
+@pytest.mark.parametrize(
+    ("finished", "error"),
+    [
+        (False, r"1 of the first 4 episodes \(of 25\) ended in a model error"),
+        (True, r"3 of the first 25 episodes \(of 25\) ended in a model error"),
+    ],
+    ids=["partial arm", "finished arm"],
+)
 def test_too_many_model_failures_stay_refused_on_resume(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     tmp_path: Path,
     finished: bool,
+    error: str,
 ) -> None:
     """Both kinds of saved arm follow one rule: failures are kept, and the ceiling applies."""
     out = tmp_path / "c"
@@ -384,9 +392,7 @@ def test_too_many_model_failures_stay_refused_on_resume(
         with pytest.raises(RuntimeError):
             _compare(config, suite, seed, out, **faulty)
     calls = []
-    with pytest.raises(
-        RuntimeError, match="ended in a model error, more than max_error_episodes=0"
-    ):
+    with pytest.raises(RuntimeError, match=error):
         _compare(
             config, suite, seed, out, resume=True, candidate_model_for_case=_ideal(seed, calls)
         )
