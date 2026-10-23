@@ -28,6 +28,17 @@ class ModelTurn:
     reasoning: str | None = None
 
 
+class ModelServerError(Exception):
+    """The model server failed, not the model: refused connection, timeout, or a 5xx.
+
+    A ChatModel raises this when the failure says nothing about the model's
+    behavior. The runner records no episode for it; the run stops, and
+    compare(resume=True) continues it once the server is back. Any other
+    exception from respond() is the model's own failure (a malformed tool call,
+    a reply cut off at the token limit) and is kept as an error episode.
+    """
+
+
 class ChatModel(Protocol):
     """Anything that can take the conversation so far and return the next turn."""
 
@@ -36,7 +47,11 @@ class ChatModel(Protocol):
         messages: list[Message],
         tools: list[ToolSpec],
     ) -> ModelTurn:
-        """Return the model's next turn."""
+        """Return the model's next turn.
+
+        Raises:
+            ModelServerError: If the server failed rather than the model.
+        """
         ...
 
 
