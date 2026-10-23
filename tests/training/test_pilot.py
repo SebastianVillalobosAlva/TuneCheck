@@ -566,3 +566,28 @@ def test_matching_inference_settings_reach_the_request():
         }
     assert len(report["workflow_sha256"]) == len(report["seed_state_sha256"]) == 64
     assert len(report["code_commit"]) == 40
+
+
+def test_source_identity_remains_available_when_git_is_unavailable(monkeypatch):
+    monkeypatch.setattr(pilot, "_code_commit", lambda: None)
+    report = run()
+    assert report["pilot_pass"] is True
+    assert report["code_commit"] is None
+    assert len(report["code_source_sha256"]) == 64
+
+
+def test_source_identity_changes_with_actual_code_bytes(tmp_path, monkeypatch):
+    package = tmp_path / "tunecheck"
+    training = package / "training"
+    training.mkdir(parents=True)
+    source = training / "pilot.py"
+    source.write_text("# original source\n")
+    monkeypatch.setattr(pilot, "__file__", str(source))
+    monkeypatch.setattr(pilot, "_code_commit", lambda: "a" * 40)
+    monkeypatch.setattr(pilot.subprocess, "check_output", lambda *args, **kwargs: " M source.py\n")
+    first = pilot._code_provenance()
+    source.write_text("# changed source\n")
+    second = pilot._code_provenance()
+    assert first["code_commit"] == second["code_commit"]
+    assert first["code_dirty"] is second["code_dirty"] is True
+    assert first["code_source_sha256"] != second["code_source_sha256"]

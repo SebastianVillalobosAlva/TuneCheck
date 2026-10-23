@@ -159,13 +159,19 @@ incomplete model output remain ordinary errors. Truncation and elapsed/output
 budget failures raise immediately, retaining the response in `raw_turns`; they
 do not add tool actions or execute partial calls. Until Sandbox adds a terminal
 reason on `ModelTurn`, partial text appears in the raw report rather than the
-Episode's messages.
+Episode's messages. Unsupported finish reasons fail; raw XML/function markers,
+legacy `function_call` fields, and JSON call objects/lists/wrappers become invalid
+attempts rather than successful refusals. A bare opening tag mentioned inside
+ordinary prose is allowed. Complete call-shaped payloads remain conservatively
+classified as attempts, including examples in model reasoning.
 
 The pilot compares `model.inference_settings` with its recorded thinking mode,
 temperature, token limits, timeout and elapsed budget before the first request
 and after each episode. Mismatches fail the case. Runtime aliases are recorded
 using the canonical value verified from the server. Reports include the code
-commit, workflow hash and seed-state hash. Server provenance still does not
+commit when Git is available, working-tree dirty status, source-byte digest,
+workflow hash and seed-state hash. The digest identifies the package source even
+when installed outside a Git checkout. Server provenance still does not
 check context length, tokenizer revision or parser settings; keep both arms on
 the same immutable server for this development check.
 

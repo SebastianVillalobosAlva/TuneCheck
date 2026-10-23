@@ -350,6 +350,33 @@ def _code_commit() -> str | None:
         return None
 
 
+def _code_provenance() -> dict[str, Any]:
+    package = Path(__file__).resolve().parent.parent
+    hashes = {
+        str(path.relative_to(package)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(package.rglob("*.py"))
+    }
+    try:
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain", "--untracked-files=no"],
+                cwd=package,
+                text=True,
+                timeout=5,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        )
+    except (OSError, subprocess.SubprocessError):
+        dirty = None
+    return {
+        "code_commit": _code_commit(),
+        "code_dirty": dirty,
+        "code_source_sha256": hashlib.sha256(
+            json.dumps(hashes, sort_keys=True).encode()
+        ).hexdigest(),
+    }
+
+
 def run_pilot(
     base_url: str,
     model_id: str,
@@ -408,7 +435,7 @@ def run_pilot(
     report: dict[str, Any] = {
         "run_id": uuid4().hex,
         "created_at": datetime.now(UTC).isoformat(),
-        "code_commit": _code_commit(),
+        **_code_provenance(),
         "pilot_version": PILOT_VERSION,
         "status": "running",
         "pilot_pass": False,

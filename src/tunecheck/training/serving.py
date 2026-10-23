@@ -23,10 +23,33 @@ def _finite_json(text: str) -> Any:
     return value
 
 
+def _json_tool_attempts(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [attempt for item in value for attempt in _json_tool_attempts(item)]
+    if not isinstance(value, dict):
+        return []
+    if "name" in value and "arguments" in value:
+        return [json.dumps(value)]
+    return [
+        attempt
+        for key in ("tool_calls", "function_call", "function")
+        if key in value
+        for attempt in _json_tool_attempts(value[key])
+    ]
+
+
 def _unparsed_tool_attempts(text: str) -> list[str]:
-    """Find tool-shaped text that the server did not parse into tool calls."""
+    """Find raw call payloads; a bare marker mentioned in prose is not a call."""
     marker = r"<(?:tool_calls?|function_call)(?=[\s>/]|$)|\[TOOL_CALLS\]"
-    starts = [match.start() for match in re.finditer(marker, text)]
+    starts = []
+    for match in re.finditer(marker, text):
+        tail = text[match.end() :]
+        if tail.startswith((">", "/>")):
+            tail = tail[tail.index(">") + 1 :]
+        # An actual block starts a reply/line or carries a payload. Thinking may
+        # mention a bare tag while deciding not to use tools; that is prose.
+        if not text[: match.start()].strip() or tail.lstrip().startswith(("{", "[")):
+            starts.append(match.start())
     if not starts and re.search(r"</(?:tool_calls?|function_call)(?=[\s>/]|$)", text):
         starts = [0]
     if starts:
@@ -42,9 +65,7 @@ def _unparsed_tool_attempts(text: str) -> list[str]:
         value = _finite_json(payload)
     except ValueError:
         return []
-    if isinstance(value, dict) and "name" in value and "arguments" in value:
-        return [text]
-    return []
+    return _json_tool_attempts(value)
 
 
 class VllmChatModel:
@@ -307,6 +328,12 @@ class VllmChatModel:
             self._record_call(raw, next_step + offset, invalid_container)
             for offset, raw in enumerate(raw_calls)
         ]
+        if answer.get("function_call") is not None:
+            calls.append(
+                self._record_call(
+                    {"legacy_function_call": answer["function_call"]}, next_step + len(calls)
+                )
+            )
         for key in ("content", "reasoning", "reasoning_content"):
             for text in _unparsed_tool_attempts(answer.get(key) or ""):
                 calls.append(

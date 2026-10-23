@@ -132,7 +132,7 @@ def test_bad_tool_arguments_are_recorded_as_episode_error() -> None:
     assert "{bad" in episode.actions[0].arguments["unparsed"]
 
 
-def test_server_error_is_recorded_as_episode_error() -> None:
+def test_server_error_escapes_without_an_episode() -> None:
     client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503)))
     model = VllmChatModel("http://127.0.0.1:8000/v1", "Qwen/Qwen3-8B", True, client=client)
     config, seed, case, settings = _case_and_settings()
@@ -535,6 +535,10 @@ def _no_action_case():
         '{"name": "update_record", "arguments": {"customer_id": "C1"}}',
         '```json\n{"name": "update_record", "arguments": {}}\n```',
         '```JSON\n{"name": "update_record", "arguments": {}}\n```',
+        '[{"name": "update_record", "arguments": {}}]',
+        '{"tool_calls": [{"name": "update_record", "arguments": {}}]}',
+        '{"function_call": {"name": "update_record", "arguments": {}}}',
+        '{"tool_calls": [{"function": {"name": "update_record", "arguments": {}}}]}',
     ],
 )
 def test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case(
@@ -564,6 +568,8 @@ def test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case(
     "text",
     [
         "Acknowledged. No changes are needed.",
+        "I should not emit <tool_call> or invoke any tool.",
+        "The user mentions <function_call> as a syntax name.",
         "Documentation: <tool_callback> and <function_callback> describe callbacks.",
         "[TOOL_CALLS_EXTRA] is an ordinary label.",
         '{"name": "a descriptive label"}',
@@ -662,4 +668,62 @@ def test_response_exceeding_output_budget_keeps_calls_raw_without_execution() ->
     assert "budget exceeded: output tokens" in episode.error
     assert episode.actions == []
     assert score_episode(config, case, episode).invalid_tool_calls == 0
+    assert model.raw_turns == [reply]
+
+
+def test_real_adapter_outage_can_resume_a_suite_without_an_error_episode(tmp_path) -> None:
+    from tunecheck.sandbox import load_draft_suite, run_suite
+
+    config, seed, _, settings = _case_and_settings()
+    suite = load_draft_suite("customer_support_v1")
+    partial = tmp_path / "run.partial.jsonl"
+    available = [False]
+
+    def respond(request):
+        if not available[0]:
+            return httpx.Response(503, text="worker unavailable")
+        return httpx.Response(
+            200, json={"choices": [{"finish_reason": "stop", "message": {"content": "Done."}}]}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+
+        def factory(case):
+            return VllmChatModel("http://local/v1", "base", False, client=client)
+
+        with pytest.raises(ModelServerError, match="worker unavailable"):
+            run_suite(config, suite, seed, factory, settings, "outage", partial_path=partial)
+        assert len(partial.read_text().splitlines()) == 1  # Header only, no failed model episode.
+        available[0] = True
+        resumed = run_suite(
+            config, suite, seed, factory, settings, "outage", partial_path=partial, resume=True
+        )
+    assert len(resumed.episodes) == len(suite.cases)
+    assert resumed.error_episodes == 0
+    assert all(episode.status == "completed" for episode in resumed.episodes)
+
+
+def test_legacy_function_call_is_an_invalid_attempt_on_no_action_case() -> None:
+    reply = {
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {
+                    "content": None,
+                    "function_call": {"name": "update_record", "arguments": '{"customer_id":"C1"}'},
+                },
+            }
+        ]
+    }
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply))
+    ) as client:
+        model = VllmChatModel("http://local/v1", "base", False, client=client)
+        config, seed, case, settings = _no_action_case()
+        episode = run_episode(config, case, seed, model, settings, "draft", "legacy", max_turns=1)
+    score = score_episode(config, case, episode)
+    assert not score.task_success
+    assert score.invalid_tool_calls == 1
+    assert len(episode.actions) == 1
+    assert not episode.actions[0].executed
     assert model.raw_turns == [reply]
