@@ -194,7 +194,7 @@ def test_a_crashed_candidate_resumes_where_it_stopped(
     assert resumed.base.scores == clean.base.scores
     assert resumed.candidate.scores == clean.candidate.scores
     assert sorted(_files(out)) == ["base.json", "candidate.json"]
-    assert load_comparison(out, config, suite) == resumed
+    assert load_comparison(out, config, suite, seed) == resumed
 
 
 def test_a_crashed_base_resumes_then_runs_the_candidate(
@@ -384,7 +384,9 @@ def test_too_many_model_failures_stay_refused_on_resume(
         with pytest.raises(RuntimeError):
             _compare(config, suite, seed, out, **faulty)
     calls = []
-    with pytest.raises(RuntimeError, match="3 of 25 episodes ended in a model error"):
+    with pytest.raises(
+        RuntimeError, match="ended in a model error, more than max_error_episodes=0"
+    ):
         _compare(
             config, suite, seed, out, resume=True, candidate_model_for_case=_ideal(seed, calls)
         )

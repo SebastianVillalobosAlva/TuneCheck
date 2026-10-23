@@ -33,6 +33,7 @@ from tunecheck.sandbox.conditions import (
     RunConditions,
     differences,
     run_conditions,
+    seed_state_hash,
     workflow_hash,
 )
 from tunecheck.sandbox.model import ChatModel
@@ -126,18 +127,19 @@ def _check_saved_case(
 
 
 def _check_errors(
-    run: "SuiteRun",
+    arm: str,
+    errors: int,
+    done: int,
+    total: int,
     max_error_episodes: int,
 ) -> None:
-    """Log the arm's model errors, and refuse more than max_error_episodes of them."""
-    errors, arm = run.error_episodes, f"{run.run_id} {run.settings.arm}"
-    logger.info(f"{arm}: {len(run.episodes)} episodes, {errors} model errors")
+    """Refuse more than max_error_episodes model errors among an arm's episodes so far."""
     if errors > max_error_episodes:
         raise RuntimeError(
-            f"{arm}: {errors} of {len(run.episodes)} episodes ended in a model error, more than "
-            f"max_error_episodes={max_error_episodes}. If they are the model's own failures, "
-            "allow more; if the server failed, start a new run (a ChatModel that raises "
-            "ModelServerError lets the run resume instead)"
+            f"{arm}: {errors} of the first {done} episodes (of {total}) ended in a model error, "
+            f"more than max_error_episodes={max_error_episodes}. If they are the model's own "
+            "failures, allow more; if the server failed, start a new run (a ChatModel that "
+            "raises ModelServerError lets the run resume instead)"
         )
 
 
@@ -207,7 +209,8 @@ def _load_finished_arm(
         raise ValueError(f"{path} does not cover every case of {suite.ref} in order")
     for case, episode, score in zip(suite.cases, run.episodes, run.scores, strict=True):
         _check_saved_case(config, case, conditions, episode, score)
-    _check_errors(run, max_error_episodes)
+    total = len(run.episodes)
+    _check_errors(f"{path}", run.error_episodes, total, total, max_error_episodes)
     logger.info(f"{path}: reusing the finished {run.settings.arm} arm")
     return run
 
@@ -226,19 +229,22 @@ def _write_run(
 def _check_scores(
     config: WorkflowConfig,
     suite: Suite,
+    seed_state: dict,
     run: "SuiteRun",
 ) -> None:
-    """Refuse a run of another suite or workflow version, or scores the code disagrees with."""
+    """Refuse a run of another suite, workflow version, or starting state, or wrong scores."""
     if run.suite_ref != suite.ref:
         raise ValueError(f"{run.settings.arm} ran suite {run.suite_ref}, not {suite.ref}")
     if [e.case_id for e in run.episodes] != [c.case_id for c in suite.cases]:
         raise ValueError(f"{run.settings.arm} does not cover every case of {suite.ref} in order")
     if run.workflow_hash != workflow_hash(config):
         raise ValueError(f"{run.settings.arm} ran a different version of '{config.workflow}'")
+    if run.seed_state_hash != seed_state_hash(seed_state):
+        raise ValueError(f"{run.settings.arm} started from a different seed state")
     if run.scorer_version != SCORER_VERSION:
         raise ValueError(
             f"{run.settings.arm} was scored by {run.scorer_version}; this code scores with "
-            f"{SCORER_VERSION}, so its scores cannot be checked"
+            f"{SCORER_VERSION}, so its scores cannot be checked (read_comparison reads it as saved)"
         )
     for case, episode, score in zip(suite.cases, run.episodes, run.scores, strict=True):
         _check_score(config, case, episode, score)
@@ -248,6 +254,10 @@ class SuiteRun(RunConditions):
     """One arm run on one suite: its RunConditions, timing, episodes, and scores.
 
     Loading one checks that every episode and score agrees with its conditions.
+
+    started_at is when the arm's first attempt started. After a resume,
+    finished_at - started_at includes the time between attempts, so it is not
+    how long the run took: add up the episodes' elapsed_s for that.
     """
 
     started_at: datetime
@@ -379,7 +389,8 @@ def run_suite(
         config, suite, seed_state, settings, run_id, max_turns, max_tool_calls
     )
     done, started_at = _open_partial(config, suite, conditions, partial_path, resume)
-    episodes, scores = [], []
+    arm, total = f"{run_id} {settings.arm}", len(suite.cases)
+    episodes, scores, errors = [], [], 0
     for case in suite.cases:
         if case.case_id in done:
             episode, score = done[case.case_id]
@@ -400,15 +411,17 @@ def run_suite(
                 append_case(partial_path, episode, score)
         episodes.append(episode)
         scores.append(score)
-    run = SuiteRun(
+        errors += episode.status == "error"
+        # Stop at once rather than wait out a timeout on every remaining case.
+        _check_errors(arm, errors, len(episodes), total, max_error_episodes)
+    logger.info(f"{arm}: {total} episodes, {errors} model errors")
+    return SuiteRun(
         **conditions.model_dump(),
         started_at=started_at,
         finished_at=datetime.now(UTC),
         episodes=episodes,
         scores=scores,
     )
-    _check_errors(run, max_error_episodes)
-    return run
 
 
 def compare(
@@ -512,30 +525,53 @@ def compare(
     return Comparison(base=runs["base"], candidate=runs["candidate"])
 
 
+def read_comparison(out_dir: Path) -> Comparison:
+    """Read a comparison written by compare(out_dir=...) as it was saved.
+
+    Each run must still be whole and agree with its own conditions, and the arms
+    must match each other. The scores are taken as saved, under the scorer
+    version each run records, and nothing is checked against this code. Use it
+    to read older results, such as the score history after a scorer change; use
+    load_comparison for anything that relies on the scores being right today.
+
+    Args:
+        out_dir: The folder holding base.json and candidate.json.
+
+    Returns:
+        The Comparison, as saved.
+    """
+    runs = {
+        arm: SuiteRun.model_validate_json((out_dir / f"{arm}.json").read_text(encoding="utf-8"))
+        for arm in ("base", "candidate")
+    }
+    return Comparison(base=runs["base"], candidate=runs["candidate"])
+
+
 def load_comparison(
     out_dir: Path,
     config: WorkflowConfig,
     suite: Suite,
+    seed_state: dict,
 ) -> Comparison:
-    """Load a comparison written by compare(out_dir=...) and check it against the code.
+    """Load a comparison written by compare(out_dir=...) and check it against this code.
 
-    Every saved score is recomputed from its episode, so an edited score or a
-    run of another suite or workflow version is refused.
+    Both arms must have run this suite and this version of the workflow from
+    this seed state, and every saved score is recomputed from its episode, so an
+    edited score or a run under other inputs is refused. A run scored by another
+    scorer version is refused too, since its scores cannot be checked; read it
+    with read_comparison.
 
     Args:
         out_dir: The folder holding base.json and candidate.json.
         config: The workflow both arms ran.
         suite: The suite both arms ran.
+        seed_state: The seed state both arms started from.
 
     Returns:
         The validated Comparison.
     """
     _check_suite(config, suite)
-    runs = {
-        arm: SuiteRun.model_validate_json((out_dir / f"{arm}.json").read_text(encoding="utf-8"))
-        for arm in ("base", "candidate")
-    }
-    comparison = Comparison(base=runs["base"], candidate=runs["candidate"])
+    comparison = read_comparison(out_dir)
     for run in (comparison.base, comparison.candidate):
-        _check_scores(config, suite, run)
+        _check_scores(config, suite, seed_state, run)
     return comparison

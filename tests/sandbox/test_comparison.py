@@ -27,6 +27,7 @@ from tunecheck.sandbox import (
     compare,
     load_comparison,
     load_draft_suite,
+    read_comparison,
     run_suite,
 )
 from tunecheck.sandbox.fakes import FAKE_BASE, fake_comparison, ideal_calls, scripted_agent
@@ -315,21 +316,32 @@ def test_the_tool_call_limit_reaches_every_episode(
             assert sum(action.executed for action in episode.actions) == 1, case.case_id
 
 
-def test_a_dead_model_server_stops_the_comparison(
+def test_a_dead_model_server_stops_the_comparison_at_once(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
-    """Without the ceiling, 25 failed calls would look like a candidate that fails everything."""
+    """Without the ceiling, 25 failed calls would look like a candidate that fails everything.
+
+    The arm stops at the first error past the ceiling, rather than wait out a
+    timeout on every remaining case.
+    """
+    calls = []
+
+    def dead(case: Case) -> _DeadServer:
+        calls.append(case.case_id)
+        return _DeadServer()
+
     out = tmp_path / "c"
-    with pytest.raises(RuntimeError, match="25 of 25 episodes ended in a model error"):
+    with pytest.raises(RuntimeError, match=r"3 of the first 3 episodes \(of 25\) ended in a model"):
         _compare(
-            config, suite, seed, candidate_model_for_case=lambda case: _DeadServer(), out_dir=out
+            config, suite, seed, candidate_model_for_case=dead, out_dir=out, max_error_episodes=2
         )
+    assert calls == ["cs-001", "cs-002", "cs-003"]
     assert sorted(p.name for p in out.iterdir()) == ["base.json", "candidate.partial.jsonl"]
     lines = _partial_lines(out / "candidate.partial.jsonl")
-    assert len(lines) == 25 and {line["episode"]["status"] for line in lines} == {"error"}
+    assert len(lines) == 3 and {line["episode"]["status"] for line in lines} == {"error"}
 
 
 def test_model_errors_within_the_ceiling_are_kept_and_counted(
@@ -417,7 +429,8 @@ def test_saved_comparison_loads_back(
     out = tmp_path / "comparison"
     comparison = _compare(config, suite, seed, out_dir=out)
     assert sorted(p.name for p in out.iterdir()) == ["base.json", "candidate.json"]
-    assert load_comparison(out, config, suite) == comparison
+    assert load_comparison(out, config, suite, seed) == comparison
+    assert read_comparison(out) == comparison
 
 
 def test_an_existing_output_folder_is_never_overwritten(
@@ -450,7 +463,7 @@ candidate = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision="a"
 out = Path(sys.argv[1])
 compare(config, suite, seed, base_model_for_case=model, candidate_model_for_case=model,
         base_settings=FAKE_BASE, candidate_settings=candidate, run_id="r", out_dir=out)
-print(ascii(load_comparison(out, config, suite).base.episodes[0].messages[-1].content))
+print(ascii(load_comparison(out, config, suite, seed).base.episodes[0].messages[-1].content))
 """
 
 
@@ -566,39 +579,47 @@ def test_arms_in_a_different_case_order_are_refused() -> None:
 def test_an_edited_score_is_caught_by_rescoring(
     config: WorkflowConfig,
     suite: Suite,
+    seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
     out = _saved(tmp_path)
-    load_comparison(out, config, suite)  # Untouched, it loads.
+    load_comparison(out, config, suite, seed)  # Untouched, it loads.
 
     def hide_a_failure(run: dict[str, Any]) -> None:
         next(score for score in run["scores"] if not score["task_success"])["task_success"] = True
 
     _edit(out / "candidate.json", hide_a_failure)
     with pytest.raises(ValueError, match="not what the scorer gives"):
-        load_comparison(out, config, suite)
+        load_comparison(out, config, suite, seed)
 
 
-def test_a_run_of_another_suite_or_workflow_version_is_refused_on_load(
+def test_a_run_from_other_inputs_is_refused_on_load(
     config: WorkflowConfig,
     suite: Suite,
+    seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
+    """Another suite, another workflow version, or another starting state (hard rule 5)."""
     out = _saved(tmp_path)
     shorter = Suite(
         workflow=suite.workflow, revision=content_hash(suite.cases[:-1]), cases=suite.cases[:-1]
     )
     with pytest.raises(ValueError, match="ran suite"):
-        load_comparison(out, config, shorter)
+        load_comparison(out, config, shorter, seed)
     with pytest.raises(ValueError, match="different version"):
-        load_comparison(out, config.model_copy(update={"task": "Do something else."}), suite)
+        load_comparison(out, config.model_copy(update={"task": "Do something else."}), suite, seed)
+    older_seed = {**seed, "customers": {**seed["customers"], "C9": {"name": "Gone"}}}
+    with pytest.raises(ValueError, match="different seed state"):
+        load_comparison(out, config, suite, older_seed)
 
 
-def test_a_run_scored_by_another_scorer_cannot_be_checked(
+def test_a_run_scored_by_another_scorer_is_read_as_saved_but_never_checked(
     config: WorkflowConfig,
     suite: Suite,
+    seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
+    """After a scorer change, older results stay readable for the score history."""
     out = _saved(tmp_path)
 
     def old_scorer(run: dict[str, Any]) -> None:
@@ -609,4 +630,21 @@ def test_a_run_scored_by_another_scorer_cannot_be_checked(
     for arm in ("base", "candidate"):
         _edit(out / f"{arm}.json", old_scorer)
     with pytest.raises(ValueError, match="cannot be checked"):
-        load_comparison(out, config, suite)
+        load_comparison(out, config, suite, seed)
+    history = read_comparison(out)
+    assert (
+        history.base.scorer_version
+        == history.candidate.scorer_version
+        == "tunecheck.sandbox.scorer@0"
+    )
+
+
+def test_reading_as_saved_still_refuses_a_broken_record(tmp_path: Path) -> None:
+    out = _saved(tmp_path)
+    _edit(out / "candidate.json", lambda run: run.update(scores=run["scores"][:-1]))
+    with pytest.raises(ValidationError, match="line up"):
+        read_comparison(out)
+    out = _saved(tmp_path / "again")
+    _edit(out / "candidate.json", lambda run: run.update(max_turns=5))
+    with pytest.raises(ValidationError, match="differ in"):
+        read_comparison(out)

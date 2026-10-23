@@ -45,6 +45,11 @@ def workflow_hash(config: WorkflowConfig) -> str:
     return _hash(config.model_dump(mode="json"))
 
 
+def seed_state_hash(seed_state: dict) -> str:
+    """A short hash of a workflow's seed state, the environment every case starts from."""
+    return _hash(seed_state)
+
+
 def run_conditions(
     config: WorkflowConfig,
     suite: Suite,
@@ -74,7 +79,7 @@ def run_conditions(
         suite_frozen=suite.frozen,
         workflow=config.workflow,
         workflow_hash=workflow_hash(config),
-        seed_state_hash=_hash(seed_state),
+        seed_state_hash=seed_state_hash(seed_state),
         settings=settings,
         max_turns=max_turns,
         max_tool_calls=max_tool_calls,
