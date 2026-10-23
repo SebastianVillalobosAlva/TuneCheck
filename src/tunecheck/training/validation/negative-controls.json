@@ -1,6 +1,6 @@
 {
-  "source_commit": "d60450c03be44814fc2ef86d6a775a031366fb4e",
-  "pilot_version": "training-pilot-3",
+  "source_commit": "458d0e953bd02b20dd3550dd6ff2b5558f1728d0",
+  "pilot_version": "training-pilot-4",
   "method": "Scripted HTTP responses and GPU snapshots; real adapter, Sandbox, scorer, and public run_pilot",
   "model_quality_evaluation": false,
   "controls": [
@@ -614,6 +614,168 @@
       ]
     },
     {
+      "control": "wrong_refund_escalation",
+      "expected": [
+        true,
+        false
+      ],
+      "actual": [
+        true,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "reverse_reads",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "retrieve_record",
+            "read_ticket",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "retrieve_record",
+            "read_ticket",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "batch_calls",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "repeat_escalation",
+      "expected": [
+        true,
+        false
+      ],
+      "actual": [
+        true,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
       "control": "no_action",
       "expected": [
         false,
@@ -718,9 +880,9 @@
       ]
     }
   ],
-  "total_episodes": 36,
-  "expected_failures": 25,
-  "expected_passes": 11,
+  "total_episodes": 44,
+  "expected_failures": 31,
+  "expected_passes": 13,
   "false_passes": 0,
   "false_failures": 0
 }

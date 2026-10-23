@@ -1,27 +1,78 @@
-# PR 11 review validation — 2026-10-22
+# PR 11 review validation, October 23, 2026 UTC
 
-## Verdict
+## Review result
 
-All reproduced blocking review findings are fixed. Two independent pstack-style reviewers found no remaining substantive defects after the corrections. Their review covered code through `76886ff`; the subsequent `d60450c` only supplies explicit escalation facts required by latest main.
+The five blocking requests A1-A5 on `20844ce` are addressed. Two independent
+pstack-style reviewers challenged the fixes and rechecked reproduced findings.
+Their last targeted recheck at `458d0e9` found no remaining issue in those paths.
+The branch includes main `f41c26a`, including Sandbox PR 13.
 
-## Checks
+## What changed
 
-- PR branch: 256 passed, 1 skipped. Training tests: 99 passed.
-- Integration with main `7ba22fb`: 295 passed, 1 skipped in an isolated merge checkout.
-- Ruff lint passes on both trees; all 12 Training Python files pass formatting. Repository-wide formatting identifies three pre-existing files in the shared `evals/` directory, outside this PR's ownership.
-- Scripted negative controls: 36 episodes, 25 expected rejections and 11 expected passes; zero false passes and zero false failures. See `negative-controls.json` for expected and observed outcomes.
-- Mutation checks: all 11 deliberately introduced code faults were detected by behavioral tests. See `mutation-results.json`.
+- A1: HTTP 5xx and transport/request-timeout failures raise chained
+  `ModelServerError`. A real-adapter suite test confirms an outage saves no
+  model-error episode and can resume after recovery. HTTP 4xx, model-output
+  failures and the episode elapsed deadline remain ordinary failures.
+- A2: Truncation and budget overruns raise immediately. Raw payloads remain in
+  the report; partial calls are not executed and diagnostic actions are not
+  invented.
+- A3: Unsupported or missing finish reasons fail. Empty tool-call completions,
+  raw markup, legacy fields, JSON objects/lists and known call wrappers cannot
+  become successful refusals. Bare tags mentioned in prose remain valid.
+  The fresh review found legacy/list omissions and tag-boundary problems;
+  regression tests cover all of them and adjacent legitimate replies.
+- A4: Episodes use the canonical verified runtime. The pilot checks actual
+  inference settings before requests and after the episode. Reports include
+  workflow/seed hashes and source-byte identity plus Git/dirty state when
+  available.
+- A5: Tests pin adapter root/config/revision checks, both pilot cases' escalation
+  targets, read ordering and actual smoke-library settings. One frozen recipe
+  builds the training configs and metadata. The scripts generating the evidence
+  below are committed and portable.
 
-The checks exercise malformed and unknown calls, forbidden actions, incorrect read order, wrong intermediate writes followed by correction, wrong-ticket escalation, failed reads, incorrect answers, missing actions, and nonfinite response data. Adjacent valid controls include extra successful reads and repeating the exact requested update. Tests use the real adapter, Sandbox and scorer with scripted HTTP responses and GPU snapshots.
+The pilot also rejects reads and writes batched before their results return,
+repeated refund escalation, and unexpected adapter directory files. Failed model
+loading or nonfinite training loss no longer reserves the output folder.
 
-## Corrections
+## Final checks
 
-Malformed/truncated responses retain evidence and fail truthfully. The pilot rejects invalid, unauthorized, failed, premature and incorrect intermediate actions. It verifies reported model/runtime/precision and adapter configuration plus weight hashes, assigns unique IDs, refuses report overwrites, checkpoints every case, preserves late failures, records limits and bounded HTTP diagnostics, and exits unsuccessfully on failure. Smoke timing separates load, training and export.
+- Full suite: **634 passed, 2 skipped**.
+- Training suite: **237 passed**, including 133 serving tests.
+- Ruff lint and all 15 Training Python formatting checks pass.
+- Scripted controls: **44 episodes**, **31 expected rejections**, **13 expected
+  passes**, **zero false passes or false failures**. See `negative-controls.json`.
+- Mutation checks: **36/36 deliberate faults detected** after a passing baseline.
+  Each detection is a pytest test failure, not a setup or collection error.
+  See `mutation-results.json` for selectors, source hashes and raw test output.
 
-## Limits and pending dependencies
+Regenerate from the repo with locked development dependencies:
 
-These are CPU behavior checks, not a fresh GPU run or evidence of model improvement. The GPU worker remains shelved. Historical live smoke results predate these stricter checks. Server provenance checks reported configuration and artifact bytes, not GPU execution attestation.
+```bash
+uv run pytest -q
+uv run ruff check .
+uv run ruff format --check src/tunecheck/training tests/training
+uv run python src/tunecheck/training/validation/run_controls.py
+uv run python src/tunecheck/training/validation/run_mutations.py
+```
 
-The shared evaluation harness was run and its raw results retained in `template-harness.json`. Both placeholder examples fail because `run_one` is unimplemented. Its numeric score is not a model quality result; the real dataset/evaluation remains pending.
+These selected mutations establish that the named faults are caught. They are
+not an exhaustive proof against every possible incorrect implementation.
 
-The comment proposing `ModelServerError` depends on Sandbox PR 13, which was not merged into the tested main revision. The Training README records this integration dependency. PR 11 remains draft pending the real training dataset.
+## Scope and remaining work
+
+These are CPU behavior checks using the real adapter, Sandbox and scorer, with
+scripted HTTP responses and GPU snapshots. No fresh GPU run was performed; the
+worker remains shelved. The historical October 21 live results predate these
+rules and do not establish that the model passes this revised pilot.
+
+The shared evaluation harness was rerun. Its two placeholder examples fail
+because `run_one` is unimplemented; raw output is retained in
+`template-harness.json` and marked blocked. Its numeric score is not a model
+quality result. A checked training dataset and real candidate evaluation remain
+follow-up deliverables. The PR is marked ready for teammate review.
+
+Provenance verifies reported server settings and the local artifact, not GPU
+execution. Context length, tokenizer revision and parser settings still require
+integration into the shared parity contract. Keep both pilot arms on the same
+immutable server. Shared runner usage/cleanup and a terminal reason on
+`ModelTurn` remain Sandbox follow-ups; this PR uses the current public interface.
