@@ -44,14 +44,18 @@ def _unparsed_tool_attempts(text: str) -> list[str]:
     starts = []
     for match in re.finditer(marker, text):
         tail = text[match.end() :]
-        if tail.startswith((">", "/>")):
+        if text[match.start()] == "<" and ">" in tail:
             tail = tail[tail.index(">") + 1 :]
         # An actual block starts a reply/line or carries a payload. Thinking may
         # mention a bare tag while deciding not to use tools; that is prose.
         if not text[: match.start()].strip() or tail.lstrip().startswith(("{", "[")):
             starts.append(match.start())
-    if not starts and re.search(r"</(?:tool_calls?|function_call)(?=[\s>/]|$)", text):
-        starts = [0]
+    if not starts:
+        closing = re.search(r"</(?:tool_calls?|function_call)(?=[\s>/]|$)", text)
+        if closing:
+            prefix = text[: closing.start()].strip()
+            if not prefix or prefix.startswith(("{", "[")):
+                starts = [0]
     if starts:
         return [
             text[start : starts[index + 1] if index + 1 < len(starts) else len(text)]

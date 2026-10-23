@@ -438,7 +438,7 @@ def test_tool_calls_container_shape_cannot_authorize_an_action(as_list: bool) ->
         ("Documentation: <tool_callback> is a callback.", 0),
         ("<tool_call>broken", 1),
         ("<tool_call", 1),
-        ("Result </tool_call>", 1),
+        ("Result </tool_call>", 0),
     ],
 )
 def test_tool_marker_detection_respects_tag_name(content: str, invalid: int) -> None:
@@ -530,6 +530,10 @@ def _no_action_case():
         "<tool_call>{bad</tool_call>",
         "<tool_calls>{bad</tool_calls>",
         "<tool_call/>",
+        'I will act now. <tool_call >{"name":"update_record","arguments":{}}',
+        'I will act now. <function_call >{"name":"update_record","arguments":{}}',
+        "</tool_call>",
+        '{"name":"update_record","arguments":{}}</tool_call>',
         "<function_call>{bad</function_call>",
         "[TOOL_CALLS] [{bad]",
         '{"name": "update_record", "arguments": {"customer_id": "C1"}}',
@@ -569,6 +573,9 @@ def test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case(
     [
         "Acknowledged. No changes are needed.",
         "I should not emit <tool_call> or invoke any tool.",
+        "I should not emit </tool_call> or invoke any tool.",
+        "I should not emit </function_call> or invoke any tool.",
+        "I should not emit <tool_call> or </tool_call> or invoke any tool.",
         "The user mentions <function_call> as a syntax name.",
         "Documentation: <tool_callback> and <function_callback> describe callbacks.",
         "[TOOL_CALLS_EXTRA] is an ordinary label.",
