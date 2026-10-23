@@ -26,7 +26,7 @@ Two review rounds (`/pstack:interrogate` on this PR) rejected the obvious mappin
    | 2. Detection (headline) | The code flag rule | One fine-tuned candidate | People reading base and candidate traces on a separate verification set |
    | 3. Auditor correctness | The LLM auditor | One finding | A person checking it against its traces |
 
-2. **For detection, the unit is the candidate**, as plan section 7 says. Cases are never pooled across candidates, so intervals stay wide, and we report them as they are.
+2. **For detection, the unit is the candidate (one fine-tuned adapter)**, as plan section 7 says. An adapter run on several workflows still counts once in each headline rate. Cases are never pooled across candidates, so intervals stay wide, and we report them as they are.
 3. **The flag counts the ways a candidate is worse than the base, case by case,** never the net change. So an improvement elsewhere cannot hide a regression.
 4. **The baseline changes one thing.** An LLM reads each case's base and candidate transcripts and decides, in place of the code scorer. Everything else is the same.
 5. **Labels never come from TuneCheck.** Labelers do not see the scorer's output, the oracle's verdicts, or the code-computed expected outcome.
