@@ -16,7 +16,12 @@ Whole suites, and base vs candidate:
         base_settings=base_settings, candidate_settings=candidate_settings,
         run_id=run_id, out_dir=Path("runs") / run_id,
     )
-    comparison = load_comparison(Path("runs") / run_id, config, suite)  # Later, from disk.
+    comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # Later, checked.
+    history = read_comparison_unchecked(Path("runs") / old_run_id)  # Older results, as saved.
+
+After a crash or a ModelServerError, call compare again with the same
+arguments and resume=True: it reuses what finished, runs only what did not, and
+refuses saved work this code would not have produced under the same conditions.
 
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
@@ -28,12 +33,14 @@ from tunecheck.sandbox.comparison import (
     check_parity,
     compare,
     load_comparison,
+    read_comparison_unchecked,
     run_suite,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.model import (
     ChatModel,
+    ModelServerError,
     ModelTurn,
     ScriptedModel,
     ToolCall,
@@ -48,6 +55,7 @@ __all__ = [
     "SCORER_VERSION",
     "ChatModel",
     "Comparison",
+    "ModelServerError",
     "ModelTurn",
     "RunSettings",
     "ScriptedModel",
@@ -61,6 +69,7 @@ __all__ = [
     "load_draft_suite",
     "load_seed_state",
     "load_workflow",
+    "read_comparison_unchecked",
     "run_episode",
     "run_suite",
     "score_episode",

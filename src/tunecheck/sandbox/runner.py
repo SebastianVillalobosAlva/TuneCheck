@@ -2,7 +2,8 @@
 
 The loop is capped by turns and by tool calls, both passed in, so the eval
 harness and the benchmarks can set them. A model error ends the episode with
-status "error"; the episode is kept, never dropped.
+status "error"; the episode is kept, never dropped. A ModelServerError is not
+the model's doing, so it is not an episode outcome: it stops the run instead.
 """
 
 import json
@@ -13,7 +14,7 @@ from typing import Any, Literal
 
 from tunecheck.contracts import Case, Episode, Message, WorkflowConfig
 from tunecheck.sandbox.engine import attempt
-from tunecheck.sandbox.model import ChatModel
+from tunecheck.sandbox.model import ChatModel, ModelServerError
 from tunecheck.sandbox.state import apply_patch
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,9 @@ PROMPT_VARIANTS = ("default",)
 class RunSettings:
     """How the model under test was served. Recorded on every episode (hard rule 5).
 
-    Checked when built, so a bad setting fails before any episode runs.
+    The arm and its adapter are checked when built. Whether the runner can build
+    the prompt variant is checked when a run starts (check_prompt_variant), so a
+    saved run whose variant was later retired still loads.
     """
 
     arm: Literal["base", "candidate"]
@@ -44,11 +47,19 @@ class RunSettings:
             raise ValueError("the base arm has no adapter_revision")
         if self.arm == "candidate" and not self.adapter_revision:
             raise ValueError("the candidate arm needs an adapter_revision")
-        if self.prompt_variant not in PROMPT_VARIANTS:
-            raise ValueError(
-                f"prompt_variant {self.prompt_variant!r} is not built yet; "
-                f"the runner has {list(PROMPT_VARIANTS)}"
-            )
+
+
+def check_prompt_variant(settings: RunSettings) -> None:
+    """Refuse a prompt variant the runner cannot build.
+
+    Raises:
+        ValueError: If settings.prompt_variant is not in PROMPT_VARIANTS.
+    """
+    if settings.prompt_variant not in PROMPT_VARIANTS:
+        raise ValueError(
+            f"prompt_variant {settings.prompt_variant!r} is not built yet; "
+            f"the runner has {list(PROMPT_VARIANTS)}"
+        )
 
 
 def check_limits(
@@ -131,9 +142,11 @@ def run_episode(
         The Episode, whatever its outcome.
 
     Raises:
-        ValueError: If a ceiling is below 1.
+        ValueError: If a ceiling is below 1, or the prompt variant is not built.
+        ModelServerError: If the model server failed. No episode is returned.
     """
     check_limits(max_turns, max_tool_calls)
+    check_prompt_variant(settings)
     state = apply_patch(seed_state, case.state_patch)
     messages = [
         Message(role="system", content=system_prompt(config, case.role)),
@@ -146,6 +159,8 @@ def run_episode(
     for _ in range(max_turns):
         try:
             turn = model.respond(messages, config.tools)
+        except ModelServerError:
+            raise  # The server failed, not the model: stop, so the run can resume later.
         except Exception as exc:  # A failing model ends the episode; it is kept, not raised.
             logger.warning(f"episode {episode_id}: model error: {exc!r}")
             status, error = "error", f"{type(exc).__name__}: {exc}"
