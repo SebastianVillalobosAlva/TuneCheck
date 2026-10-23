@@ -150,7 +150,10 @@ class RunDatabase:
                 yield conn
                 conn.execute("COMMIT")
             except BaseException:
-                conn.execute("ROLLBACK")
+                # Some errors (a full disk) make SQLite roll back by itself; a
+                # second ROLLBACK would raise and hide the real error.
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
                 raise
         finally:
             conn.close()

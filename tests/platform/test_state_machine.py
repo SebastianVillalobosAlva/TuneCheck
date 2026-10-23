@@ -317,6 +317,19 @@ def test_a_locked_database_reports_the_lock_and_saves_nothing(tmp_path: Path) ->
     assert _moves(db, run_id) == [(None, State.REQUEST)]
 
 
+def test_an_error_that_ends_the_transaction_is_reported_as_itself(db: RunDatabase) -> None:
+    # A trigger that rolls back behaves like a full disk: SQLite ends the
+    # transaction itself, so the real error must not be hidden by a ROLLBACK.
+    run_id = db.create_run(REQUEST)
+    with sqlite3.connect(db.path) as conn:
+        conn.execute(
+            "CREATE TRIGGER refuse BEFORE INSERT ON transitions "
+            "BEGIN SELECT RAISE(ROLLBACK, 'write refused'); END"
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="write refused"):
+        db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "go")
+
+
 def test_database_unknown_run_id(db: RunDatabase) -> None:
     with pytest.raises(RunNotFoundError):
         db.transitions("no-such-run")
@@ -510,6 +523,53 @@ def test_eval_branch_failure_stops_the_training_branch(db: RunDatabase) -> None:
     assert end.to_state is State.FAILED
     assert _terminal_rows(db, end.run_id) == [State.FAILED]
     assert State.INVESTIGATE not in {to for _, to in _moves(db, end.run_id)}
+
+
+def test_a_handler_never_starts_after_the_other_branch_ended_the_run(
+    db: RunDatabase,
+) -> None:
+    # The terminal check at the start of each node: without it, a real TRAINING
+    # handler would start a paid GPU job for a run that already failed.
+    calls = []
+
+    def suite_check(run: RunContext) -> Step:
+        time.sleep(0.2)  # Let PREFLIGHT save its move to DATA first.
+        return Step(State.FAILED, "no suite")
+
+    def data(run: RunContext) -> Step:
+        calls.append(run.run_id)
+        return Step(State.TRAINING, "ok")
+
+    handlers = stub_handlers()
+    handlers[State.SUITE_CHECK] = suite_check
+    handlers[State.DATA] = data
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert calls == []
+
+
+def test_a_database_error_in_one_branch_still_ends_the_run(db: RunDatabase) -> None:
+    real = db.record_transition
+
+    def locked_for_preflight(
+        run_id: str,
+        from_state: State,
+        to_state: State,
+        reason: str,
+    ) -> None:
+        if from_state is State.PREFLIGHT:
+            raise sqlite3.OperationalError("database is locked")
+        real(run_id, from_state, to_state, reason)
+
+    db.record_transition = locked_for_preflight  # type: ignore[method-assign]
+    with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+        run_request(REQUEST, db)
+    with sqlite3.connect(db.path) as conn:
+        [(run_id,)] = conn.execute("SELECT run_id FROM runs").fetchall()
+    end = db.terminal_state(run_id)
+    # Which state it fails from is fixed in the next PR (fail_run); not pinned here.
+    assert end.to_state is State.FAILED
+    assert "platform error" in end.reason
 
 
 def test_endless_retry_hits_step_limit_and_fails(db: RunDatabase) -> None:
