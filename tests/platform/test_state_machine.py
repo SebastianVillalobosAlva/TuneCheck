@@ -303,6 +303,20 @@ def test_two_database_objects_racing_to_end_a_run_end_it_once(tmp_path: Path) ->
     assert _terminal_rows(first, run_id) == [State.REJECTED]
 
 
+def test_a_locked_database_reports_the_lock_and_saves_nothing(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db", lock_timeout_s=0.1)
+    run_id = db.create_run(REQUEST)
+    other_writer = sqlite3.connect(db.path, isolation_level=None)
+    other_writer.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "ok")
+    finally:
+        other_writer.execute("ROLLBACK")
+        other_writer.close()
+    assert _moves(db, run_id) == [(None, State.REQUEST)]
+
+
 def test_database_unknown_run_id(db: RunDatabase) -> None:
     with pytest.raises(RunNotFoundError):
         db.transitions("no-such-run")

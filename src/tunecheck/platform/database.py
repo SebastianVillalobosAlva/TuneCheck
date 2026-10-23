@@ -112,13 +112,17 @@ class RunDatabase:
     def __init__(
         self,
         path: Path,
+        lock_timeout_s: float = 5.0,
     ) -> None:
         """Open the database file, creating it and its tables if needed.
 
         Args:
             path: Where the SQLite file lives.
+            lock_timeout_s: How long a write waits for another writer before
+                raising sqlite3.OperationalError ("database is locked").
         """
         self.path = path
+        self.lock_timeout_s = lock_timeout_s
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
@@ -134,17 +138,20 @@ class RunDatabase:
         everything inside runs in one BEGIN IMMEDIATE transaction: other writers
         wait until it commits, so a check and its save cannot be split.
         """
-        conn = sqlite3.connect(self.path, isolation_level=None)
+        conn = sqlite3.connect(self.path, isolation_level=None, timeout=self.lock_timeout_s)
         try:
-            if write:
-                conn.execute("BEGIN IMMEDIATE")
-            yield conn
-            if write:
+            if not write:
+                yield conn
+                return
+            # Outside the rollback below: if BEGIN fails (the database is
+            # locked), no transaction is open, and that error must surface.
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
                 conn.execute("COMMIT")
-        except BaseException:
-            if write:
+            except BaseException:
                 conn.execute("ROLLBACK")
-            raise
+                raise
         finally:
             conn.close()
 
