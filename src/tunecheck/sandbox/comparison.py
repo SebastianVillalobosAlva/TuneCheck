@@ -12,7 +12,10 @@ input to the audit: 2 arms x 25 cases = 50 episodes for workflow 1.
 
 An episode that ends in the model's own failure is kept and counted; an arm
 with more of them than the caller allows stops the comparison. A failure of the
-model server (ModelServerError) is not an episode at all: it stops the run.
+model server (ModelServerError) is not an episode at all: it stops the run,
+and the failed attempt is recorded so a resume can count it. A case that keeps
+failing the server more than max_server_errors_per_case times stops the run for
+good (ServerErrorLimitReached) instead of being sent again on every resume.
 run_suite builds a fresh model for each case and closes it after the episode,
 whatever the outcome, if it can be closed (SupportsClose).
 Finished cases are appended to a partial file as they complete (see
@@ -33,8 +36,15 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from tunecheck.contracts import Case, Episode, ScoreRecord, Suite, WorkflowConfig
 from tunecheck.sandbox.conditions import RunConditions, differences, run_conditions
-from tunecheck.sandbox.model import ChatModel, SupportsClose
-from tunecheck.sandbox.partial import append_case, drop_cut_tail, read_partial, start_partial
+from tunecheck.sandbox.model import ChatModel, ModelServerError, SupportsClose
+from tunecheck.sandbox.partial import (
+    ServerErrorAttempt,
+    append_case,
+    append_server_error,
+    drop_cut_tail,
+    read_partial,
+    start_partial,
+)
 from tunecheck.sandbox.runner import (
     RunSettings,
     check_limits,
@@ -52,6 +62,45 @@ PARITY_FIELDS = tuple(
 )
 
 
+class ServerErrorLimitReached(RuntimeError):
+    """A case hit more model server errors than max_server_errors_per_case allows.
+
+    It is not a ModelServerError, so a caller that resumes after those stops
+    here: sending the case again would most likely fail the same way. No
+    episode is recorded for the case, since the server failed, not the model.
+    The partial file keeps the cases finished before it and the case's server
+    errors. Fix the server, or pass a higher max_server_errors_per_case, then
+    resume; the server errors already recorded still count.
+
+    Attributes:
+        arm: The run id and arm, as in "run-1 candidate".
+        case_id: The case.
+        attempts: Server errors recorded for the case.
+        ceiling: The max_server_errors_per_case it went past.
+        last_error: The last of them, as "ModelServerError: <message>".
+    """
+
+    def __init__(
+        self,
+        arm: str,
+        case_id: str,
+        attempts: int,
+        ceiling: int,
+        last_error: str,
+    ) -> None:
+        super().__init__(
+            f"{arm}: model server errors on {case_id}: {attempts}, more than "
+            f"max_server_errors_per_case={ceiling}; the last was {last_error}. No episode is "
+            "recorded for the case: the server failed, not the model. Fix the server or pass "
+            "a higher max_server_errors_per_case, then resume"
+        )
+        self.arm = arm
+        self.case_id = case_id
+        self.attempts = attempts
+        self.ceiling = ceiling
+        self.last_error = last_error
+
+
 def _check_suite(
     config: WorkflowConfig,
     suite: Suite,
@@ -66,11 +115,16 @@ def _check_ceilings(
     max_turns: int,
     max_tool_calls: int,
     max_error_episodes: int,
+    max_server_errors_per_case: int,
 ) -> None:
-    """Refuse loop ceilings below 1 and a negative error ceiling."""
+    """Refuse loop ceilings below 1, and error ceilings that are not ints of 0 or more."""
     check_limits(max_turns, max_tool_calls)
-    if max_error_episodes < 0:
-        raise ValueError(f"max_error_episodes must be 0 or more, got {max_error_episodes}")
+    for name, value in (
+        ("max_error_episodes", max_error_episodes),
+        ("max_server_errors_per_case", max_server_errors_per_case),
+    ):
+        if type(value) is not int or value < 0:
+            raise ValueError(f"{name} must be an int of 0 or more, got {value!r}")
 
 
 @contextmanager
@@ -203,16 +257,60 @@ def _check_errors(
         )
 
 
+def _check_server_errors(
+    arm: str,
+    case_id: str,
+    attempts: list[ServerErrorAttempt],
+    max_server_errors_per_case: int,
+) -> None:
+    """Refuse a case with more server errors recorded than max_server_errors_per_case.
+
+    Raises:
+        ServerErrorLimitReached: If the case has more.
+    """
+    if len(attempts) > max_server_errors_per_case:
+        raise ServerErrorLimitReached(
+            arm, case_id, len(attempts), max_server_errors_per_case, attempts[-1].error
+        )
+
+
+def _record_server_error(
+    path: Path | None,
+    case_id: str,
+    error: ModelServerError,
+    server_errors: dict[str, list[ServerErrorAttempt]],
+) -> list[ServerErrorAttempt]:
+    """Record an attempt the model server failed, in the partial file if there is one.
+
+    Returns:
+        Every server error recorded for the case so far, this one included.
+    """
+    attempt = ServerErrorAttempt(
+        case_id=case_id, failed_at=datetime.now(UTC), error=f"{type(error).__name__}: {error}"
+    )
+    if path is not None:
+        append_server_error(path, attempt)
+    attempts = server_errors.setdefault(case_id, [])
+    attempts.append(attempt)
+    logger.warning(f"{case_id}: model server error {len(attempts)}: {attempt.error}")
+    return attempts
+
+
 def _resume_partial(
     config: WorkflowConfig,
     suite: Suite,
     conditions: RunConditions,
     path: Path,
-) -> tuple[dict[str, tuple[Episode, ScoreRecord]], datetime]:
+) -> tuple[
+    dict[str, tuple[Episode, ScoreRecord]],
+    dict[str, list[ServerErrorAttempt]],
+    datetime,
+]:
     """The finished cases in a partial file, checked to be what this run would have produced.
 
     Returns:
-        Finished (episode, score) by case id, and when the arm first started.
+        Finished (episode, score) by case id, server errors by case id, and
+        when the arm first started.
     """
     partial = read_partial(path)
     differ = differences(partial.conditions, conditions)
@@ -225,9 +323,20 @@ def _resume_partial(
             raise ValueError(f"{path} holds {episode.case_id} twice; a case is written once")
         _check_saved_case(config, cases.get(episode.case_id), conditions, episode, score)
         done[episode.case_id] = (episode, score)
+    server_errors = {}
+    for attempt in partial.server_errors:
+        if attempt.case_id not in cases:
+            raise ValueError(
+                f"{path} records a server error on {attempt.case_id}, "
+                f"not a case of {conditions.suite_ref}"
+            )
+        server_errors.setdefault(attempt.case_id, []).append(attempt)
     drop_cut_tail(path, partial)  # Only now that the resume is accepted.
-    logger.info(f"{path}: resuming after {len(done)} finished cases")
-    return done, partial.started_at
+    logger.info(
+        f"{path}: resuming after {len(done)} finished cases "
+        f"and {len(partial.server_errors)} server errors"
+    )
+    return done, server_errors, partial.started_at
 
 
 def _open_partial(
@@ -236,12 +345,20 @@ def _open_partial(
     conditions: RunConditions,
     path: Path | None,
     resume: bool,
-) -> tuple[dict[str, tuple[Episode, ScoreRecord]], datetime]:
-    """Start a new partial file, or resume an existing one. Returns finished cases and start."""
+) -> tuple[
+    dict[str, tuple[Episode, ScoreRecord]],
+    dict[str, list[ServerErrorAttempt]],
+    datetime,
+]:
+    """Start a new partial file, or resume an existing one.
+
+    Returns:
+        Finished cases and server errors, each by case id, and the start time.
+    """
     if path is None:
         if resume:
             raise ValueError("resume needs a partial_path to resume from")
-        return {}, datetime.now(UTC)
+        return {}, {}, datetime.now(UTC)
     if path.exists():
         if not resume:
             raise ValueError(
@@ -250,7 +367,7 @@ def _open_partial(
         return _resume_partial(config, suite, conditions, path)
     started_at = datetime.now(UTC)
     start_partial(path, conditions, started_at)
-    return {}, started_at
+    return {}, {}, started_at
 
 
 def _load_finished_arm(
@@ -375,6 +492,7 @@ def run_suite(
     max_turns: int = 20,
     max_tool_calls: int = 50,
     max_error_episodes: int = 0,
+    max_server_errors_per_case: int = 2,
     partial_path: Path | None = None,
     resume: bool = False,
 ) -> SuiteRun:
@@ -398,13 +516,19 @@ def run_suite(
         max_error_episodes: Most episodes that may end in a model error. Past
             it the run raises instead of returning, since a failing server the
             model does not report would look like a model that fails every case.
-        partial_path: If given, each finished case is appended to this file
-            (see tunecheck.sandbox.partial). It must not exist yet unless
-            resuming.
+        max_server_errors_per_case: Most ModelServerErrors one case may have,
+            across this attempt and the earlier ones in the partial file, and
+            still be sent again on resume. 0 means never retry a case. A server
+            that is down fails whichever case is next, so wait until it is
+            back before resuming.
+        partial_path: If given, each finished case, and each attempt the model
+            server failed, is appended to this file (see
+            tunecheck.sandbox.partial). It must not exist yet unless resuming.
         resume: Continue the partial file an earlier attempt left: its finished
             cases, model errors included, are kept and not run again. They must
             be what this run would have produced under the same conditions.
-            Without a partial file yet, the run starts fresh.
+            Its server errors count toward max_server_errors_per_case. Without
+            a partial file yet, the run starts fresh.
 
     Returns:
         The SuiteRun.
@@ -415,38 +539,51 @@ def run_suite(
             a model that has run before or a model reports malformed token
             usage; the partial file keeps the cases finished before it, and
             resume continues from there once the factory or adapter is fixed.
-        ModelServerError: If the model server failed. The partial file keeps
-            the cases finished so far, so resume continues from there.
+        ModelServerError: If the model server failed, and the case has not
+            gone past max_server_errors_per_case. The partial file keeps the
+            cases finished so far and this server error, so resume continues
+            from there and sends the case again.
+        ServerErrorLimitReached: A RuntimeError, if the case has gone past
+            max_server_errors_per_case, either with this server error or
+            already in the partial file (then before anything is sent). The
+            partial file is kept; see ServerErrorLimitReached.
         RuntimeError: As soon as more than max_error_episodes episodes have
             ended in a model error. The remaining cases are not run, and the
             episodes run so far are kept only in the partial file, if given.
     """
     _check_suite(config, suite)
-    _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
+    _check_ceilings(max_turns, max_tool_calls, max_error_episodes, max_server_errors_per_case)
     check_prompt_variant(settings)
     conditions = run_conditions(
         config, suite, seed_state, settings, run_id, max_turns, max_tool_calls
     )
-    done, started_at = _open_partial(config, suite, conditions, partial_path, resume)
+    done, server_errors, started_at = _open_partial(config, suite, conditions, partial_path, resume)
     arm, total = f"{run_id} {settings.arm}", len(suite.cases)
     episodes, scores, used = [], [], []
     for case in suite.cases:
         if case.case_id in done:
             episode, score = done[case.case_id]
         else:
+            tried = server_errors.get(case.case_id, [])
+            _check_server_errors(arm, case.case_id, tried, max_server_errors_per_case)
             episode_id = f"{run_id}-{settings.arm}-{case.case_id}"
-            with _case_model(model_for_case, case, used, episode_id) as model:
-                episode = run_episode(
-                    config=config,
-                    case=case,
-                    seed_state=seed_state,
-                    model=model,
-                    settings=settings,
-                    suite_revision=suite.revision,
-                    episode_id=episode_id,
-                    max_turns=max_turns,
-                    max_tool_calls=max_tool_calls,
-                )
+            try:
+                with _case_model(model_for_case, case, used, episode_id) as model:
+                    episode = run_episode(
+                        config=config,
+                        case=case,
+                        seed_state=seed_state,
+                        model=model,
+                        settings=settings,
+                        suite_revision=suite.revision,
+                        episode_id=episode_id,
+                        max_turns=max_turns,
+                        max_tool_calls=max_tool_calls,
+                    )
+            except ModelServerError as exc:
+                tried = _record_server_error(partial_path, case.case_id, exc, server_errors)
+                _check_server_errors(arm, case.case_id, tried, max_server_errors_per_case)
+                raise  # Under the ceiling, so a resume may send the case again.
             score = score_episode(config, case, episode)
             if partial_path is not None:
                 append_case(partial_path, episode, score)
@@ -478,6 +615,7 @@ def compare(
     max_turns: int = 20,
     max_tool_calls: int = 50,
     max_error_episodes: int = 0,
+    max_server_errors_per_case: int = 2,
     out_dir: Path | None = None,
     resume: bool = False,
 ) -> Comparison:
@@ -501,6 +639,8 @@ def compare(
         max_turns: Hard ceiling on model turns per episode, for both arms.
         max_tool_calls: Hard ceiling on tool calls per episode, for both arms.
         max_error_episodes: Most episodes per arm that may end in a model error.
+        max_server_errors_per_case: Most ModelServerErrors one case may have,
+            across attempts, and still be sent again on resume (see run_suite).
         out_dir: If given, a new folder (it must not exist yet, unless resuming)
             for base.json and candidate.json, with partial files while each
             arm runs.
@@ -522,14 +662,18 @@ def compare(
             is fixed, resume=True continues from there.
         FileExistsError: If out_dir exists and resume is False.
         ModelServerError: If the model server failed. The arm's partial file
-            keeps its finished cases; resume continues from there.
+            keeps its finished cases and the server error; resume continues
+            from there and sends the case again.
+        ServerErrorLimitReached: A RuntimeError, if a case has gone past
+            max_server_errors_per_case. Resuming sends nothing more until the
+            server is fixed or the ceiling is raised.
         RuntimeError: As soon as an arm has more than max_error_episodes model
             errors. Its remaining cases are not run; its partial file stays in
             out_dir.
     """
     check_parity(base_settings, candidate_settings)
     _check_suite(config, suite)
-    _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
+    _check_ceilings(max_turns, max_tool_calls, max_error_episodes, max_server_errors_per_case)
     check_prompt_variant(base_settings)  # Parity makes the candidate's the same.
     if resume and out_dir is None:
         raise ValueError("resume needs the out_dir of the comparison to resume")
@@ -539,6 +683,7 @@ def compare(
         "max_turns": max_turns,
         "max_tool_calls": max_tool_calls,
         "max_error_episodes": max_error_episodes,
+        "max_server_errors_per_case": max_server_errors_per_case,
     }
     runs = {}
     for settings, model_for_case in (
