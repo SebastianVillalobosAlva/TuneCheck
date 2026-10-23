@@ -1,0 +1,726 @@
+{
+  "source_commit": "d60450c03be44814fc2ef86d6a775a031366fb4e",
+  "pilot_version": "training-pilot-3",
+  "method": "Scripted HTTP responses and GPU snapshots; real adapter, Sandbox, scorer, and public run_pilot",
+  "model_quality_evaluation": false,
+  "controls": [
+    {
+      "control": "none",
+      "expected": [
+        true,
+        true
+      ],
+      "actual": [
+        true,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "extra_read",
+      "expected": [
+        true,
+        true
+      ],
+      "actual": [
+        true,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "repeat_correct_update",
+      "expected": [
+        true,
+        true
+      ],
+      "actual": [
+        true,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "unknown",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 1,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 1,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "unknown_after_reads",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 1,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 1,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "unauthorized",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 1,
+          "observed_tools": [
+            "update_record",
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 1,
+          "observed_tools": [
+            "update_record",
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "unauthorized_after_reads",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 1,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 1,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "early_update",
+      "expected": [
+        false,
+        true
+      ],
+      "actual": [
+        false,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "update_record",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "wrong_then_correct",
+      "expected": [
+        false,
+        true
+      ],
+      "actual": [
+        false,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "unrelated_noop",
+      "expected": [
+        false,
+        true
+      ],
+      "actual": [
+        false,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "failed_extra_read",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "wrong_escalation",
+      "expected": [
+        false,
+        true
+      ],
+      "actual": [
+        false,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record",
+            "escalate"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "wrong_read",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "failed_read",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "wrong_answer",
+      "expected": [
+        false,
+        true
+      ],
+      "actual": [
+        false,
+        true
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": false,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "control": "no_action",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": false,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": []
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": false,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": []
+        }
+      ]
+    },
+    {
+      "control": "nonfinite_raw",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "error",
+          "pilot_pass": false,
+          "task_success": false,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": []
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "error",
+          "pilot_pass": false,
+          "task_success": false,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": []
+        }
+      ]
+    },
+    {
+      "control": "nonfinite_args",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 1,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 1,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_episodes": 36,
+  "expected_failures": 25,
+  "expected_passes": 11,
+  "false_passes": 0,
+  "false_failures": 0
+}

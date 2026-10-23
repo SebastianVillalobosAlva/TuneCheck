@@ -1,0 +1,83 @@
+{
+  "method": "Deliberate code faults in isolated copies; real behavioral tests",
+  "mutations": [
+    {
+      "mutation": "accept_invalid_calls",
+      "test": "tests/training/test_pilot.py::test_wrong_behavior_never_passes[unknown_after_reads]",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.26s"
+    },
+    {
+      "mutation": "ignore_forbidden_calls",
+      "test": "tests/training/test_pilot.py::test_forbidden_reads_cannot_pass_even_without_state_changes",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.26s"
+    },
+    {
+      "mutation": "ignore_read_order",
+      "test": "tests/training/test_pilot.py::test_wrong_behavior_never_passes[early_update]",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.26s"
+    },
+    {
+      "mutation": "ignore_wrong_intermediate_writes",
+      "test": "tests/training/test_pilot.py::test_wrong_behavior_never_passes[wrong_then_correct]",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.19s"
+    },
+    {
+      "mutation": "allow_wrong_ticket_escalation",
+      "test": "tests/training/test_pilot.py::test_wrong_behavior_never_passes[wrong_escalation]",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.19s"
+    },
+    {
+      "mutation": "disable_greedy_decoding",
+      "test": "tests/training/test_serving.py::test_vllm_client_runs_a_real_sandbox_case_with_tool_replay",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.18s"
+    },
+    {
+      "mutation": "invert_thinking_mode",
+      "test": "tests/training/test_serving.py::test_vllm_client_runs_a_real_sandbox_case_with_tool_replay",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.17s"
+    },
+    {
+      "mutation": "claim_missing_usage_complete",
+      "test": "tests/training/test_serving.py::test_missing_or_malformed_usage_never_claims_complete",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "5 failed in 0.21s"
+    },
+    {
+      "mutation": "ignore_localhost_guard",
+      "test": "tests/training/test_pilot.py::test_pilot_refuses_remote_endpoint",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.17s"
+    },
+    {
+      "mutation": "hash_only_weights",
+      "test": "tests/training/test_provenance.py",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed, 15 passed in 0.32s"
+    },
+    {
+      "mutation": "drop_http_error_details",
+      "test": "tests/training/test_serving.py::test_http_error_includes_bounded_body",
+      "detected": true,
+      "exit_code": 1,
+      "summary": "1 failed in 0.16s"
+    }
+  ],
+  "all_detected": true
+}
