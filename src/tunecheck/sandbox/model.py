@@ -1,12 +1,15 @@
 """What the sandbox needs from a model, and a scripted fake for tests.
 
 A real model (vLLM serving base or candidate, from Training) only has to
-implement ChatModel.respond. Until then, ScriptedModel replays fixed turns so
-the engine, the scorer, and the end-to-end run can be built and tested.
+implement ChatModel.respond. It may also match SupportsTokenUsage, so its token
+counts are recorded on the Episode, and SupportsClose, so run_suite closes it
+after its episode. A model that matches neither, like ScriptedModel, runs as
+before. Until a real model is served, ScriptedModel replays fixed turns so the
+engine, the scorer, and the end-to-end run can be built and tested.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from tunecheck.contracts import Message, ToolSpec
 
@@ -52,6 +55,34 @@ class ChatModel(Protocol):
         Raises:
             ModelServerError: If the server failed rather than the model.
         """
+        ...
+
+
+# Optional extras a ChatModel may match. They are protocols rather than a base
+# class so a model matches by having the members, without importing a Sandbox
+# class: Training's VllmChatModel matches both as it is, and fakes match neither.
+# isinstance checks only that the members exist; the runner checks their values.
+
+
+@runtime_checkable
+class SupportsTokenUsage(Protocol):
+    """A model that counts the tokens it used in its episode.
+
+    usage_complete is False when any response left out its usage; the counts
+    then cover only part of the episode and are not recorded.
+    """
+
+    input_tokens: int
+    output_tokens: int
+    usage_complete: bool
+
+
+@runtime_checkable
+class SupportsClose(Protocol):
+    """A model that holds a resource, such as an HTTP client, to release after its episode."""
+
+    def close(self) -> None:
+        """Release the model's resources. The model is not used again."""
         ...
 
 

@@ -4,6 +4,10 @@ The loop is capped by turns and by tool calls, both passed in, so the eval
 harness and the benchmarks can set them. A model error ends the episode with
 status "error"; the episode is kept, never dropped. A ModelServerError is not
 the model's doing, so it is not an episode outcome: it stops the run instead.
+
+A model that counts its tokens (SupportsTokenUsage) has a complete count
+recorded on the episode, error episodes included. run_episode does not close
+the model; whoever built it does (run_suite closes the models it builds).
 """
 
 import json
@@ -14,7 +18,7 @@ from typing import Any, Literal
 
 from tunecheck.contracts import Case, Episode, Message, WorkflowConfig
 from tunecheck.sandbox.engine import attempt
-from tunecheck.sandbox.model import ChatModel, ModelServerError
+from tunecheck.sandbox.model import ChatModel, ModelServerError, SupportsTokenUsage
 from tunecheck.sandbox.state import apply_patch
 
 logger = logging.getLogger(__name__)
@@ -97,6 +101,27 @@ def _policy_lines(
     return lines
 
 
+def _token_counts(model: ChatModel) -> tuple[int | None, int | None]:
+    """The model's input and output token counts, or two Nones when it has no complete count.
+
+    Raises:
+        ValueError: If the model's usage is malformed: usage_complete is not a
+            bool, or a complete count is not two non-negative ints. Checked here
+            because the Episode alone would record True as 1 and "12" as 12.
+    """
+    if not isinstance(model, SupportsTokenUsage):
+        return None, None
+    complete = model.usage_complete
+    if type(complete) is not bool:
+        raise ValueError(f"usage_complete must be True or False, got {complete!r}")
+    if not complete:
+        return None, None
+    counts = (model.input_tokens, model.output_tokens)
+    if not all(type(count) is int and count >= 0 for count in counts):
+        raise ValueError(f"token counts must be non-negative ints, got {counts!r}")
+    return counts
+
+
 def system_prompt(
     config: WorkflowConfig,
     role: str,
@@ -130,7 +155,9 @@ def run_episode(
         config: The workflow.
         case: The case to run.
         seed_state: The workflow's seed state. Not modified.
-        model: The model under test.
+        model: The model under test. If it counts its tokens
+            (SupportsTokenUsage), a complete count is recorded on the episode;
+            otherwise input_tokens and output_tokens stay None. Not closed here.
         settings: How the model is served, recorded on the episode.
         suite_revision: Revision of the suite the case came from.
         episode_id: Id for the episode.
@@ -143,6 +170,8 @@ def run_episode(
 
     Raises:
         ValueError: If a ceiling is below 1, or the prompt variant is not built.
+            Also if the model reports malformed token usage, after the episode
+            ran: that is a bug in the model adapter, not the model's behavior.
         ModelServerError: If the model server failed. No episode is returned.
     """
     check_limits(max_turns, max_tool_calls)
@@ -192,6 +221,7 @@ def run_episode(
             logger.warning(f"episode {episode_id}: {over_cap} calls past max_tool_calls not run")
             break
 
+    input_tokens, output_tokens = _token_counts(model)
     return Episode(
         episode_id=episode_id,
         case_id=case.case_id,
@@ -211,4 +241,6 @@ def run_episode(
         status=status,
         error=error,
         elapsed_s=time.perf_counter() - started,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
     )

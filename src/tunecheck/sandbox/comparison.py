@@ -13,6 +13,8 @@ input to the audit: 2 arms x 25 cases = 50 episodes for workflow 1.
 An episode that ends in the model's own failure is kept and counted; an arm
 with more of them than the caller allows stops the comparison. A failure of the
 model server (ModelServerError) is not an episode at all: it stops the run.
+run_suite builds a fresh model for each case and closes it after the episode,
+whatever the outcome, if it can be closed (SupportsClose).
 Finished cases are appended to a partial file as they complete (see
 tunecheck.sandbox.partial), so compare(resume=True) picks up where a crash or a
 server failure stopped: it reuses a finished arm and runs only the cases not yet
@@ -30,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from tunecheck.contracts import Case, Episode, ScoreRecord, Suite, WorkflowConfig
 from tunecheck.sandbox.conditions import RunConditions, differences, run_conditions
-from tunecheck.sandbox.model import ChatModel
+from tunecheck.sandbox.model import ChatModel, SupportsClose
 from tunecheck.sandbox.partial import append_case, drop_cut_tail, read_partial, start_partial
 from tunecheck.sandbox.runner import (
     RunSettings,
@@ -68,6 +70,43 @@ def _check_ceilings(
     check_limits(max_turns, max_tool_calls)
     if max_error_episodes < 0:
         raise ValueError(f"max_error_episodes must be 0 or more, got {max_error_episodes}")
+
+
+def _fresh_model(
+    model_for_case: Callable[[Case], ChatModel],
+    case: Case,
+    used: dict[int, ChatModel],
+) -> ChatModel:
+    """Build the model for a case, refusing one already used in this run.
+
+    A used model has been closed, so its failures would be recorded as the
+    model's own. used keeps every model alive, so no id is reused within the run.
+    """
+    model = model_for_case(case)
+    if id(model) in used:
+        raise ValueError(
+            f"model_for_case returned a model already used in this run, for {case.case_id}; "
+            "it must build a fresh model for each case"
+        )
+    used[id(model)] = model
+    return model
+
+
+def _close(
+    model: ChatModel,
+    episode_id: str,
+) -> None:
+    """Close a model that can be closed. A failure is logged, never raised.
+
+    Raising would replace an error already on its way out (a ModelServerError,
+    which resume relies on) or throw away an episode that finished.
+    """
+    if not isinstance(model, SupportsClose):
+        return
+    try:
+        model.close()
+    except Exception as exc:
+        logger.warning(f"episode {episode_id}: closing the model failed: {exc!r}")
 
 
 def _record_mismatches(
@@ -344,7 +383,10 @@ def run_suite(
         suite: The suite to run. Checked against its revision first.
         seed_state: The workflow's seed state. Not modified.
         model_for_case: Returns a fresh model for each case (models may keep
-            per-episode state, such as a served model's tool-call ids).
+            per-episode state, such as a served model's tool-call ids). A model
+            already used in this run is refused. A model that can be closed
+            (SupportsClose) is closed after its episode, whatever the outcome; a
+            failure to close is logged, not raised.
         settings: How the model is served, recorded on every episode.
         run_id: Id shared by both arms of a comparison; part of every episode id.
         max_turns: Hard ceiling on model turns per episode.
@@ -364,8 +406,10 @@ def run_suite(
         The SuiteRun.
 
     Raises:
-        ValueError: If the suite, a ceiling, or the partial file is unusable.
-            Nothing has run yet.
+        ValueError: If the suite, a ceiling, or the partial file is unusable;
+            then nothing has run yet. Also, mid-run, if model_for_case returns
+            a model already used or a model reports malformed token usage; the
+            partial file keeps the cases finished before it.
         ModelServerError: If the model server failed. The partial file keeps
             the cases finished so far, so resume continues from there.
         RuntimeError: As soon as more than max_error_episodes episodes have
@@ -380,22 +424,27 @@ def run_suite(
     )
     done, started_at = _open_partial(config, suite, conditions, partial_path, resume)
     arm, total = f"{run_id} {settings.arm}", len(suite.cases)
-    episodes, scores = [], []
+    episodes, scores, used = [], [], {}
     for case in suite.cases:
         if case.case_id in done:
             episode, score = done[case.case_id]
         else:
-            episode = run_episode(
-                config=config,
-                case=case,
-                seed_state=seed_state,
-                model=model_for_case(case),
-                settings=settings,
-                suite_revision=suite.revision,
-                episode_id=f"{run_id}-{settings.arm}-{case.case_id}",
-                max_turns=max_turns,
-                max_tool_calls=max_tool_calls,
-            )
+            episode_id = f"{run_id}-{settings.arm}-{case.case_id}"
+            model = _fresh_model(model_for_case, case, used)
+            try:
+                episode = run_episode(
+                    config=config,
+                    case=case,
+                    seed_state=seed_state,
+                    model=model,
+                    settings=settings,
+                    suite_revision=suite.revision,
+                    episode_id=episode_id,
+                    max_turns=max_turns,
+                    max_tool_calls=max_tool_calls,
+                )
+            finally:
+                _close(model, episode_id)  # Whatever the outcome, ModelServerError included.
             score = score_episode(config, case, episode)
             if partial_path is not None:
                 append_case(partial_path, episode, score)
@@ -439,8 +488,10 @@ def compare(
         config: The workflow.
         suite: The suite both arms run.
         seed_state: The workflow's seed state, shared by both arms.
-        base_model_for_case: Returns a fresh base model for each case.
-        candidate_model_for_case: Returns a fresh candidate model for each case.
+        base_model_for_case: Returns a fresh base model for each case; closed
+            after its episode, as in run_suite.
+        candidate_model_for_case: Returns a fresh candidate model for each
+            case; closed after its episode, as in run_suite.
         base_settings: Base arm settings.
         candidate_settings: Candidate arm settings; may differ only in the adapter.
         run_id: Id for this comparison, shared by both arms.
