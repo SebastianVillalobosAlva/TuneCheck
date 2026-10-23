@@ -1,8 +1,9 @@
 """Model lifecycle: token usage recorded on the Episode, and every model run_suite builds closed.
 
 A model only needs respond(). One that counts its tokens (SupportsTokenUsage)
-has a complete count recorded; one that can be closed (SupportsClose) is closed
-by run_suite after its episode, whatever the outcome. ScriptedModel is neither.
+must start fresh and has a complete count recorded; one that can be closed
+(SupportsClose) is closed by run_suite after its episode, whatever the outcome.
+ScriptedModel is neither.
 """
 
 import dataclasses
@@ -32,19 +33,33 @@ from tunecheck.sandbox.fakes import FAKE_BASE, fake_comparison, ideal_calls, scr
 from tunecheck.sandbox.partial import read_partial
 
 CANDIDATE = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision="adapter-1")
-# Tokens a _Served model counts for each response, as a server's usage field would.
+# Tokens a counting model adds for each response, as a server's usage field would.
 IN, OUT = 100, 10
 CLOSE_FAILED = "closing the model failed"
+INCOMPLETE = "token usage incomplete"
+# What a close() may raise. "Logged, never raised" must hold for each of them.
+CLOSE_ERRORS = [
+    OSError("socket already closed"),
+    RuntimeError("client already closed"),
+    ModelServerError("server gone"),
+]
 
 
 class _Served:
     """A stand-in for a served model: it counts tokens per response and can be closed.
 
+    It starts fresh, at zero tokens with complete usage.
+
     Args:
-        inner: The model whose turns it returns. Not needed when fail is set.
-        fail: Raised by every respond, after counting that response's tokens,
-            as a reply cut off at the token limit still reports its usage.
-        usage_complete: False plays a server that left usage out of a response.
+        inner: The model whose turns it returns. Not needed when fail is set
+            and fail_on is 1.
+        fail: Raised from response fail_on onwards, after counting that
+            response's tokens, as a reply cut off at the token limit still
+            reports its usage.
+        fail_on: The first response that raises fail.
+        usage_complete: The value usage_complete takes once the model has
+            answered. False plays a server that left usage out of a response;
+            anything but a bool plays a broken adapter.
         close_error: Raised by close, after counting the close.
     """
 
@@ -52,15 +67,18 @@ class _Served:
         self,
         inner: ChatModel | None = None,
         fail: Exception | None = None,
-        usage_complete: bool = True,
+        fail_on: int = 1,
+        usage_complete: Any = True,
         close_error: Exception | None = None,
     ) -> None:
         self._inner = inner
         self._fail = fail
+        self._fail_on = fail_on
+        self._usage_complete_later = usage_complete
         self._close_error = close_error
         self.input_tokens = 0
         self.output_tokens = 0
-        self.usage_complete = usage_complete
+        self.usage_complete = True
         self.responses = 0
         self.closes = 0
 
@@ -74,7 +92,8 @@ class _Served:
         self.responses += 1
         self.input_tokens += IN
         self.output_tokens += OUT
-        if self._fail is not None:
+        self.usage_complete = self._usage_complete_later
+        if self._fail is not None and self.responses >= self._fail_on:
             raise self._fail
         return self._inner.respond(messages, tools)
 
@@ -85,7 +104,7 @@ class _Served:
 
 
 class _Reports:
-    """A model that reports fixed usage values, well-formed or not."""
+    """A model that starts fresh, then reports these usage values once it has answered."""
 
     def __init__(
         self,
@@ -95,15 +114,51 @@ class _Reports:
         usage_complete: Any = True,
     ) -> None:
         self._inner = inner
-        self.input_tokens = input_tokens
-        self.output_tokens = output_tokens
-        self.usage_complete = usage_complete
+        self._later = {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "usage_complete": usage_complete,
+        }
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.usage_complete = True
 
     def respond(
         self,
         messages: list[Message],
         tools: list[ToolSpec],
     ) -> ModelTurn:
+        turn = self._inner.respond(messages, tools)
+        for name, value in self._later.items():
+            setattr(self, name, value)
+        return turn
+
+
+class _ReadOnlyUsage:
+    """A model that exposes its usage as read-only properties, which the protocol allows."""
+
+    def __init__(self, inner: ChatModel) -> None:
+        self._inner = inner
+        self._responses = 0
+
+    @property
+    def input_tokens(self) -> int:
+        return IN * self._responses
+
+    @property
+    def output_tokens(self) -> int:
+        return OUT * self._responses
+
+    @property
+    def usage_complete(self) -> bool:
+        return True
+
+    def respond(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+    ) -> ModelTurn:
+        self._responses += 1
         return self._inner.respond(messages, tools)
 
 
@@ -152,6 +207,25 @@ def _served(
     return factory
 
 
+def _cached(
+    seed: dict[str, Any],
+    options_for: dict[str, dict[str, Any]] | None = None,
+) -> Callable[[Case], ChatModel]:
+    """A broken factory: it builds one served model per case and hands it back on every call.
+
+    options_for maps a case id to _Served options for that case's model.
+    """
+    cache: dict[str, _Served] = {}
+
+    def factory(case: Case) -> ChatModel:
+        if case.case_id not in cache:
+            options = (options_for or {}).get(case.case_id, {})
+            cache[case.case_id] = _Served(_ideal(seed, case), **options)
+        return cache[case.case_id]
+
+    return factory
+
+
 def _episode(
     config: WorkflowConfig,
     case: Case,
@@ -187,6 +261,18 @@ def test_counts_without_a_completeness_flag_are_not_usage() -> None:
     assert not isinstance(_CountsWithoutFlag(ScriptedModel([])), SupportsTokenUsage)
 
 
+def test_read_only_usage_properties_are_usage(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    make_case: Callable[..., Case],
+) -> None:
+    case = make_case()
+    model = _ReadOnlyUsage(_ideal(seed, case))
+    assert isinstance(model, SupportsTokenUsage)
+    assert _tokens([_episode(config, case, seed, settings, model)]) == [(3 * IN, 3 * OUT)]
+
+
 # ---- Token usage on the Episode ----
 
 
@@ -195,42 +281,50 @@ def test_complete_usage_is_recorded(
     seed: dict[str, Any],
     settings: RunSettings,
     make_case: Callable[..., Case],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.WARNING)
     case = make_case()
     model = _Served(_ideal(seed, case))
     episode = _episode(config, case, seed, settings, model)
     assert episode.status == "completed" and model.responses == 3
     assert _tokens([episode]) == [(3 * IN, 3 * OUT)]
+    assert INCOMPLETE not in caplog.text
 
 
-def test_incomplete_usage_is_left_none(
+def test_incomplete_usage_is_left_none_and_logged(
     config: WorkflowConfig,
     seed: dict[str, Any],
     settings: RunSettings,
     make_case: Callable[..., Case],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.WARNING)
     case = make_case()
-    episode = _episode(
-        config, case, seed, settings, _Served(_ideal(seed, case), usage_complete=False)
-    )
+    model = _Served(_ideal(seed, case), usage_complete=False)
+    episode = _episode(config, case, seed, settings, model)
     assert episode.status == "completed"
     assert _tokens([episode]) == [(None, None)]
+    assert f"episode ep-test: {INCOMPLETE}" in caplog.text
 
 
 @pytest.mark.parametrize("model", ["scripted", "counts_without_flag"])
-def test_model_without_usage_records_none(
+def test_model_without_usage_records_none_and_logs_nothing(
     config: WorkflowConfig,
     seed: dict[str, Any],
     settings: RunSettings,
     make_case: Callable[..., Case],
+    caplog: pytest.LogCaptureFixture,
     model: str,
 ) -> None:
+    caplog.set_level(logging.WARNING)
     case = make_case()
     scripted = _ideal(seed, case)
     chosen = scripted if model == "scripted" else _CountsWithoutFlag(scripted)
     episode = _episode(config, case, seed, settings, chosen)
     assert episode.status == "completed"
     assert _tokens([episode]) == [(None, None)]
+    assert caplog.text == ""
 
 
 def test_error_episode_keeps_the_tokens_it_spent(
@@ -294,6 +388,36 @@ def test_counts_are_not_checked_when_usage_is_incomplete(
     assert _tokens([_episode(config, case, seed, settings, model)]) == [(None, None)]
 
 
+@pytest.mark.parametrize("start", [(1, 0, True), (0, 1, True), (0, 0, False)])
+def test_model_that_has_already_counted_is_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    make_case: Callable[..., Case],
+    start: tuple[int, int, bool],
+) -> None:
+    case = make_case()
+    model = _Served(_ideal(seed, case))
+    model.input_tokens, model.output_tokens, model.usage_complete = start
+    with pytest.raises(ValueError, match="so it has run before"):
+        _episode(config, case, seed, settings, model)
+    assert model.responses == 0
+
+
+def test_second_episode_on_one_model_is_refused_not_summed(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    settings: RunSettings,
+    make_case: Callable[..., Case],
+) -> None:
+    case = make_case()
+    model = _Served(_ideal(seed, case))
+    first = _episode(config, case, seed, settings, model)
+    with pytest.raises(ValueError, match="so it has run before"):
+        _episode(config, case, seed, settings, model)
+    assert _tokens([first]) == [(3 * IN, 3 * OUT)] and model.responses == 3
+
+
 def test_run_episode_leaves_closing_to_its_caller(
     config: WorkflowConfig,
     seed: dict[str, Any],
@@ -342,6 +466,18 @@ def test_compare_closes_every_model_once_and_saves_its_tokens(
     assert load_comparison(out, config, suite, seed) == comparison
 
 
+def test_models_without_close_or_usage_log_nothing(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    run = run_suite(config, suite, seed, lambda case: _ideal(seed, case), FAKE_BASE, "run-1")
+    assert set(_tokens(run.episodes)) == {(None, None)}
+    assert caplog.text == ""
+
+
 def test_model_error_episodes_still_close_their_models(
     config: WorkflowConfig,
     suite: Suite,
@@ -368,32 +504,36 @@ def test_server_failure_closes_the_model_and_still_stops_the_run(
     assert [model.closes for model in built] == [1]
 
 
+@pytest.mark.parametrize("close_error", CLOSE_ERRORS, ids=lambda e: type(e).__name__)
 def test_failing_close_does_not_hide_a_server_failure(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
+    close_error: Exception,
 ) -> None:
     caplog.set_level(logging.WARNING)
     built: list[_Served] = []
-    factory = _served(
-        seed, built, fail=ModelServerError("connection refused"), close_error=OSError("socket")
-    )
-    with pytest.raises(ModelServerError):
+    fail = ModelServerError("connection refused")
+    factory = _served(seed, built, fail=fail, close_error=close_error)
+    with pytest.raises(ModelServerError) as raised:
         run_suite(config, suite, seed, factory, FAKE_BASE, "run-1")
+    assert raised.value is fail
     assert [model.closes for model in built] == [1]
     assert CLOSE_FAILED in caplog.text
 
 
+@pytest.mark.parametrize("close_error", CLOSE_ERRORS, ids=lambda e: type(e).__name__)
 def test_failing_close_is_logged_and_the_run_finishes(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
+    close_error: Exception,
 ) -> None:
     caplog.set_level(logging.WARNING)
     built: list[_Served] = []
-    factory = _served(seed, built, close_error=OSError("socket already closed"))
+    factory = _served(seed, built, close_error=close_error)
     run = run_suite(config, suite, seed, factory, FAKE_BASE, "run-1")
     assert {episode.status for episode in run.episodes} == {"completed"}
     assert all(episode.input_tokens for episode in run.episodes)
@@ -409,6 +549,9 @@ def test_malformed_usage_stops_the_run_and_still_closes_the_model(
     with pytest.raises(ValueError, match="usage_complete must be"):
         run_suite(config, suite, seed, _served(seed, built, usage_complete="yes"), FAKE_BASE, "r")
     assert [model.closes for model in built] == [1]
+
+
+# ---- A model never runs twice ----
 
 
 def test_reused_model_is_refused_before_it_runs_again(
@@ -433,6 +576,51 @@ def test_reused_scripted_model_is_refused_too(
     shared = _ideal(seed, suite.cases[0])
     with pytest.raises(ValueError, match="already used in this run"):
         run_suite(config, suite, seed, lambda case: shared, FAKE_BASE, "run-1")
+
+
+def test_compare_refuses_a_model_the_base_arm_used(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    cached = _cached(seed)
+    out = tmp_path / "run"
+    with pytest.raises(ValueError, match="so it has run before"):
+        compare(
+            config,
+            suite,
+            seed,
+            base_model_for_case=cached,
+            candidate_model_for_case=cached,
+            base_settings=FAKE_BASE,
+            candidate_settings=CANDIDATE,
+            run_id="run-1",
+            out_dir=out,
+        )
+    assert (out / "base.json").exists()
+    assert read_partial(out / "candidate.partial.jsonl").cases == []
+
+
+def test_resume_refuses_the_model_that_met_the_server_failure(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    # The server fails on cs-004's second request, after its first reply was counted.
+    server_down = {"fail": ModelServerError("HTTP 503"), "fail_on": 2}
+    cached = _cached(seed, {"cs-004": server_down})
+    partial = tmp_path / "base.partial.jsonl"
+    with pytest.raises(ModelServerError):
+        run_suite(config, suite, seed, cached, FAKE_BASE, "r", partial_path=partial)
+    with pytest.raises(ValueError, match="so it has run before"):
+        run_suite(config, suite, seed, cached, FAKE_BASE, "r", partial_path=partial, resume=True)
+    finished = [episode.case_id for episode, _ in read_partial(partial).cases]
+    assert finished == ["cs-001", "cs-002", "cs-003"]
+    fixed = _served(seed, [])
+    run = run_suite(config, suite, seed, fixed, FAKE_BASE, "r", partial_path=partial, resume=True)
+    assert run.error_episodes == 0
 
 
 def test_resume_keeps_the_tokens_of_finished_cases(

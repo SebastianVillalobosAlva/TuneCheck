@@ -68,13 +68,31 @@ class ChatModel(Protocol):
 class SupportsTokenUsage(Protocol):
     """A model that counts the tokens it used in its episode.
 
-    usage_complete is False when any response left out its usage; the counts
-    then cover only part of the episode and are not recorded.
+    The members may be plain attributes or read-only properties. A fresh model
+    starts at zero tokens with usage_complete True; run_episode refuses one that
+    does not, since it has run before and its counts would add up two episodes.
     """
 
-    input_tokens: int
-    output_tokens: int
-    usage_complete: bool
+    @property
+    def input_tokens(self) -> int:
+        """Prompt tokens of every request sent in the episode so far."""
+        ...
+
+    @property
+    def output_tokens(self) -> int:
+        """Generated tokens of every request sent in the episode so far."""
+        ...
+
+    @property
+    def usage_complete(self) -> bool:
+        """False once the usage of any request already sent is unknown.
+
+        That covers a response that left out its usage, but also a request whose
+        reply could not be read or that timed out, since the server may still
+        have generated tokens for it. The counts then cover only part of the
+        episode and are not recorded.
+        """
+        ...
 
 
 @runtime_checkable
