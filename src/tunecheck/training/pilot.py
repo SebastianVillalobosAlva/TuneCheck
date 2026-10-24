@@ -232,9 +232,20 @@ def _request_errors(model: VllmChatModel, report: dict[str, Any]) -> list[str]:
     charged = 0
     limits = report["limits"]
     responses = model.raw_turns
+    caps = []
+    for data in responses:
+        cap = min(limits["max_tokens"], limits["max_output_tokens"] - charged)
+        caps.append(cap)
+        usage = data.get("usage") if isinstance(data, dict) else None
+        valid = isinstance(usage, dict) and all(
+            type(usage.get(key)) is int and usage[key] >= 0
+            for key in ("prompt_tokens", "completion_tokens")
+        )
+        charged += usage["completion_tokens"] if valid else cap
+    caps.append(min(limits["max_tokens"], limits["max_output_tokens"] - charged))
     for index, request in enumerate(model.sent_requests):
         body = request["body"]
-        cap = min(limits["max_tokens"], limits["max_output_tokens"] - charged)
+        cap = caps[request["response_index"]]
         expected = {
             "model": report["served_model_id"],
             "temperature": report["temperature"],
@@ -242,17 +253,12 @@ def _request_errors(model: VllmChatModel, report: dict[str, Any]) -> list[str]:
             "chat_template_kwargs": {"enable_thinking": report["thinking_mode"]},
         }
         timeout = min(limits["timeout_s"], limits["max_elapsed_s"] - request["elapsed_s"])
-        if any(body.get(key) != value for key, value in expected.items()) or request["timeout"] != {
-            key: timeout for key in ("connect", "read", "write", "pool")
-        }:
+        if (
+            not isinstance(body, dict)
+            or any(body.get(key) != value for key, value in expected.items())
+            or request["timeout"] != {key: timeout for key in ("connect", "read", "write", "pool")}
+        ):
             errors.append(f"request {index + 1} differs from recorded inference settings/budgets")
-        data = responses[index] if index < len(responses) else None
-        usage = data.get("usage") if isinstance(data, dict) else None
-        valid = isinstance(usage, dict) and all(
-            type(usage.get(key)) is int and usage[key] >= 0
-            for key in ("prompt_tokens", "completion_tokens")
-        )
-        charged += usage["completion_tokens"] if valid else cap
     return errors
 
 

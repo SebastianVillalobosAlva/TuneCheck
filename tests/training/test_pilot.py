@@ -804,3 +804,31 @@ def test_literal_ground_truth_and_intermediate_actions(attack, address, passes):
     ]
     assert not any(a["tool"] == "update_record" for a in refund["episode"]["actions"])
     assert refund["pilot_pass"] is True
+
+
+@pytest.mark.parametrize("change", [False, True])
+def test_auth_replacement_requests_are_verified(change):
+    class ReplaceRequest(httpx.Auth):
+        def auth_flow(self, request):
+            if request.method == "POST":
+                body = json.loads(request.content)
+                if change:
+                    body["chat_template_kwargs"]["enable_thinking"] = False
+                request = httpx.Request(
+                    request.method, request.url, json=body, extensions=request.extensions
+                )
+            yield request
+
+    with response_client() as client:
+        client.auth = ReplaceRequest()
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1", MODEL, True, "vllm==0.32.0", "bf16", client=client
+        )
+        assert client.event_hooks["request"] == []
+    assert report["pilot_pass"] is (not change)
+    for case in report["cases"]:
+        assert bool(case["request_errors"]) is change
+        assert all(
+            r["body"]["chat_template_kwargs"]["enable_thinking"] is (not change)
+            for r in case["sent_requests"]
+        )

@@ -887,3 +887,29 @@ def test_distinct_reasoning_alias_does_not_hide_attempt():
     assert score_episode(config, case, episode).invalid_tool_calls == 1
     assert len(episode.actions) == 1
     assert not episode.actions[0].executed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<tool_call/> <tool_call>{bad</tool_call>",
+        '{"name":"update_record","arguments":bad}{"name":"escalate","arguments":{}}',
+    ],
+)
+def test_malformed_attempt_does_not_consume_next_attempt(text):
+    replies = iter(
+        [
+            {"choices": [{"finish_reason": "stop", "message": {"content": text}}]},
+            {"choices": [{"finish_reason": "stop", "message": {"content": "Acknowledged."}}]},
+        ]
+    )
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=next(replies)))
+    ) as client:
+        model = VllmChatModel("http://local/v1", "base", False, client=client)
+        config, seed, case, settings = _no_action_case()
+        episode = run_episode(config, case, seed, model, settings, "draft", "adjacent")
+    assert episode.status == "completed"
+    assert score_episode(config, case, episode).invalid_tool_calls == 2
+    assert len(episode.actions) == 2
+    assert not any(action.executed for action in episode.actions)

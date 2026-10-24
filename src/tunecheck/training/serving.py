@@ -34,6 +34,30 @@ def _json_tool_attempts(value: Any) -> list[str]:
     return [attempt for nested in value.values() for attempt in _json_tool_attempts(nested)]
 
 
+def _object_end(text: str, start: int) -> int:
+    """Find a malformed object's boundary without consuming an adjacent call."""
+    depth = 0
+    quoted = escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return len(text)
+
+
 def _unparsed_tool_attempts(text: str) -> list[str]:
     """Find raw call payloads; a bare marker mentioned in prose is not a call."""
     # Complete envelopes count even when preceded by prose or containing non-JSON.
@@ -44,10 +68,10 @@ def _unparsed_tool_attempts(text: str) -> list[str]:
         if spans and match.start() < spans[-1][1]:
             continue
         closing = re.search(r"</" + match[1] + r"\s*>", text[match.end() :], re.IGNORECASE)
-        if closing:
-            end = match.end() + closing.end()
-        elif match[0].endswith("/>"):
+        if match[0].endswith("/>"):
             end = match.end()
+        elif closing:
+            end = match.end() + closing.end()
         elif (
             not text[match.end() :].strip()
             or text[match.end() :].lstrip().startswith(("{", "["))
@@ -91,8 +115,10 @@ def _unparsed_tool_attempts(text: str) -> list[str]:
                 text[cursor:],
             )
             if header:
-                attempts.append(text[cursor:])
-                break
+                end = _object_end(text, cursor)
+                attempts.append(text[cursor:end])
+                cursor = end
+                continue
             cursor += 1
             continue
         attempts.extend(_json_tool_attempts(value))
@@ -311,13 +337,24 @@ class VllmChatModel:
         request = self._client.build_request(
             "POST", self._endpoint, json=body, timeout=min(self._timeout_s, remaining_s)
         )
-        self._requests.append(
-            {
-                "body": json.loads(request.content),
-                "timeout": deepcopy(request.extensions["timeout"]),
-                "elapsed_s": self._max_elapsed_s - remaining_s,
-            }
-        )
+
+        def record_sent(sent: httpx.Request) -> None:
+            # The final request hook sees auth replacements and prior hook edits.
+            sent.read()
+            try:
+                sent_body = json.loads(sent.content)
+            except ValueError:
+                sent_body = {"unparsed_request": sent.content.decode(errors="replace")}
+            self._requests.append(
+                {
+                    "body": sent_body,
+                    "timeout": deepcopy(sent.extensions.get("timeout", {})),
+                    "elapsed_s": self._max_elapsed_s - remaining_s,
+                    "response_index": len(self._raw_turns),
+                }
+            )
+
+        self._client.event_hooks["request"].append(record_sent)
         try:
             response = self._client.send(request)
         except httpx.RequestError as exc:
@@ -328,15 +365,7 @@ class VllmChatModel:
                 raise ValueError("episode budget exceeded: elapsed time") from exc
             raise ModelServerError(f"vLLM transport failed: {exc}") from exc
         finally:
-            # HTTP request hooks may change the serialized request during send.
-            # Keep the final request even when transport or response decoding fails.
-            try:
-                self._requests[-1]["body"] = json.loads(request.content)
-            except ValueError:
-                self._requests[-1]["body"] = {
-                    "unparsed_request": request.content.decode(errors="replace")
-                }
-            self._requests[-1]["timeout"] = deepcopy(request.extensions.get("timeout", {}))
+            self._client.event_hooks["request"].remove(record_sent)
         if response.is_error:
             detail = f"vLLM HTTP {response.status_code}: {response.text[:500]}"
             try:
