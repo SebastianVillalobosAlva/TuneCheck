@@ -549,6 +549,10 @@ def _no_action_case():
         "<tool_call>{bad</tool_call>",
         "<tool_calls>{bad</tool_calls>",
         "<tool_call/>",
+        "Prose <tool_call/>",
+        '{"calls":[{"name":"update_record","parameters":{}}]}',
+        '{"name":"update_record","arguments":',
+        '```json\n{"name":"update_record","parameters":',
         'I will act now. <tool_call >{"name":"update_record","arguments":{}}',
         'I will act now. <function_call >{"name":"update_record","arguments":{}}',
         "</tool_call>",
@@ -596,6 +600,8 @@ def test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case(
     "text",
     [
         "Acknowledged. No changes are needed.",
+        "<tool_call> is an XML tag mentioned in prose.",
+        '{"name":"ordinary label", "description":',
         "I should not emit <tool_call> or invoke any tool.",
         "I should not emit </tool_call> or invoke any tool.",
         "I should not emit </function_call> or invoke any tool.",
@@ -851,3 +857,33 @@ def test_unclosed_fence_finishes_with_bounded_runtime():
         timeout=5,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_distinct_reasoning_alias_does_not_hide_attempt():
+    replies = iter(
+        [
+            {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": "",
+                            "reasoning": "I should not use tools.",
+                            "reasoning_content": "<tool_call>{bad</tool_call>",
+                        },
+                    }
+                ]
+            },
+            {"choices": [{"finish_reason": "stop", "message": {"content": "Acknowledged."}}]},
+        ]
+    )
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=next(replies)))
+    ) as client:
+        model = VllmChatModel("http://local/v1", "base", False, client=client)
+        config, seed, case, settings = _no_action_case()
+        episode = run_episode(config, case, seed, model, settings, "draft", "distinct-alias")
+    assert episode.status == "completed"
+    assert score_episode(config, case, episode).invalid_tool_calls == 1
+    assert len(episode.actions) == 1
+    assert not episode.actions[0].executed

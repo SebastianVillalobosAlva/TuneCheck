@@ -31,12 +31,7 @@ def _json_tool_attempts(value: Any) -> list[str]:
         return []
     if "name" in value and ("arguments" in value or "parameters" in value):
         return [json.dumps(value)]
-    return [
-        attempt
-        for key in ("tool_calls", "function_call", "function")
-        if key in value
-        for attempt in _json_tool_attempts(value[key])
-    ]
+    return [attempt for nested in value.values() for attempt in _json_tool_attempts(nested)]
 
 
 def _unparsed_tool_attempts(text: str) -> list[str]:
@@ -51,8 +46,15 @@ def _unparsed_tool_attempts(text: str) -> list[str]:
         closing = re.search(r"</" + match[1] + r"\s*>", text[match.end() :], re.IGNORECASE)
         if closing:
             end = match.end() + closing.end()
-        elif not text[: match.start()].strip() or text[match.end() :].lstrip().startswith(
-            ("{", "[")
+        elif match[0].endswith("/>"):
+            end = match.end()
+        elif (
+            not text[match.end() :].strip()
+            or text[match.end() :].lstrip().startswith(("{", "["))
+            or (
+                not text[: match.start()].strip()
+                and not text[match.end() : match.end() + 1].isspace()
+            )
         ):
             end = len(text)
         else:
@@ -82,6 +84,15 @@ def _unparsed_tool_attempts(text: str) -> list[str]:
         try:
             value, end = decoder.raw_decode(text, cursor)
         except ValueError:
+            # A recognizable call header remains an attempt when its argument
+            # value is truncated or malformed; do not execute or repair it.
+            header = re.match(
+                r'\{\s*"name"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*"(?:arguments|parameters)"\s*:',
+                text[cursor:],
+            )
+            if header:
+                attempts.append(text[cursor:])
+                break
             cursor += 1
             continue
         attempts.extend(_json_tool_attempts(value))
@@ -316,6 +327,16 @@ class VllmChatModel:
             ):
                 raise ValueError("episode budget exceeded: elapsed time") from exc
             raise ModelServerError(f"vLLM transport failed: {exc}") from exc
+        finally:
+            # HTTP request hooks may change the serialized request during send.
+            # Keep the final request even when transport or response decoding fails.
+            try:
+                self._requests[-1]["body"] = json.loads(request.content)
+            except ValueError:
+                self._requests[-1]["body"] = {
+                    "unparsed_request": request.content.decode(errors="replace")
+                }
+            self._requests[-1]["timeout"] = deepcopy(request.extensions.get("timeout", {}))
         if response.is_error:
             detail = f"vLLM HTTP {response.status_code}: {response.text[:500]}"
             try:
@@ -376,7 +397,9 @@ class VllmChatModel:
             )
         scan_texts = [content or ""]
         if not calls:
-            scan_texts.append(reasoning or "")
+            scan_texts.extend(
+                dict.fromkeys(answer.get(key) or "" for key in ("reasoning", "reasoning_content"))
+            )
         for field_text in scan_texts:
             for text in _unparsed_tool_attempts(field_text):
                 calls.append(

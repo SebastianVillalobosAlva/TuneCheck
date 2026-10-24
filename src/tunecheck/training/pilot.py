@@ -242,9 +242,9 @@ def _request_errors(model: VllmChatModel, report: dict[str, Any]) -> list[str]:
             "chat_template_kwargs": {"enable_thinking": report["thinking_mode"]},
         }
         timeout = min(limits["timeout_s"], limits["max_elapsed_s"] - request["elapsed_s"])
-        if any(body.get(key) != value for key, value in expected.items()) or any(
-            value != timeout for value in request["timeout"].values()
-        ):
+        if any(body.get(key) != value for key, value in expected.items()) or request["timeout"] != {
+            key: timeout for key in ("connect", "read", "write", "pool")
+        }:
             errors.append(f"request {index + 1} differs from recorded inference settings/budgets")
         data = responses[index] if index < len(responses) else None
         usage = data.get("usage") if isinstance(data, dict) else None

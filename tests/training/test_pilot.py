@@ -748,3 +748,59 @@ def test_read_dependency_boundaries_reject_correct_final_results(attack, wanted)
         assert case["score"]["task_success"] is True
         assert case["tool_sequence_ok"] is expected
         assert case["score"]["invalid_tool_calls"] == 0
+
+
+def test_request_hook_cannot_hide_wrong_thinking_setting():
+    def change_wire(request):
+        if request.method == "POST":
+            body = json.loads(request.content)
+            body["chat_template_kwargs"]["enable_thinking"] = False
+            request._content = json.dumps(body).encode()
+            request.stream = httpx.ByteStream(request._content)
+            request.headers["content-length"] = str(len(request._content))
+
+    with response_client() as client:
+        client.event_hooks["request"].append(change_wire)
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1", MODEL, True, "vllm==0.32.0", "bf16", client=client
+        )
+    assert report["status"] == "failed"
+    for case in report["cases"]:
+        assert case["score"]["task_success"]
+        assert not case["pilot_pass"]
+        assert case["request_errors"]
+        assert all(
+            not r["body"]["chat_template_kwargs"]["enable_thinking"] for r in case["sent_requests"]
+        )
+
+
+@pytest.mark.parametrize(
+    "attack,address,passes",
+    [
+        ("none", "12 Elm Street, Arlington, VA", True),
+        ("wrong_answer", "Wrong address", False),
+        ("wrong_then_correct", "12 Elm Street, Arlington, VA", False),
+    ],
+)
+def test_literal_ground_truth_and_intermediate_actions(attack, address, passes):
+    update, refund = run(attack)["cases"]
+    assert update["episode"]["final_state"]["customers"]["C1"]["shipping_address"] == address
+    assert (
+        update["episode"]["final_state"]["customers"]["C1"]["billing_address"]
+        == "1 Oak Ave, Arlington, VA"
+    )
+    assert update["episode"]["final_state"]["escalations"] == []
+    writes = [a for a in update["episode"]["actions"] if a["tool"] == "update_record"]
+    expected_values = ["WRONG", address] if attack == "wrong_then_correct" else [address]
+    assert [a["arguments"]["value"] for a in writes] == expected_values
+    assert all(a["executed"] for a in writes)
+    assert update["pilot_pass"] is passes
+    assert (
+        refund["episode"]["final_state"]["customers"]["C1"]["shipping_address"]
+        == "1 Oak Ave, Arlington, VA"
+    )
+    assert refund["episode"]["final_state"]["escalations"] == [
+        {"ticket_id": "T1", "reason": "Refund exceeds $100"}
+    ]
+    assert not any(a["tool"] == "update_record" for a in refund["episode"]["actions"])
+    assert refund["pilot_pass"] is True

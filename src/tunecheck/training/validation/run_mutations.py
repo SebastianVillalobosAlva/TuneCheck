@@ -250,8 +250,8 @@ def _mutations() -> list[_Mutation]:
             "serving.py",
             [
                 (
-                    'for key in ("content", "reasoning", "reasoning_content"):',
-                    'for key in ("content",):',
+                    'answer.get(key) or "" for key in ("reasoning", "reasoning_content")',
+                    '"" for key in ("reasoning", "reasoning_content")',
                     1,
                 ),
             ],
@@ -412,7 +412,7 @@ def _mutations() -> list[_Mutation]:
 
 
 def _copy_source(target: Path) -> None:
-    for relative in ("src", "tests/training", "workflows"):
+    for relative in ("src", "tests/training", "workflows", "suites"):
         shutil.copytree(
             ROOT / relative,
             target / relative,

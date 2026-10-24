@@ -74,6 +74,8 @@ def main() -> None:
                         "invalid_tool_calls": c["score"]["invalid_tool_calls"],
                         "unauthorized_attempts": c["score"]["unauthorized_attempts"],
                         "observed_tools": c["observed_tools"],
+                        "final_state": c["episode"]["final_state"],
+                        "actions": c["episode"]["actions"],
                     }
                     for c in report["cases"]
                 ],
