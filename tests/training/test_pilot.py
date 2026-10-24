@@ -832,3 +832,26 @@ def test_auth_replacement_requests_are_verified(change):
             r["body"]["chat_template_kwargs"]["enable_thinking"] is (not change)
             for r in case["sent_requests"]
         )
+
+
+def test_control_report_records_mismatch_before_failing(tmp_path, monkeypatch):
+    import logging
+    from tunecheck.training.validation import run_controls
+
+    incorrect = run()
+    incorrect["cases"][0]["pilot_pass"] = False
+    monkeypatch.setattr(run_controls.runpy, "run_path", lambda _: {"run": lambda attack: incorrect})
+    output = tmp_path / "mismatch.json"
+    monkeypatch.setattr(sys, "argv", ["run_controls.py", "--output", str(output)])
+    previous = logging.root.manager.disable
+    try:
+        with pytest.raises(SystemExit) as error:
+            run_controls.main()
+    finally:
+        logging.disable(previous)
+    assert error.value.code == 1
+    saved = json.loads(output.read_text())
+    assert not saved["all_match"]
+    assert saved["controls"][0]["expected"] == [True, True]
+    assert saved["controls"][0]["actual"] == [False, True]
+    assert not saved["controls"][0]["matches"]
