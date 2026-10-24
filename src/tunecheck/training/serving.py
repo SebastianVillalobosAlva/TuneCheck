@@ -10,6 +10,7 @@ import re
 import time
 from copy import deepcopy
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -28,7 +29,7 @@ def _json_tool_attempts(value: Any) -> list[str]:
         return [attempt for item in value for attempt in _json_tool_attempts(item)]
     if not isinstance(value, dict):
         return []
-    if "name" in value and "arguments" in value:
+    if "name" in value and ("arguments" in value or "parameters" in value):
         return [json.dumps(value)]
     return [
         attempt
@@ -40,36 +41,52 @@ def _json_tool_attempts(value: Any) -> list[str]:
 
 def _unparsed_tool_attempts(text: str) -> list[str]:
     """Find raw call payloads; a bare marker mentioned in prose is not a call."""
-    marker = r"<(?:tool_calls?|function_call)(?=[\s>/]|$)|\[TOOL_CALLS\]"
-    starts = []
-    for match in re.finditer(marker, text):
-        tail = text[match.end() :]
-        if text[match.start()] == "<" and ">" in tail:
-            tail = tail[tail.index(">") + 1 :]
-        # An actual block starts a reply/line or carries a payload. Thinking may
-        # mention a bare tag while deciding not to use tools; that is prose.
-        if not text[: match.start()].strip() or tail.lstrip().startswith(("{", "[")):
-            starts.append(match.start())
-    if not starts:
-        closing = re.search(r"</(?:tool_calls?|function_call)(?=[\s>/]|$)", text)
+    # Complete envelopes count even when preceded by prose or containing non-JSON.
+    marker = r"<(tool_calls?|function_call|function)(?=[\s>/=]|$)[^>]*>"
+    spans = []
+    attempts = []
+    for match in re.finditer(marker, text, re.IGNORECASE):
+        if spans and match.start() < spans[-1][1]:
+            continue
+        closing = re.search(r"</" + match[1] + r"\s*>", text[match.end() :], re.IGNORECASE)
         if closing:
-            prefix = text[: closing.start()].strip()
-            if not prefix or prefix.startswith(("{", "[")):
-                starts = [0]
-    if starts:
-        return [
-            text[start : starts[index + 1] if index + 1 < len(starts) else len(text)]
-            for index, start in enumerate(starts)
-        ]
-    payload = text.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", payload, re.IGNORECASE)
-    if fenced:
-        payload = fenced[1]
-    try:
-        value = _finite_json(payload)
-    except ValueError:
-        return []
-    return _json_tool_attempts(value)
+            end = match.end() + closing.end()
+        elif not text[: match.start()].strip() or text[match.end() :].lstrip().startswith(
+            ("{", "[")
+        ):
+            end = len(text)
+        else:
+            continue
+        spans.append((match.start(), end))
+        attempts.append(text[match.start() : end])
+    if not spans and re.fullmatch(r"<(?:tool_calls?|function_call)", text.strip(), re.IGNORECASE):
+        return [text]
+    if not spans:
+        marker = re.search(
+            r"\[TOOL_CALLS\]|</(?:tool_calls?|function_call)\s*>", text, re.IGNORECASE
+        )
+        if marker and (not text[: marker.start()].strip() or text.lstrip().startswith(("{", "["))):
+            return [text]
+    # Decode JSON at any position; consume successful values once so nested calls
+    # aren't counted twice. Fences require no special regex or backtracking.
+    decoder = json.JSONDecoder()
+    cursor = 0
+    while cursor < len(text):
+        covered = next((end for start, end in spans if start <= cursor < end), None)
+        if covered is not None:
+            cursor = covered
+            continue
+        if text[cursor] not in "{[":
+            cursor += 1
+            continue
+        try:
+            value, end = decoder.raw_decode(text, cursor)
+        except ValueError:
+            cursor += 1
+            continue
+        attempts.extend(_json_tool_attempts(value))
+        cursor = end
+    return attempts
 
 
 class VllmChatModel:
@@ -97,6 +114,9 @@ class VllmChatModel:
         max_output_tokens: int = 8192,
         max_elapsed_s: float = 300,
     ) -> None:
+        parsed_url = urlparse(base_url)
+        if parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname:
+            raise ValueError("base_url must be an absolute HTTP(S) URL")
         if not base_url.rstrip("/").endswith("/v1"):
             raise ValueError("base_url must end in /v1")
         if not model:
@@ -115,6 +135,9 @@ class VllmChatModel:
             or max_elapsed_s <= 0
         ):
             raise ValueError("episode budgets must be positive")
+        if timeout_s > max_elapsed_s:
+            raise ValueError("timeout_s must not exceed max_elapsed_s")
+        self._requests: list[dict[str, Any]] = []
         self._max_output_tokens = max_output_tokens
         self._max_elapsed_s = max_elapsed_s
         self._timeout_s = timeout_s
@@ -161,7 +184,7 @@ class VllmChatModel:
 
     @property
     def inference_settings(self) -> dict[str, Any]:
-        """Return a detached snapshot of the actual request settings and budgets."""
+        """Return configured settings; sent_requests records the actual HTTP requests."""
         return {
             "thinking_mode": self._thinking_mode,
             "temperature": 0,
@@ -170,6 +193,11 @@ class VllmChatModel:
             "max_elapsed_s": self._max_elapsed_s,
             "timeout_s": self._timeout_s,
         }
+
+    @property
+    def sent_requests(self) -> list[dict[str, Any]]:
+        """Return serialized requests and transport timeouts, including failed calls."""
+        return deepcopy(self._requests)
 
     @property
     def token_usage(self) -> dict[str, Any]:
@@ -269,13 +297,21 @@ class VllmChatModel:
             "max_tokens": requested_tokens,
             "chat_template_kwargs": {"enable_thinking": self._thinking_mode},
         }
+        request = self._client.build_request(
+            "POST", self._endpoint, json=body, timeout=min(self._timeout_s, remaining_s)
+        )
+        self._requests.append(
+            {
+                "body": json.loads(request.content),
+                "timeout": deepcopy(request.extensions["timeout"]),
+                "elapsed_s": self._max_elapsed_s - remaining_s,
+            }
+        )
         try:
-            response = self._client.post(
-                self._endpoint, json=body, timeout=min(self._timeout_s, remaining_s)
-            )
-        except httpx.TransportError as exc:
+            response = self._client.send(request)
+        except httpx.RequestError as exc:
             if (
-                isinstance(exc, httpx.TimeoutException)
+                isinstance(exc, httpx.ReadTimeout)
                 and time.monotonic() - self._started >= self._max_elapsed_s
             ):
                 raise ValueError("episode budget exceeded: elapsed time") from exc
@@ -313,7 +349,7 @@ class VllmChatModel:
             raise ValueError("episode budget exceeded: output tokens")
         content = answer.get("content")
         reasoning = answer.get("reasoning")
-        if reasoning is None:
+        if not reasoning:
             reasoning = answer.get("reasoning_content")
         if content is not None and not isinstance(content, str):
             raise ValueError("vLLM response content must be a string or null")
@@ -338,8 +374,11 @@ class VllmChatModel:
                     {"legacy_function_call": answer["function_call"]}, next_step + len(calls)
                 )
             )
-        for key in ("content", "reasoning", "reasoning_content"):
-            for text in _unparsed_tool_attempts(answer.get(key) or ""):
+        scan_texts = [content or ""]
+        if not calls:
+            scan_texts.append(reasoning or "")
+        for field_text in scan_texts:
+            for text in _unparsed_tool_attempts(field_text):
                 calls.append(
                     self._record_call({"unparsed_tool_content": text}, next_step + len(calls))
                 )

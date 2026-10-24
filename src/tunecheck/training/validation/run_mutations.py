@@ -262,7 +262,7 @@ def _mutations() -> list[_Mutation]:
             "serving.py",
             [
                 (
-                    'for text in _unparsed_tool_attempts(answer.get(key) or ""):',
+                    "for text in _unparsed_tool_attempts(field_text):",
                     "for text in []:",
                     1,
                 ),
@@ -315,7 +315,7 @@ def _mutations() -> list[_Mutation]:
             (
                 "treat_episode_deadline_as_outage",
                 "serving.py",
-                [("isinstance(exc, httpx.TimeoutException)", "False", 1)],
+                [("isinstance(exc, httpx.ReadTimeout)", "False", 1)],
                 serving + "test_timeout_at_episode_deadline_is_budget_error_not_outage",
             ),
             (
@@ -358,6 +358,53 @@ def _mutations() -> list[_Mutation]:
         ("change_recipe_modules", '("q_proj", "v_proj")', '("q_proj", "k_proj")'),
     ]:
         specs.append((name, "smoke_qlora.py", [(before, after, 1)], smoke))
+    specs.extend(
+        [
+            (
+                "force_thinking_off_on_wire",
+                "serving.py",
+                [
+                    (
+                        '"chat_template_kwargs": {"enable_thinking": self._thinking_mode}',
+                        '"chat_template_kwargs": {"enable_thinking": False}',
+                        1,
+                    )
+                ],
+                pilot + "test_actual_wire_requests_match_intent_and_report",
+            ),
+            (
+                "drop_candidate_provenance_identity",
+                "pilot.py",
+                [
+                    (
+                        'candidate_model_id=(report["served_model_id"] '
+                        'if report["adapter_revision"] else None)',
+                        "candidate_model_id=None",
+                        1,
+                    )
+                ],
+                pilot + "test_candidate_identity_and_selected_model_are_used",
+            ),
+            (
+                "ignore_wire_mismatch",
+                "pilot.py",
+                [('if result["request_errors"]:', "if False:", 1)],
+                pilot + "test_wrong_serialized_setting_fails_even_when_property_matches",
+            ),
+            (
+                "classify_connection_timeout_as_model_fault",
+                "serving.py",
+                [
+                    (
+                        "isinstance(exc, httpx.ReadTimeout)",
+                        "isinstance(exc, httpx.TimeoutException)",
+                        1,
+                    )
+                ],
+                serving + "test_infrastructure_error_at_deadline_is_still_server_error",
+            ),
+        ]
+    )
     return [
         _Mutation(name, filename, tuple(replacements), test)
         for name, filename, replacements, test in specs
@@ -389,6 +436,7 @@ def _check(mutation: _Mutation) -> dict[str, Any]:
     record: dict[str, Any] = {
         "mutation": mutation.name,
         "test": mutation.test,
+        "executed_tests": "tests/training",
         "detected": False,
     }
     try:
@@ -404,7 +452,7 @@ def _check(mutation: _Mutation) -> dict[str, Any]:
                     raise ValueError(f"replacement expected {count} matches, found {actual_count}")
                 source = source.replace(before, after)
             path.write_text(source)
-            result = _pytest(target, [mutation.test])
+            result = _pytest(target, ["tests/training"])
             log = result.stdout + result.stderr
             record.update(
                 exit_code=result.returncode,
@@ -436,7 +484,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="tunecheck-mutation-baseline-") as directory:
         target = Path(directory)
         _copy_source(target)
-        baseline = _pytest(target, list(dict.fromkeys(item.test for item in mutations)))
+        baseline = _pytest(target, ["tests/training"])
     report: dict[str, Any] = {
         "method": "Deliberate code faults in isolated copies; real behavioral tests",
         "python_version": sys.version,

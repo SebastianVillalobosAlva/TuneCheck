@@ -4,6 +4,7 @@ Run from the repository: uv run python src/tunecheck/training/validation/run_con
 No network requests or GPU work are performed.
 """
 
+import argparse
 import json
 import logging
 import runpy
@@ -17,6 +18,11 @@ ROOT = Path(__file__).resolve().parents[4]
 
 def main() -> None:
     """Write expected and actual outcomes to negative-controls.json."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output", type=Path, default=Path(__file__).with_name("negative-controls.json")
+    )
+    args = parser.parse_args()
     logging.disable(logging.CRITICAL)
     pilot._gpu_snapshot = lambda: [
         {"name": "scripted GPU snapshot", "memory_total_mib": 20480, "memory_used_mib": 5000}
@@ -41,6 +47,9 @@ def main() -> None:
         "wrong_refund_escalation": [True, False],
         "reverse_reads": [False, False],
         "batch_calls": [False, False],
+        "batch_reads": [False, False],
+        "write_with_read": [False, False],
+        "early_escalation": [True, False],
         "repeat_escalation": [True, False],
         "no_action": [False, False],
         "nonfinite_raw": [False, False],
@@ -50,7 +59,6 @@ def main() -> None:
     for attack, wanted in expected.items():
         report = run(attack)
         actual = [case["pilot_pass"] for case in report["cases"]]
-        assert actual == wanted, (attack, wanted, actual)
         records.append(
             {
                 "control": attack,
@@ -86,17 +94,21 @@ def main() -> None:
         "expected_failures": sum(sum(not value for value in r["expected"]) for r in records),
         "expected_passes": sum(sum(r["expected"]) for r in records),
         "false_passes": sum(
-            sum(a and not e for a, e in zip(r["actual"], r["expected"], strict=True))
+            sum(a and not e for a, e in zip(r["actual"], r["expected"], strict=False))
             for r in records
         ),
         "false_failures": sum(
-            sum(e and not a for a, e in zip(r["actual"], r["expected"], strict=True))
+            sum(e and not a for a, e in zip(r["actual"], r["expected"], strict=False))
             for r in records
         ),
     }
-    target = ROOT / "src/tunecheck/training/validation/negative-controls.json"
+    result["all_match"] = all(r["matches"] for r in records)
+    target = args.output
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({k: v for k, v in result.items() if k != "controls"}, indent=2))
+    if not result["all_match"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ import httpx
 
 from tunecheck.contracts import Case, Episode, RequestedAction, WorkflowConfig
 from tunecheck.sandbox import (
+    ModelServerError,
     RunSettings,
     build_case,
     load_seed_state,
@@ -36,7 +37,7 @@ _REQUIRED_TOOLS = {
 }
 
 
-PILOT_VERSION = "training-pilot-4"
+PILOT_VERSION = "training-pilot-5"
 
 
 def _gpu_snapshot() -> list[dict[str, str | int | None]]:
@@ -225,6 +226,36 @@ def _score_result(
     return result
 
 
+def _request_errors(model: VllmChatModel, report: dict[str, Any]) -> list[str]:
+    """Compare serialized requests with run intent and independently charged usage."""
+    errors = []
+    charged = 0
+    limits = report["limits"]
+    responses = model.raw_turns
+    for index, request in enumerate(model.sent_requests):
+        body = request["body"]
+        cap = min(limits["max_tokens"], limits["max_output_tokens"] - charged)
+        expected = {
+            "model": report["served_model_id"],
+            "temperature": report["temperature"],
+            "max_tokens": cap,
+            "chat_template_kwargs": {"enable_thinking": report["thinking_mode"]},
+        }
+        timeout = min(limits["timeout_s"], limits["max_elapsed_s"] - request["elapsed_s"])
+        if any(body.get(key) != value for key, value in expected.items()) or any(
+            value != timeout for value in request["timeout"].values()
+        ):
+            errors.append(f"request {index + 1} differs from recorded inference settings/budgets")
+        data = responses[index] if index < len(responses) else None
+        usage = data.get("usage") if isinstance(data, dict) else None
+        valid = isinstance(usage, dict) and all(
+            type(usage.get(key)) is int and usage[key] >= 0
+            for key in ("prompt_tokens", "completion_tokens")
+        )
+        charged += usage["completion_tokens"] if valid else cap
+    return errors
+
+
 def _run_case(
     config: WorkflowConfig,
     seed: dict[str, Any],
@@ -247,6 +278,7 @@ def _run_case(
         },
     )
     close_error = None
+    outage = None
     expected_settings = {
         "thinking_mode": settings.thinking_mode,
         "temperature": report["temperature"],
@@ -280,12 +312,28 @@ def _run_case(
             max_turns=limits["max_turns"],
             max_tool_calls=limits["max_tool_calls"],
         )
+    except ModelServerError as exc:
+        outage = exc
     finally:
         try:
             model.close()
         except Exception as exc:
             close_error = f"model cleanup failed: {type(exc).__name__}: {exc}"
     usage = model.token_usage
+    if outage is not None:
+        return {
+            "case_id": case.case_id,
+            "status": "server_error",
+            "error": f"{type(outage).__name__}: {outage}",
+            "pilot_pass": False,
+            "episode": None,
+            "score": None,
+            "raw_turns": model.raw_turns,
+            "sent_requests": model.sent_requests,
+            "token_usage": usage,
+            "request_errors": _request_errors(model, report),
+            "cleanup_error": close_error,
+        }
     if usage["usage_complete"]:
         episode = Episode.model_validate(
             {
@@ -298,6 +346,11 @@ def _run_case(
     result["inference_settings"] = model.inference_settings
     result["usage_complete"] = usage["usage_complete"]
     result["raw_turns"] = model.raw_turns
+    result["sent_requests"] = model.sent_requests
+    result["request_errors"] = _request_errors(model, report)
+    if result["request_errors"]:
+        result["error"] = "; ".join(result["request_errors"])
+        result["pilot_pass"] = False
     if result["inference_settings"] != expected_settings:
         result["error"] = "model inference settings changed during the episode"
         result["pilot_pass"] = False
@@ -314,6 +367,8 @@ def _validate(
     adapter_revision: str | None,
     limits: dict[str, int | float],
 ) -> None:
+    if urlparse(base_url).scheme not in {"http", "https"}:
+        raise ValueError("base_url must be an absolute HTTP(S) URL")
     if urlparse(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("run the pilot on the GPU worker against its local vLLM endpoint")
     if not base_url.rstrip("/").endswith("/v1"):
@@ -335,6 +390,9 @@ def _validate(
             or (integer and type(value) is not int)
         ):
             raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
+
+    if limits["timeout_s"] > limits["max_elapsed_s"]:
+        raise ValueError("timeout_s must not exceed max_elapsed_s")
 
 
 def _code_commit() -> str | None:
@@ -514,10 +572,16 @@ def _execute_pilot(
         thinking_mode=report["thinking_mode"],
     )
     _checkpoint(output, report)
-    for case in _cases(config, seed):
-        report["cases"].append(_run_case(config, seed, case, settings, report, base_url, client))
-        _checkpoint(output, report)
-    _snapshot(report, "gpu_after")
+    try:
+        for case in _cases(config, seed):
+            result = _run_case(config, seed, case, settings, report, base_url, client)
+            report["cases"].append(result)
+            _checkpoint(output, report)
+            if result["status"] == "server_error":
+                report["errors"].append(result["error"])
+                break
+    finally:
+        _snapshot(report, "gpu_after")
     report["pilot_pass"] = not report["errors"] and all(
         case["pilot_pass"] for case in report["cases"]
     )

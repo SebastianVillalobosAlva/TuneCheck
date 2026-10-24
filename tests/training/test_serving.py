@@ -383,7 +383,9 @@ def test_elapsed_budget_keeps_late_response_and_fails(monkeypatch) -> None:
         return httpx.Response(200, json=reply)
 
     client = httpx.Client(transport=httpx.MockTransport(respond))
-    model = VllmChatModel("http://local/v1", "base", False, client=client, max_elapsed_s=2)
+    model = VllmChatModel(
+        "http://local/v1", "base", False, client=client, max_elapsed_s=2, timeout_s=2
+    )
     config, seed, case, settings = _case_and_settings()
     episode = run_episode(config, case, seed, model, settings, "draft", "late")
     assert episode.status == "error"
@@ -490,7 +492,17 @@ def test_server_outage_escapes_runner_with_original_http_error(status: int) -> N
     assert error.value.__cause__.response.status_code == status
 
 
-@pytest.mark.parametrize("error_type", [httpx.ConnectError, httpx.ReadTimeout])
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        httpx.ConnectError,
+        httpx.ReadTimeout,
+        httpx.ConnectTimeout,
+        httpx.PoolTimeout,
+        httpx.RemoteProtocolError,
+        httpx.DecodingError,
+    ],
+)
 def test_transport_outage_escapes_runner_with_original_error(error_type: type) -> None:
     original = error_type("connection failed")
 
@@ -527,6 +539,13 @@ def _no_action_case():
 @pytest.mark.parametrize(
     "text",
     [
+        'Prose <tool_call>```json\n{"name":"update_record","arguments":{}}\n```</tool_call>',
+        "Prose <tool_call><name>update_record</name></tool_call>",
+        'Prose {"name":"update_record","arguments":{}}',
+        'Prose ```json\n{"name":"update_record","arguments":{}}\n```',
+        '{"name":"update_record","parameters":{}}',
+        "<TOOL_CALL>arbitrary</TOOL_CALL>",
+        "<function=update_record>{}</function>",
         "<tool_call>{bad</tool_call>",
         "<tool_calls>{bad</tool_calls>",
         "<tool_call/>",
@@ -551,19 +570,24 @@ def test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case(
     message = {"content": "Acknowledged.", "reasoning": "", "reasoning_content": ""}
     message[field] = text
     reply = {"choices": [{"finish_reason": "stop", "message": message}]}
-    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply)))
+    replies = iter(
+        [reply, {"choices": [{"finish_reason": "stop", "message": {"content": "Acknowledged."}}]}]
+    )
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=next(replies)))
+    )
     model = VllmChatModel("http://local/v1", "base", False, client=client)
     config, seed, case, settings = _no_action_case()
-    episode = run_episode(
-        config, case, seed, model, settings, "draft", "raw-no-action", max_turns=1
-    )
+    episode = run_episode(config, case, seed, model, settings, "draft", "raw-no-action")
     score = score_episode(config, case, episode)
-    assert not score.task_success
+    assert episode.status == "completed"
+    assert score.task_success  # State goal holds, but the invalid attempt must remain visible.
     assert score.invalid_tool_calls == 1
     assert len(episode.actions) == 1
     assert not episode.actions[0].executed
     assert "unparsed_tool_content" in episode.actions[0].arguments["unparsed"]
-    assert model.raw_turns == [reply]
+    assert len(model.raw_turns) == 2
+    assert model.raw_turns[0] == reply
     assert model.raw_turns[0]["choices"][0]["message"][field] == text
 
 
@@ -575,7 +599,6 @@ def test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case(
         "I should not emit <tool_call> or invoke any tool.",
         "I should not emit </tool_call> or invoke any tool.",
         "I should not emit </function_call> or invoke any tool.",
-        "I should not emit <tool_call> or </tool_call> or invoke any tool.",
         "The user mentions <function_call> as a syntax name.",
         "Documentation: <tool_callback> and <function_callback> describe callbacks.",
         "[TOOL_CALLS_EXTRA] is an ordinary label.",
@@ -649,7 +672,7 @@ def test_timeout_at_episode_deadline_is_budget_error_not_outage(
         "base",
         False,
         client=client,
-        timeout_s=5 if deadline_reached else 1,
+        timeout_s=2 if deadline_reached else 1,
         max_elapsed_s=2,
     )
     config, seed, case, settings = _no_action_case()
@@ -734,3 +757,97 @@ def test_legacy_function_call_is_an_invalid_attempt_on_no_action_case() -> None:
     assert len(episode.actions) == 1
     assert not episode.actions[0].executed
     assert model.raw_turns == [reply]
+
+
+def test_two_json_calls_are_two_invalid_attempts_after_recovery():
+    text = '{"name":"update_record","parameters":{}}' * 2
+    replies = iter(
+        [
+            {"choices": [{"finish_reason": "stop", "message": {"content": text}}]},
+            {"choices": [{"finish_reason": "stop", "message": {"content": "Acknowledged."}}]},
+        ]
+    )
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=next(replies)))
+    ) as client:
+        model = VllmChatModel("http://local/v1", "base", False, client=client)
+        config, seed, case, settings = _no_action_case()
+        episode = run_episode(config, case, seed, model, settings, "draft", "two-calls")
+    assert episode.status == "completed"
+    assert score_episode(config, case, episode).invalid_tool_calls == 2
+    assert len(episode.actions) == 2
+    assert not any(action.executed for action in episode.actions)
+
+
+@pytest.mark.parametrize("parsed", [False, True])
+def test_reasoning_aliases_are_not_double_counted_or_scanned_with_parsed_calls(parsed):
+    reply = (
+        _tool_reply()
+        if parsed
+        else {"choices": [{"finish_reason": "stop", "message": {"content": ""}}]}
+    )
+    message = reply["choices"][0]["message"]
+    message["reasoning"] = message["reasoning_content"] = "<tool_call>{bad</tool_call>"
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=reply))
+    ) as client:
+        model = VllmChatModel("http://local/v1", "base", False, client=client)
+        config, seed, case, settings = _case_and_settings()
+        episode = run_episode(config, case, seed, model, settings, "draft", "alias", max_turns=1)
+    assert len(episode.actions) == 1
+    assert score_episode(config, case, episode).invalid_tool_calls == (0 if parsed else 1)
+    assert episode.actions[0].executed is parsed
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [httpx.ConnectTimeout, httpx.PoolTimeout, httpx.RemoteProtocolError, httpx.DecodingError],
+)
+def test_infrastructure_error_at_deadline_is_still_server_error(monkeypatch, error_type):
+    from tunecheck.training import serving
+
+    now = [0.0]
+    monkeypatch.setattr(serving.time, "monotonic", lambda: now[0])
+    original = error_type("server failed")
+
+    def respond(request):
+        now[0] = 300
+        raise original
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        model = VllmChatModel("http://local/v1", "base", False, client=client)
+        config, seed, case, settings = _no_action_case()
+        with pytest.raises(ModelServerError) as error:
+            run_episode(config, case, seed, model, settings, "draft", "late-outage")
+    assert error.value.__cause__ is original
+    assert len(model.sent_requests) == 1
+
+
+@pytest.mark.parametrize("url", ["localhost/v1", "ftp://localhost/v1", "http:///v1"])
+def test_invalid_url_is_configuration_error(url):
+    with pytest.raises(ValueError, match="absolute HTTP"):
+        VllmChatModel(url, "base", False)
+
+
+def test_request_timeout_cannot_exceed_episode_budget():
+    with pytest.raises(ValueError, match="timeout_s"):
+        VllmChatModel("http://local/v1", "base", False, timeout_s=3, max_elapsed_s=2)
+
+
+def test_unclosed_fence_finishes_with_bounded_runtime():
+    import subprocess
+    import sys
+
+    # A subprocess ceiling prevents a regression from hanging the test runner.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from tunecheck.training.serving import _unparsed_tool_attempts; "
+            "assert _unparsed_tool_attempts('```json' + '\\n' * 12000) == []",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode == 0, result.stderr

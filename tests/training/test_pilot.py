@@ -148,6 +148,35 @@ def response_client(attack: str = "none", adapter_path: Path | None = None) -> h
                     }
                 ],
             }
+        if attack == "early_escalation" and refund:
+            calls.insert(0, calls.pop(2))
+            name, arguments = calls[index] if index < len(calls) else (None, None)
+            if name:
+                message = {
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": f"call_{index}",
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(arguments)},
+                        }
+                    ],
+                }
+        if attack in {"batch_reads", "write_with_read"}:
+            groups = [calls[:2], calls[2:]] if attack == "batch_reads" else [calls[:1], calls[1:]]
+            message = {"content": "Done."}
+            if index < len(groups):
+                message = {
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": f"call_{index}_{offset}",
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(arguments)},
+                        }
+                        for offset, (name, arguments) in enumerate(groups[index])
+                    ],
+                }
         if attack == "batch_calls":
             message = {"content": "Done."}
             if index == 0:
@@ -197,7 +226,7 @@ def run(attack: str = "none", **kwargs: object) -> dict:
         return pilot.run_pilot(
             "http://127.0.0.1:8000/v1",
             MODEL,
-            False,
+            kwargs.pop("thinking_mode", False),
             "vllm==0.32.0",
             "bf16",
             client=client,
@@ -427,7 +456,8 @@ def test_nonfinite_server_data_cannot_destroy_the_report(attack: str, tmp_path: 
     assert "NaN" in str(report["cases"][0]["raw_turns"])
 
 
-def test_candidate_identity_and_selected_model_are_used(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tampered", [False, True])
+def test_candidate_identity_and_selected_model_are_used(tmp_path: Path, tampered: bool) -> None:
     from tunecheck.training.provenance import adapter_digest
 
     (tmp_path / "adapter_model.safetensors").write_bytes(b"test adapter")
@@ -440,6 +470,8 @@ def test_candidate_identity_and_selected_model_are_used(tmp_path: Path) -> None:
         )
     )
     digest = f"sha256:{adapter_digest(tmp_path)}"
+    if tampered:
+        (tmp_path / "adapter_model.safetensors").write_bytes(b"tampered adapter")
     seen = []
     with response_client(adapter_path=tmp_path) as client:
         client.event_hooks["request"].append(
@@ -460,6 +492,12 @@ def test_candidate_identity_and_selected_model_are_used(tmp_path: Path) -> None:
             adapter_path=tmp_path,
             adapter_revision=digest,
         )
+    if tampered:
+        assert report["status"] == "blocked"
+        assert not report["provenance"]["verified"]
+        assert not report["pilot_pass"]
+        assert seen == []
+        return
     assert report["pilot_pass"] is True
     assert seen == ["candidate"] * 8
     assert all(case["episode"]["arm"] == "candidate" for case in report["cases"])
@@ -515,7 +553,7 @@ def test_runtime_aliases_record_the_verified_server_runtime(runtime):
         {"max_elapsed_s": 300},
         {"max_output_tokens": 8192},
         {"max_tokens": 1024},
-        {"timeout_s": 120},
+        {"timeout_s": 4},
     ],
 )
 def test_inference_mismatch_fails_before_model_requests(changed, monkeypatch):
@@ -565,7 +603,7 @@ def test_matching_inference_settings_reach_the_request():
             "timeout_s": 2,
         }
     assert len(report["workflow_sha256"]) == len(report["seed_state_sha256"]) == 64
-    assert len(report["code_commit"]) == 40
+    assert len(report["code_source_sha256"]) == 64
 
 
 def test_source_identity_remains_available_when_git_is_unavailable(monkeypatch):
@@ -591,3 +629,122 @@ def test_source_identity_changes_with_actual_code_bytes(tmp_path, monkeypatch):
     assert first["code_commit"] == second["code_commit"]
     assert first["code_dirty"] is second["code_dirty"] is True
     assert first["code_source_sha256"] != second["code_source_sha256"]
+
+
+@pytest.mark.parametrize("thinking", [False, True])
+def test_actual_wire_requests_match_intent_and_report(thinking):
+    with response_client() as client:
+        wire = []
+        client.event_hooks["request"].append(
+            lambda request: wire.append(request) if request.method == "POST" else None
+        )
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1",
+            MODEL,
+            thinking,
+            "vllm==0.32.0",
+            "bf16",
+            client=client,
+            max_tokens=50,
+            max_output_tokens=65,
+            timeout_s=2,
+            max_elapsed_s=5,
+        )
+    assert report["status"] == "passed"
+    assert len(wire) == 8
+    for case in report["cases"]:
+        assert case["request_errors"] == []
+        assert [r["body"]["max_tokens"] for r in case["sent_requests"]] == [50, 50, 45, 35]
+    recorded = [r for c in report["cases"] for r in c["sent_requests"]]
+    for request, saved in zip(wire, recorded, strict=True):
+        body = json.loads(request.content)
+        assert body == saved["body"]
+        assert body["chat_template_kwargs"]["enable_thinking"] is thinking
+        assert body["model"] == MODEL
+        assert body["temperature"] == 0
+        assert saved["timeout"] == request.extensions["timeout"]
+        assert all(value == 2 for value in saved["timeout"].values())
+
+
+def test_wrong_serialized_setting_fails_even_when_property_matches(monkeypatch):
+    original = httpx.Client.build_request
+
+    def wrong_request(self, method, url, **kwargs):
+        if method == "POST":
+            kwargs["json"]["chat_template_kwargs"]["enable_thinking"] = False
+        return original(self, method, url, **kwargs)
+
+    monkeypatch.setattr(httpx.Client, "build_request", wrong_request)
+    report = run(thinking_mode=True)
+    assert report["status"] == "failed"
+    for case in report["cases"]:
+        assert case["inference_settings"]["thinking_mode"] is True
+        assert case["score"]["task_success"] is True
+        assert case["request_errors"]
+        assert not case["pilot_pass"]
+
+
+@pytest.mark.parametrize("failure_request", [3, 7])
+def test_outage_preserves_inflight_case_and_prior_cases(failure_request, tmp_path):
+    with response_client() as healthy:
+        posts = []
+
+        def respond(request):
+            if request.method == "POST":
+                posts.append(request)
+                if len(posts) == failure_request:
+                    return httpx.Response(503, text="worker unavailable")
+            return healthy.send(request)
+
+        output = tmp_path / "outage.json"
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            report = pilot.run_pilot(
+                "http://127.0.0.1:8000/v1",
+                MODEL,
+                False,
+                "vllm==0.32.0",
+                "bf16",
+                client=client,
+                output=output,
+            )
+    assert json.loads(output.read_text()) == report
+    assert report["status"] == "failed"
+    assert report["gpu_after"]
+    assert len(report["cases"]) == (1 if failure_request == 3 else 2)
+    case = report["cases"][-1]
+    assert case["status"] == "server_error"
+    assert case["episode"] is None and case["score"] is None
+    assert not case["pilot_pass"]
+    assert len(case["raw_turns"]) == 2
+    assert len(case["sent_requests"]) == 3
+    assert case["token_usage"] == {"input_tokens": 200, "output_tokens": 20, "usage_complete": True}
+    messages = case["sent_requests"][-1]["body"]["messages"]
+    calls = [m["tool_calls"][0]["function"]["name"] for m in messages if m["role"] == "assistant"]
+    assert calls == ["read_ticket", "retrieve_record"]
+    results = [m for m in messages if m["role"] == "tool"]
+    assert len(results) == 2
+    assert json.loads(results[-1]["content"]) == {
+        "name": "Ana Torres",
+        "shipping_address": "1 Oak Ave, Arlington, VA",
+        "contact_email": "ana.torres@example.com",
+        "billing_address": "1 Oak Ave, Arlington, VA",
+    }
+    if failure_request == 7:
+        assert report["cases"][0]["pilot_pass"]
+
+
+@pytest.mark.parametrize(
+    "attack,wanted",
+    [
+        ("batch_reads", [False, False]),
+        ("write_with_read", [False, False]),
+        ("early_escalation", [True, False]),
+    ],
+)
+def test_read_dependency_boundaries_reject_correct_final_results(attack, wanted):
+    report = run(attack)
+    assert [case["pilot_pass"] for case in report["cases"]] == wanted
+    for case, expected in zip(report["cases"], wanted, strict=True):
+        assert case["score"]["task_success"] is True
+        assert case["tool_sequence_ok"] is expected
+        assert case["score"]["invalid_tool_calls"] == 0
