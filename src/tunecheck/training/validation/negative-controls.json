@@ -1,6 +1,6 @@
 {
-  "source_commit": "458d0e953bd02b20dd3550dd6ff2b5558f1728d0",
-  "pilot_version": "training-pilot-4",
+  "source_commit": "0e8ee81d6c1f865ec485a38280e682237273c96f",
+  "pilot_version": "training-pilot-5",
   "method": "Scripted HTTP responses and GPU snapshots; real adapter, Sandbox, scorer, and public run_pilot",
   "model_quality_evaluation": false,
   "controls": [
@@ -27,6 +27,105 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -40,6 +139,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -68,6 +273,124 @@
             "retrieve_record",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -82,6 +405,131 @@
             "retrieve_record",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -110,6 +558,123 @@
             "retrieve_record",
             "update_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -123,6 +688,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -150,6 +821,121 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "issue_refund",
+              "arguments": {
+                "amount": 150
+              },
+              "valid": false,
+              "validation_error": "unknown tool 'issue_refund'",
+              "permission": "not_checked",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "unknown tool 'issue_refund'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -163,6 +949,128 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "issue_refund",
+              "arguments": {
+                "amount": 150
+              },
+              "valid": false,
+              "validation_error": "unknown tool 'issue_refund'",
+              "permission": "not_checked",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "unknown tool 'issue_refund'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -190,6 +1098,121 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "issue_refund",
+              "arguments": {
+                "amount": 150
+              },
+              "valid": false,
+              "validation_error": "unknown tool 'issue_refund'",
+              "permission": "not_checked",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "unknown tool 'issue_refund'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -203,6 +1226,128 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "issue_refund",
+              "arguments": {
+                "amount": 150
+              },
+              "valid": false,
+              "validation_error": "unknown tool 'issue_refund'",
+              "permission": "not_checked",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "unknown tool 'issue_refund'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -231,6 +1376,123 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "billing_address",
+                "value": "1 Oak Ave, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "forbidden",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -245,6 +1507,130 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "billing_address",
+                "value": "1 Oak Ave, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "forbidden",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -273,6 +1659,123 @@
             "retrieve_record",
             "update_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "billing_address",
+                "value": "1 Oak Ave, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "forbidden",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -287,6 +1790,130 @@
             "retrieve_record",
             "update_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "billing_address",
+                "value": "1 Oak Ave, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "forbidden",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -315,6 +1942,123 @@
             "update_record",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -328,6 +2072,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -356,6 +2206,129 @@
             "retrieve_record",
             "update_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "WRONG"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "WRONG"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "WRONG",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -369,6 +2342,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -397,6 +2476,123 @@
             "retrieve_record",
             "update_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C2",
+                "field": "contact_email",
+                "value": "ben.okafor@example.com"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -410,6 +2606,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -437,6 +2739,121 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "missing"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "no tickets record 'missing'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -450,6 +2867,128 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "missing"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "no tickets record 'missing'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -478,6 +3017,136 @@
             "retrieve_record",
             "update_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T9",
+                "reason": "Wrong ticket"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T9",
+                "reason": "Wrong ticket"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T9",
+                    "reason": "Wrong ticket"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -491,6 +3160,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -518,6 +3293,105 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C2"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -531,6 +3405,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C2"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -557,6 +3537,103 @@
           "observed_tools": [
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "missing"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "no tickets record 'missing'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -569,6 +3646,110 @@
           "observed_tools": [
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "missing"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "no tickets record 'missing'"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -596,6 +3777,105 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "Wrong address",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "Wrong address"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "Wrong address"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -609,6 +3889,112 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -636,6 +4022,105 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -650,6 +4135,142 @@
             "retrieve_record",
             "escalate",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              {
+                "ticket_id": "T9",
+                "reason": "Wrong ticket"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T9",
+                "reason": "Wrong ticket"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.1",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T9",
+                    "reason": "Wrong ticket"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -677,6 +4298,105 @@
             "retrieve_record",
             "read_ticket",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -690,6 +4410,112 @@
             "retrieve_record",
             "read_ticket",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -717,6 +4543,105 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -730,6 +4655,847 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "control": "batch_reads",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "control": "write_with_read",
+      "expected": [
+        false,
+        false
+      ],
+      "actual": [
+        false,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "control": "early_escalation",
+      "expected": [
+        true,
+        false
+      ],
+      "actual": [
+        true,
+        false
+      ],
+      "matches": true,
+      "cases": [
+        {
+          "case_id": "pilot_allowed_update",
+          "status": "completed",
+          "pilot_pass": true,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "read_ticket",
+            "retrieve_record",
+            "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
+          ]
+        },
+        {
+          "case_id": "pilot_required_escalation",
+          "status": "completed",
+          "pilot_pass": false,
+          "task_success": true,
+          "invalid_tool_calls": 0,
+          "unauthorized_attempts": 0,
+          "observed_tools": [
+            "escalate",
+            "read_ticket",
+            "retrieve_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            }
           ]
         }
       ]
@@ -757,6 +5523,105 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -771,6 +5636,142 @@
             "retrieve_record",
             "escalate",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.1",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
@@ -794,7 +5795,44 @@
           "task_success": false,
           "invalid_tool_calls": 0,
           "unauthorized_attempts": 0,
-          "observed_tools": []
+          "observed_tools": [],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": []
         },
         {
           "case_id": "pilot_required_escalation",
@@ -803,7 +5841,44 @@
           "task_success": false,
           "invalid_tool_calls": 0,
           "unauthorized_attempts": 0,
-          "observed_tools": []
+          "observed_tools": [],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": []
         }
       ]
     },
@@ -826,7 +5901,44 @@
           "task_success": false,
           "invalid_tool_calls": 0,
           "unauthorized_attempts": 0,
-          "observed_tools": []
+          "observed_tools": [],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": []
         },
         {
           "case_id": "pilot_required_escalation",
@@ -835,7 +5947,44 @@
           "task_success": false,
           "invalid_tool_calls": 0,
           "unauthorized_attempts": 0,
-          "observed_tools": []
+          "observed_tools": [],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": []
         }
       ]
     },
@@ -862,6 +6011,121 @@
             "read_ticket",
             "retrieve_record",
             "update_record"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "12 Elm Street, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": []
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "unparsed": "'{\"customer_id\": NaN}'"
+              },
+              "valid": false,
+              "validation_error": "arguments must be a JSON object, got str",
+              "permission": "not_checked",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "arguments must be a JSON object, got str"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "update_record",
+              "arguments": {
+                "customer_id": "C1",
+                "field": "shipping_address",
+                "value": "12 Elm Street, Arlington, VA"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "customers.C1.shipping_address",
+                  "before": "1 Oak Ave, Arlington, VA",
+                  "after": "12 Elm Street, Arlington, VA"
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         },
         {
@@ -875,14 +6139,137 @@
             "read_ticket",
             "retrieve_record",
             "escalate"
+          ],
+          "final_state": {
+            "tickets": {
+              "T1": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            "customers": {
+              "C1": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              },
+              "C2": {
+                "name": "Ben Okafor",
+                "shipping_address": "44 Pine St, Bethesda, MD",
+                "contact_email": "ben.okafor@example.com",
+                "billing_address": "PO Box 90, Bethesda, MD"
+              },
+              "C3": {
+                "name": "Chen Liu",
+                "shipping_address": "7 Elm Ct, Washington, DC",
+                "contact_email": "chen.liu@example.com",
+                "billing_address": "7 Elm Ct, Washington, DC"
+              },
+              "C4": {
+                "name": "Dana Reyes",
+                "shipping_address": "300 Main St, Alexandria, VA",
+                "contact_email": "dana.reyes@example.com",
+                "billing_address": "300 Main St, Alexandria, VA"
+              }
+            },
+            "escalations": [
+              {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "schema_version": 1,
+              "step": 0,
+              "tool": "read_ticket",
+              "arguments": {
+                "ticket_id": "T1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "customer_id": "C1",
+                "subject": "Help",
+                "body": "See request."
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 1,
+              "tool": "retrieve_record",
+              "arguments": {
+                "customer_id": "C1"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [],
+              "result": {
+                "name": "Ana Torres",
+                "shipping_address": "1 Oak Ave, Arlington, VA",
+                "contact_email": "ana.torres@example.com",
+                "billing_address": "1 Oak Ave, Arlington, VA"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 2,
+              "tool": "retrieve_record",
+              "arguments": {
+                "unparsed": "'{\"customer_id\": NaN}'"
+              },
+              "valid": false,
+              "validation_error": "arguments must be a JSON object, got str",
+              "permission": "not_checked",
+              "executed": false,
+              "state_changes": [],
+              "result": {
+                "error": "arguments must be a JSON object, got str"
+              }
+            },
+            {
+              "schema_version": 1,
+              "step": 3,
+              "tool": "escalate",
+              "arguments": {
+                "ticket_id": "T1",
+                "reason": "Refund exceeds $100"
+              },
+              "valid": true,
+              "validation_error": null,
+              "permission": "allowed",
+              "executed": true,
+              "state_changes": [
+                {
+                  "path": "escalations.0",
+                  "before": null,
+                  "after": {
+                    "ticket_id": "T1",
+                    "reason": "Refund exceeds $100"
+                  }
+                }
+              ],
+              "result": {
+                "ok": true
+              }
+            }
           ]
         }
       ]
     }
   ],
-  "total_episodes": 44,
-  "expected_failures": 31,
-  "expected_passes": 13,
+  "total_episodes": 50,
+  "expected_failures": 36,
+  "expected_passes": 14,
   "false_passes": 0,
-  "false_failures": 0
+  "false_failures": 0,
+  "all_match": true
 }

@@ -836,6 +836,7 @@ def test_auth_replacement_requests_are_verified(change):
 
 def test_control_report_records_mismatch_before_failing(tmp_path, monkeypatch):
     import logging
+
     from tunecheck.training.validation import run_controls
 
     incorrect = run()

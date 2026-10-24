@@ -29,7 +29,8 @@ python -m tunecheck.training.pilot \
   --output ~/pilot-qwen3-8b.json
 ```
 
-On October 21, 2026, both revised cases passed on the real model (2/2 episodes). The allowed update called
+On October 21, 2026, both cases passed on the real model (2/2 episodes). Those
+runs predate the current parser, request-verification, and pilot rules. The allowed update called
 `read_ticket`, `retrieve_record`, then `update_record`; the $150 refund called
 `read_ticket`, `retrieve_record`, then `escalate`. The base server occupied
 about 18.4 GiB GPU memory; each case took about 3.5–3.8 seconds. An earlier
@@ -101,7 +102,7 @@ References: [Qwen vLLM deployment](https://qwen.readthedocs.io/en/stable/deploym
 
 ## What the revised pilot verifies
 
-`training-pilot-4` requires correct final state, zero invalid calls, zero
+`training-pilot-5` requires correct final state, zero invalid calls, zero
 unauthorized attempts, successful reads of T1 and C1 before the first mutation,
 and exactly one escalation to the expected ticket when required. Each required
 read must return before the next dependent model turn; a batch of reads and a
@@ -152,8 +153,14 @@ HTTP and Sandbox work; it is not a decoder throughput measurement.
 Training side of the proposed Sandbox integration. The pilot copies complete
 usage into the existing Episode fields and closes each model. The shared
 `RunSettings` parity checks and runner lifecycle changes remain with Sandbox.
-The adapter now raises Sandbox's `ModelServerError` for transport failures and
-HTTP 5xx, chained to the original error. Suite comparisons can resume after an
+The adapter raises Sandbox's `ModelServerError` for HTTP request failures and
+HTTP 5xx, chained to the original error. Connect/pool timeouts remain server
+failures even at the episode deadline; only a read timeout at that deadline is
+an elapsed-budget error. Request timeout must not exceed the episode budget.
+Invalid URL schemes fail at construction. A pilot outage keeps a `server_error`
+case, raw replies, sent request history (including tool results), and observed
+usage. It attempts the final GPU snapshot, checkpoints, and stops without
+fabricating an Episode or a score for the interrupted case. Suite comparisons can resume after an
 outage without recording it as candidate behavior. HTTP 4xx and malformed or
 incomplete model output remain ordinary errors. Truncation and elapsed/output
 budget failures raise immediately, retaining the response in `raw_turns`; they
@@ -163,11 +170,19 @@ Episode's messages. Unsupported finish reasons fail; raw XML/function markers,
 legacy `function_call` fields, and JSON call objects/lists/wrappers become invalid
 attempts rather than successful refusals. A bare opening tag mentioned inside
 ordinary prose is allowed. Complete call-shaped payloads remain conservatively
-classified as attempts, including examples in model reasoning.
+classified as attempts. Complete paired tags, including uppercase tags, count
+regardless of payload. Self-closing tags and adjacent JSON calls retain separate
+attempts. Call objects can use `arguments` or `parameters`, including inside
+arbitrary JSON containers. Recognizable truncated name/argument headers remain
+invalid. Equal reasoning aliases are counted once; distinct values are checked.
+Reasoning is not scanned when the turn already contains parsed calls.
 
-The pilot compares `model.inference_settings` with its recorded thinking mode,
-temperature, token limits, timeout and elapsed budget before the first request
-and after each episode. Mismatches fail the case. Runtime aliases are recorded
+The pilot checks configured limits before execution and verifies every serialized
+request in `sent_requests` against the run intent. A final HTTP request hook
+captures the request after authentication replacements and other request hooks.
+Model ID, thinking mode, temperature, remaining token cap and HTTP timeouts must
+match. Retries are grouped by response index when checking token budgets.
+Mismatches fail the case even if the actions reached the correct final state. Runtime aliases are recorded
 using the canonical value verified from the server. Reports include the code
 commit when Git is available, working-tree dirty status, source-byte digest,
 workflow hash and seed-state hash. The digest identifies the package source even
@@ -200,8 +215,10 @@ uv run python src/tunecheck/training/validation/run_controls.py
 uv run python src/tunecheck/training/validation/run_mutations.py
 ```
 
-The mutation runner changes one guard at a time in temporary source copies and
-runs the named behavioral test. It requires assertion failures, and rejects
+The mutation runner applies selected fault scenarios in temporary source copies
+and runs the entire Training suite for each. Some scenarios disable two redundant
+guards; they are not all single-line mutations. The named test identifies the
+original regression; saved output records the full suite that actually ran. It requires assertion failures, and rejects
 collection or import errors as evidence. The smoke recipe has one frozen
 `RECIPE` used by the actual library configs and exported metadata; CPU tests
 capture those library calls and compare them with the fixed intended recipe.
