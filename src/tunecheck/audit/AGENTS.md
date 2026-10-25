@@ -45,7 +45,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] Pin ModelLens with Qwen3 support: Sebastian merged the `qwen3` change in https://github.com/SebastianVillalobosAlva/ModelLens (commit `0d900a5`, see issue #3); add it with `uv add "modellens @ git+https://github.com/SebastianVillalobosAlva/ModelLens@0d900a56f7766e494da5a2f5bf5a4dcbe76a29f5"` and check that a Qwen3 model's layer list is not empty. Do not change ModelLens yourself; ask Sebastian
 - [ ] Draft the `Report` schema in `src/tunecheck/contracts/` for **(team)** agreement
 - [ ] Written plan for the regression candidates (ordinary fine-tunes, unchanged controls, capability-only regressions, permission regressions)
-- [ ] Write the well-prompted base model prompt (the baseline that shows whether fine-tuning was needed)
+- [x] Write the well-prompted base model prompt (the baseline that shows whether fine-tuning was needed): `tunecheck.audit.well_prompted_system_prompt`
 - [ ] With Sandbox, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) for a **(team)** decision
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
