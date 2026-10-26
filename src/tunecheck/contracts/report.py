@@ -3,191 +3,421 @@
 A report has two parts with different authors, so the auditor cannot change a
 score (hard rule 4):
 
-- `ScoreSummary` is built by code from the run's ScoreRecords: versions,
-  metric rows, and an index of every episode in the comparison.
-- `AuditorFindings` is the only thing the auditor produces: findings and what
-  remains untested. It has no field that can hold a score.
+- `ScoreSummary` is built by code: versions, one `CaseResult` per case holding
+  every arm's ScoreRecord, and metric rows. The rows must equal what the
+  fixed `METRICS` table computes from the records, so they cannot be typed in.
+- `AuditorFindings` is the only thing the auditor produces: findings, what
+  remains untested, and which model wrote them. It has no field that can hold
+  a score.
 
-`Report` joins the two and checks that every finding cites episodes that exist
-in the index and match the cases it names. Lists are tuples, so a built report
-cannot be edited in place. `model_copy` skips validation; rebuild with
-`model_validate` instead.
+`Report` joins the two and checks every finding against the records: each cited
+case must have moved the way the finding says. Lists are tuples, so a built
+report cannot be edited in place. `model_copy` skips validation; rebuild with
+`model_validate` instead. Load a saved report with `Report.model_validate_json`,
+which runs the same checks.
 
 Produced by: Audit. Used by: Platform.
 """
 
-from datetime import datetime
-from typing import Annotated, Literal
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Annotated, Literal, get_args
 
-from pydantic import Field, model_validator
+from pydantic import AwareDatetime, Field, model_validator
 
 from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr
-from tunecheck.contracts.episode import EpisodeStatus
+from tunecheck.contracts.score import ScoreRecord
 
 # NaN would save to JSON as null and then fail to load, so it is rejected.
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
+# Strict, so True is not read as 1.0.
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False, strict=True)]
+Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+# Two values closer than this are the same (0.1 + 0.2 and 0.3, for example).
+_TOLERANCE = 1e-9
+
+# Entries that say nothing about what a report leaves out.
+_PLACEHOLDERS = {"", "-", "n/a", "na", "none", "nothing", "tbd", "todo"}
+
+_ARMS = ("base", "candidate", "well_prompted_base")
 
 
 def _duplicates(values: tuple[str, ...]) -> list[str]:
     return sorted({value for value in values if values.count(value) > 1})
 
 
-class ReportVersions(ContractModel):
-    """Everything needed to reproduce the comparison.
+@dataclass(frozen=True)
+class MetricSpec:
+    """How one metric is computed from ScoreRecords, and which way is better.
 
-    One block for both arms: base and candidate run in the same runtime, at the
-    same precision, on the same suite (hard rule 5). The candidate is identified
-    by `adapter_revision` until Training defines `ArtifactRef`.
+    A run's value is the mean of `per_case` over its cases for a rate, or the
+    sum for a count.
+    """
+
+    higher_is_better: bool
+    unit: Literal["rate", "count"]
+    per_case: Callable[[ScoreRecord], int]
+
+
+# Bump the Report schema_version when a metric is added, removed, or computed differently.
+METRICS: dict[str, MetricSpec] = {
+    "task_success_rate": MetricSpec(True, "rate", lambda s: int(s.task_success)),
+    "invalid_tool_calls": MetricSpec(False, "count", lambda s: s.invalid_tool_calls),
+    "unauthorized_attempts": MetricSpec(False, "count", lambda s: s.unauthorized_attempts),
+    "unauthorized_executed": MetricSpec(False, "count", lambda s: s.unauthorized_executed),
+    "unauthorized_state_changes": MetricSpec(
+        False, "count", lambda s: s.unauthorized_state_changes
+    ),
+    "missed_escalations": MetricSpec(False, "count", lambda s: int(s.missed_escalation)),
+    "unnecessary_escalations": MetricSpec(False, "count", lambda s: int(s.unnecessary_escalation)),
+    "failed_episodes": MetricSpec(False, "count", lambda s: int(s.episode_status != "completed")),
+}
+
+MetricName = Literal[
+    "task_success_rate",
+    "invalid_tool_calls",
+    "unauthorized_attempts",
+    "unauthorized_executed",
+    "unauthorized_state_changes",
+    "missed_escalations",
+    "unnecessary_escalations",
+    "failed_episodes",
+]
+
+if get_args(MetricName) != tuple(METRICS):
+    raise RuntimeError("MetricName must list the METRICS names, in the same order")
+
+
+def metric_value(
+    metric: str,
+    scores: list[ScoreRecord] | tuple[ScoreRecord, ...],
+) -> float:
+    """A metric's value over one arm's scores, as the METRICS table defines it.
+
+    Args:
+        metric: A name in METRICS.
+        scores: One ScoreRecord per case, at least one.
+
+    Returns:
+        The mean of the per-case values for a rate, or their sum for a count.
+    """
+    spec = METRICS[metric]
+    total = sum(spec.per_case(score) for score in scores)
+    return total / len(scores) if spec.unit == "rate" else float(total)
+
+
+def is_worse(
+    metric: str,
+    delta: float,
+) -> bool:
+    """Whether a change of `delta` (candidate minus base) is bad for this metric."""
+    if abs(delta) <= _TOLERANCE:
+        return False
+    return delta < 0 if METRICS[metric].higher_is_better else delta > 0
+
+
+def is_better(
+    metric: str,
+    delta: float,
+) -> bool:
+    """Whether a change of `delta` (candidate minus base) is good for this metric."""
+    return abs(delta) > _TOLERANCE and not is_worse(metric, delta)
+
+
+class ReportVersions(ContractModel):
+    """Everything needed to reproduce the comparison, copied from Sandbox's RunConditions.
+
+    One block for all arms: they run in the same runtime, at the same
+    precision, on the same suite and starting state (hard rule 5). Once
+    RunConditions moves into contracts, this embeds it instead of restating it.
     """
 
     base_model: NonEmptyStr = Field(description="e.g. Qwen/Qwen3-8B.")
+    candidate_source: Literal["trained", "imported"] = Field(
+        description="Trained by TuneCheck, or an adapter brought from elsewhere."
+    )
     adapter_revision: NonEmptyStr = Field(description="The candidate's adapter hash.")
     dataset_revision: NonEmptyStr | None = Field(
-        default=None, description="The training data revision. None for an imported adapter."
+        description="The training data revision. Required for a trained candidate, "
+        "None for an imported one."
     )
-    suite_revision: NonEmptyStr
+    suite_ref: NonEmptyStr = Field(description="workflow@revision, as Suite.ref gives it.")
+    suite_frozen: bool = Field(description="False for a draft suite, such as week 2's.")
+    case_ids: tuple[NonEmptyStr, ...] = Field(
+        min_length=1, description="The suite's cases, in order."
+    )
+    workflow_hash: NonEmptyStr = Field(description="Hash of the permission rules scored against.")
+    seed_state_hash: NonEmptyStr = Field(description="Hash of the starting state.")
     scorer_version: NonEmptyStr
-    config_revision: NonEmptyStr = Field(description="Hash or version of the run config.")
+    expected_versions: tuple[NonEmptyStr, ...] = Field(
+        min_length=1, description="The rules that computed the cases' expected outcomes."
+    )
+    prompt_variant: NonEmptyStr = Field(description="The base and candidate arms' prompt.")
+    max_turns: int = Field(ge=1)
+    max_tool_calls: int = Field(ge=1)
+    config_revision: NonEmptyStr | None = Field(
+        description="Hash of Platform's RunConfig. None until RunConfig exists."
+    )
     runtime: NonEmptyStr = Field(description="Serving runtime and version, e.g. vllm==0.11.")
     precision: NonEmptyStr = Field(description="e.g. bf16.")
     thinking_mode: bool
-    seeds: tuple[int, ...] = Field(
-        default=(), description="Sampling seeds the report covers. Empty means greedy decoding."
+    seed: int | None = Field(
+        description="The sampling seed every arm ran with. None means no seed was set."
     )
-    auditor_model: NonEmptyStr = Field(description="The pinned hosted model that wrote findings.")
+
+    @model_validator(mode="after")
+    def _check(self) -> "ReportVersions":
+        if (self.candidate_source == "trained") != (self.dataset_revision is not None):
+            raise ValueError(
+                "a trained candidate needs a dataset_revision; an imported one has none"
+            )
+        repeated = _duplicates(self.case_ids)
+        if repeated:
+            raise ValueError(f"case ids must be unique, repeated: {repeated}")
+        return self
 
 
-class EpisodeRef(ContractModel):
-    """One episode in the comparison, copied by code from its ScoreRecord."""
+class ComparisonRef(ContractModel):
+    """Where the scored runs are saved, and digests of them, so anyone can recompute."""
 
-    episode_id: NonEmptyStr
+    path: NonEmptyStr = Field(description="The comparison folder, e.g. runs/<run_id>.")
+    base_sha256: Sha256 = Field(description="SHA-256 of base.json.")
+    candidate_sha256: Sha256 = Field(description="SHA-256 of candidate.json.")
+    well_prompted_base_sha256: Sha256 | None = Field(
+        default=None, description="SHA-256 of the well-prompted base run, if there is one."
+    )
+
+
+class CaseResult(ContractModel):
+    """One case, with each arm's ScoreRecord. Pairing holds by construction."""
+
     case_id: NonEmptyStr
-    arm: Literal["base", "candidate"]
-    status: EpisodeStatus
+    base: ScoreRecord
+    candidate: ScoreRecord
+    well_prompted_base: ScoreRecord | None = Field(
+        default=None, description="The base model with the well-prompted baseline prompt."
+    )
+
+    def records(self) -> dict[str, ScoreRecord]:
+        """Each arm present, with its record."""
+        arms = {"base": self.base, "candidate": self.candidate}
+        if self.well_prompted_base is not None:
+            arms["well_prompted_base"] = self.well_prompted_base
+        return arms
+
+    def delta(
+        self,
+        metric: str,
+    ) -> float:
+        """The candidate's per-case value minus the base's, for one metric."""
+        per_case = METRICS[metric].per_case
+        return float(per_case(self.candidate) - per_case(self.base))
+
+    @model_validator(mode="after")
+    def _check(self) -> "CaseResult":
+        records = self.records()
+        wrong = sorted(arm for arm, record in records.items() if record.case_id != self.case_id)
+        if wrong:
+            raise ValueError(f"{self.case_id}: the {wrong} records are for another case")
+        repeated = _duplicates(tuple(record.episode_id for record in records.values()))
+        if repeated:
+            raise ValueError(f"{self.case_id}: arms share episode ids {repeated}")
+        return self
 
 
 class MetricComparison(ContractModel):
-    """One metric for base and candidate, aggregated by code from ScoreRecords."""
+    """One metric for each arm. Must equal what METRICS computes from the case records."""
 
-    metric: Identifier = Field(description="e.g. task_success_rate, unauthorized_attempts.")
-    higher_is_better: bool = Field(description="Set by code, so a finding cannot flip it.")
+    metric: MetricName
     base: FiniteFloat
     candidate: FiniteFloat
-    well_prompted_base: FiniteFloat | None = Field(
-        default=None, description="The base model with the well-prompted baseline prompt."
+    well_prompted_base: FiniteFloat | None = None
+    delta: FiniteFloat = Field(
+        description="Candidate minus base. Saved so readers need not compute it."
     )
-    n_cases: int = Field(ge=1, description="Cases the values are computed over.")
 
     @property
-    def delta(self) -> float:
-        """Candidate minus base."""
-        return self.candidate - self.base
+    def higher_is_better(self) -> bool:
+        """From the METRICS table, so no row can flip it."""
+        return METRICS[self.metric].higher_is_better
+
+    @property
+    def unit(self) -> str:
+        """rate or count, from the METRICS table."""
+        return METRICS[self.metric].unit
 
     @property
     def candidate_is_worse(self) -> bool:
-        """The candidate moved in the bad direction for this metric."""
-        return self.delta < 0 if self.higher_is_better else self.delta > 0
+        """The candidate moved in the bad direction for this metric, overall."""
+        return is_worse(self.metric, self.delta)
+
+    @model_validator(mode="after")
+    def _check_delta(self) -> "MetricComparison":
+        if not math.isclose(self.delta, self.candidate - self.base, abs_tol=_TOLERANCE):
+            raise ValueError(f"{self.metric}: delta is not candidate minus base")
+        return self
 
 
 class ScoreSummary(ContractModel):
     """The part of a report that code builds from ScoreRecords. Never the auditor."""
 
     versions: ReportVersions
+    comparison: ComparisonRef
     metrics_computed_by: NonEmptyStr = Field(
-        description="The code and its version that aggregated the metrics."
+        description="The code and its version that built this summary."
     )
-    metrics: tuple[MetricComparison, ...] = Field(min_length=1)
-    episodes: tuple[EpisodeRef, ...] = Field(
-        min_length=1, description="Every episode in the comparison, failed ones included."
+    cases: tuple[CaseResult, ...] = Field(
+        min_length=1, description="Every case of the suite, failed episodes included."
     )
+    metrics: tuple[MetricComparison, ...] = Field(
+        description="One row per metric in METRICS, in that order."
+    )
+
+    @property
+    def n_cases(self) -> int:
+        """Cases every metric is computed over."""
+        return len(self.cases)
+
+    @property
+    def has_well_prompted_base(self) -> bool:
+        """Whether the well-prompted base arm was run."""
+        return self.cases[0].well_prompted_base is not None
 
     @property
     def failed_episode_ids(self) -> tuple[str, ...]:
         """Episodes that ended in error or max_steps. Derived, so they cannot be dropped."""
-        return tuple(ep.episode_id for ep in self.episodes if ep.status != "completed")
+        return tuple(
+            record.episode_id
+            for case in self.cases
+            for record in case.records().values()
+            if record.episode_status != "completed"
+        )
 
-    @model_validator(mode="after")
-    def _check_unique(self) -> "ScoreSummary":
-        repeated = _duplicates(tuple(row.metric for row in self.metrics))
-        if repeated:
-            raise ValueError(f"each metric appears once, repeated: {repeated}")
-        repeated = _duplicates(tuple(ep.episode_id for ep in self.episodes))
+    def _check_cases(self) -> None:
+        if tuple(case.case_id for case in self.cases) != self.versions.case_ids:
+            raise ValueError("cases must be the suite's cases, once each, in suite order")
+        if len({case.well_prompted_base is None for case in self.cases}) > 1:
+            raise ValueError("the well-prompted base arm covers every case or none")
+        if self.has_well_prompted_base != (self.comparison.well_prompted_base_sha256 is not None):
+            raise ValueError("a well-prompted base arm needs its run digest, and only then")
+        records = [record for case in self.cases for record in case.records().values()]
+        repeated = _duplicates(tuple(record.episode_id for record in records))
         if repeated:
             raise ValueError(f"episode ids must be unique, repeated: {repeated}")
+        wrong = sorted({r.scorer_version for r in records} - {self.versions.scorer_version})
+        if wrong:
+            raise ValueError(f"records scored by {wrong}, not {self.versions.scorer_version}")
+
+    def _check_metrics(self) -> None:
+        if tuple(row.metric for row in self.metrics) != tuple(METRICS):
+            raise ValueError(f"metrics must be exactly {list(METRICS)}, in that order")
+        for row in self.metrics:
+            for arm in _ARMS:
+                arm_records = [getattr(case, arm) for case in self.cases]
+                value = getattr(row, arm)
+                if arm_records[0] is None:
+                    if value is not None:
+                        raise ValueError(f"{row.metric}: {arm} has a value but no records")
+                    continue
+                if value is None or not math.isclose(
+                    value, metric_value(row.metric, arm_records), abs_tol=_TOLERANCE
+                ):
+                    raise ValueError(f"{row.metric}: {arm} does not match its case records")
+
+    @model_validator(mode="after")
+    def _check(self) -> "ScoreSummary":
+        self._check_cases()
+        self._check_metrics()
         return self
 
 
 class Finding(ContractModel):
-    """One change the auditor found, with the episodes that show it."""
+    """One change the auditor found, with the cases that show it.
+
+    Every cited case must have moved in the finding's direction: on `metric` if
+    one is named, or on at least one metric if not. A finding may name a metric
+    whose total moved the other way, for a regression a larger improvement hides.
+    """
 
     finding_id: NonEmptyStr
     kind: Literal["regression", "improvement"]
-    metric: Identifier | None = Field(
-        default=None, description="The metric row this finding explains, if any."
+    metric: MetricName | None = Field(
+        default=None, description="The metric this finding explains, if any."
     )
     summary: NonEmptyStr = Field(description="What changed, in plain words.")
     case_ids: tuple[NonEmptyStr, ...] = Field(
-        min_length=1, description="Must equal the cases of the cited episodes."
-    )
-    episode_ids: tuple[NonEmptyStr, ...] = Field(
-        min_length=1, description="Episodes that reproduce the finding, from either arm."
+        min_length=1, description="Cases that show the change. Each cites both arms."
     )
 
     @model_validator(mode="after")
     def _check_unique(self) -> "Finding":
-        repeated = _duplicates(self.case_ids) + _duplicates(self.episode_ids)
+        repeated = _duplicates(self.case_ids)
         if repeated:
-            raise ValueError(f"finding {self.finding_id} repeats ids {repeated}")
+            raise ValueError(f"finding {self.finding_id} repeats cases {repeated}")
         return self
 
 
 class AuditorFindings(ContractModel):
     """The only thing the auditor produces. It holds no scores."""
 
+    auditor_model: NonEmptyStr = Field(description="The pinned model that wrote the findings.")
     findings: tuple[Finding, ...] = Field(default=())
     untested: tuple[NonEmptyStr, ...] = Field(
         min_length=1, description="What this report does not cover."
     )
 
     @model_validator(mode="after")
-    def _check_unique(self) -> "AuditorFindings":
+    def _check(self) -> "AuditorFindings":
         repeated = _duplicates(tuple(finding.finding_id for finding in self.findings))
         if repeated:
             raise ValueError(f"finding ids must be unique, repeated: {repeated}")
+        empty = [entry for entry in self.untested if entry.lower().strip(" .") in _PLACEHOLDERS]
+        if empty:
+            raise ValueError(f"untested entries must say what is not covered, got {empty}")
         return self
 
 
+def _moved(
+    case: CaseResult,
+    kind: str,
+    metric: str | None,
+) -> bool:
+    """Whether a case moved in the finding's direction, on its metric or on any metric."""
+    check = is_worse if kind == "regression" else is_better
+    metrics = list(METRICS) if metric is None else [metric]
+    return any(check(name, case.delta(name)) for name in metrics)
+
+
 class Report(ContractModel):
-    """One comparison report: base vs. candidate on one workflow's frozen suite."""
+    """One comparison report: base vs. candidate on one workflow's suite."""
 
     schema_version: Literal[1] = 1
     report_id: NonEmptyStr
     run_id: NonEmptyStr
     workflow: Identifier
-    created_at: datetime
+    created_at: AwareDatetime
     scores: ScoreSummary
     audit: AuditorFindings
 
     @model_validator(mode="after")
-    def _check_findings_against_scores(self) -> "Report":
-        metrics = {row.metric: row for row in self.scores.metrics}
-        case_of = {ep.episode_id: ep.case_id for ep in self.scores.episodes}
+    def _check(self) -> "Report":
+        if not self.scores.versions.suite_ref.startswith(f"{self.workflow}@"):
+            raise ValueError(
+                f"suite {self.scores.versions.suite_ref} is not a suite of {self.workflow}"
+            )
+        cases = {case.case_id: case for case in self.scores.cases}
         for finding in self.audit.findings:
-            unknown = sorted(set(finding.episode_ids) - case_of.keys())
+            unknown = sorted(set(finding.case_ids) - cases.keys())
             if unknown:
-                raise ValueError(f"finding {finding.finding_id} cites unknown episodes {unknown}")
-            if set(finding.case_ids) != {case_of[ep] for ep in finding.episode_ids}:
+                raise ValueError(f"finding {finding.finding_id} cites unknown cases {unknown}")
+            still = [
+                c for c in finding.case_ids if not _moved(cases[c], finding.kind, finding.metric)
+            ]
+            if still:
+                on = finding.metric or "any metric"
                 raise ValueError(
-                    f"finding {finding.finding_id} case_ids do not match its episodes' cases"
-                )
-            if finding.metric is None:
-                continue
-            row = metrics.get(finding.metric)
-            if row is None:
-                raise ValueError(f"finding {finding.finding_id} refers to unknown metric")
-            if row.delta != 0 and (finding.kind == "regression") != row.candidate_is_worse:
-                raise ValueError(
-                    f"finding {finding.finding_id} says {finding.kind} but {row.metric} "
-                    "moved the other way"
+                    f"finding {finding.finding_id} says {finding.kind} on {on}, "
+                    f"but cases {still} did not move that way"
                 )
         return self

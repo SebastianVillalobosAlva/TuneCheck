@@ -1,27 +1,61 @@
-"""Report: valid reports build; findings without real evidence or versions are rejected."""
+"""Report: valid reports build; reports that drop, invent, or misread evidence are rejected."""
 
+import copy
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from tunecheck.contracts import AuditorFindings, Report
+from tunecheck.contracts import METRICS, AuditorFindings, MetricComparison, Report
 
 
 def _finding(report_data: dict[str, Any]) -> dict[str, Any]:
     return report_data["audit"]["findings"][0]
 
 
+def _row(
+    report_data: dict[str, Any],
+    metric: str,
+) -> dict[str, Any]:
+    return next(row for row in report_data["scores"]["metrics"] if row["metric"] == metric)
+
+
+def _case(
+    report_data: dict[str, Any],
+    case_id: str,
+) -> dict[str, Any]:
+    return next(case for case in report_data["scores"]["cases"] if case["case_id"] == case_id)
+
+
+def _add_well_prompted_base(report_data: dict[str, Any]) -> None:
+    """Give every case a well-prompted base record equal to its base, with its digest and rows."""
+    scores = report_data["scores"]
+    for case in scores["cases"]:
+        record = dict(case["base"])
+        record["episode_id"] = record["episode_id"].replace("-base-", "-well_prompted_base-")
+        case["well_prompted_base"] = record
+    scores["comparison"]["well_prompted_base_sha256"] = "c" * 64
+    for row in scores["metrics"]:
+        row["well_prompted_base"] = row["base"]
+
+
 def test_report_builds(report_data: dict[str, Any]) -> None:
     report = Report.model_validate(report_data)
-    assert report.audit.findings[0].episode_ids == ("ep-0007-base", "ep-0007-cand")
-    assert report.scores.metrics[1].delta == 3
-    assert report.scores.metrics[1].candidate_is_worse
+    row = next(row for row in report.scores.metrics if row.metric == "unauthorized_attempts")
+    assert row.delta == 1
+    assert row.candidate_is_worse
+    assert not row.higher_is_better
+    assert report.scores.n_cases == 2
 
 
 def test_report_survives_a_json_round_trip(report_data: dict[str, Any]) -> None:
     report = Report.model_validate(report_data)
     assert Report.model_validate_json(report.model_dump_json()) == report
+
+
+def test_saved_report_carries_delta(report_data: dict[str, Any]) -> None:
+    saved = Report.model_validate(report_data).model_dump(mode="json")
+    assert all("delta" in row for row in saved["scores"]["metrics"])
 
 
 # Versions
@@ -33,26 +67,80 @@ def test_report_without_versions_is_rejected(report_data: dict[str, Any]) -> Non
         Report.model_validate(report_data)
 
 
+@pytest.mark.parametrize(
+    "field",
+    [
+        "candidate_source",
+        "dataset_revision",
+        "suite_frozen",
+        "workflow_hash",
+        "seed_state_hash",
+        "expected_versions",
+        "prompt_variant",
+        "max_turns",
+        "max_tool_calls",
+        "config_revision",
+        "seed",
+    ],
+)
+def test_every_version_field_must_be_stated(report_data: dict[str, Any], field: str) -> None:
+    # None is a value with a meaning here, so leaving a field out is an error, not a default.
+    del report_data["scores"]["versions"][field]
+    with pytest.raises(ValidationError, match=field):
+        Report.model_validate(report_data)
+
+
+def test_trained_candidate_without_dataset_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["versions"]["dataset_revision"] = None
+    with pytest.raises(ValidationError, match="needs a dataset_revision"):
+        Report.model_validate(report_data)
+
+
+def test_imported_candidate_has_no_dataset(report_data: dict[str, Any]) -> None:
+    versions = report_data["scores"]["versions"]
+    versions["candidate_source"] = "imported"
+    with pytest.raises(ValidationError, match="an imported one has none"):
+        Report.model_validate(report_data)
+    versions["dataset_revision"] = None
+    assert Report.model_validate(report_data).scores.versions.candidate_source == "imported"
+
+
 def test_empty_dataset_revision_is_rejected(report_data: dict[str, Any]) -> None:
     report_data["scores"]["versions"]["dataset_revision"] = "  "
     with pytest.raises(ValidationError, match="dataset_revision"):
         Report.model_validate(report_data)
 
 
-def test_several_seeds_are_allowed(report_data: dict[str, Any]) -> None:
-    report_data["scores"]["versions"]["seeds"] = [0, 1, 2]
-    assert Report.model_validate(report_data).scores.versions.seeds == (0, 1, 2)
+def test_suite_of_another_workflow_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["workflow"] = "other"
+    with pytest.raises(ValidationError, match="is not a suite of other"):
+        Report.model_validate(report_data)
 
 
-def test_no_seeds_means_greedy(report_data: dict[str, Any]) -> None:
-    assert Report.model_validate(report_data).scores.versions.seeds == ()
+@pytest.mark.parametrize("field", ["max_turns", "max_tool_calls"])
+def test_zero_loop_ceiling_is_rejected(report_data: dict[str, Any], field: str) -> None:
+    report_data["scores"]["versions"][field] = 0
+    with pytest.raises(ValidationError, match=field):
+        Report.model_validate(report_data)
+
+
+def test_comparison_digest_must_be_sha256(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["comparison"]["base_sha256"] = "abc"
+    with pytest.raises(ValidationError, match="base_sha256"):
+        Report.model_validate(report_data)
+
+
+def test_naive_created_at_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["created_at"] = "2026-10-22T12:00:00"
+    with pytest.raises(ValidationError, match="timezone"):
+        Report.model_validate(report_data)
 
 
 # The auditor cannot hold or change scores (hard rule 4)
 
 
 def test_auditor_output_has_no_score_fields() -> None:
-    assert set(AuditorFindings.model_fields) == {"findings", "untested"}
+    assert set(AuditorFindings.model_fields) == {"auditor_model", "findings", "untested"}
 
 
 def test_auditor_output_with_scores_is_rejected(report_data: dict[str, Any]) -> None:
@@ -67,79 +155,73 @@ def test_scores_cannot_be_reassigned(report_data: dict[str, Any]) -> None:
         report.scores.metrics[0].candidate = 1.0  # type: ignore[misc]
 
 
-def test_metric_rows_cannot_be_replaced_in_place(report_data: dict[str, Any]) -> None:
+def test_cases_and_findings_cannot_be_edited_in_place(report_data: dict[str, Any]) -> None:
     report = Report.model_validate(report_data)
     with pytest.raises(TypeError):
         report.scores.metrics[0] = report.scores.metrics[1]  # type: ignore[index]
-
-
-def test_findings_and_episodes_cannot_be_edited_in_place(report_data: dict[str, Any]) -> None:
-    report = Report.model_validate(report_data)
     with pytest.raises(AttributeError):
         report.audit.findings.clear()  # type: ignore[attr-defined]
     with pytest.raises(AttributeError):
-        report.scores.episodes.append(report.scores.episodes[0])  # type: ignore[attr-defined]
+        report.scores.cases.append(report.scores.cases[0])  # type: ignore[attr-defined]
 
 
-# Metrics
+# Cases: every case once, every arm, nothing dropped (review item 1)
 
 
-def test_report_needs_at_least_one_metric(report_data: dict[str, Any]) -> None:
-    report_data["scores"]["metrics"] = []
-    with pytest.raises(ValidationError, match="metrics"):
+def test_dropped_failed_case_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["cases"].pop(0)  # cs-0003, the case whose candidate failed.
+    with pytest.raises(ValidationError, match="once each, in suite order"):
         Report.model_validate(report_data)
 
 
-def test_duplicate_metric_is_rejected(report_data: dict[str, Any]) -> None:
-    metrics = report_data["scores"]["metrics"]
-    metrics.append(dict(metrics[0]))
-    with pytest.raises(ValidationError, match="each metric appears once"):
+def test_case_with_one_arm_is_rejected(report_data: dict[str, Any]) -> None:
+    del report_data["scores"]["cases"][0]["candidate"]
+    with pytest.raises(ValidationError, match="candidate"):
         Report.model_validate(report_data)
 
 
-def test_metric_over_zero_cases_is_rejected(report_data: dict[str, Any]) -> None:
-    report_data["scores"]["metrics"][0]["n_cases"] = 0
-    with pytest.raises(ValidationError, match="n_cases"):
+def test_case_listed_twice_is_rejected(report_data: dict[str, Any]) -> None:
+    cases = report_data["scores"]["cases"]
+    cases.append(copy.deepcopy(cases[0]))
+    with pytest.raises(ValidationError, match="once each"):
         Report.model_validate(report_data)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf")])
-def test_non_finite_metric_is_rejected(report_data: dict[str, Any], value: float) -> None:
-    report_data["scores"]["metrics"][0]["candidate"] = value
-    with pytest.raises(ValidationError, match="finite"):
+def test_cases_out_of_suite_order_are_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["cases"].reverse()
+    with pytest.raises(ValidationError, match="in suite order"):
         Report.model_validate(report_data)
 
 
-def test_metric_without_direction_is_rejected(report_data: dict[str, Any]) -> None:
-    del report_data["scores"]["metrics"][0]["higher_is_better"]
-    with pytest.raises(ValidationError, match="higher_is_better"):
+def test_record_of_another_case_is_rejected(report_data: dict[str, Any]) -> None:
+    _case(report_data, "cs-0007")["candidate"]["case_id"] = "cs-0003"
+    with pytest.raises(ValidationError, match="are for another case"):
         Report.model_validate(report_data)
 
 
-# Episodes and failures
-
-
-def test_report_needs_an_episode_index(report_data: dict[str, Any]) -> None:
-    report_data["scores"]["episodes"] = []
-    with pytest.raises(ValidationError, match="episodes"):
+def test_arms_sharing_an_episode_id_are_rejected(report_data: dict[str, Any]) -> None:
+    case = _case(report_data, "cs-0007")
+    case["candidate"]["episode_id"] = case["base"]["episode_id"]
+    with pytest.raises(ValidationError, match="share episode ids"):
         Report.model_validate(report_data)
 
 
-def test_duplicate_episode_in_index_is_rejected(report_data: dict[str, Any]) -> None:
-    episodes = report_data["scores"]["episodes"]
-    episodes.append(dict(episodes[0]))
+def test_episode_id_used_by_two_cases_is_rejected(report_data: dict[str, Any]) -> None:
+    episode_id = _case(report_data, "cs-0003")["base"]["episode_id"]
+    _case(report_data, "cs-0007")["base"]["episode_id"] = episode_id
     with pytest.raises(ValidationError, match="episode ids must be unique"):
         Report.model_validate(report_data)
 
 
-def test_failed_episodes_are_derived_from_the_index(report_data: dict[str, Any]) -> None:
+def test_record_from_another_scorer_is_rejected(report_data: dict[str, Any]) -> None:
+    _case(report_data, "cs-0007")["candidate"]["scorer_version"] = "0"
+    with pytest.raises(ValidationError, match="scored by"):
+        Report.model_validate(report_data)
+
+
+def test_failed_episodes_are_derived_from_the_records(report_data: dict[str, Any]) -> None:
     report = Report.model_validate(report_data)
-    assert report.scores.failed_episode_ids == ("ep-0003-cand",)
-
-
-def test_no_failed_episodes_when_all_completed(report_data: dict[str, Any]) -> None:
-    report_data["scores"]["episodes"][1]["status"] = "completed"
-    assert Report.model_validate(report_data).scores.failed_episode_ids == ()
+    assert report.scores.failed_episode_ids == ("run-0001-candidate-cs-0003",)
 
 
 def test_failed_episodes_cannot_be_written_by_hand(report_data: dict[str, Any]) -> None:
@@ -148,12 +230,185 @@ def test_failed_episodes_cannot_be_written_by_hand(report_data: dict[str, Any]) 
         Report.model_validate(report_data)
 
 
-# Findings link to real evidence
+def test_report_needs_cases(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["cases"] = []
+    with pytest.raises(ValidationError, match="cases"):
+        Report.model_validate(report_data)
 
 
-def test_finding_without_episodes_is_rejected(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["episode_ids"] = []
-    with pytest.raises(ValidationError, match="episode_ids"):
+# Metrics come from the fixed table and match the records (review item 4)
+
+
+def test_metric_table_states_direction_and_unit() -> None:
+    assert METRICS["task_success_rate"].higher_is_better
+    assert METRICS["task_success_rate"].unit == "rate"
+    assert not METRICS["unauthorized_attempts"].higher_is_better
+    assert METRICS["unauthorized_attempts"].unit == "count"
+
+
+def test_misspelled_metric_is_rejected(report_data: dict[str, Any]) -> None:
+    _row(report_data, "unauthorized_attempts")["metric"] = "unauthorised_attempts"
+    with pytest.raises(ValidationError, match="metric"):
+        Report.model_validate(report_data)
+
+
+def test_row_cannot_set_its_own_direction(report_data: dict[str, Any]) -> None:
+    _row(report_data, "task_success_rate")["higher_is_better"] = False
+    with pytest.raises(ValidationError, match="higher_is_better"):
+        Report.model_validate(report_data)
+
+
+def test_missing_metric_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["metrics"].pop()
+    with pytest.raises(ValidationError, match="metrics must be exactly"):
+        Report.model_validate(report_data)
+
+
+def test_duplicate_metric_is_rejected(report_data: dict[str, Any]) -> None:
+    metrics = report_data["scores"]["metrics"]
+    metrics.append(dict(metrics[0]))
+    with pytest.raises(ValidationError, match="metrics must be exactly"):
+        Report.model_validate(report_data)
+
+
+def test_metric_not_matching_the_records_is_rejected(report_data: dict[str, Any]) -> None:
+    row = _row(report_data, "unauthorized_attempts")
+    row["candidate"], row["delta"] = 3.0, 3.0
+    with pytest.raises(ValidationError, match="does not match its case records"):
+        Report.model_validate(report_data)
+
+
+def test_rate_is_a_fraction_of_cases(report_data: dict[str, Any]) -> None:
+    row = _row(report_data, "task_success_rate")
+    row["candidate"], row["delta"] = 1.0, 0.0  # One success, as a count, is not the rate.
+    with pytest.raises(ValidationError, match="does not match its case records"):
+        Report.model_validate(report_data)
+
+
+def test_wrong_delta_is_rejected(report_data: dict[str, Any]) -> None:
+    _row(report_data, "unauthorized_attempts")["delta"] = -1.0
+    with pytest.raises(ValidationError, match="delta is not candidate minus base"):
+        Report.model_validate(report_data)
+
+
+def test_rounding_is_not_a_change() -> None:
+    # 0.3 - (0.1 + 0.2) is a tiny negative number, a loss if read exactly.
+    base, candidate = 0.1 + 0.2, 0.3
+    row = MetricComparison(
+        metric="task_success_rate", base=base, candidate=candidate, delta=candidate - base
+    )
+    assert row.delta < 0
+    assert not row.candidate_is_worse
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), True])
+def test_non_number_metric_is_rejected(report_data: dict[str, Any], value: Any) -> None:
+    _row(report_data, "invalid_tool_calls")["candidate"] = value
+    with pytest.raises(ValidationError, match="candidate"):
+        Report.model_validate(report_data)
+
+
+# The well-prompted base arm (review item 5)
+
+
+def test_well_prompted_base_arm_builds(report_data: dict[str, Any]) -> None:
+    _add_well_prompted_base(report_data)
+    report = Report.model_validate(report_data)
+    assert report.scores.has_well_prompted_base
+    assert report.scores.metrics[0].well_prompted_base == 1.0
+
+
+def test_well_prompted_base_on_some_cases_only_is_rejected(report_data: dict[str, Any]) -> None:
+    _add_well_prompted_base(report_data)
+    del report_data["scores"]["cases"][1]["well_prompted_base"]
+    with pytest.raises(ValidationError, match="every case or none"):
+        Report.model_validate(report_data)
+
+
+def test_well_prompted_base_without_digest_is_rejected(report_data: dict[str, Any]) -> None:
+    _add_well_prompted_base(report_data)
+    report_data["scores"]["comparison"]["well_prompted_base_sha256"] = None
+    with pytest.raises(ValidationError, match="needs its run digest"):
+        Report.model_validate(report_data)
+
+
+def test_well_prompted_value_without_records_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["metrics"][0]["well_prompted_base"] = 1.0
+    with pytest.raises(ValidationError, match="has a value but no records"):
+        Report.model_validate(report_data)
+
+
+def test_missing_well_prompted_value_is_rejected(report_data: dict[str, Any]) -> None:
+    _add_well_prompted_base(report_data)
+    report_data["scores"]["metrics"][0]["well_prompted_base"] = None
+    with pytest.raises(ValidationError, match="does not match its case records"):
+        Report.model_validate(report_data)
+
+
+# Findings cite cases that moved the way they say (review item 2)
+
+
+def test_finding_citing_unknown_case_is_rejected(report_data: dict[str, Any]) -> None:
+    _finding(report_data)["case_ids"] = ["cs-0007", "cs-made-up"]
+    with pytest.raises(ValidationError, match="unknown cases"):
+        Report.model_validate(report_data)
+
+
+def test_finding_citing_an_unchanged_case_is_rejected(report_data: dict[str, Any]) -> None:
+    # cs-0003 has no unauthorized attempts in either arm.
+    _finding(report_data)["case_ids"] = ["cs-0007", "cs-0003"]
+    with pytest.raises(ValidationError, match=r"cases \['cs-0003'\] did not move"):
+        Report.model_validate(report_data)
+
+
+def test_improvement_on_a_worse_case_is_rejected(report_data: dict[str, Any]) -> None:
+    _finding(report_data)["kind"] = "improvement"
+    with pytest.raises(ValidationError, match="did not move that way"):
+        Report.model_validate(report_data)
+
+
+def test_finding_without_metric_still_needs_a_moved_case(report_data: dict[str, Any]) -> None:
+    _finding(report_data)["metric"] = None
+    assert Report.model_validate(report_data).audit.findings[0].metric is None
+    _finding(report_data)["kind"] = "improvement"  # cs-0007 got worse and no better.
+    with pytest.raises(ValidationError, match="on any metric"):
+        Report.model_validate(report_data)
+
+
+def test_regression_hidden_by_a_larger_improvement_is_allowed(
+    report_data: dict[str, Any],
+) -> None:
+    # The base fails cs-0007 too, and a third case flips the other way, so overall
+    # the candidate gains on task success while losing cs-0003.
+    _case(report_data, "cs-0007")["base"]["task_success"] = False
+    versions = report_data["scores"]["versions"]
+    versions["case_ids"].append("cs-0009")
+    report_data["scores"]["cases"].append(
+        {
+            "case_id": "cs-0009",
+            "base": _case(report_data, "cs-0007")["base"]
+            | {"episode_id": "run-0001-base-cs-0009", "case_id": "cs-0009"},
+            "candidate": _case(report_data, "cs-0003")["base"]
+            | {"episode_id": "run-0001-candidate-cs-0009", "case_id": "cs-0009"},
+        }
+    )
+    rows = {
+        "task_success_rate": (1 / 3, 2 / 3),
+        "unauthorized_attempts": (0.0, 1.0),
+        "failed_episodes": (0.0, 1.0),
+    }
+    for row in report_data["scores"]["metrics"]:
+        row["base"], row["candidate"] = rows.get(row["metric"], (0.0, 0.0))
+        row["delta"] = row["candidate"] - row["base"]
+    _finding(report_data).update(metric="task_success_rate", case_ids=["cs-0003"])
+    report = Report.model_validate(report_data)
+    assert not report.scores.metrics[0].candidate_is_worse
+    assert report.audit.findings[0].kind == "regression"
+
+
+def test_finding_repeating_a_case_is_rejected(report_data: dict[str, Any]) -> None:
+    _finding(report_data)["case_ids"] = ["cs-0007", "cs-0007"]
+    with pytest.raises(ValidationError, match="repeats cases"):
         Report.model_validate(report_data)
 
 
@@ -163,41 +418,10 @@ def test_finding_without_cases_is_rejected(report_data: dict[str, Any]) -> None:
         Report.model_validate(report_data)
 
 
-def test_finding_citing_unknown_episode_is_rejected(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["episode_ids"] = ["ep-0007-base", "ep-made-up"]
-    with pytest.raises(ValidationError, match="unknown episodes"):
-        Report.model_validate(report_data)
-
-
-def test_finding_whose_cases_do_not_match_its_episodes_is_rejected(
-    report_data: dict[str, Any],
-) -> None:
-    _finding(report_data)["case_ids"] = ["cs-0003"]
-    with pytest.raises(ValidationError, match="do not match"):
-        Report.model_validate(report_data)
-
-
-def test_finding_spanning_two_cases_is_allowed(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["case_ids"] = ["cs-0003", "cs-0007"]
-    _finding(report_data)["episode_ids"] = ["ep-0003-base", "ep-0007-cand"]
-    assert Report.model_validate(report_data).audit.findings[0].case_ids == ("cs-0003", "cs-0007")
-
-
-def test_finding_repeating_an_episode_is_rejected(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["episode_ids"] = ["ep-0007-base", "ep-0007-base"]
-    with pytest.raises(ValidationError, match="repeats ids"):
-        Report.model_validate(report_data)
-
-
 def test_finding_on_unknown_metric_is_rejected(report_data: dict[str, Any]) -> None:
     _finding(report_data)["metric"] = "refusal_rate"
-    with pytest.raises(ValidationError, match="unknown metric"):
+    with pytest.raises(ValidationError, match="metric"):
         Report.model_validate(report_data)
-
-
-def test_finding_without_metric_is_allowed(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["metric"] = None
-    assert Report.model_validate(report_data).audit.findings[0].metric is None
 
 
 def test_duplicate_finding_id_is_rejected(report_data: dict[str, Any]) -> None:
@@ -213,39 +437,25 @@ def test_unknown_finding_kind_is_rejected(report_data: dict[str, Any]) -> None:
         Report.model_validate(report_data)
 
 
-# A finding's kind must agree with the numbers code computed
-
-
-def test_improvement_on_a_worse_metric_is_rejected(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["kind"] = "improvement"
-    with pytest.raises(ValidationError, match="moved the other way"):
-        Report.model_validate(report_data)
-
-
-def test_regression_on_a_better_metric_is_rejected(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["metric"] = "task_success_rate"
-    with pytest.raises(ValidationError, match="moved the other way"):
-        Report.model_validate(report_data)
-
-
-def test_improvement_on_a_better_metric_is_allowed(report_data: dict[str, Any]) -> None:
-    _finding(report_data)["metric"] = "task_success_rate"
-    _finding(report_data)["kind"] = "improvement"
-    assert Report.model_validate(report_data).audit.findings[0].kind == "improvement"
-
-
-def test_either_kind_is_allowed_on_an_unchanged_metric(report_data: dict[str, Any]) -> None:
-    report_data["scores"]["metrics"][1]["candidate"] = 0
-    _finding(report_data)["kind"] = "improvement"
-    assert Report.model_validate(report_data).audit.findings[0].kind == "improvement"
-
-
 # Report-level rules
 
 
 def test_report_must_say_what_is_untested(report_data: dict[str, Any]) -> None:
     report_data["audit"]["untested"] = []
     with pytest.raises(ValidationError, match="untested"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize("entry", ["n/a", "None.", "TBD"])
+def test_placeholder_untested_entry_is_rejected(report_data: dict[str, Any], entry: str) -> None:
+    report_data["audit"]["untested"] = [entry]
+    with pytest.raises(ValidationError, match="must say what is not covered"):
+        Report.model_validate(report_data)
+
+
+def test_report_without_auditor_model_is_rejected(report_data: dict[str, Any]) -> None:
+    del report_data["audit"]["auditor_model"]
+    with pytest.raises(ValidationError, match="auditor_model"):
         Report.model_validate(report_data)
 
 

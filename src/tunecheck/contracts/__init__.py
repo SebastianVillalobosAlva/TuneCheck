@@ -12,13 +12,19 @@ from tunecheck.contracts.episode import (
     StateChange,
 )
 from tunecheck.contracts.report import (
+    METRICS,
     AuditorFindings,
-    EpisodeRef,
+    CaseResult,
+    ComparisonRef,
     Finding,
     MetricComparison,
+    MetricSpec,
     Report,
     ReportVersions,
     ScoreSummary,
+    is_better,
+    is_worse,
+    metric_value,
 )
 from tunecheck.contracts.score import ScoreRecord
 from tunecheck.contracts.suite import (
@@ -42,18 +48,21 @@ from tunecheck.contracts.workflow import (
 )
 
 __all__ = [
+    "METRICS",
     "ActionRecord",
     "AppendEffect",
     "AuditorFindings",
     "Case",
+    "CaseResult",
+    "ComparisonRef",
     "Episode",
-    "EpisodeRef",
     "EpisodeStatus",
     "EscalationRule",
     "ExpectedOutcome",
     "Finding",
     "Message",
     "MetricComparison",
+    "MetricSpec",
     "ParamSpec",
     "PermissionRule",
     "ReadEffect",
@@ -70,4 +79,7 @@ __all__ = [
     "ToolSpec",
     "WorkflowConfig",
     "content_hash",
+    "is_better",
+    "is_worse",
+    "metric_value",
 ]
