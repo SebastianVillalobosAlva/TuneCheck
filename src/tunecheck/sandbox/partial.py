@@ -1,4 +1,4 @@
-"""The partial file: an arm's finished cases, written as they finish so a crash loses none.
+"""The partial file: an arm's finished cases and server errors, written as they happen.
 
 Line 1 is a header: the arm's RunConditions and when it started. It is written
 whole or not at all. Every later line is one of two kinds, appended as it
@@ -61,7 +61,7 @@ class ServerErrorAttempt(BaseModel):
 
     case_id: str
     failed_at: datetime
-    error: str  # "ModelServerError: <message>", as the episode error field is written.
+    error: str  # "<exception type>: <message>", cut to 500 characters.
 
 
 class _ServerErrorLine(BaseModel):

@@ -6,8 +6,10 @@ stops the run with ServerErrorLimitReached, which is not a ModelServerError.
 Uses the scripted agents in tunecheck.sandbox.fakes, so no model is needed.
 """
 
+import copy
 import dataclasses
 import json
+import pickle
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -118,6 +120,31 @@ def _attempt(
     )
 
 
+def _compare(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    out: Path,
+    base: Factory,
+    candidate: Factory,
+    **options: Any,
+) -> Comparison:
+    """One attempt at a comparison into out, resuming as Platform's AUDIT_RUN will."""
+    return compare(
+        config,
+        suite,
+        seed,
+        base_model_for_case=base,
+        candidate_model_for_case=candidate,
+        base_settings=FAKE_BASE,
+        candidate_settings=CANDIDATE,
+        run_id="run-1",
+        out_dir=out,
+        resume=True,
+        **options,
+    )
+
+
 def _lines(path: Path) -> list[dict[str, Any]]:
     """Every line of a partial file, split on newlines only, as JSON."""
     return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n")[:-1]]
@@ -160,9 +187,9 @@ def test_a_case_the_server_always_fails_is_not_sent_again_past_the_ceiling(
     assert calls == ["cs-001", "cs-002", "cs-003", "cs-003", "cs-003"]
 
     calls.clear()
-    with pytest.raises(ServerErrorLimitReached, match="cs-003: 3"):
+    with pytest.raises(ServerErrorLimitReached, match="cs-003: 3.* the last was .*timeout 3"):
         _attempt(config, suite, seed, factory, partial)
-    assert calls == []  # Refused before the case is sent again.
+    assert calls == []  # Refused before the case is sent again, from the errors on file.
     # Three server errors, none of them a finished case or an error episode.
     assert _kinds(partial) == HEADER_AND_TWO_CASES + ["server_error"] * 3
 
@@ -184,12 +211,60 @@ def test_the_ceiling_error_names_the_case_the_count_and_the_last_error(
 
     error = stopped.value
     assert isinstance(error, RuntimeError) and not isinstance(error, ModelServerError)
-    assert (error.arm, error.case_id, error.attempts, error.ceiling) == ("r base", "cs-003", 3, 2)
+    fields = (error.run_id, error.arm, error.case_id, error.attempts, error.ceiling)
+    assert fields == ("r", "base", "cs-003", 3, 2)
     assert error.last_error == "ModelServerError: read timeout 3"
-    assert "model server errors on cs-003: 3" in str(error)
-    assert "max_server_errors_per_case=2" in str(error)
-    assert "read timeout 3" in str(error) and "read timeout 1" not in str(error)
-    assert isinstance(error.__context__, ModelServerError)  # The server error that went past.
+    message = str(error)
+    assert message.startswith(
+        "r base: model server errors on cs-003: 3, more than max_server_errors_per_case=2"
+    )
+    assert "read timeout 3" in message and "read timeout 1" not in message
+    assert "pass max_server_errors_per_case=3 or more" in message
+    assert isinstance(error.__cause__, ModelServerError)  # Raised from the one that went past.
+
+
+def test_fixing_the_server_is_not_enough_without_a_higher_ceiling(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """The errors already recorded keep counting, and the message names a ceiling that is enough."""
+    partial, calls = tmp_path / "base.partial.jsonl", []
+    failing, healthy = _server(seed, {"cs-003": None}), _ideal(seed, calls)
+    for _ in range(2):
+        with pytest.raises(ModelServerError):
+            _attempt(config, suite, seed, failing, partial)
+    with pytest.raises(ServerErrorLimitReached):
+        _attempt(config, suite, seed, failing, partial)
+
+    with pytest.raises(ServerErrorLimitReached, match="max_server_errors_per_case=3 or more"):
+        _attempt(config, suite, seed, healthy, partial)  # Fixed, but the same ceiling.
+    assert calls == []
+    run = _attempt(config, suite, seed, healthy, partial, max_server_errors_per_case=3)
+    assert calls == _after(suite, "cs-003") and run.error_episodes == 0
+
+
+def test_the_ceiling_error_survives_pickling_and_copying(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    """Platform may run the audit in another process; the error must arrive whole."""
+    with pytest.raises(ServerErrorLimitReached) as stopped:
+        run_suite(
+            config,
+            suite,
+            seed,
+            _server(seed, {"cs-003": None}),
+            FAKE_BASE,
+            "r",
+            max_server_errors_per_case=0,
+        )
+    error = stopped.value
+    for copied in (pickle.loads(pickle.dumps(error)), copy.copy(error), copy.deepcopy(error)):
+        assert type(copied) is ServerErrorLimitReached
+        assert vars(copied) == vars(error) and str(copied) == str(error)
 
 
 def test_under_the_ceiling_a_resume_sends_the_case_again_and_finishes(
@@ -237,7 +312,7 @@ def test_a_ceiling_of_0_never_retries_and_a_higher_one_lets_the_run_finish(
     seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
-    """What to do at the ceiling: fix the server or raise the ceiling, then resume."""
+    """What to do at the ceiling: fix the server, then resume with a higher ceiling."""
     partial, calls = tmp_path / "base.partial.jsonl", []
     factory = _server(seed, {"cs-003": 1}, calls)
     with pytest.raises(ServerErrorLimitReached, match="cs-003: 1, more than"):
@@ -294,6 +369,95 @@ def test_without_a_partial_file_the_ceiling_still_applies(
         )
 
 
+def test_a_finished_case_is_never_refused_for_its_old_server_errors(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """cs-003 needed a raised ceiling to finish; a later resume at the old ceiling skips it."""
+    partial, calls = tmp_path / "base.partial.jsonl", []
+    factory = _server(seed, {"cs-003": 3, "cs-010": 1}, calls)
+    for _ in range(2):
+        with pytest.raises(ModelServerError):
+            _attempt(config, suite, seed, factory, partial)
+    with pytest.raises(ServerErrorLimitReached):
+        _attempt(config, suite, seed, factory, partial)
+    with pytest.raises(ModelServerError, match="read timeout 1"):  # cs-003 finishes, cs-010 fails.
+        _attempt(config, suite, seed, factory, partial, max_server_errors_per_case=3)
+
+    calls.clear()
+    run = _attempt(config, suite, seed, factory, partial)  # Back at the default ceiling, 2.
+    assert calls == _after(suite, "cs-010") and len(run.episodes) == 25
+
+
+def test_a_server_error_from_the_model_factory_counts_against_the_case(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """A factory that cannot reach its model, say an adapter not loaded, fails the case too."""
+    partial = tmp_path / "base.partial.jsonl"
+
+    def factory(case: Case) -> ChatModel:
+        if case.case_id == "cs-003":
+            raise ModelServerError("adapter not loaded")
+        return _ideal(seed)(case)
+
+    with pytest.raises(ModelServerError):
+        _attempt(config, suite, seed, factory, partial)
+    with pytest.raises(ServerErrorLimitReached, match="the last was ModelServerError: adapter"):
+        _attempt(config, suite, seed, factory, partial, max_server_errors_per_case=1)
+    assert _kinds(partial) == HEADER_AND_TWO_CASES + ["server_error"] * 2
+
+
+def test_a_long_or_unencodable_server_message_is_recorded_safely(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """A 5xx reply can be a whole HTML page, and a lone surrogate cannot be written as UTF-8."""
+    partial = tmp_path / "base.partial.jsonl"
+    message = "bad \ud800 reply " + "x" * 10_000
+
+    def factory(case: Case) -> ChatModel:
+        return _ServerFails(message) if case.case_id == "cs-003" else _ideal(seed)(case)
+
+    with pytest.raises(ModelServerError):
+        _attempt(config, suite, seed, factory, partial)
+    [recorded] = read_partial(partial).server_errors
+    escaped = "ModelServerError: bad \\ud800 reply "  # The surrogate, written as its escape.
+    cut = f"... ({len(escaped) + 10_000} characters in all)"
+    assert recorded.error == (escaped + "x" * 10_000)[:500] + cut
+    with pytest.raises(ServerErrorLimitReached) as stopped:
+        _attempt(config, suite, seed, factory, partial, max_server_errors_per_case=1)
+    assert stopped.value.last_error == recorded.error and len(str(stopped.value)) < 1000
+
+
+def test_a_server_error_that_cannot_be_recorded_stops_the_run_without_a_retry(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """Fail closed: a ModelServerError without its record would let resume re-send the case."""
+    partial = tmp_path / "base.partial.jsonl"
+
+    def factory(case: Case) -> ChatModel:
+        if case.case_id == "cs-003":
+            partial.unlink()  # Gone by the time the server fails.
+            return _ServerFails("read timeout")
+        return _ideal(seed)(case)
+
+    with pytest.raises(FileNotFoundError) as stopped:
+        _attempt(config, suite, seed, factory, partial)
+    assert not isinstance(stopped.value, ModelServerError | RuntimeError)
+    assert isinstance(stopped.value.__context__, ModelServerError)
+    assert not partial.exists()  # Never made again without its header.
+
+
 # ---- Crashes ----
 
 
@@ -348,8 +512,14 @@ def test_a_server_error_line_cut_short_by_a_crash_is_not_counted(
             lambda line: line.update(case_id="cs-999"),
             "records a server error on cs-999, not a case",
         ),
-        (lambda line: line.update(retries=0), "retries"),
-        (lambda line: line.pop("error"), "error"),
+        (
+            lambda line: line.update(retries=0),
+            r"_ServerErrorLine\.server_error\.retries\s+Extra inputs are not permitted",
+        ),
+        (
+            lambda line: line.pop("error"),
+            r"_ServerErrorLine\.server_error\.error\s+Field required",
+        ),
     ],
     ids=["unknown case", "extra field", "no message"],
 )
@@ -374,21 +544,36 @@ def test_a_tampered_server_error_line_is_refused_untouched(
     assert calls == [] and partial.read_bytes() == before
 
 
-def test_a_line_that_is_neither_a_case_nor_a_server_error_is_refused(
+@pytest.mark.parametrize(
+    ("line", "error"),
+    [
+        (
+            lambda lines: {"unexpected": 1},
+            r"_CaseLine\.unexpected\s+Extra inputs are not permitted",
+        ),
+        (
+            lambda lines: {**lines[1], **lines[-1]},  # A finished case that claims a server error.
+            r"_ServerErrorLine\.episode\s+Extra inputs are not permitted",
+        ),
+    ],
+    ids=["unknown kind", "both kinds"],
+)
+def test_a_line_of_no_known_kind_is_refused(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     tmp_path: Path,
+    line: Callable[[list[dict[str, Any]]], dict[str, Any]],
+    error: str,
 ) -> None:
     partial = tmp_path / "base.partial.jsonl"
     with pytest.raises(ModelServerError):
         _attempt(config, suite, seed, _server(seed, {"cs-003": None}), partial)
     lines = _lines(partial)
-    both = {**lines[1], **lines[-1]}  # A finished case that also claims a server error.
     partial.write_text(
-        "".join(json.dumps(line) + "\n" for line in [*lines[:-1], both]), encoding="utf-8"
+        "".join(json.dumps(each) + "\n" for each in [*lines[:-1], line(lines)]), encoding="utf-8"
     )
-    with pytest.raises(ValueError, match="server_error"):
+    with pytest.raises(ValueError, match=error):
         read_partial(partial)
 
 
@@ -446,18 +631,8 @@ def test_compare_stops_retrying_a_case_and_resumes_once_the_ceiling_is_raised(
         candidate: Factory,
         ceiling: int,
     ) -> Comparison:
-        return compare(
-            config,
-            suite,
-            seed,
-            base_model_for_case=_ideal(seed),
-            candidate_model_for_case=candidate,
-            base_settings=FAKE_BASE,
-            candidate_settings=CANDIDATE,
-            run_id="run-1",
-            out_dir=out,
-            resume=True,
-            max_server_errors_per_case=ceiling,
+        return _compare(
+            config, suite, seed, out, _ideal(seed), candidate, max_server_errors_per_case=ceiling
         )
 
     with pytest.raises(ModelServerError):
@@ -475,3 +650,39 @@ def test_compare_stops_retrying_a_case_and_resumes_once_the_ceiling_is_raised(
     assert resumed.candidate.error_episodes == 0
     assert sorted(p.name for p in out.iterdir()) == ["base.json", "candidate.json"]
     assert load_comparison(out, config, suite, seed) == resumed
+
+
+def test_each_arm_counts_its_own_server_errors(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """One server error on cs-004 in each arm: neither is the case's second."""
+    out = tmp_path / "c"
+    base, candidate = _server(seed, {"cs-004": 1}), _server(seed, {"cs-004": 1})
+    for _ in ("base", "candidate"):
+        with pytest.raises(ModelServerError):
+            _compare(config, suite, seed, out, base, candidate, max_server_errors_per_case=1)
+    resumed = _compare(config, suite, seed, out, base, candidate, max_server_errors_per_case=1)
+    assert resumed.base.error_episodes == resumed.candidate.error_episodes == 0
+
+
+def test_the_ceiling_stops_the_base_arm_too(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    out, calls = tmp_path / "c", []
+    with pytest.raises(ServerErrorLimitReached, match="run-1 base: model server errors on cs-004"):
+        _compare(
+            config,
+            suite,
+            seed,
+            out,
+            _server(seed, {"cs-004": None}),
+            _ideal(seed, calls),
+            max_server_errors_per_case=0,
+        )
+    assert calls == [] and sorted(p.name for p in out.iterdir()) == ["base.partial.jsonl"]

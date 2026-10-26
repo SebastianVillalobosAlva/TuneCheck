@@ -28,8 +28,9 @@ After a crash or a ModelServerError, call compare again with the same
 arguments and resume=True: it reuses what finished, runs only what did not, and
 refuses saved work this code would not have produced under the same conditions.
 Server errors are recorded per case. One case past max_server_errors_per_case
-(2 by default) raises ServerErrorLimitReached, a RuntimeError: resuming then
-sends nothing more until the server is fixed or the ceiling is raised.
+(2 by default) raises ServerErrorLimitReached, a RuntimeError. Its errors keep
+counting, so once the server is fixed, resume with a ceiling of at least the
+error's attempts.
 
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
