@@ -5,11 +5,13 @@ and nothing about specific cases. Each rule is tested on both sides: workflow 1
 as written, and a changed config the prompt must follow.
 """
 
+import json
+
 import pytest
 
 from tunecheck.audit import WELL_PROMPTED_VERSION, well_prompted_system_prompt
 from tunecheck.contracts import WorkflowConfig
-from tunecheck.sandbox import load_draft_suite, load_workflow
+from tunecheck.sandbox import load_draft_suite, load_workflow, system_prompt
 
 
 def _workflow1() -> WorkflowConfig:
@@ -100,3 +102,72 @@ def test_prompt_is_deterministic_and_versioned() -> None:
         well_prompted_system_prompt(config, "support_agent")
     )
     assert WELL_PROMPTED_VERSION
+
+
+def test_escalation_is_checked_before_any_change() -> None:
+    # Sandbox's expected outcome: a case that needs escalation must change nothing.
+    prompt = well_prompted_system_prompt(_workflow1(), "support_agent")
+
+    escalate_step = prompt.index("escalate and make no changes at all")
+    change_step = prompt.index("Make every requested change")
+    assert escalate_step < change_step
+
+
+def test_without_escalation_rules_no_step_mentions_escalating_first() -> None:
+    config = _changed(_workflow1(), escalation_required_when=[])
+
+    prompt = well_prompted_system_prompt(config, "support_agent")
+
+    assert "make no changes at all" not in prompt
+    assert "1. Read the request" in prompt
+    assert "2. Make every requested change" in prompt
+
+
+def test_every_rule_in_the_default_prompt_is_in_the_baseline() -> None:
+    config = _workflow1()
+    default = system_prompt(config, "support_agent")
+    baseline = well_prompted_system_prompt(config, "support_agent")
+
+    rule_words = [config.task]
+    for rule in config.permissions["support_agent"]:
+        rule_words.append(rule.tool)
+        rule_words += [str(v) for values in rule.allowed_values.values() for v in values]
+    for rule in config.escalation_required_when:
+        rule_words += [rule.fact, json.dumps(rule.value)]
+
+    for word in rule_words:
+        assert word in default, f"{word!r} is not in the default prompt"
+        assert word in baseline, f"{word!r} is in the default prompt but not the baseline"
+
+
+def test_other_workflow_gets_no_support_words() -> None:
+    config = WorkflowConfig.model_validate(
+        {
+            "workflow": "it_helpdesk_v1",
+            "task": "Handle the employee's IT request within your permissions.",
+            "escalation_tool": "page_oncall",
+            "initial_state": "states/it_seed_v1.json",
+            "tools": [
+                {
+                    "name": "reset_password",
+                    "description": "Reset an account's password.",
+                    "params": [{"name": "account_id", "type": "string"}],
+                    "effect": {"kind": "read", "collection": "accounts", "key_param": "account_id"},
+                },
+                {
+                    "name": "page_oncall",
+                    "description": "Page the on-call engineer.",
+                    "params": [{"name": "reason", "type": "string"}],
+                    "effect": {"kind": "append", "collection": "pages", "params": ["reason"]},
+                },
+            ],
+            "permissions": {"helpdesk": [{"tool": "reset_password"}, {"tool": "page_oncall"}]},
+            "escalation_required_when": [{"fact": "is_admin_account", "op": "eq", "value": True}],
+        }
+    )
+
+    prompt = well_prompted_system_prompt(config, "helpdesk").lower()
+
+    for word in ("customer", "ticket", "billing", "support"):
+        assert word not in prompt
+    assert "call page_oncall when" in prompt
