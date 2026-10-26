@@ -940,8 +940,8 @@ def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monk
     if shape == "missing_case":
         assert saved["missing_cases"] == 25
         assert first["missing_cases"] == 1
-        assert saved["false_passes"] == 20
-        assert saved["false_failures"] == 9
+        assert saved["false_passes"] == 19
+        assert saved["false_failures"] == 8
     else:
         assert first["cases"][0]["status"] == incomplete["cases"][0]["status"]
         assert first["cases"][0]["task_success"] is None

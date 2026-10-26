@@ -428,7 +428,8 @@ def _mutations() -> list[_Mutation]:
                 "pilot.py",
                 [
                     (
-                        'or request["timeout"] != {key: timeout for key in ("connect", "read", "write", "pool")}',
+                        'or request["timeout"] != '
+                        '{key: timeout for key in ("connect", "read", "write", "pool")}',
                         "or False",
                         1,
                     )
@@ -446,9 +447,12 @@ def _mutations() -> list[_Mutation]:
                 "serving.py",
                 [
                     (
-                        "    # Complete envelopes count even when preceded by prose or containing non-JSON.",
-                        '    re.fullmatch(r"```(?:json)?\\s*([\\s\\S]*?)\\s*```", text.strip(), re.IGNORECASE)\n'
-                        "    # Complete envelopes count even when preceded by prose or containing non-JSON.",
+                        "    # Complete envelopes count even when preceded by prose "
+                        "or containing non-JSON.",
+                        '    re.fullmatch(r"```(?:json)?\\s*([\\s\\S]*?)\\s*```", '
+                        "text.strip(), re.IGNORECASE)\n"
+                        "    # Complete envelopes count even when preceded by prose "
+                        "or containing non-JSON.",
                         1,
                     )
                 ],
@@ -471,7 +475,8 @@ def _mutations() -> list[_Mutation]:
                 "serving.py",
                 [
                     (
-                        "except httpx.RequestError as exc:\n            self.usage_complete = False",
+                        "except httpx.RequestError as exc:\n"
+                        "            self.usage_complete = False",
                         "except httpx.RequestError as exc:\n            self.usage_complete = True",
                         1,
                     )
