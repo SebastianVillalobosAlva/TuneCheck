@@ -918,7 +918,7 @@ def test_malformed_attempt_does_not_consume_next_attempt(text):
 
 
 @pytest.mark.parametrize(
-    "failure", ["non_json", "read_timeout", "connect_error", "http_503", "bad_gzip"]
+    "failure", ["non_json", "read_timeout", "connect_error", "http_503", "bad_gzip", "deep_json"]
 )
 def test_sent_request_without_usage_never_claims_complete_after_good_turn(failure, monkeypatch):
     from tunecheck.training import serving
@@ -938,6 +938,8 @@ def test_sent_request_without_usage_never_claims_complete_after_good_turn(failur
             return httpx.Response(200, json=reply)
         if failure == "non_json":
             return httpx.Response(200, text="upstream failed")
+        if failure == "deep_json":
+            return httpx.Response(200, text="[" * 1100 + "0" + "]" * 1100)
         if failure == "http_503":
             return httpx.Response(503, text="unavailable")
         if failure == "bad_gzip":
@@ -1001,6 +1003,10 @@ def test_remaining_elapsed_budget_clamps_second_http_request(monkeypatch):
     "url",
     [
         "http://localhost:99999/v1",
+        "http://a..b/v1",
+        "http://-local/v1",
+        "http://.local/v1",
+        "http://./v1",
         "http://local host/v1",
         "http://localhost:abc/v1",
         "http://localhost/v1#frag/v1",

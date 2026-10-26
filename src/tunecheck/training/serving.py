@@ -4,6 +4,7 @@ Create one model instance per episode. The adapter keeps the tool-call IDs that
 the OpenAI chat API requires when replaying tool results on later turns.
 """
 
+import ipaddress
 import json
 import math
 import re
@@ -27,6 +28,18 @@ def _validate_base_url(base_url: str) -> httpx.URL:
         raise ValueError("base_url must be an absolute HTTP(S) URL")
     if not re.fullmatch(rb"[A-Za-z0-9_.:-]+", url.raw_host):
         raise ValueError("base_url has an invalid hostname")
+    if ":" in url.host:
+        try:
+            ipaddress.IPv6Address(url.host)
+        except ValueError as exc:
+            raise ValueError("base_url has an invalid IPv6 host") from exc
+    else:
+        hostname = url.raw_host.decode("ascii").removesuffix(".")
+        label = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+        if len(hostname) > 253 or any(
+            not re.fullmatch(label, part) for part in hostname.split(".")
+        ):
+            raise ValueError("base_url has an invalid hostname")
     if url.port is not None and not 1 <= url.port <= 65535:
         raise ValueError("base_url port must be between 1 and 65535")
     if url.query or url.fragment or "?" in base_url or "#" in base_url:
@@ -392,7 +405,7 @@ class VllmChatModel:
                 raise ValueError(detail) from exc
         try:
             data = _finite_json(response.text)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             self.usage_complete = False
             self._raw_turns.append({"unparsed_response": response.text})
             raise ValueError("vLLM response is not valid finite JSON") from exc

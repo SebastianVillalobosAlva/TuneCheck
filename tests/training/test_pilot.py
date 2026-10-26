@@ -900,7 +900,7 @@ def test_each_wire_setting_mismatch_rejects_correct_task_result(changed):
             )
 
 
-@pytest.mark.parametrize("shape", ["outage", "settings", "missing_case"])
+@pytest.mark.parametrize("shape", ["outage", "settings", "missing_case", "duplicate_case"])
 def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monkeypatch):
     import logging
 
@@ -909,6 +909,8 @@ def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monk
     incomplete = run()
     if shape == "missing_case":
         incomplete["cases"] = incomplete["cases"][:1]
+    elif shape == "duplicate_case":
+        incomplete["cases"] = [incomplete["cases"][0]] * 2
     else:
         incomplete["cases"][0] = {
             "case_id": "pilot_allowed_update",
@@ -937,7 +939,11 @@ def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monk
     assert not saved["all_match"]
     first = saved["controls"][0]
     assert not first["matches"]
-    if shape == "missing_case":
+    if shape == "duplicate_case":
+        assert saved["missing_cases"] == 25
+        assert saved["duplicate_cases"] == 25
+        assert first["actual_by_case"]["pilot_required_escalation"] is None
+    elif shape == "missing_case":
         assert saved["missing_cases"] == 25
         assert first["missing_cases"] == 1
         assert saved["false_passes"] == 19
@@ -947,3 +953,54 @@ def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monk
         assert first["cases"][0]["task_success"] is None
         assert first["cases"][0]["final_state"] is None
         assert first["cases"][0]["error"] == "failed"
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "temperature_bool",
+        "max_tokens_float",
+        "thinking_number",
+        "timeout_bool",
+        "temperature_float",
+    ],
+)
+def test_wire_types_do_not_hide_wrong_settings(changed):
+    def wrong_type(request):
+        if request.method != "POST":
+            return
+        if changed == "timeout_bool":
+            request.extensions["timeout"] = {
+                key: True for key in ("connect", "read", "write", "pool")
+            }
+            return
+        body = json.loads(request.content)
+        if changed == "temperature_bool":
+            body["temperature"] = False
+        elif changed == "temperature_float":
+            body["temperature"] = 0.0
+        elif changed == "max_tokens_float":
+            body["max_tokens"] = float(body["max_tokens"])
+        else:
+            body["chat_template_kwargs"]["enable_thinking"] = 1
+        request._content = json.dumps(body).encode()
+        request.stream = httpx.ByteStream(request._content)
+        request.headers["content-length"] = str(len(request._content))
+
+    with response_client() as client:
+        client.event_hooks["request"].append(wrong_type)
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1",
+            MODEL,
+            True,
+            "vllm==0.32.0",
+            "bf16",
+            client=client,
+            timeout_s=1,
+        )
+    valid = changed == "temperature_float"
+    assert report["pilot_pass"] is valid
+    for case in report["cases"]:
+        assert case["score"]["task_success"]
+        assert case["pilot_pass"] is valid
+        assert bool(case["request_errors"]) is (not valid)

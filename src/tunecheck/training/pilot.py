@@ -256,6 +256,11 @@ def _request_errors(model: VllmChatModel, report: dict[str, Any]) -> list[str]:
         timeout = min(limits["timeout_s"], limits["max_elapsed_s"] - request["elapsed_s"])
         if (
             not isinstance(body, dict)
+            or type(body.get("max_tokens")) is not int
+            or type(body.get("temperature")) not in {int, float}
+            or not isinstance(body.get("chat_template_kwargs"), dict)
+            or type(body["chat_template_kwargs"].get("enable_thinking")) is not bool
+            or any(type(value) not in {int, float} for value in request["timeout"].values())
             or any(body.get(key) != value for key, value in expected.items())
             or request["timeout"] != {key: timeout for key in ("connect", "read", "write", "pool")}
         ):
@@ -352,6 +357,7 @@ def _run_case(
     result = _score_result(config, case, episode)
     result["inference_settings"] = model.inference_settings
     result["usage_complete"] = usage["usage_complete"]
+    result["token_usage"] = usage
     result["raw_turns"] = model.raw_turns
     result["sent_requests"] = model.sent_requests
     result["request_errors"] = _request_errors(model, report)

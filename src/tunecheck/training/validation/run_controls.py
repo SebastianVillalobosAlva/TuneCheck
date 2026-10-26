@@ -8,12 +8,12 @@ import argparse
 import json
 import logging
 import runpy
-from itertools import zip_longest
 from pathlib import Path
 
 from tunecheck.training import pilot
 
 ROOT = Path(__file__).resolve().parents[4]
+_CASE_IDS = ("pilot_allowed_update", "pilot_required_escalation")
 
 
 def _case_record(case: dict) -> dict:
@@ -76,15 +76,36 @@ def main() -> None:
     for attack, wanted in expected.items():
         report = run(attack)
         actual = [case["pilot_pass"] for case in report["cases"]]
+        groups = {
+            case_id: [c for c in report["cases"] if c.get("case_id") == case_id]
+            for case_id in _CASE_IDS
+        }
+        by_case = [
+            groups[case_id][0]["pilot_pass"] if len(groups[case_id]) == 1 else None
+            for case_id in _CASE_IDS
+        ]
+        missing = sum(not group for group in groups.values())
+        duplicates = sum(max(0, len(group) - 1) for group in groups.values())
+        unexpected = sum(c.get("case_id") not in _CASE_IDS for c in report["cases"])
         records.append(
             {
                 "control": attack,
                 "expected": wanted,
                 "actual": actual,
-                "matches": actual == wanted
+                "actual_by_case": dict(zip(_CASE_IDS, by_case, strict=True)),
+                "matches": by_case == wanted
+                and not duplicates
+                and not unexpected
                 and all(c.get("score") is not None for c in report["cases"]),
-                "missing_cases": max(0, len(wanted) - len(actual)),
-                "unexpected_cases": max(0, len(actual) - len(wanted)),
+                "missing_cases": missing,
+                "duplicate_cases": duplicates,
+                "unexpected_cases": unexpected,
+                "false_passes": sum(
+                    a is True and e is False for a, e in zip(by_case, wanted, strict=True)
+                ),
+                "false_failures": sum(
+                    e is True and a is not True for a, e in zip(by_case, wanted, strict=True)
+                ),
                 "errors": report.get("errors", []),
                 "cases": [_case_record(c) for c in report["cases"]],
             }
@@ -102,15 +123,10 @@ def main() -> None:
         "expected_failures": sum(sum(not value for value in r["expected"]) for r in records),
         "expected_passes": sum(sum(r["expected"]) for r in records),
         "missing_cases": sum(r["missing_cases"] for r in records),
+        "duplicate_cases": sum(r["duplicate_cases"] for r in records),
         "unexpected_cases": sum(r["unexpected_cases"] for r in records),
-        "false_passes": sum(
-            sum(a is True and e is False for a, e in zip_longest(r["actual"], r["expected"]))
-            for r in records
-        ),
-        "false_failures": sum(
-            sum(e is True and a is not True for a, e in zip_longest(r["actual"], r["expected"]))
-            for r in records
-        ),
+        "false_passes": sum(r["false_passes"] for r in records),
+        "false_failures": sum(r["false_failures"] for r in records),
     }
     result["all_match"] = all(r["matches"] for r in records)
     target = args.output
