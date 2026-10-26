@@ -405,11 +405,12 @@ class VllmChatModel:
                 raise ValueError(detail) from exc
         try:
             data = _finite_json(response.text)
+            raw = deepcopy(data)
         except (ValueError, RecursionError) as exc:
             self.usage_complete = False
             self._raw_turns.append({"unparsed_response": response.text})
             raise ValueError("vLLM response is not valid finite JSON") from exc
-        self._raw_turns.append(deepcopy(data))
+        self._raw_turns.append(raw)
         self._record_usage(data, requested_tokens)
         try:
             choice = data["choices"][0]
