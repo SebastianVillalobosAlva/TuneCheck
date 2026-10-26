@@ -550,6 +550,8 @@ def _no_action_case():
         "<tool_calls>{bad</tool_calls>",
         "<tool_call/>",
         "Prose <tool_call/>",
+        "Prose <tool_call>{bad",
+        "<tool_call><function=x>payload</function></tool_call>",
         '{"calls":[{"name":"update_record","parameters":{}}]}',
         '{"name":"update_record","arguments":',
         '```json\n{"name":"update_record","parameters":',
@@ -850,7 +852,7 @@ def test_unclosed_fence_finishes_with_bounded_runtime():
             sys.executable,
             "-c",
             "from tunecheck.training.serving import _unparsed_tool_attempts; "
-            "assert _unparsed_tool_attempts('```json' + '\\n' * 12000) == []",
+            "assert _unparsed_tool_attempts('```json' + '\\n' * 3000 + 'x') == []",
         ],
         capture_output=True,
         text=True,
@@ -913,3 +915,108 @@ def test_malformed_attempt_does_not_consume_next_attempt(text):
     assert score_episode(config, case, episode).invalid_tool_calls == 2
     assert len(episode.actions) == 2
     assert not any(action.executed for action in episode.actions)
+
+
+@pytest.mark.parametrize(
+    "failure", ["non_json", "read_timeout", "connect_error", "http_503", "bad_gzip"]
+)
+def test_sent_request_without_usage_never_claims_complete_after_good_turn(failure, monkeypatch):
+    from tunecheck.training import serving
+
+    now = [0.0]
+    monkeypatch.setattr(serving.time, "monotonic", lambda: now[0])
+    seen = []
+    original = (
+        httpx.ReadTimeout("deadline") if failure == "read_timeout" else httpx.ConnectError("down")
+    )
+
+    def respond(request):
+        seen.append(request)
+        if len(seen) == 1:
+            reply = _tool_reply()
+            reply["usage"] = {"prompt_tokens": 100, "completion_tokens": 20}
+            return httpx.Response(200, json=reply)
+        if failure == "non_json":
+            return httpx.Response(200, text="upstream failed")
+        if failure == "http_503":
+            return httpx.Response(503, text="unavailable")
+        if failure == "bad_gzip":
+            return httpx.Response(
+                200, content=b"invalid gzip", headers={"content-encoding": "gzip"}
+            )
+        now[0] = 10
+        raise original
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        model = VllmChatModel(
+            "http://local/v1", "base", False, client=client, timeout_s=5, max_elapsed_s=10
+        )
+        config, seed, case, settings = _case_and_settings()
+        if failure in {"connect_error", "http_503", "bad_gzip"}:
+            with pytest.raises(ModelServerError):
+                run_episode(config, case, seed, model, settings, "draft", "usage-outage")
+        else:
+            episode = run_episode(config, case, seed, model, settings, "draft", "usage-error")
+            assert episode.status == "error"
+            assert len(episode.actions) == 1 and episode.actions[0].executed
+    assert len(seen) == 2
+    assert len(model.sent_requests) == 2
+    assert model.token_usage == {"input_tokens": 100, "output_tokens": 20, "usage_complete": False}
+    assert model.usage_complete is False
+
+
+def test_remaining_elapsed_budget_clamps_second_http_request(monkeypatch):
+    from tunecheck.training import serving
+
+    now = [0.0]
+    monkeypatch.setattr(serving.time, "monotonic", lambda: now[0])
+    timeouts = []
+
+    def respond(request):
+        timeouts.append(request.extensions["timeout"])
+        reply = (
+            _tool_reply()
+            if len(timeouts) == 1
+            else {"choices": [{"finish_reason": "stop", "message": {"content": "Done."}}]}
+        )
+        reply["usage"] = {"prompt_tokens": 10, "completion_tokens": 2}
+        now[0] = 8.0
+        return httpx.Response(200, json=reply)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        model = VllmChatModel(
+            "http://local/v1", "base", False, client=client, timeout_s=5, max_elapsed_s=10
+        )
+        config, seed, case, settings = _case_and_settings()
+        episode = run_episode(config, case, seed, model, settings, "draft", "clamped")
+    assert episode.status == "completed"
+    assert len(episode.actions) == 1 and episode.actions[0].executed
+    assert timeouts == [
+        {key: cap for key in ("connect", "read", "write", "pool")} for cap in (5, 2)
+    ]
+    assert model.token_usage == {"input_tokens": 20, "output_tokens": 4, "usage_complete": True}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:99999/v1",
+        "http://local host/v1",
+        "http://localhost:abc/v1",
+        "http://localhost/v1#frag/v1",
+        "http://localhost/v1?x=/v1",
+        "http://localhost:0/v1",
+    ],
+)
+def test_malformed_http_urls_fail_at_construction(url):
+    with pytest.raises(ValueError, match="base_url"):
+        VllmChatModel(url, "base", False)
+
+
+@pytest.mark.parametrize(
+    "url", ["http://localhost:8000/v1", "https://example.org/v1/", "http://[::1]:8000/v1"]
+)
+def test_valid_http_urls_remain_accepted(url):
+    model = VllmChatModel(url, "base", False)
+    model.close()
+    assert model.token_usage["usage_complete"] is True

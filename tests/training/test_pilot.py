@@ -717,7 +717,11 @@ def test_outage_preserves_inflight_case_and_prior_cases(failure_request, tmp_pat
     assert not case["pilot_pass"]
     assert len(case["raw_turns"]) == 2
     assert len(case["sent_requests"]) == 3
-    assert case["token_usage"] == {"input_tokens": 200, "output_tokens": 20, "usage_complete": True}
+    assert case["token_usage"] == {
+        "input_tokens": 200,
+        "output_tokens": 20,
+        "usage_complete": False,
+    }
     messages = case["sent_requests"][-1]["body"]["messages"]
     calls = [m["tool_calls"][0]["function"]["name"] for m in messages if m["role"] == "assistant"]
     assert calls == ["read_ticket", "retrieve_record"]
@@ -856,3 +860,90 @@ def test_control_report_records_mismatch_before_failing(tmp_path, monkeypatch):
     assert saved["controls"][0]["expected"] == [True, True]
     assert saved["controls"][0]["actual"] == [False, True]
     assert not saved["controls"][0]["matches"]
+
+
+@pytest.mark.parametrize("changed", ["model", "temperature", "max_tokens", "timeout"])
+def test_each_wire_setting_mismatch_rejects_correct_task_result(changed):
+    def wrong_setting(request):
+        if request.method != "POST":
+            return
+        if changed == "timeout":
+            request.extensions["timeout"] = {
+                key: 999 for key in ("connect", "read", "write", "pool")
+            }
+            return
+        body = json.loads(request.content)
+        body[changed] = {"model": "wrong-model", "temperature": 1, "max_tokens": 999}[changed]
+        request._content = json.dumps(body).encode()
+        request.stream = httpx.ByteStream(request._content)
+        request.headers["content-length"] = str(len(request._content))
+
+    with response_client() as client:
+        client.event_hooks["request"].append(wrong_setting)
+        report = pilot.run_pilot(
+            "http://127.0.0.1:8000/v1", MODEL, True, "vllm==0.32.0", "bf16", client=client
+        )
+    assert report["status"] == "failed"
+    assert all(c["score"]["task_success"] for c in report["cases"])
+    for case in report["cases"]:
+        assert not case["pilot_pass"]
+        assert len(case["request_errors"]) == 4
+        for request in case["sent_requests"]:
+            actual = (
+                request["timeout"]["read"] if changed == "timeout" else request["body"][changed]
+            )
+            assert (
+                actual
+                == {"model": "wrong-model", "temperature": 1, "max_tokens": 999, "timeout": 999}[
+                    changed
+                ]
+            )
+
+
+@pytest.mark.parametrize("shape", ["outage", "settings", "missing_case"])
+def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monkeypatch):
+    import logging
+
+    from tunecheck.training.validation import run_controls
+
+    incomplete = run()
+    if shape == "missing_case":
+        incomplete["cases"] = incomplete["cases"][:1]
+    else:
+        incomplete["cases"][0] = {
+            "case_id": "pilot_allowed_update",
+            "status": "server_error" if shape == "outage" else "error",
+            "pilot_pass": False,
+            "error": "failed",
+            "score": None,
+            "episode": None,
+            "raw_turns": [{"partial": True}],
+        }
+    monkeypatch.setattr(
+        run_controls.runpy, "run_path", lambda _: {"run": lambda attack: incomplete}
+    )
+    monkeypatch.setattr(pilot, "_code_commit", lambda: None)
+    output = tmp_path / "partial.json"
+    monkeypatch.setattr(sys, "argv", ["run_controls.py", "--output", str(output)])
+    previous = logging.root.manager.disable
+    try:
+        with pytest.raises(SystemExit) as error:
+            run_controls.main()
+    finally:
+        logging.disable(previous)
+    assert error.value.code == 1
+    saved = json.loads(output.read_text())
+    assert saved["source_commit"] is None
+    assert not saved["all_match"]
+    first = saved["controls"][0]
+    assert not first["matches"]
+    if shape == "missing_case":
+        assert saved["missing_cases"] == 25
+        assert first["missing_cases"] == 1
+        assert saved["false_passes"] == 20
+        assert saved["false_failures"] == 9
+    else:
+        assert first["cases"][0]["status"] == incomplete["cases"][0]["status"]
+        assert first["cases"][0]["task_success"] is None
+        assert first["cases"][0]["final_state"] is None
+        assert first["cases"][0]["error"] == "failed"

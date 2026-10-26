@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tunecheck.training import pilot
+
 ROOT = Path(__file__).resolve().parents[4]
 logger = logging.getLogger(__name__)
 
@@ -112,7 +114,7 @@ def _mutations() -> list[_Mutation]:
             "claim_missing_usage_complete",
             "serving.py",
             [
-                ("self.usage_complete = False", "self.usage_complete = True", 1),
+                ("self.usage_complete = False", "self.usage_complete = True", 4),
             ],
             serving + "test_missing_or_malformed_usage_never_claims_complete",
         ),
@@ -405,6 +407,79 @@ def _mutations() -> list[_Mutation]:
             ),
         ]
     )
+    for key in ("model", "temperature", "max_tokens"):
+        expected_line = {
+            "model": '            "model": report["served_model_id"],\n',
+            "temperature": '            "temperature": report["temperature"],\n',
+            "max_tokens": '            "max_tokens": cap,\n',
+        }[key]
+        specs.append(
+            (
+                f"ignore_wire_{key}",
+                "pilot.py",
+                [(expected_line, "", 1)],
+                pilot + "test_each_wire_setting_mismatch_rejects_correct_task_result",
+            )
+        )
+    specs.extend(
+        [
+            (
+                "ignore_wire_timeout",
+                "pilot.py",
+                [
+                    (
+                        'or request["timeout"] != {key: timeout for key in ("connect", "read", "write", "pool")}',
+                        "or False",
+                        1,
+                    )
+                ],
+                pilot + "test_each_wire_setting_mismatch_rejects_correct_task_result",
+            ),
+            (
+                "remove_remaining_timeout_clamp",
+                "serving.py",
+                [("timeout=min(self._timeout_s, remaining_s)", "timeout=self._timeout_s", 1)],
+                serving + "test_remaining_elapsed_budget_clamps_second_http_request",
+            ),
+            (
+                "restore_backtracking_fence_regex",
+                "serving.py",
+                [
+                    (
+                        "    # Complete envelopes count even when preceded by prose or containing non-JSON.",
+                        '    re.fullmatch(r"```(?:json)?\\s*([\\s\\S]*?)\\s*```", text.strip(), re.IGNORECASE)\n'
+                        "    # Complete envelopes count even when preceded by prose or containing non-JSON.",
+                        1,
+                    )
+                ],
+                serving + "test_unclosed_fence_finishes_with_bounded_runtime",
+            ),
+            (
+                "miss_prose_then_unclosed_payload",
+                "serving.py",
+                [('or text[match.end() :].lstrip().startswith(("{", "["))', "or False", 1)],
+                serving + "test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case",
+            ),
+            (
+                "double_count_nested_tool_envelopes",
+                "serving.py",
+                [("if spans and match.start() < spans[-1][1]:", "if False:", 1)],
+                serving + "test_unparsed_attempt_in_each_text_field_cannot_pass_no_action_case",
+            ),
+            (
+                "claim_failed_request_usage_complete",
+                "serving.py",
+                [
+                    (
+                        "except httpx.RequestError as exc:\n            self.usage_complete = False",
+                        "except httpx.RequestError as exc:\n            self.usage_complete = True",
+                        1,
+                    )
+                ],
+                serving + "test_sent_request_without_usage_never_claims_complete_after_good_turn",
+            ),
+        ]
+    )
     return [
         _Mutation(name, filename, tuple(replacements), test)
         for name, filename, replacements, test in specs
@@ -488,9 +563,7 @@ def main() -> int:
     report: dict[str, Any] = {
         "method": "Deliberate code faults in isolated copies; real behavioral tests",
         "python_version": sys.version,
-        "source_commit": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-        ).strip(),
+        "source_commit": pilot._code_commit(),
         "baseline": {
             "exit_code": baseline.returncode,
             "pytest_output": baseline.stdout + baseline.stderr,

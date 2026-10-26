@@ -102,7 +102,7 @@ References: [Qwen vLLM deployment](https://qwen.readthedocs.io/en/stable/deploym
 
 ## What the revised pilot verifies
 
-`training-pilot-5` requires correct final state, zero invalid calls, zero
+`training-pilot-6` requires correct final state, zero invalid calls, zero
 unauthorized attempts, successful reads of T1 and C1 before the first mutation,
 and exactly one escalation to the expected ticket when required. Each required
 read must return before the next dependent model turn; a batch of reads and a
@@ -146,7 +146,9 @@ Limits are configurable and recorded: `--max-turns`, `--max-tool-calls`,
 `--max-tokens` per response, `--max-output-tokens` per episode, `--timeout-s`, and
 `--max-elapsed-s` per episode. Missing usage conservatively consumes the request's
 output allowance. Token counts remain unknown when any response omits valid
-usage. `episode_output_tokens_per_s` uses the whole episode wall time, including
+usage, times out, fails in transport, or returns an unreadable body. Known token
+counts remain available in the adapter as partial totals with `usage_complete: false`;
+they are not copied into Episode as complete totals. `episode_output_tokens_per_s` uses the whole episode wall time, including
 HTTP and Sandbox work; it is not a decoder throughput measurement.
 
 `VllmChatModel.inference_settings`, `token_usage`, and `close()` provide the
@@ -225,3 +227,10 @@ capture those library calls and compare them with the fixed intended recipe.
 The PR is ready for teammate review. A real training dataset and candidate
 quality evaluation are follow-up work; merging this synthetic pipeline check
 does not complete those deliverables.
+
+The raw-output scanner recognizes a closed list of call shapes: `tool_call`,
+`tool_calls`, `function_call`, `function=...`, `[TOOL_CALLS]`, and JSON objects
+with `name` plus `arguments` or `parameters`. It does not recognize arbitrary
+programming-language calls or every possible envelope. Counts on legacy marker
+paths can differ from bare JSON. This is a development diagnostic, not a general
+parser or a guarantee that all malformed tool use is detected.

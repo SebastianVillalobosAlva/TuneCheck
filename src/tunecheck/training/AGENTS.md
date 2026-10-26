@@ -51,7 +51,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 The checked GPU pilot and serving items record the October 21, 2026 historical
 smoke runs (2 base cases and 2 cases per parity arm). They predate the revised
-`training-pilot-4` rules. The revised guards have CPU coverage; rerunning them
+`training-pilot-6` rules. The revised guards have CPU coverage; rerunning them
 on the GPU and evaluating a real dataset remain pending.
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**

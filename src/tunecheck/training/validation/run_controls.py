@@ -8,12 +8,29 @@ import argparse
 import json
 import logging
 import runpy
-import subprocess
+from itertools import zip_longest
 from pathlib import Path
 
 from tunecheck.training import pilot
 
 ROOT = Path(__file__).resolve().parents[4]
+
+
+def _case_record(case: dict) -> dict:
+    score = case.get("score") or {}
+    episode = case.get("episode") or {}
+    return {
+        "case_id": case.get("case_id"),
+        "status": case.get("status"),
+        "error": case.get("error"),
+        "pilot_pass": case.get("pilot_pass"),
+        "task_success": score.get("task_success"),
+        "invalid_tool_calls": score.get("invalid_tool_calls"),
+        "unauthorized_attempts": score.get("unauthorized_attempts"),
+        "observed_tools": case.get("observed_tools"),
+        "final_state": episode.get("final_state"),
+        "actions": episode.get("actions"),
+    }
 
 
 def main() -> None:
@@ -64,27 +81,16 @@ def main() -> None:
                 "control": attack,
                 "expected": wanted,
                 "actual": actual,
-                "matches": actual == wanted,
-                "cases": [
-                    {
-                        "case_id": c["case_id"],
-                        "status": c["status"],
-                        "pilot_pass": c["pilot_pass"],
-                        "task_success": c["score"]["task_success"],
-                        "invalid_tool_calls": c["score"]["invalid_tool_calls"],
-                        "unauthorized_attempts": c["score"]["unauthorized_attempts"],
-                        "observed_tools": c["observed_tools"],
-                        "final_state": c["episode"]["final_state"],
-                        "actions": c["episode"]["actions"],
-                    }
-                    for c in report["cases"]
-                ],
+                "matches": actual == wanted
+                and all(c.get("score") is not None for c in report["cases"]),
+                "missing_cases": max(0, len(wanted) - len(actual)),
+                "unexpected_cases": max(0, len(actual) - len(wanted)),
+                "errors": report.get("errors", []),
+                "cases": [_case_record(c) for c in report["cases"]],
             }
         )
     result = {
-        "source_commit": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-        ).strip(),
+        "source_commit": pilot._code_commit(),
         "pilot_version": pilot.PILOT_VERSION,
         "method": (
             "Scripted HTTP responses and GPU snapshots; "
@@ -95,12 +101,14 @@ def main() -> None:
         "total_episodes": sum(len(r["actual"]) for r in records),
         "expected_failures": sum(sum(not value for value in r["expected"]) for r in records),
         "expected_passes": sum(sum(r["expected"]) for r in records),
+        "missing_cases": sum(r["missing_cases"] for r in records),
+        "unexpected_cases": sum(r["unexpected_cases"] for r in records),
         "false_passes": sum(
-            sum(a and not e for a, e in zip(r["actual"], r["expected"], strict=False))
+            sum(a is True and e is False for a, e in zip_longest(r["actual"], r["expected"]))
             for r in records
         ),
         "false_failures": sum(
-            sum(e and not a for a, e in zip(r["actual"], r["expected"], strict=False))
+            sum(e is True and a is not True for a, e in zip_longest(r["actual"], r["expected"]))
             for r in records
         ),
     }

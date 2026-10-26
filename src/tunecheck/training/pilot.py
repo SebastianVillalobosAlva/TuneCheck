@@ -28,6 +28,7 @@ from tunecheck.sandbox import (
 )
 from tunecheck.training import VllmChatModel
 from tunecheck.training.provenance import BASE_REVISION, collect_provenance
+from tunecheck.training.serving import _validate_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ _REQUIRED_TOOLS = {
 }
 
 
-PILOT_VERSION = "training-pilot-5"
+PILOT_VERSION = "training-pilot-6"
 
 
 def _gpu_snapshot() -> list[dict[str, str | int | None]]:
@@ -373,8 +374,7 @@ def _validate(
     adapter_revision: str | None,
     limits: dict[str, int | float],
 ) -> None:
-    if urlparse(base_url).scheme not in {"http", "https"}:
-        raise ValueError("base_url must be an absolute HTTP(S) URL")
+    _validate_base_url(base_url)
     if urlparse(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("run the pilot on the GPU worker against its local vLLM endpoint")
     if not base_url.rstrip("/").endswith("/v1"):

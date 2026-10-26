@@ -10,12 +10,30 @@ import re
 import time
 from copy import deepcopy
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 
 from tunecheck.contracts import Message, ToolSpec
 from tunecheck.sandbox import ModelServerError, ModelTurn, ToolCall, to_openai_tools
+
+
+def _validate_base_url(base_url: str) -> httpx.URL:
+    """Reject endpoint configuration errors before the first request is sent."""
+    try:
+        url = httpx.URL(base_url)
+    except httpx.InvalidURL as exc:
+        raise ValueError("base_url must be a valid absolute HTTP(S) URL") from exc
+    if url.scheme not in {"http", "https"} or not url.host:
+        raise ValueError("base_url must be an absolute HTTP(S) URL")
+    if not re.fullmatch(rb"[A-Za-z0-9_.:-]+", url.raw_host):
+        raise ValueError("base_url has an invalid hostname")
+    if url.port is not None and not 1 <= url.port <= 65535:
+        raise ValueError("base_url port must be between 1 and 65535")
+    if url.query or url.fragment or "?" in base_url or "#" in base_url:
+        raise ValueError("base_url must not contain a query or fragment")
+    if not url.path.rstrip("/").endswith("/v1"):
+        raise ValueError("base_url must end in /v1")
+    return url
 
 
 def _finite_json(text: str) -> Any:
@@ -151,11 +169,7 @@ class VllmChatModel:
         max_output_tokens: int = 8192,
         max_elapsed_s: float = 300,
     ) -> None:
-        parsed_url = urlparse(base_url)
-        if parsed_url.scheme not in {"http", "https"} or not parsed_url.hostname:
-            raise ValueError("base_url must be an absolute HTTP(S) URL")
-        if not base_url.rstrip("/").endswith("/v1"):
-            raise ValueError("base_url must end in /v1")
+        parsed_url = _validate_base_url(base_url)
         if not model:
             raise ValueError("model must not be empty")
         if (
@@ -181,7 +195,7 @@ class VllmChatModel:
         self._started: float | None = None
         self._charged_tokens = 0
         self._raw_turns: list[Any] = []
-        self._endpoint = f"{base_url.rstrip('/')}/chat/completions"
+        self._endpoint = f"{str(parsed_url).rstrip('/')}/chat/completions"
         self._model = model
         self._thinking_mode = thinking_mode
         self._max_tokens = max_tokens
@@ -358,6 +372,7 @@ class VllmChatModel:
         try:
             response = self._client.send(request)
         except httpx.RequestError as exc:
+            self.usage_complete = False
             if (
                 isinstance(exc, httpx.ReadTimeout)
                 and time.monotonic() - self._started >= self._max_elapsed_s
@@ -367,6 +382,7 @@ class VllmChatModel:
         finally:
             self._client.event_hooks["request"].remove(record_sent)
         if response.is_error:
+            self.usage_complete = False
             detail = f"vLLM HTTP {response.status_code}: {response.text[:500]}"
             try:
                 response.raise_for_status()
@@ -377,6 +393,7 @@ class VllmChatModel:
         try:
             data = _finite_json(response.text)
         except ValueError as exc:
+            self.usage_complete = False
             self._raw_turns.append({"unparsed_response": response.text})
             raise ValueError("vLLM response is not valid finite JSON") from exc
         self._raw_turns.append(deepcopy(data))
