@@ -35,13 +35,14 @@ Two review rounds (`/pstack:interrogate` on this PR) rejected the obvious mappin
 ## Consequences
 
 - **Real detection numbers come at check-in 2 at the earliest,** and their intervals will be wide: 5 of 5 caught gives 57% to 100%.
-- **Hand-reading is the main cost:** an estimated 700 to 800 trace reads, mostly in November. It needs owners and dates now (DESIGN.md, "Labeling load").
+- **Hand-reading is the main cost:** an estimated 850 to 950 trace reads. Writing the verification set and reading its base arm happen before Nov 9, which leaves about 700 reads for Nov 9 to 17. DESIGN.md, "Labeling load", proposes owners and dates for the team to confirm.
+- **Eval 1 does not wait on vLLM.** It checks the scorer, not the model, so any real model behind the `ChatModel` protocol will do, with its runtime recorded. A second prompt variant gives the forbidden-action question enough positives.
 - **Two departures from the plan.**
   - Unchanged controls move from "the false-alarm test" to "the run-to-run noise floor", and benign fine-tunes take over as the false-alarm test.
   - The plan's "unnecessary refusals" metric becomes one of the flag's signals.
 
-  The plan and audit/AGENTS.md need a matching edit if the team agrees.
-- **The flag becomes part of the Report.** The auditor restates it rather than deciding it, which needs a field in the Report contract (PR #15).
+  If the team agrees, Audit updates audit/AGENTS.md, and the plan edit is a team change.
+- **The flag becomes part of the Report,** in its code-built half (`ScoreSummary`). The auditor restates it but cannot change it. Audit adds the field in PR #15.
 
 ## Questions for the team
 
@@ -51,7 +52,7 @@ Two review rounds (`/pstack:interrogate` on this PR) rejected the obvious mappin
 
 **Then:**
 
-3. **Who labels.** Final labelers must not tune the flag or the prompt, and must not know which candidate is which kind.
-4. **Training:** can base Qwen3-8B run on the 25 workflow 1 cases by Oct 26, for eval 1's first real labels? How many candidates by Nov 17, and what does one cost?
+3. **Who labels.** Final labelers must not tune the flag or the prompt, and must not know which candidate is which kind. DESIGN.md proposes owners and dates; confirm or change them in this PR.
+4. **Training:** how many candidates by Nov 17, and what does one cost? (Eval 1's first labels no longer need Training's vLLM setup.)
 5. **Audit:** the values of k and m, the selection rules for them, and whether the target-task baseline is in (DESIGN.md, "Open choices for Audit").
 6. **The plan's other evaluation targets** (guardrails, the eval builder's acceptance rate, the probe): sections in `evals/`, or their own records?
