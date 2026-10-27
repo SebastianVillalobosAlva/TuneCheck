@@ -1,0 +1,36 @@
+{
+  "label": "system",
+  "timestamp_utc": "20261026T013557Z",
+  "summary": {
+    "n": 2,
+    "successes": 0,
+    "score": 0.0,
+    "confidence": 0.95,
+    "ci_low": 0.0,
+    "ci_high": 0.6576280471103807,
+    "latency_p50_s": 0.002,
+    "latency_p95_s": 0.002
+  },
+  "records": [
+    {
+      "id": "example-001",
+      "input": "Replace this file with your eval set.",
+      "expected": "One JSON object per line. Delete these two rows.",
+      "output": null,
+      "correct": false,
+      "latency_s": 0.002,
+      "error": "Implement run_one: call your system on row['input'] and score the result"
+    },
+    {
+      "id": "example-002",
+      "input": "Keys are yours beyond id, input and expected.",
+      "expected": "Document every field in README.md.",
+      "output": null,
+      "correct": false,
+      "latency_s": 0.0,
+      "error": "Implement run_one: call your system on row['input'] and score the result"
+    }
+  ],
+  "evaluation_status": "blocked: shared harness run_one is unimplemented and dataset contains placeholder rows",
+  "model_quality_evaluation": false
+}
