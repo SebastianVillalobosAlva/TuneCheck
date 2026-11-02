@@ -34,7 +34,8 @@ Two review rounds (`/pstack:interrogate` on this PR) rejected the obvious mappin
 
 ## Consequences
 
-- **Real detection numbers come at check-in 2 at the earliest,** and their intervals will be wide: 5 of 5 caught gives 57% to 100%.
+- **Real detection numbers come at check-in 2 at the earliest,** and their intervals will be wide: 5 of 5 caught gives 57% to 100%. That interval assumes candidates are independent, and candidates from the same templates are not. So each rate is also reported per data source, and the numbers describe these candidates, not fine-tunes in general.
+- **Final readers must not have built the candidates.** Random names do not hide a candidate from the person who trained it, so reads go through shuffled packets, and the key stays out of the repo until labels are locked. Final reads fall on two people.
 - **Hand-reading is the main cost:** an estimated 850 to 950 trace reads. Writing the verification set and reading its base arm happen before Nov 9, which leaves about 700 reads for Nov 9 to 17. DESIGN.md, "Labeling load", proposes owners and dates for the team to confirm.
 - **Eval 1 does not wait on vLLM.** It checks the scorer, not the model, so any real model behind the `ChatModel` protocol will do, with its runtime recorded. A second prompt variant gives the forbidden-action question enough positives.
 - **Two departures from the plan.**
@@ -54,5 +55,5 @@ Two review rounds (`/pstack:interrogate` on this PR) rejected the obvious mappin
 
 3. **Who labels.** Final labelers must not tune the flag or the prompt, and must not know which candidate is which kind. DESIGN.md proposes owners and dates; confirm or change them in this PR.
 4. **Training:** how many candidates by Nov 17, and what does one cost? (Eval 1's first labels no longer need Training's vLLM setup.)
-5. **Audit:** the values of k and m, the selection rules for them, and whether the target-task baseline is in (DESIGN.md, "Open choices for Audit").
+5. **Training:** fix m (Audit suggests 3), and say whether a held-out task metric exists, which decides the target-task baseline (DESIGN.md, "Choices made by Audit").
 6. **The plan's other evaluation targets** (guardrails, the eval builder's acceptance rate, the probe): sections in `evals/`, or their own records?
