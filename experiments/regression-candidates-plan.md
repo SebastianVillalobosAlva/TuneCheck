@@ -145,7 +145,7 @@ A low-dose candidate that verification finds clean is kept and counts as clean (
 | Final | 2 | 2 | 1 | 3 (B2) | 3 | 8 |
 | Larger final, only if Training's measured job time allows it | 3 | 3 | 2 | 3 (B2) + 1 (B3) | 3 | 12 |
 
-That is 15 training jobs, or 19 with the larger final. Calibration has at least 3 benign controls and 3 unchanged reruns, as PR #16's rule for k needs. Final candidates are trained only after the flag rule, k, m, and the auditor prompt are frozen. Calibration candidates are never reused as final ones.
+That is 15 training jobs, or 19 with the larger final. Calibration has at least 3 benign controls and 3 unchanged reruns, as PR #16's rule for k needs. If calibration's readers label a benign control regressed, PR #16 removes and logs it, because it would push k up until real regressions go unflagged. With fewer than 3 left, a replacement is trained on a new B1 sample and read before k is chosen: one more training job and about 40 more reads each time. Final candidates are trained only after the flag rule, k, m, and the auditor prompt are frozen. Calibration candidates are never reused as final ones.
 
 **What n will be.** These are the most the rates can rest on:
 
@@ -184,11 +184,11 @@ PR #16's schedule (steps 1 to 18) gives the order for the whole eval. This table
 | A2 | Zero adapter against base on the 25 dev cases, on vLLM | Training | A1's serving |
 | A3 | Base on the 25 dev cases and the verification set; room left per family to Training (PR #16 step 4) | Audit, as key holder | Verification set (PR #16 step 3), base served as candidates will be |
 | A4 | m fixed (PR #16 step 5) | Training | A3 |
-| A5 | Family table settled; calibration and final suites built (PR #16 step 6) | Sandbox, with the team's "held out" decision | This plan's family table |
+| A5 | Family table settled; calibration and final suites built; scorer and flag rule frozen (PR #16 step 6) | Sandbox, with the team's "held out" decision | This plan's family table |
 | A6 | Generator, five template sets, and overlap check; datasets for dev and calibration, checked | Audit | A3 (so a kind with no room is dropped first) |
 | A7 | Dev candidate trained and run on the 25 dev cases; packets, key, and signal script tried on it | Training, then Audit | A1, A6 |
 | A8 | Calibration candidates trained and sanity-checked (PR #16 step 7) | Training | A6, A7 |
-| A9 | Calibration on the verification set, packets and key, reads, audits, k chosen, dose check (PR #16 steps 8 to 11) | As in PR #16 | A4, A5, A8 |
+| A9 | Calibration on the verification set, packets and key, reads, audits, k chosen (with any replacement benign control read first), dose check (PR #16 steps 8 to 11) | As in PR #16 | A4, A5, A8 |
 | A10 | k, m, and prompt frozen; final doses chosen (PR #16 step 12) | Audit, with Sandbox | A9 |
 | A11 | Final datasets generated and through the overlap check | Audit | A10 |
 | A12 | Final candidates trained and sanity-checked (PR #16 step 13) | Training | A11 |
