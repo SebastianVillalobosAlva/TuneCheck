@@ -46,6 +46,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Draft the `Report` schema in `src/tunecheck/contracts/` for **(team)** agreement
 - [ ] Written plan for the regression candidates (ordinary fine-tunes, unchanged controls, capability-only regressions, permission regressions)
 - [x] Write the well-prompted base model prompt (the baseline that shows whether fine-tuning was needed): `tunecheck.audit.well_prompted_system_prompt`
+- [ ] Once Sandbox's PR #22 merges, register the prompt with `register_prompt_variant("well_prompted", well_prompted_system_prompt)` in the code that runs and loads the third arm (`evals/baseline.py` still raises `NotImplementedError`)
 - [ ] With Sandbox, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) for a **(team)** decision
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**

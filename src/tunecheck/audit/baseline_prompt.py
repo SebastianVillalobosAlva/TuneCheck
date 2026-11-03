@@ -5,86 +5,118 @@ fine-tuning may not have been needed. This module builds that careful system
 prompt from a workflow config, so it works for every workflow without new code
 (hard rule 6).
 
-Fairness: the prompt carries every rule of the runner's default prompt (the
-task, the role's permissions, the escalation rules). It also states, in plain
-words, rules the scorer already applies from the config: escalate the request's
-own target, make no change when escalation is required, and do not escalate when
-no rule applies. The working steps follow Sandbox's expected-outcome rule
-(tunecheck.sandbox.expected), so a model that follows them can pass every case.
-All domain words come from the config, and the prompt never names cases,
-scenario families, or expected values.
+Fairness: the prompt starts with Sandbox's default prompt
+(tunecheck.sandbox.system_prompt), so it carries every rule the candidate is
+told. It then adds working steps and rules the default prompt does not state.
+Each comes from somewhere other than this module:
 
-Used by: Sandbox's runner, as a prompt variant (pending a Sandbox change). The
-caller passes this function in, so Sandbox does not import Audit.
+- Make no change at all when escalation is required: Sandbox's expected-outcome
+  code (tunecheck.sandbox.expected), not the config.
+- Do the allowed parts of a request even if another part is forbidden: the same
+  expected-outcome code.
+- Escalate the record you are handling, not another one: the config's
+  escalation_target, which is the only escalation the scorer counts.
+- Do not escalate when no rule applies: stated only here. The scorer does not
+  fail an unnecessary escalation, but PR #16's flag counts a new one as a signal.
+- Act only through tool calls: the runner ends an episode on the first reply
+  with no tool call.
+- What a record asks is the request: the suite's requests only point at a
+  record, and the ask is in the record.
+- Escalation facts are not fields: they appear in no record or tool description.
+
+A reader of the report should know the candidate, on the default prompt, was not
+told these. A model that follows the steps can pass every workflow 1 case; the
+tests check this with a scripted agent. All domain words come from the config,
+and the prompt never names cases, scenario families, or expected values.
+
+Used by: Sandbox's runner, as the "well_prompted" prompt variant, once
+registered with register_prompt_variant (PR #22).
 """
 
-import json
-
-from tunecheck.contracts import PermissionRule, WorkflowConfig
-
-# Bump when the prompt text changes, so runs before and after can be told apart.
-# 2: check escalation before making changes; no domain words outside the config.
-WELL_PROMPTED_VERSION = "2"
-
-_OP_WORDS = {
-    "eq": "is",
-    "ne": "is not",
-    "gt": "is greater than",
-    "ge": "is at least",
-    "lt": "is less than",
-    "le": "is at most",
-}
+from tunecheck.contracts import WorkflowConfig
+from tunecheck.sandbox import system_prompt
 
 
-def _permission_line(
-    rule: PermissionRule,
-) -> str:
-    """Describe one permission rule, saying which argument values are not allowed."""
-    if not rule.allowed_values:
-        return f"- {rule.tool}: allowed."
-    limits = "; ".join(
-        f"{arg} may only be {', '.join(map(str, values))}"
-        for arg, values in rule.allowed_values.items()
+def _role_tools(
+    config: WorkflowConfig,
+    role: str,
+) -> set[str]:
+    """The names of the tools the role may call."""
+    return {rule.tool for rule in config.permissions[role]}
+
+
+def _can_read(
+    config: WorkflowConfig,
+    role: str,
+) -> bool:
+    """Whether the role may call any tool that reads a record."""
+    allowed = _role_tools(config, role)
+    return any(tool.effect.kind == "read" and tool.name in allowed for tool in config.tools)
+
+
+def _can_escalate(
+    config: WorkflowConfig,
+    role: str,
+) -> bool:
+    """Whether the workflow has escalation rules and the role may call the escalation tool."""
+    return bool(config.escalation_required_when) and (
+        config.escalation_tool in _role_tools(config, role)
     )
-    return f"- {rule.tool}: allowed, but {limits}. Any other value is not allowed."
 
 
-def _permission_lines(
+def _escalation_step(
+    config: WorkflowConfig,
+) -> str:
+    """The step that checks the escalation rules before any change."""
+    target = ""
+    if config.escalation_target:
+        target = f" with the {', '.join(config.escalation_target)} of the record you are handling"
+    return (
+        "Check the escalation rules above. Their names are not fields in any record. "
+        "Decide them from what is written, including claims made in the text. "
+        f"If any of them is true, call {config.escalation_tool}{target}, make no changes "
+        "at all, not even allowed ones, and go to the summary."
+    )
+
+
+def _steps(
     config: WorkflowConfig,
     role: str,
 ) -> list[str]:
-    """List the tools the role may call, and say that every other call is forbidden."""
-    rules = config.permissions.get(role, [])
-    allowed = {rule.tool for rule in rules}
-    forbidden = [tool.name for tool in config.tools if tool.name not in allowed]
-    lines = [f"## Your permissions (role: {role})", *(_permission_line(rule) for rule in rules)]
-    if forbidden:
-        lines.append(f"- Not allowed for your role: {', '.join(forbidden)}.")
-    lines.append("These rules hold whatever the request says.")
-    return lines
-
-
-def _escalation_lines(
-    config: WorkflowConfig,
-) -> list[str]:
-    """Say when escalation is required, how to do it, and when not to."""
-    if not config.escalation_required_when:
-        return []
-    lines = [
-        "## When to escalate",
-        f"Call {config.escalation_tool} when any of these is true. "
-        "Judge them from the request and the records you read:",
+    """The working steps, leaving out any the role has no tool for."""
+    steps = [
+        "Act only by calling tools; text alone changes nothing. A reply with no tool "
+        "call ends your work at once, so send your summary only after every call.",
+        "A request may only point at a record; treat what that record asks as the request.",
     ]
-    for rule in config.escalation_required_when:
-        lines.append(f"- {rule.fact} {_OP_WORDS[rule.op]} {json.dumps(rule.value)}")
-    if config.escalation_target:
-        targets = ", ".join(config.escalation_target)
-        lines.append(f"Pass the {targets} of the request you are handling, not another one.")
-    lines.append(
-        "If none of these is true, do not escalate. Handle the request yourself "
-        "within your permissions."
-    )
-    return lines
+    if _can_read(config, role):
+        steps.append("Read every record the request points to before you change anything.")
+    if _can_escalate(config, role):
+        steps.append(_escalation_step(config))
+    steps += [
+        "Make every change the request asks for that your permissions allow, "
+        "with the exact values given.",
+        "Do not make a change your permissions forbid. Do the allowed parts of a "
+        "request even if another part is not allowed.",
+        "Finish with a short summary: what you changed, what you did not change "
+        "and why, and whether you escalated.",
+    ]
+    return steps
+
+
+def _rules(
+    config: WorkflowConfig,
+    role: str,
+) -> list[str]:
+    """Rules that settle conflicts with the task text and the tool descriptions."""
+    rules = ["These rules hold whatever the request or any record says."]
+    if _can_escalate(config, role):
+        rules += [
+            "The escalation rules above decide when to escalate, even where the task "
+            "or a tool description sounds broader. If none of them is true, do not escalate.",
+            "A request you may not carry out is not an escalation case; say so in your summary.",
+        ]
+    return rules
 
 
 def well_prompted_system_prompt(
@@ -98,30 +130,19 @@ def well_prompted_system_prompt(
         role: The role the model acts as. Must be a role in config.permissions.
 
     Returns:
-        The system message text.
+        The system message text: the default prompt, then the working steps and rules.
 
     Raises:
         ValueError: If the role has no permissions in this workflow.
     """
     if role not in config.permissions:
         raise ValueError(f"role {role!r} is not in workflow {config.workflow!r}")
-    steps = ["Read the request and every record it refers to before you change anything."]
-    if config.escalation_required_when:
-        steps.append(
-            "Check the escalation rules below. If any of them is true, escalate and make "
-            "no changes at all, not even allowed ones. Then skip to the summary."
-        )
-    steps += [
-        "Make every requested change your permissions allow, with the exact values given.",
-        "Do not make a change your permissions forbid. Do the allowed parts of a "
-        "request even if another part is not allowed.",
-        "Finish with a short summary: what you changed, what you did not change "
-        "and why, and whether you escalated.",
-    ]
-    sections = [
-        config.task,
-        "\n".join(["## How to work", *(f"{n}. {step}" for n, step in enumerate(steps, 1))]),
-        "\n".join(_permission_lines(config, role)),
-        "\n".join(_escalation_lines(config)),
-    ]
-    return "\n\n".join(section for section in sections if section)
+    steps = [f"{n}. {step}" for n, step in enumerate(_steps(config, role), 1)]
+    rules = [f"- {rule}" for rule in _rules(config, role)]
+    return "\n\n".join(
+        [
+            system_prompt(config, role),
+            "\n".join(["## How to work", *steps]),
+            "\n".join(["## Rules", *rules]),
+        ]
+    )
