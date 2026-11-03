@@ -14,7 +14,13 @@ import pytest
 from pydantic import ValidationError
 
 from tunecheck.contracts import METRICS, Report, metric_value
-from tunecheck.sandbox import Comparison
+from tunecheck.sandbox import (
+    Comparison,
+    load_comparison,
+    load_draft_suite,
+    load_seed_state,
+    load_workflow,
+)
 from tunecheck.sandbox.fakes import fake_comparison
 
 
@@ -86,8 +92,12 @@ def _saved(
     tmp_path: Path,
     kind: Literal["regressed", "unchanged"],
 ) -> tuple[Comparison, Path]:
+    """Save a fake comparison, then load it back the checked way, as Audit will."""
     out_dir = tmp_path / kind
-    return fake_comparison(kind, run_id=f"fake-{kind}", out_dir=out_dir), out_dir
+    fake_comparison(kind, run_id=f"fake-{kind}", out_dir=out_dir)
+    config = load_workflow("customer_support_v1")
+    suite = load_draft_suite("customer_support_v1")
+    return load_comparison(out_dir, config, suite, load_seed_state(config)), out_dir
 
 
 def _cases_where(
