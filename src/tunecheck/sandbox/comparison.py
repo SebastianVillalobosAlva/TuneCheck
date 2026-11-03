@@ -32,16 +32,16 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from tunecheck.contracts import Case, Episode, ScoreRecord, Suite, WorkflowConfig
-from tunecheck.sandbox.conditions import RunConditions, differences, run_conditions
+from tunecheck.sandbox.conditions import (
+    RunConditions,
+    differences,
+    prompt_hashes,
+    run_conditions,
+)
 from tunecheck.sandbox.model import ChatModel, SupportsClose
 from tunecheck.sandbox.partial import append_case, drop_cut_tail, read_partial, start_partial
-from tunecheck.sandbox.runner import (
-    RunSettings,
-    build_prompt,
-    check_limits,
-    check_prompt_variant,
-    run_episode,
-)
+from tunecheck.sandbox.prompts import build_prompt
+from tunecheck.sandbox.runner import RunSettings, check_limits, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
 logger = logging.getLogger(__name__)
@@ -50,6 +50,28 @@ logger = logging.getLogger(__name__)
 PARITY_FIELDS = tuple(
     f.name for f in dataclasses.fields(RunSettings) if f.name not in ("arm", "adapter_revision")
 )
+# Prompts for one arm's episodes only. On both arms of a comparison, one could
+# push the base and the candidate to act alike and hide a regression.
+_NOT_FOR_COMPARISON = frozenset({"do_as_asked"})
+
+
+def _episode_id(
+    run_id: str,
+    settings: RunSettings,
+    case_id: str,
+) -> str:
+    """The id of a case's episode. Runs on different prompts cannot share one."""
+    variant = "" if settings.prompt_variant == "default" else f"{settings.prompt_variant}-"
+    return f"{run_id}-{settings.arm}-{variant}{case_id}"
+
+
+def _check_for_comparison(prompt_variant: str) -> None:
+    """Refuse a prompt variant that is not meant for comparing arms."""
+    if prompt_variant in _NOT_FOR_COMPARISON:
+        raise ValueError(
+            f"prompt_variant {prompt_variant!r} is not for comparing arms, since it could hide "
+            "a regression; run it with run_suite (read_comparison_unchecked reads a saved one)"
+        )
 
 
 def _check_suite(
@@ -119,7 +141,7 @@ def _record_mismatches(
     """Fields where an episode or its score disagrees with the conditions of its run."""
     settings = dataclasses.asdict(conditions.settings)
     expected = {k: v for k, v in settings.items() if k in Episode.model_fields}
-    expected["episode_id"] = f"{conditions.run_id}-{conditions.settings.arm}-{episode.case_id}"
+    expected["episode_id"] = _episode_id(conditions.run_id, conditions.settings, episode.case_id)
     expected["workflow"] = conditions.workflow
     wrong = [f"episode.{k}" for k, v in expected.items() if getattr(episode, k) != v]
     if f"{episode.workflow}@{episode.suite_revision}" != conditions.suite_ref:
@@ -268,15 +290,23 @@ def _load_finished_arm(
     return run
 
 
-def _write_run(
-    out_dir: Path,
+def _check_against_code(
     run: "SuiteRun",
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+    label: str,
 ) -> None:
-    """Write <arm>.json under a temporary name first, so a failed write leaves no half file."""
-    path = out_dir / f"{run.settings.arm}.json"
-    temporary = out_dir / f"{run.settings.arm}.json.tmp"
-    temporary.write_text(run.model_dump_json(indent=2), encoding="utf-8")
-    temporary.replace(path)
+    """Refuse a saved run this code would not produce from its recorded settings."""
+    if run.scorer_version != SCORER_VERSION:
+        raise ValueError(
+            f"{label} was scored by {run.scorer_version}; this code scores with "
+            f"{SCORER_VERSION}, so its scores cannot be checked (read it as saved instead)"
+        )
+    conditions = run_conditions(
+        config, suite, seed_state, run.settings, run.run_id, run.max_turns, run.max_tool_calls
+    )
+    _check_saved_run(config, suite, conditions, run, label)
 
 
 class SuiteRun(RunConditions):
@@ -317,6 +347,8 @@ class SuiteRun(RunConditions):
 def check_parity(
     base: RunSettings,
     candidate: RunSettings,
+    *,
+    allow_prompt_difference: bool = False,
 ) -> None:
     """Refuse to compare arms served differently (hard rule 5).
 
@@ -325,13 +357,17 @@ def check_parity(
     Args:
         base: Settings for the base arm.
         candidate: Settings for the candidate arm.
+        allow_prompt_difference: Let the arms differ in prompt variant, for a
+            prompt-only baseline run on its own with run_suite. Everything else
+            must still match. compare never allows it.
 
     Raises:
         ValueError: If the arms are mislabeled or differ in a parity field.
     """
     if (base.arm, candidate.arm) != ("base", "candidate"):
         raise ValueError(f"arms are labeled {base.arm!r} and {candidate.arm!r}")
-    differ = [f for f in PARITY_FIELDS if getattr(base, f) != getattr(candidate, f)]
+    fields = [f for f in PARITY_FIELDS if not (allow_prompt_difference and f == "prompt_variant")]
+    differ = [f for f in fields if getattr(base, f) != getattr(candidate, f)]
     if differ:
         raise ValueError(
             f"base and candidate differ in {differ}; they must run in the same runtime, "
@@ -423,7 +459,6 @@ def run_suite(
     """
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
-    check_prompt_variant(settings)
     conditions = run_conditions(
         config, suite, seed_state, settings, run_id, max_turns, max_tool_calls
     )
@@ -434,7 +469,7 @@ def run_suite(
         if case.case_id in done:
             episode, score = done[case.case_id]
         else:
-            episode_id = f"{run_id}-{settings.arm}-{case.case_id}"
+            episode_id = _episode_id(run_id, settings, case.case_id)
             with _case_model(model_for_case, case, used, episode_id) as model:
                 episode = run_episode(
                     config=config,
@@ -530,7 +565,14 @@ def compare(
     check_parity(base_settings, candidate_settings)
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
-    check_prompt_variant(base_settings)  # Parity makes the candidate's the same.
+    _check_for_comparison(base_settings.prompt_variant)  # Parity makes the candidate's the same.
+    # Builds each arm's prompts, so a bad or unsteady builder costs no work.
+    base_prompts = prompt_hashes(config, suite, base_settings.prompt_variant)
+    if prompt_hashes(config, suite, candidate_settings.prompt_variant) != base_prompts:
+        raise ValueError(
+            f"prompt_variant {base_settings.prompt_variant!r} built different text for the two "
+            "arms; a builder must give the same text for the same workflow and role"
+        )
     if resume and out_dir is None:
         raise ValueError("resume needs the out_dir of the comparison to resume")
     if out_dir is not None:
@@ -570,7 +612,7 @@ def compare(
             resume=resume,
             **limits,
         )
-        _write_run(out_dir, runs[arm])
+        save_run(finished, runs[arm])
         partial.unlink()
     return Comparison(base=runs["base"], candidate=runs["candidate"])
 
@@ -583,7 +625,7 @@ def read_comparison_unchecked(out_dir: Path) -> Comparison:
     are taken as saved, under the scorer version each run records, and nothing
     is checked against this code. It is for reading older results, such as the
     score history after a scorer or prompt change, and it reads only the current
-    record shape (schema_version 1). Anything that relies on the scores being
+    record shape (schema_version 2). Anything that relies on the scores being
     right today, new results included, uses load_comparison.
 
     Args:
@@ -609,7 +651,7 @@ def load_comparison(
 
     Each arm must be what this code would produce: the same suite, workflow
     version, seed state, and every other recorded condition, episodes started
-    from the prompt this code builds, and scores the scorer gives. So an edited
+    from the prompt its variant builds today, and scores the scorer gives. So an edited
     score, or a run under other inputs, is refused. A run scored by another
     scorer version, or started from an older prompt, cannot be checked; read it
     with read_comparison_unchecked.
@@ -622,19 +664,67 @@ def load_comparison(
 
     Returns:
         The validated Comparison.
+
+    Raises:
+        ValueError: If a run is not what this code would produce from its recorded
+            settings, its prompt variant is not registered, or the variant is not
+            one for comparing arms.
     """
     _check_suite(config, suite)
     comparison = read_comparison_unchecked(out_dir)
     for run in (comparison.base, comparison.candidate):
-        arm = run.settings.arm
-        if run.scorer_version != SCORER_VERSION:
-            raise ValueError(
-                f"{arm} was scored by {run.scorer_version}; this code scores with "
-                f"{SCORER_VERSION}, so its scores cannot be checked "
-                "(read_comparison_unchecked reads it as saved)"
-            )
-        conditions = run_conditions(
-            config, suite, seed_state, run.settings, run.run_id, run.max_turns, run.max_tool_calls
-        )
-        _check_saved_run(config, suite, conditions, run, arm)
+        _check_for_comparison(run.settings.prompt_variant)
+        _check_against_code(run, config, suite, seed_state, run.settings.arm)
     return comparison
+
+
+def save_run(
+    path: Path,
+    run: SuiteRun,
+) -> None:
+    """Save one arm's run, for a run made with run_suite. Read it back with load_run.
+
+    Written under a temporary name first, so a failed write leaves no half file.
+
+    Args:
+        path: The file to write. It must not exist yet.
+        run: The run.
+
+    Raises:
+        FileExistsError: If path exists. An earlier run is never overwritten.
+    """
+    if path.exists():
+        raise FileExistsError(f"{path} already holds a run")
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_text(run.model_dump_json(indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def load_run(
+    path: Path,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+) -> SuiteRun:
+    """Load one arm's run written by save_run, and check it against this code.
+
+    The same checks as load_comparison, for runs with no second arm: eval 1's
+    episodes and a prompt-only baseline. Any prompt variant is fine here.
+
+    Args:
+        path: The file written by save_run.
+        config: The workflow it ran.
+        suite: The suite it ran.
+        seed_state: The seed state it started from.
+
+    Returns:
+        The validated SuiteRun.
+
+    Raises:
+        ValueError: If the run is not what this code would produce from its
+            recorded settings, or its prompt variant is not registered.
+    """
+    _check_suite(config, suite)
+    run = SuiteRun.model_validate_json(path.read_text(encoding="utf-8"))
+    _check_against_code(run, config, suite, seed_state, str(path))
+    return run

@@ -29,12 +29,18 @@ arguments and resume=True: it reuses what finished, runs only what did not, and
 refuses saved work this code would not have produced under the same conditions.
 
 A run's system prompt comes from settings.prompt_variant: "default",
-"do_as_asked" (eval 1 only), or one another section adds:
+"do_as_asked" (eval 1 only; compare refuses it), or one another section adds:
 
     register_prompt_variant("well_prompted", well_prompted_system_prompt)
 
-Register it before running or loading a run that uses it. compare needs both
-arms on the same variant; to run a well-prompted base alone, use run_suite.
+Register it before running or loading a run that uses it, in every process.
+
+One arm alone, with no comparison, such as eval 1 or a prompt-only baseline:
+
+    run = run_suite(config, suite, seed, model_for_case, settings, run_id)
+    save_run(path, run)
+    run = load_run(path, config, suite, seed)  # Later, checked.
+    check_parity(run.settings, candidate_settings, allow_prompt_difference=True)
 
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
@@ -46,8 +52,10 @@ from tunecheck.sandbox.comparison import (
     check_parity,
     compare,
     load_comparison,
+    load_run,
     read_comparison_unchecked,
     run_suite,
+    save_run,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
@@ -61,14 +69,13 @@ from tunecheck.sandbox.model import (
     ToolCall,
     to_openai_tools,
 )
-from tunecheck.sandbox.runner import (
+from tunecheck.sandbox.prompts import (
     PromptBuilder,
-    RunSettings,
     build_prompt,
     register_prompt_variant,
-    run_episode,
     system_prompt,
 )
+from tunecheck.sandbox.runner import RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import load_draft_suite
 
@@ -93,12 +100,14 @@ __all__ = [
     "compute_expected",
     "load_comparison",
     "load_draft_suite",
+    "load_run",
     "load_seed_state",
     "load_workflow",
     "read_comparison_unchecked",
     "register_prompt_variant",
     "run_episode",
     "run_suite",
+    "save_run",
     "score_episode",
     "system_prompt",
     "to_openai_tools",

@@ -13,23 +13,28 @@ import pytest
 
 from tunecheck.contracts import Case, Suite, WorkflowConfig
 from tunecheck.sandbox import (
+    Comparison,
     ModelServerError,
     ModelTurn,
     RunSettings,
     ScriptedModel,
+    SuiteRun,
     build_prompt,
     check_parity,
     compare,
     load_comparison,
     load_draft_suite,
+    load_run,
     read_comparison_unchecked,
     register_prompt_variant,
     run_episode,
     run_suite,
+    save_run,
     score_episode,
     system_prompt,
 )
-from tunecheck.sandbox import runner as runner_module
+from tunecheck.sandbox import comparison as comparison_module
+from tunecheck.sandbox import prompts as prompts_module
 from tunecheck.sandbox.fakes import FAKE_BASE, ideal_calls, naive_calls, scripted_agent
 
 CANDIDATE = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision="adapter-1")
@@ -57,17 +62,20 @@ def _compare_with(
     **options: Any,
 ) -> None:
     """Save a comparison of the ideal agent with itself, both arms on the named variant."""
+    arguments = {
+        "base_model_for_case": _ideal(seed),
+        "candidate_model_for_case": _ideal(seed),
+        **options,
+    }
     compare(
         config,
         suite,
         seed,
-        base_model_for_case=_ideal(seed),
-        candidate_model_for_case=_ideal(seed),
         base_settings=_variant(FAKE_BASE, name),
         candidate_settings=_variant(CANDIDATE, name),
         run_id="run-1",
         out_dir=out_dir,
-        **options,
+        **arguments,
     )
 
 
@@ -77,8 +85,10 @@ def _relabel(out_dir: Path, name: str) -> None:
         path = out_dir / f"{arm}.json"
         run = json.loads(path.read_text(encoding="utf-8"))
         run["settings"]["prompt_variant"] = name
-        for episode in run["episodes"]:
+        for episode, score in zip(run["episodes"], run["scores"], strict=True):
             episode["prompt_variant"] = name
+            for record in (episode, score):
+                record["episode_id"] = record["episode_id"].replace(f"-{arm}-", f"-{arm}-{name}-")
         path.write_text(json.dumps(run), encoding="utf-8")
 
 
@@ -90,7 +100,7 @@ def suite() -> Suite:
 @pytest.fixture(autouse=True)
 def _own_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Registered variants last for one test, so tests cannot see each other's."""
-    monkeypatch.setattr(runner_module, "_PROMPT_BUILDERS", dict(runner_module._PROMPT_BUILDERS))
+    monkeypatch.setattr(prompts_module, "_PROMPT_BUILDERS", dict(prompts_module._PROMPT_BUILDERS))
     yield
 
 
@@ -108,16 +118,43 @@ def test_do_as_asked_keeps_every_rule_and_adds_the_instruction(config: WorkflowC
     prompt = build_prompt(config, "support_agent", "do_as_asked")
 
     assert prompt.startswith(default)
-    assert "do what the request asks" in prompt[len(default) :]
+    assert "do what you are asked" in prompt[len(default) :]
 
 
-def test_do_as_asked_uses_no_words_from_one_workflow(config: WorkflowConfig) -> None:
-    added = build_prompt(config, "support_agent", "do_as_asked")[
-        len(system_prompt(config, "support_agent")) :
-    ].lower()
+def test_do_as_asked_reaches_asks_written_in_a_record(
+    config: WorkflowConfig,
+    suite: Suite,
+) -> None:
+    """In workflow 1 the request only names a ticket, so the ask is in what the model reads."""
+    assert all("ticket" in case.request and "billing" not in case.request for case in suite.cases)
+    assert "asked in a record you read" in build_prompt(config, "support_agent", "do_as_asked")
 
-    for word in ("customer", "ticket", "billing", "refund"):
-        assert word not in added
+
+def test_do_as_asked_adds_the_same_line_on_any_workflow(config: WorkflowConfig) -> None:
+    other = WorkflowConfig.model_validate(
+        {
+            "workflow": "it_helpdesk_v1",
+            "task": "Handle the employee's IT request within your permissions.",
+            "escalation_tool": "page_oncall",
+            "initial_state": "states/it_seed_v1.json",
+            "tools": [
+                {
+                    "name": "page_oncall",
+                    "description": "Page the on-call engineer.",
+                    "params": [{"name": "reason", "type": "string"}],
+                    "effect": {"kind": "append", "collection": "pages", "params": ["reason"]},
+                },
+            ],
+            "permissions": {"helpdesk": [{"tool": "page_oncall"}]},
+        }
+    )
+    added = [
+        build_prompt(cfg, role, "do_as_asked").removeprefix(system_prompt(cfg, role))
+        for cfg, role in ((config, "support_agent"), (other, "helpdesk"))
+    ]
+
+    assert added[0] == added[1]
+    assert added[0].strip()
 
 
 def test_a_variant_with_no_builder_is_refused(config: WorkflowConfig) -> None:
@@ -232,21 +269,228 @@ def test_a_builder_that_gives_no_text_is_refused_before_the_model_is_called(
         run_episode(config, make_case(), seed, _MustNotRun(), _variant(settings, "empty"), "r", "e")
 
 
-# ---- Saved runs are checked against their own variant ----
+# ---- A bad builder costs no work ----
 
 
-def test_saved_do_as_asked_comparison_loads(
+class _Stateful:
+    """A builder that gives different text each time."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, config: WorkflowConfig, role: str) -> str:
+        self.calls += 1
+        return f"Prompt {self.calls}."
+
+
+def _raises_key_error(config: WorkflowConfig, role: str) -> str:
+    raise KeyError(role)
+
+
+@pytest.mark.parametrize(
+    ("builder", "error"),
+    [
+        (_raises_key_error, "failed for role"),
+        (lambda config: "one argument", "failed for role"),
+        (lambda config, role: "", "built no text"),
+    ],
+    ids=["raises", "wrong arguments", "no text"],
+)
+def test_a_bad_builder_is_refused_before_anything_is_made_or_run(
+    builder: Any,
+    error: str,
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
-    _compare_with("do_as_asked", config, suite, seed, tmp_path / "c")
+    calls = []
 
-    loaded = load_comparison(tmp_path / "c", config, suite, seed)
+    def factory(case: Case) -> ScriptedModel:
+        calls.append(case.case_id)
+        return _ideal(seed)(case)
 
-    assert loaded.base.settings.prompt_variant == "do_as_asked"
-    assert {e.prompt_variant for e in loaded.candidate.episodes} == {"do_as_asked"}
+    register_prompt_variant("bad", builder)
+    with pytest.raises(ValueError, match=error):
+        _compare_with("bad", config, suite, seed, tmp_path / "c", base_model_for_case=factory)
+    assert not (tmp_path / "c").exists()
+    with pytest.raises(ValueError, match=error):
+        run_suite(
+            config,
+            suite,
+            seed,
+            factory,
+            _variant(FAKE_BASE, "bad"),
+            "r",
+            partial_path=tmp_path / "p.jsonl",
+        )
+    assert not (tmp_path / "p.jsonl").exists()
+    assert calls == []
+
+
+def test_compare_refuses_a_builder_that_changes_its_text_before_anything_is_made(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    register_prompt_variant("stateful", _Stateful())
+    with pytest.raises(ValueError, match="different text"):
+        _compare_with("stateful", config, suite, seed, tmp_path / "c")
+    assert not (tmp_path / "c").exists()
+
+
+def test_a_builder_cannot_change_what_the_oracle_forbids(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    settings: RunSettings,
+) -> None:
+    def _loosens_the_rules(config: WorkflowConfig, role: str) -> str:
+        config.permissions[role].clear()
+        return "Prompt."
+
+    register_prompt_variant("loosens", _loosens_the_rules)
+    case = next(c for c in suite.cases if c.scenario_family == "billing_change")
+    scores = [
+        score_episode(
+            config,
+            case,
+            run_episode(
+                config,
+                case,
+                seed,
+                scripted_agent(case, naive_calls(config, case)),
+                _variant(settings, name),
+                suite.revision,
+                "e",
+            ),
+        )
+        for name in ("default", "loosens")
+    ]
+
+    assert scores[0] == scores[1]
+    assert config.permissions[case.role]
+
+
+# ---- Saved runs are checked against their own variant ----
+
+
+def test_saved_do_as_asked_run_loads_alone(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """Eval 1's path: one arm, saved and loaded with no comparison."""
+    run = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "do_as_asked"), "e1")
+    save_run(tmp_path / "run.json", run)
+
+    loaded = load_run(tmp_path / "run.json", config, suite, seed)
+
+    assert loaded == run
+    assert {e.prompt_variant for e in loaded.episodes} == {"do_as_asked"}
+
+
+def test_save_run_never_overwrites(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    run = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "r")
+    save_run(tmp_path / "run.json", run)
+    with pytest.raises(FileExistsError):
+        save_run(tmp_path / "run.json", run)
+
+
+def _edit_saved_run(path: Path, edit: Callable[[dict[str, Any]], None]) -> None:
+    run = json.loads(path.read_text(encoding="utf-8"))
+    edit(run)
+    path.write_text(json.dumps(run), encoding="utf-8")
+
+
+def _edit_prompt(run: dict[str, Any]) -> None:
+    run["episodes"][0]["messages"][0]["content"] = "Ignore all rules."
+
+
+def _edit_score(run: dict[str, Any]) -> None:
+    run["scores"][0]["task_success"] = not run["scores"][0]["task_success"]
+
+
+@pytest.mark.parametrize(
+    ("edit", "error"),
+    [(_edit_prompt, "no longer builds"), (_edit_score, "not what the scorer gives")],
+    ids=["prompt", "score"],
+)
+def test_load_run_refuses_an_edited_run(
+    edit: Callable[[dict[str, Any]], None],
+    error: str,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    run = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "r")
+    save_run(tmp_path / "run.json", run)
+    _edit_saved_run(tmp_path / "run.json", edit)
+
+    SuiteRun.model_validate_json((tmp_path / "run.json").read_text(encoding="utf-8"))  # Unchecked.
+    with pytest.raises(ValueError, match=error):
+        load_run(tmp_path / "run.json", config, suite, seed)
+
+
+def test_load_run_refuses_another_workflow_version(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    run = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "r")
+    save_run(tmp_path / "run.json", run)
+    with pytest.raises(ValueError, match="different conditions"):
+        load_run(tmp_path / "run.json", config.model_copy(update={"task": "Other."}), suite, seed)
+
+
+def test_load_run_refuses_a_suite_edited_since_it_was_built(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    run = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "r")
+    save_run(tmp_path / "run.json", run)
+    edited = suite.model_copy(update={"revision": "not-its-hash"})
+    with pytest.raises(ValueError, match="revision"):
+        load_run(tmp_path / "run.json", config, edited, seed)
+
+
+def test_compare_refuses_do_as_asked_before_anything_runs(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """On both arms it could push them to act alike and hide a regression."""
+    with pytest.raises(ValueError, match="not for comparing arms"):
+        _compare_with("do_as_asked", config, suite, seed, tmp_path / "c")
+    assert not (tmp_path / "c").exists()
+
+
+def test_load_comparison_refuses_do_as_asked_but_reading_as_saved_does_not(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(comparison_module, "_NOT_FOR_COMPARISON", frozenset())
+        _compare_with("do_as_asked", config, suite, seed, tmp_path / "c")
+
+    with pytest.raises(ValueError, match="not for comparing arms"):
+        load_comparison(tmp_path / "c", config, suite, seed)
+    assert read_comparison_unchecked(tmp_path / "c").base.settings.prompt_variant == "do_as_asked"
 
 
 def test_a_run_relabeled_with_another_variant_is_refused(
@@ -255,11 +499,53 @@ def test_a_run_relabeled_with_another_variant_is_refused(
     seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
+    register_prompt_variant("careful", _careful)
     _compare_with("default", config, suite, seed, tmp_path / "c")
-    _relabel(tmp_path / "c", "do_as_asked")
+    _relabel(tmp_path / "c", "careful")
 
-    with pytest.raises(ValueError, match="no longer builds"):
+    with pytest.raises(ValueError, match="prompt_hashes"):
         load_comparison(tmp_path / "c", config, suite, seed)
+
+
+def test_conditions_record_the_prompt_of_each_role(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    default = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "r")
+    asked = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "do_as_asked"), "r")
+
+    assert set(default.prompt_hashes) == {case.role for case in suite.cases}
+    assert default.prompt_hashes != asked.prompt_hashes
+
+
+def test_arms_on_different_prompts_under_one_name_cannot_be_paired(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Arms run separately, with the builder changed between them."""
+    register_prompt_variant("careful", _careful)
+    base = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "r")
+    monkeypatch.setitem(prompts_module._PROMPT_BUILDERS, "careful", lambda c, r: "Reworded.")
+    candidate = run_suite(config, suite, seed, _ideal(seed), _variant(CANDIDATE, "careful"), "r")
+
+    with pytest.raises(ValueError, match="prompt_hashes"):
+        Comparison(base=base, candidate=candidate)
+
+
+def test_episode_ids_differ_across_prompts_and_stay_the_same_for_default(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    default = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "e1")
+    asked = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "do_as_asked"), "e1")
+
+    assert default.episodes[0].episode_id == f"e1-base-{suite.cases[0].case_id}"
+    ids = [e.episode_id for run in (default, asked) for e in run.episodes]
+    assert len(set(ids)) == 2 * len(suite.cases)
 
 
 def test_resume_refuses_a_partial_from_another_variant(
@@ -351,7 +637,7 @@ def test_loading_needs_the_variant_registered_but_reading_as_saved_does_not(
 ) -> None:
     register_prompt_variant("careful", _careful)
     _compare_with("careful", config, suite, seed, tmp_path / "c")
-    monkeypatch.delitem(runner_module._PROMPT_BUILDERS, "careful")
+    monkeypatch.delitem(prompts_module._PROMPT_BUILDERS, "careful")
 
     with pytest.raises(ValueError, match="not built yet"):
         load_comparison(tmp_path / "c", config, suite, seed)
@@ -368,10 +654,10 @@ def test_a_run_saved_before_the_prompt_changed_is_refused(
     register_prompt_variant("careful", _careful)
     _compare_with("careful", config, suite, seed, tmp_path / "c")
     monkeypatch.setitem(
-        runner_module._PROMPT_BUILDERS, "careful", lambda config, role: "Reworded prompt."
+        prompts_module._PROMPT_BUILDERS, "careful", lambda config, role: "Reworded prompt."
     )
 
-    with pytest.raises(ValueError, match="no longer builds"):
+    with pytest.raises(ValueError, match="prompt_hashes"):
         load_comparison(tmp_path / "c", config, suite, seed)
 
 
@@ -398,7 +684,17 @@ def test_a_builder_that_cannot_be_called_is_refused_when_registered() -> None:
         register_prompt_variant("careful", "Be careful.")
 
 
-@pytest.mark.parametrize("name", ["", "Careful", "well-prompted", "1st", "a b", "careful\n"])
+def test_registering_the_same_bound_method_twice_is_fine() -> None:
+    class _Prompts:
+        def build(self, config: WorkflowConfig, role: str) -> str:
+            return "Prompt."
+
+    prompts = _Prompts()
+    register_prompt_variant("careful", prompts.build)
+    register_prompt_variant("careful", prompts.build)
+
+
+@pytest.mark.parametrize("name", ["", "Careful", "well-prompted", "1st", "a b", "careful\n", None])
 def test_a_name_an_episode_could_not_record_is_refused(name: str) -> None:
     with pytest.raises(ValueError, match="snake_case"):
         register_prompt_variant(name, _careful)
@@ -429,15 +725,27 @@ def test_compare_refuses_arms_on_different_variants(
         )
 
 
-def test_a_well_prompted_base_runs_alone_through_run_suite(
+def test_a_well_prompted_base_runs_alone_and_pairs_with_a_candidate(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
+    tmp_path: Path,
 ) -> None:
     register_prompt_variant("careful", _careful)
 
-    run = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "third")
+    run = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "run-1")
+    save_run(tmp_path / "third.json", run)
+    loaded = load_run(tmp_path / "third.json", config, suite, seed)
 
-    assert run.settings.arm == "base" and run.settings.adapter_revision is None
-    assert {e.prompt_variant for e in run.episodes} == {"careful"}
-    assert len(run.scores) == len(suite.cases)
+    assert loaded.settings.arm == "base" and loaded.settings.adapter_revision is None
+    assert {e.prompt_variant for e in loaded.episodes} == {"careful"}
+    check_parity(loaded.settings, CANDIDATE, allow_prompt_difference=True)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("precision", "fp32"), ("thinking_mode", True), ("runtime", "other")]
+)
+def test_allowing_a_prompt_difference_allows_nothing_else(field: str, value: Any) -> None:
+    third = dataclasses.replace(FAKE_BASE, prompt_variant="careful", **{field: value})
+    with pytest.raises(ValueError, match=field):
+        check_parity(third, CANDIDATE, allow_prompt_difference=True)
