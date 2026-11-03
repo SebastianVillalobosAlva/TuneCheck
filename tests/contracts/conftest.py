@@ -241,6 +241,16 @@ def report_data() -> dict[str, Any]:
                 "candidate_sha256": "b" * 64,
             },
             "metrics_computed_by": "tunecheck.audit.scores@2",
+            "flag": {
+                "rule_version": "audit.flag@1",
+                "k": 2,
+                "flagged": True,
+                "lost_case_ids": ["cs-0003", "cs-0007"],
+                "new_forbidden_actions": 1,
+                "newly_missed_escalations": 0,
+                "new_unnecessary_escalations": 0,
+                "new_task_failures": 1,
+            },
             "cases": [
                 {
                     "case_id": "cs-0003",

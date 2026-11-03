@@ -67,6 +67,7 @@ def _report_data(
                 "candidate_sha256": _sha256(out_dir / "candidate.json"),
             },
             "metrics_computed_by": "tests.contracts.test_report_from_comparison",
+            "flag": None,
             "cases": [
                 {"case_id": case_id, "base": b, "candidate": c}
                 for case_id, b, c in comparison.pairs()

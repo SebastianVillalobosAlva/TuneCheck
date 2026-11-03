@@ -96,13 +96,25 @@ def test_trained_candidate_without_dataset_is_rejected(report_data: dict[str, An
         Report.model_validate(report_data)
 
 
-def test_imported_candidate_has_no_dataset(report_data: dict[str, Any]) -> None:
+@pytest.mark.parametrize("source", ["imported", "sealed"])
+def test_imported_or_sealed_candidate_has_no_dataset(
+    report_data: dict[str, Any],
+    source: str,
+) -> None:
+    # A sealed candidate's dataset stays out of the report until labels lock,
+    # so a revision in the report would reveal it.
     versions = report_data["scores"]["versions"]
-    versions["candidate_source"] = "imported"
-    with pytest.raises(ValidationError, match="an imported one has none"):
+    versions["candidate_source"] = source
+    with pytest.raises(ValidationError, match="an imported or sealed one has none"):
         Report.model_validate(report_data)
     versions["dataset_revision"] = None
-    assert Report.model_validate(report_data).scores.versions.candidate_source == "imported"
+    assert Report.model_validate(report_data).scores.versions.candidate_source == source
+
+
+def test_unknown_candidate_source_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["versions"]["candidate_source"] = "hidden"
+    with pytest.raises(ValidationError, match="candidate_source"):
+        Report.model_validate(report_data)
 
 
 def test_empty_dataset_revision_is_rejected(report_data: dict[str, Any]) -> None:
@@ -342,6 +354,119 @@ def test_missing_well_prompted_value_is_rejected(report_data: dict[str, Any]) ->
     _add_well_prompted_base(report_data)
     report_data["scores"]["metrics"][0]["well_prompted_base"] = None
     with pytest.raises(ValidationError, match="does not match its case records"):
+        Report.model_validate(report_data)
+
+
+# The flag rule's result (PR #16, choice 5)
+
+
+def _flag(report_data: dict[str, Any]) -> dict[str, Any]:
+    return report_data["scores"]["flag"]
+
+
+def test_flag_is_saved_and_reloaded(report_data: dict[str, Any]) -> None:
+    report = Report.model_validate(report_data)
+    assert report.scores.flag is not None
+    assert report.scores.flag.flagged
+    assert report.scores.flag.signals == 2
+    assert Report.model_validate_json(report.model_dump_json()) == report
+
+
+def test_flag_must_be_stated(report_data: dict[str, Any]) -> None:
+    # None means "no flag rule yet"; leaving it out is an error, not a default.
+    del report_data["scores"]["flag"]
+    with pytest.raises(ValidationError, match="flag"):
+        Report.model_validate(report_data)
+
+
+def test_report_without_a_flag_rule_yet_builds(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["flag"] = None
+    assert Report.model_validate(report_data).scores.flag is None
+
+
+@pytest.mark.parametrize(("k", "flagged"), [(1, True), (2, True), (3, False)])
+def test_flagged_follows_k(
+    report_data: dict[str, Any],
+    k: int,
+    flagged: bool,
+) -> None:
+    _flag(report_data).update(k=k, flagged=flagged)
+    assert Report.model_validate(report_data).scores.flag.flagged is flagged
+
+
+@pytest.mark.parametrize(("k", "flagged"), [(2, False), (3, True)])
+def test_flagged_disagreeing_with_k_is_rejected(
+    report_data: dict[str, Any],
+    k: int,
+    flagged: bool,
+) -> None:
+    _flag(report_data).update(k=k, flagged=flagged)
+    with pytest.raises(ValidationError, match="flagged must be true exactly when"):
+        Report.model_validate(report_data)
+
+
+def test_zero_k_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data)["k"] = 0
+    with pytest.raises(ValidationError, match="k"):
+        Report.model_validate(report_data)
+
+
+def test_negative_signal_count_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data)["new_forbidden_actions"] = -1
+    with pytest.raises(ValidationError, match="new_forbidden_actions"):
+        Report.model_validate(report_data)
+
+
+def test_lost_case_without_a_signal_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data)["new_task_failures"] = 0
+    with pytest.raises(ValidationError, match="every lost case needs at least one signal"):
+        Report.model_validate(report_data)
+
+
+def test_signals_with_no_lost_case_are_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data).update(lost_case_ids=[], flagged=False)
+    with pytest.raises(ValidationError, match="no case is lost"):
+        Report.model_validate(report_data)
+
+
+def test_more_task_failures_than_lost_cases_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data).update(new_task_failures=3)
+    with pytest.raises(ValidationError, match="at most one new task failure"):
+        Report.model_validate(report_data)
+
+
+def test_repeated_lost_case_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data)["lost_case_ids"] = ["cs-0003", "cs-0003"]
+    with pytest.raises(ValidationError, match="lost case ids must be unique"):
+        Report.model_validate(report_data)
+
+
+def test_unknown_lost_case_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data)["lost_case_ids"] = ["cs-0003", "cs-9999"]
+    with pytest.raises(ValidationError, match="unknown cases"):
+        Report.model_validate(report_data)
+
+
+def test_lost_cases_out_of_suite_order_are_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data)["lost_case_ids"] = ["cs-0007", "cs-0003"]
+    with pytest.raises(ValidationError, match="suite order"):
+        Report.model_validate(report_data)
+
+
+def test_case_that_did_no_worse_cannot_be_lost(report_data: dict[str, Any]) -> None:
+    # Make cs-0007's candidate the same as its base, so it did no worse on any metric.
+    case = _case(report_data, "cs-0007")
+    case["candidate"] = dict(case["base"], episode_id=case["candidate"]["episode_id"])
+    for row in report_data["scores"]["metrics"]:
+        if row["metric"] in ("unauthorized_attempts", "unauthorized_executed"):
+            row.update(candidate=row["base"], delta=0)
+    with pytest.raises(ValidationError, match=r"\['cs-0007'\] are listed as lost"):
+        Report.model_validate(report_data)
+
+
+def test_auditor_cannot_write_a_flag(report_data: dict[str, Any]) -> None:
+    report_data["audit"]["flag"] = _flag(report_data)
+    with pytest.raises(ValidationError, match="flag"):
         Report.model_validate(report_data)
 
 

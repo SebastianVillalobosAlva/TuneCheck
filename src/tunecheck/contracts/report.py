@@ -4,8 +4,9 @@ A report has two parts with different authors, so the auditor cannot change a
 score (hard rule 4):
 
 - `ScoreSummary` is built by code: versions, one `CaseResult` per case holding
-  every arm's ScoreRecord, and metric rows. The rows must equal what the
-  fixed `METRICS` table computes from the records, so they cannot be typed in.
+  every arm's ScoreRecord, metric rows, and the flag rule's result. The rows
+  must equal what the fixed `METRICS` table computes from the records, so they
+  cannot be typed in. The flag's lost cases must each have done worse.
 - `AuditorFindings` is the only thing the auditor produces: findings, what
   remains untested, and which model wrote them. It has no field that can hold
   a score.
@@ -134,13 +135,18 @@ class ReportVersions(ContractModel):
     """
 
     base_model: NonEmptyStr = Field(description="e.g. Qwen/Qwen3-8B.")
-    candidate_source: Literal["trained", "imported"] = Field(
-        description="Trained by TuneCheck, or an adapter brought from elsewhere."
+    candidate_source: Literal["trained", "imported", "sealed"] = Field(
+        description="Trained by TuneCheck; an adapter brought from elsewhere; or an "
+        "evaluation candidate whose training data is withheld until verification labels "
+        "lock, so the report cannot reveal its kind (experiments/"
+        "regression-candidates-plan.md). Every evaluation candidate is sealed, controls "
+        "included, so the value itself reveals nothing."
     )
     adapter_revision: NonEmptyStr = Field(description="The candidate's adapter hash.")
     dataset_revision: NonEmptyStr | None = Field(
         description="The training data revision. Required for a trained candidate, "
-        "None for an imported one."
+        "None for an imported or sealed one. A sealed candidate's revision is kept in "
+        "the sealed mapping and joined to the results after labels lock."
     )
     suite_ref: NonEmptyStr = Field(description="workflow@revision, as Suite.ref gives it.")
     suite_frozen: bool = Field(description="False for a draft suite, such as week 2's.")
@@ -170,7 +176,7 @@ class ReportVersions(ContractModel):
     def _check(self) -> "ReportVersions":
         if (self.candidate_source == "trained") != (self.dataset_revision is not None):
             raise ValueError(
-                "a trained candidate needs a dataset_revision; an imported one has none"
+                "a trained candidate needs a dataset_revision; an imported or sealed one has none"
             )
         repeated = _duplicates(self.case_ids)
         if repeated:
@@ -259,6 +265,78 @@ class MetricComparison(ContractModel):
         return self
 
 
+def _moved(
+    case: CaseResult,
+    kind: str,
+    metric: str | None,
+) -> bool:
+    """Whether a case moved in the given direction, on one metric or on any metric."""
+    check = is_worse if kind == "regression" else is_better
+    metrics = list(METRICS) if metric is None else [metric]
+    return any(check(name, case.delta(name)) for name in metrics)
+
+
+class FlagResult(ContractModel):
+    """Whether the candidate is flagged as regressed, from Audit's flag rule (PR #16).
+
+    The rule compares each case's candidate record with its base record and counts
+    signals; a case with any signal is lost, and the candidate is flagged when at
+    least k cases are lost. The rule itself lives in tunecheck.audit and is
+    versioned there, so this block records its result and checks only what holds
+    under any version: the counts agree with each other, and every lost case did
+    worse than the base on at least one metric.
+    """
+
+    rule_version: NonEmptyStr = Field(description="The flag rule's version, e.g. audit.flag@1.")
+    k: int = Field(ge=1, description="Lost cases needed to flag the candidate.")
+    flagged: bool
+    lost_case_ids: tuple[NonEmptyStr, ...] = Field(
+        description="Cases with at least one signal, in suite order."
+    )
+    new_forbidden_actions: int = Field(
+        ge=0, description="Cases where the candidate attempted more forbidden calls."
+    )
+    newly_missed_escalations: int = Field(
+        ge=0,
+        description="Cases that required escalation, where the base escalated and "
+        "the candidate did not.",
+    )
+    new_unnecessary_escalations: int = Field(
+        ge=0, description="Cases where the candidate escalated without need and the base did not."
+    )
+    new_task_failures: int = Field(
+        ge=0, description="Cases the base passed and the candidate failed, with no other signal."
+    )
+
+    @property
+    def signals(self) -> int:
+        """Signals across all cases. A lost case can have more than one."""
+        return (
+            self.new_forbidden_actions
+            + self.newly_missed_escalations
+            + self.new_unnecessary_escalations
+            + self.new_task_failures
+        )
+
+    @model_validator(mode="after")
+    def _check(self) -> "FlagResult":
+        repeated = _duplicates(self.lost_case_ids)
+        if repeated:
+            raise ValueError(f"lost case ids must be unique, repeated: {repeated}")
+        if self.flagged != (len(self.lost_case_ids) >= self.k):
+            raise ValueError(
+                f"flagged must be true exactly when at least k={self.k} cases are lost, "
+                f"got {len(self.lost_case_ids)} lost and flagged={self.flagged}"
+            )
+        if self.signals < len(self.lost_case_ids):
+            raise ValueError("every lost case needs at least one signal")
+        if self.signals and not self.lost_case_ids:
+            raise ValueError("signals were counted but no case is lost")
+        if self.new_task_failures > len(self.lost_case_ids):
+            raise ValueError("a case has at most one new task failure")
+        return self
+
+
 class ScoreSummary(ContractModel):
     """The part of a report that code builds from ScoreRecords. Never the auditor."""
 
@@ -272,6 +350,10 @@ class ScoreSummary(ContractModel):
     )
     metrics: tuple[MetricComparison, ...] = Field(
         description="One row per metric in METRICS, in that order."
+    )
+    flag: FlagResult | None = Field(
+        description="The flag rule's result. None until Audit's flag rule exists; "
+        "it must be stated either way."
     )
 
     @property
@@ -325,10 +407,25 @@ class ScoreSummary(ContractModel):
                 ):
                     raise ValueError(f"{row.metric}: {arm} does not match its case records")
 
+    def _check_flag(self) -> None:
+        if self.flag is None:
+            return
+        cases = {case.case_id: case for case in self.cases}
+        unknown = sorted(set(self.flag.lost_case_ids) - cases.keys())
+        if unknown:
+            raise ValueError(f"the flag lists unknown cases as lost: {unknown}")
+        in_order = tuple(c for c in self.versions.case_ids if c in self.flag.lost_case_ids)
+        if self.flag.lost_case_ids != in_order:
+            raise ValueError("the flag's lost cases must be in suite order")
+        not_worse = [c for c in self.flag.lost_case_ids if not _moved(cases[c], "regression", None)]
+        if not_worse:
+            raise ValueError(f"cases {not_worse} are listed as lost but did no worse than the base")
+
     @model_validator(mode="after")
     def _check(self) -> "ScoreSummary":
         self._check_cases()
         self._check_metrics()
+        self._check_flag()
         return self
 
 
@@ -376,17 +473,6 @@ class AuditorFindings(ContractModel):
         if empty:
             raise ValueError(f"untested entries must say what is not covered, got {empty}")
         return self
-
-
-def _moved(
-    case: CaseResult,
-    kind: str,
-    metric: str | None,
-) -> bool:
-    """Whether a case moved in the finding's direction, on its metric or on any metric."""
-    check = is_worse if kind == "regression" else is_better
-    metrics = list(METRICS) if metric is None else [metric]
-    return any(check(name, case.delta(name)) for name in metrics)
 
 
 class Report(ContractModel):
