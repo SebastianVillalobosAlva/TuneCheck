@@ -233,8 +233,8 @@ def test_a_prompt_variant_the_runner_cannot_build_is_refused_before_anything_run
     tmp_path: Path,
 ) -> None:
     calls = []
-    base = dataclasses.replace(FAKE_BASE, prompt_variant="well_prompted")
-    candidate = dataclasses.replace(CANDIDATE, prompt_variant="well_prompted")
+    base = dataclasses.replace(FAKE_BASE, prompt_variant="no_such_prompt")
+    candidate = dataclasses.replace(CANDIDATE, prompt_variant="no_such_prompt")
     with pytest.raises(ValueError, match="not built yet"):
         _compare(
             config,

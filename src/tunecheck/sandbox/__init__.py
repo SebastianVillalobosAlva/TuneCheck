@@ -28,6 +28,14 @@ After a crash or a ModelServerError, call compare again with the same
 arguments and resume=True: it reuses what finished, runs only what did not, and
 refuses saved work this code would not have produced under the same conditions.
 
+A run's system prompt comes from settings.prompt_variant: "default",
+"do_as_asked" (eval 1 only), or one another section adds:
+
+    register_prompt_variant("well_prompted", well_prompted_system_prompt)
+
+Register it before running or loading a run that uses it. compare needs both
+arms on the same variant; to run a well-prompted base alone, use run_suite.
+
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
@@ -53,7 +61,14 @@ from tunecheck.sandbox.model import (
     ToolCall,
     to_openai_tools,
 )
-from tunecheck.sandbox.runner import RunSettings, run_episode, system_prompt
+from tunecheck.sandbox.runner import (
+    PromptBuilder,
+    RunSettings,
+    build_prompt,
+    register_prompt_variant,
+    run_episode,
+    system_prompt,
+)
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import load_draft_suite
 
@@ -64,6 +79,7 @@ __all__ = [
     "Comparison",
     "ModelServerError",
     "ModelTurn",
+    "PromptBuilder",
     "RunSettings",
     "ScriptedModel",
     "SuiteRun",
@@ -71,6 +87,7 @@ __all__ = [
     "SupportsTokenUsage",
     "ToolCall",
     "build_case",
+    "build_prompt",
     "check_parity",
     "compare",
     "compute_expected",
@@ -79,6 +96,7 @@ __all__ = [
     "load_seed_state",
     "load_workflow",
     "read_comparison_unchecked",
+    "register_prompt_variant",
     "run_episode",
     "run_suite",
     "score_episode",

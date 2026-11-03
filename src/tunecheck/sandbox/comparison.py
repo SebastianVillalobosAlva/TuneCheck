@@ -37,10 +37,10 @@ from tunecheck.sandbox.model import ChatModel, SupportsClose
 from tunecheck.sandbox.partial import append_case, drop_cut_tail, read_partial, start_partial
 from tunecheck.sandbox.runner import (
     RunSettings,
+    build_prompt,
     check_limits,
     check_prompt_variant,
     run_episode,
-    system_prompt,
 )
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
@@ -161,7 +161,7 @@ def _check_saved_case(
     wrong = _record_mismatches(conditions, episode, score)
     if wrong:
         raise ValueError(f"{episode.episode_id} disagrees with its run in {wrong}")
-    prompt = [system_prompt(config, case.role), case.request]
+    prompt = [build_prompt(config, case.role, conditions.settings.prompt_variant), case.request]
     if [message.content for message in episode.messages[:2]] != prompt:
         raise ValueError(f"{episode.episode_id} started from a prompt this code no longer builds")
     _check_score(config, case, episode, score)
