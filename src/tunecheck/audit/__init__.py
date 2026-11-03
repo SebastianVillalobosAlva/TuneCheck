@@ -1,0 +1,26 @@
+"""Audit's public interface. Other sections import from here, not from submodules.
+
+At the end of a run, Platform calls:
+    path = write_report(run_dir, candidate_source="sealed", dataset_revision=None)
+    report = load_report(run_dir)  # Later, checked again.
+"""
+
+from tunecheck.audit.fake_auditor import (
+    REPORT_FILE,
+    build_report,
+    fake_findings,
+    load_report,
+    save_report,
+    write_report,
+)
+from tunecheck.audit.scores import SCORES_VERSION
+
+__all__ = [
+    "REPORT_FILE",
+    "SCORES_VERSION",
+    "build_report",
+    "fake_findings",
+    "load_report",
+    "save_report",
+    "write_report",
+]
