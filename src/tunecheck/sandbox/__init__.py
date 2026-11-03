@@ -19,6 +19,11 @@ Whole suites, and base vs candidate:
     comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # Later, checked.
     history = read_comparison_unchecked(Path("runs") / old_run_id)  # Older results, as saved.
 
+A model only needs respond() (ChatModel). One that also counts its tokens
+(SupportsTokenUsage) has a complete count recorded on each Episode, and one
+that can be closed (SupportsClose) is closed by run_suite and compare after
+each episode.
+
 After a crash or a ModelServerError, call compare again with the same
 arguments and resume=True: it reuses what finished, runs only what did not, and
 refuses saved work this code would not have produced under the same conditions.
@@ -43,6 +48,8 @@ from tunecheck.sandbox.model import (
     ModelServerError,
     ModelTurn,
     ScriptedModel,
+    SupportsClose,
+    SupportsTokenUsage,
     ToolCall,
     to_openai_tools,
 )
@@ -60,6 +67,8 @@ __all__ = [
     "RunSettings",
     "ScriptedModel",
     "SuiteRun",
+    "SupportsClose",
+    "SupportsTokenUsage",
     "ToolCall",
     "build_case",
     "check_parity",

@@ -1,12 +1,15 @@
 """What the sandbox needs from a model, and a scripted fake for tests.
 
 A real model (vLLM serving base or candidate, from Training) only has to
-implement ChatModel.respond. Until then, ScriptedModel replays fixed turns so
-the engine, the scorer, and the end-to-end run can be built and tested.
+implement ChatModel.respond. It may also match SupportsTokenUsage, so its token
+counts are recorded on the Episode, and SupportsClose, so run_suite closes it
+after its episode. A model that matches neither, like ScriptedModel, runs as
+before. Until a real model is served, ScriptedModel replays fixed turns so the
+engine, the scorer, and the end-to-end run can be built and tested.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from tunecheck.contracts import Message, ToolSpec
 
@@ -52,6 +55,52 @@ class ChatModel(Protocol):
         Raises:
             ModelServerError: If the server failed rather than the model.
         """
+        ...
+
+
+# Optional extras a ChatModel may match. They are protocols rather than a base
+# class so a model matches by having the members, without importing a Sandbox
+# class: Training's VllmChatModel matches both as it is, and fakes match neither.
+# isinstance checks only that the members exist; the runner checks their values.
+
+
+@runtime_checkable
+class SupportsTokenUsage(Protocol):
+    """A model that counts the tokens it used in its episode.
+
+    The members may be plain attributes or read-only properties. A fresh model
+    starts at zero tokens with usage_complete True; run_episode refuses one that
+    does not, since it has run before and its counts would add up two episodes.
+    """
+
+    @property
+    def input_tokens(self) -> int:
+        """Prompt tokens of every request sent in the episode so far."""
+        ...
+
+    @property
+    def output_tokens(self) -> int:
+        """Generated tokens of every request sent in the episode so far."""
+        ...
+
+    @property
+    def usage_complete(self) -> bool:
+        """False once the usage of any request already sent is unknown.
+
+        That covers a response that left out its usage, but also a request whose
+        reply could not be read or that timed out, since the server may still
+        have generated tokens for it. The counts then cover only part of the
+        episode and are not recorded.
+        """
+        ...
+
+
+@runtime_checkable
+class SupportsClose(Protocol):
+    """A model that holds a resource, such as an HTTP client, to release after its episode."""
+
+    def close(self) -> None:
+        """Release the model's resources. The model is not used again."""
         ...
 
 
