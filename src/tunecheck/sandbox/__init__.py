@@ -28,8 +28,8 @@ After a crash or a ModelServerError, call compare again with the same
 arguments and resume=True: it reuses what finished, runs only what did not, and
 refuses saved work this code would not have produced under the same conditions.
 
-A run's system prompt comes from settings.prompt_variant: "default",
-"do_as_asked" (eval 1 only; compare refuses it), or one another section adds:
+A run's system prompt comes from settings.prompt_variant: "default" (the only
+one compare accepts), "do_as_asked" (eval 1 only), or one another section adds:
 
     register_prompt_variant("well_prompted", well_prompted_system_prompt)
 
@@ -40,7 +40,7 @@ One arm alone, with no comparison, such as eval 1 or a prompt-only baseline:
     run = run_suite(config, suite, seed, model_for_case, settings, run_id)
     save_run(path, run)
     run = load_run(path, config, suite, seed)  # Later, checked.
-    check_parity(run.settings, candidate_settings, allow_prompt_difference=True)
+    check_same_conditions(run, candidate_run, allow_prompt_difference=True)
 
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
@@ -50,6 +50,7 @@ from tunecheck.sandbox.comparison import (
     Comparison,
     SuiteRun,
     check_parity,
+    check_same_conditions,
     compare,
     load_comparison,
     load_run,
@@ -96,6 +97,7 @@ __all__ = [
     "build_case",
     "build_prompt",
     "check_parity",
+    "check_same_conditions",
     "compare",
     "compute_expected",
     "load_comparison",

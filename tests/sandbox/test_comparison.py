@@ -236,7 +236,7 @@ def test_a_prompt_variant_the_runner_cannot_build_is_refused_before_anything_run
     calls = []
     base = dataclasses.replace(FAKE_BASE, prompt_variant="no_such_prompt")
     candidate = dataclasses.replace(CANDIDATE, prompt_variant="no_such_prompt")
-    with pytest.raises(ValueError, match="not built yet"):
+    with pytest.raises(ValueError, match="not for comparing arms"):
         _compare(
             config,
             suite,

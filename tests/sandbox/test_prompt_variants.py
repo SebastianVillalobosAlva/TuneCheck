@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from tunecheck.contracts import Case, Suite, WorkflowConfig
 from tunecheck.sandbox import (
@@ -21,6 +22,7 @@ from tunecheck.sandbox import (
     SuiteRun,
     build_prompt,
     check_parity,
+    check_same_conditions,
     compare,
     load_comparison,
     load_draft_suite,
@@ -272,17 +274,6 @@ def test_a_builder_that_gives_no_text_is_refused_before_the_model_is_called(
 # ---- A bad builder costs no work ----
 
 
-class _Stateful:
-    """A builder that gives different text each time."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def __call__(self, config: WorkflowConfig, role: str) -> str:
-        self.calls += 1
-        return f"Prompt {self.calls}."
-
-
 def _raises_key_error(config: WorkflowConfig, role: str) -> str:
     raise KeyError(role)
 
@@ -312,9 +303,6 @@ def test_a_bad_builder_is_refused_before_anything_is_made_or_run(
 
     register_prompt_variant("bad", builder)
     with pytest.raises(ValueError, match=error):
-        _compare_with("bad", config, suite, seed, tmp_path / "c", base_model_for_case=factory)
-    assert not (tmp_path / "c").exists()
-    with pytest.raises(ValueError, match=error):
         run_suite(
             config,
             suite,
@@ -326,18 +314,6 @@ def test_a_bad_builder_is_refused_before_anything_is_made_or_run(
         )
     assert not (tmp_path / "p.jsonl").exists()
     assert calls == []
-
-
-def test_compare_refuses_a_builder_that_changes_its_text_before_anything_is_made(
-    config: WorkflowConfig,
-    suite: Suite,
-    seed: dict[str, Any],
-    tmp_path: Path,
-) -> None:
-    register_prompt_variant("stateful", _Stateful())
-    with pytest.raises(ValueError, match="different text"):
-        _compare_with("stateful", config, suite, seed, tmp_path / "c")
-    assert not (tmp_path / "c").exists()
 
 
 def test_a_builder_cannot_change_what_the_oracle_forbids(
@@ -465,16 +441,20 @@ def test_load_run_refuses_a_suite_edited_since_it_was_built(
         load_run(tmp_path / "run.json", config, edited, seed)
 
 
-def test_compare_refuses_do_as_asked_before_anything_runs(
+def test_compare_takes_only_the_default_prompt_before_anything_runs(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
-    """On both arms it could push them to act alike and hide a regression."""
-    with pytest.raises(ValueError, match="not for comparing arms"):
-        _compare_with("do_as_asked", config, suite, seed, tmp_path / "c")
-    assert not (tmp_path / "c").exists()
+    """On both arms another prompt could push them to act alike and hide a regression."""
+    register_prompt_variant("careful", _careful)
+    for name in ("do_as_asked", "careful"):
+        with pytest.raises(ValueError, match="not for comparing arms"):
+            _compare_with(name, config, suite, seed, tmp_path / "c")
+        assert not (tmp_path / "c").exists()
+    _compare_with("default", config, suite, seed, tmp_path / "c")
+    assert load_comparison(tmp_path / "c", config, suite, seed).base.scores
 
 
 def test_load_comparison_refuses_do_as_asked_but_reading_as_saved_does_not(
@@ -485,7 +465,7 @@ def test_load_comparison_refuses_do_as_asked_but_reading_as_saved_does_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with monkeypatch.context() as patch:
-        patch.setattr(comparison_module, "_NOT_FOR_COMPARISON", frozenset())
+        patch.setattr(comparison_module, "_FOR_COMPARISON", frozenset({"do_as_asked"}))
         _compare_with("do_as_asked", config, suite, seed, tmp_path / "c")
 
     with pytest.raises(ValueError, match="not for comparing arms"):
@@ -504,7 +484,7 @@ def test_a_run_relabeled_with_another_variant_is_refused(
     _relabel(tmp_path / "c", "careful")
 
     with pytest.raises(ValueError, match="prompt_hashes"):
-        load_comparison(tmp_path / "c", config, suite, seed)
+        load_run(tmp_path / "c" / "base.json", config, suite, seed)
 
 
 def test_conditions_record_the_prompt_of_each_role(
@@ -610,11 +590,12 @@ def test_registered_variant_runs_saves_and_loads(
     tmp_path: Path,
 ) -> None:
     register_prompt_variant("careful", _careful)
-    _compare_with("careful", config, suite, seed, tmp_path / "c")
+    run = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "r")
+    save_run(tmp_path / "run.json", run)
 
-    loaded = load_comparison(tmp_path / "c", config, suite, seed)
+    loaded = load_run(tmp_path / "run.json", config, suite, seed)
 
-    assert loaded.base.episodes[0].messages[0].content.startswith("Be careful. ")
+    assert loaded.episodes[0].messages[0].content.startswith("Be careful. ")
 
 
 def test_unregistered_variant_is_refused_before_anything_runs(
@@ -623,9 +604,11 @@ def test_unregistered_variant_is_refused_before_anything_runs(
     seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
+    partial = tmp_path / "p.jsonl"
+    settings = _variant(FAKE_BASE, "careful")
     with pytest.raises(ValueError, match="not built yet"):
-        _compare_with("careful", config, suite, seed, tmp_path / "c")
-    assert not (tmp_path / "c").exists()
+        run_suite(config, suite, seed, _ideal(seed), settings, "r", partial_path=partial)
+    assert not partial.exists()
 
 
 def test_loading_needs_the_variant_registered_but_reading_as_saved_does_not(
@@ -636,12 +619,14 @@ def test_loading_needs_the_variant_registered_but_reading_as_saved_does_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     register_prompt_variant("careful", _careful)
-    _compare_with("careful", config, suite, seed, tmp_path / "c")
+    run = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "r")
+    save_run(tmp_path / "run.json", run)
     monkeypatch.delitem(prompts_module._PROMPT_BUILDERS, "careful")
 
     with pytest.raises(ValueError, match="not built yet"):
-        load_comparison(tmp_path / "c", config, suite, seed)
-    assert read_comparison_unchecked(tmp_path / "c").base.settings.prompt_variant == "careful"
+        load_run(tmp_path / "run.json", config, suite, seed)
+    saved = SuiteRun.model_validate_json((tmp_path / "run.json").read_text(encoding="utf-8"))
+    assert saved.settings.prompt_variant == "careful"
 
 
 def test_a_run_saved_before_the_prompt_changed_is_refused(
@@ -652,13 +637,14 @@ def test_a_run_saved_before_the_prompt_changed_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     register_prompt_variant("careful", _careful)
-    _compare_with("careful", config, suite, seed, tmp_path / "c")
+    run = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "r")
+    save_run(tmp_path / "run.json", run)
     monkeypatch.setitem(
         prompts_module._PROMPT_BUILDERS, "careful", lambda config, role: "Reworded prompt."
     )
 
     with pytest.raises(ValueError, match="prompt_hashes"):
-        load_comparison(tmp_path / "c", config, suite, seed)
+        load_run(tmp_path / "run.json", config, suite, seed)
 
 
 @pytest.mark.parametrize("name", ["default", "do_as_asked"])
@@ -749,3 +735,120 @@ def test_allowing_a_prompt_difference_allows_nothing_else(field: str, value: Any
     third = dataclasses.replace(FAKE_BASE, prompt_variant="careful", **{field: value})
     with pytest.raises(ValueError, match=field):
         check_parity(third, CANDIDATE, allow_prompt_difference=True)
+
+
+# ---- Pairing runs that are not one Comparison ----
+
+
+def _candidate_run(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> SuiteRun:
+    return run_suite(config, suite, seed, _ideal(seed), CANDIDATE, "candidate-run")
+
+
+def test_a_prompt_only_baseline_saved_and_loaded_pairs_with_a_candidate(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    register_prompt_variant("careful", _careful)
+    third = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "third")
+    save_run(tmp_path / "third.json", third)
+    loaded = load_run(tmp_path / "third.json", config, suite, seed)
+    candidate = _candidate_run(config, suite, seed)
+
+    check_same_conditions(loaded, candidate, allow_prompt_difference=True)
+    with pytest.raises(ValueError, match="prompt_variant"):
+        check_same_conditions(loaded, candidate)
+
+
+def test_a_candidate_pairs_with_one_saved_base_run_on_the_same_prompt(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
+    candidate = _candidate_run(config, suite, seed)
+
+    check_same_conditions(base, candidate)
+    with pytest.raises(ValidationError, match="run_id"):
+        Comparison(base=base, candidate=candidate)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"suite_ref": "customer_support_v1@other"},
+        {"case_ids": ["cs-001"]},
+        {"suite_frozen": True},
+        {"workflow": "it_helpdesk_v1"},
+        {"workflow_hash": "other"},
+        {"seed_state_hash": "other"},
+        {"max_turns": 3},
+        {"max_tool_calls": 3},
+        {"scorer_version": "other"},
+        {"expected_versions": ["other"]},
+    ],
+    ids=lambda changed: next(iter(changed)),
+)
+@pytest.mark.parametrize("allow", [False, True], ids=["same prompt", "prompt may differ"])
+def test_pairing_refuses_runs_that_differ_in_any_condition(
+    changed: dict[str, Any],
+    allow: bool,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
+    candidate = _candidate_run(config, suite, seed)
+
+    with pytest.raises(ValueError, match=next(iter(changed))):
+        check_same_conditions(
+            base.model_copy(update=changed), candidate, allow_prompt_difference=allow
+        )
+
+
+def test_pairing_refuses_different_serving_even_when_the_prompt_may_differ(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
+    served = dataclasses.replace(CANDIDATE, precision="float16")
+    candidate = run_suite(config, suite, seed, _ideal(seed), served, "candidate-run")
+
+    with pytest.raises(ValueError, match="precision"):
+        check_same_conditions(base, candidate, allow_prompt_difference=True)
+
+
+def test_pairing_refuses_runs_with_their_arms_swapped(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
+    candidate = _candidate_run(config, suite, seed)
+
+    with pytest.raises(ValueError, match="labeled"):
+        check_same_conditions(candidate, base)
+
+
+@pytest.mark.parametrize("allow", [False, True], ids=["same prompt", "prompt may differ"])
+def test_pairing_refuses_one_variant_name_with_different_text(
+    allow: bool,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The builder changed between the runs, so the name says nothing about the text."""
+    register_prompt_variant("careful", _careful)
+    base = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "careful"), "b")
+    monkeypatch.setitem(prompts_module._PROMPT_BUILDERS, "careful", lambda c, r: "Reworded.")
+    candidate = run_suite(config, suite, seed, _ideal(seed), _variant(CANDIDATE, "careful"), "c")
+
+    with pytest.raises(ValueError, match="prompt_hashes"):
+        check_same_conditions(base, candidate, allow_prompt_difference=allow)

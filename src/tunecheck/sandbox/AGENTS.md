@@ -23,7 +23,7 @@ Training, serving, report writing, or interpreting what score differences mean.
 
 ## Provides
 
-`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, and `save_run` and `load_run` for one arm with no comparison.
+`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, and `check_same_conditions` to pair such runs.
 
 ## Consumes
 

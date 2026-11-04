@@ -35,7 +35,6 @@ from tunecheck.contracts import Case, Episode, ScoreRecord, Suite, WorkflowConfi
 from tunecheck.sandbox.conditions import (
     RunConditions,
     differences,
-    prompt_hashes,
     run_conditions,
 )
 from tunecheck.sandbox.model import ChatModel, SupportsClose
@@ -50,9 +49,10 @@ logger = logging.getLogger(__name__)
 PARITY_FIELDS = tuple(
     f.name for f in dataclasses.fields(RunSettings) if f.name not in ("arm", "adapter_revision")
 )
-# Prompts for one arm's episodes only. On both arms of a comparison, one could
-# push the base and the candidate to act alike and hide a regression.
-_NOT_FOR_COMPARISON = frozenset({"do_as_asked"})
+# The prompts arms may be compared on. Any other is for one arm's episodes only: on
+# both arms it could push the base and the candidate to act alike and hide a
+# regression. So a new variant needs a decision here before compare accepts it.
+_FOR_COMPARISON = frozenset({"default"})
 
 
 def _episode_id(
@@ -67,7 +67,7 @@ def _episode_id(
 
 def _check_for_comparison(prompt_variant: str) -> None:
     """Refuse a prompt variant that is not meant for comparing arms."""
-    if prompt_variant in _NOT_FOR_COMPARISON:
+    if prompt_variant not in _FOR_COMPARISON:
         raise ValueError(
             f"prompt_variant {prompt_variant!r} is not for comparing arms, since it could hide "
             "a regression; run it with run_suite (read_comparison_unchecked reads a saved one)"
@@ -359,7 +359,8 @@ def check_parity(
         candidate: Settings for the candidate arm.
         allow_prompt_difference: Let the arms differ in prompt variant, for a
             prompt-only baseline run on its own with run_suite. Everything else
-            must still match. compare never allows it.
+            must still match. compare never allows it. To check whole runs, use
+            check_same_conditions.
 
     Raises:
         ValueError: If the arms are mislabeled or differ in a parity field.
@@ -373,6 +374,38 @@ def check_parity(
             f"base and candidate differ in {differ}; they must run in the same runtime, "
             "precision, and decoding settings, with only the adapter changed"
         )
+
+
+def check_same_conditions(
+    base: SuiteRun,
+    candidate: SuiteRun,
+    *,
+    allow_prompt_difference: bool = False,
+) -> None:
+    """Refuse to pair two runs made under different conditions (hard rule 5).
+
+    For runs that cannot share a Comparison because they have separate run ids:
+    a candidate paired with one saved base run, or a prompt-only baseline. Same
+    cases, in the same order, so their scores can be paired by position or by
+    case id. Load each run with load_run first: this compares what they record.
+
+    Args:
+        base: The run on the base model, a prompt-only baseline included.
+        candidate: The candidate's run.
+        allow_prompt_difference: Let the runs differ in prompt variant, for a
+            prompt-only baseline. Two runs on one variant must still have the
+            same text, and everything else must still match.
+
+    Raises:
+        ValueError: If the runs differ in anything but their run ids and adapter.
+    """
+    check_parity(base.settings, candidate.settings, allow_prompt_difference=allow_prompt_difference)
+    ignored = {"run_id", "settings"}
+    if base.settings.prompt_variant != candidate.settings.prompt_variant:
+        ignored.add("prompt_hashes")  # Only with allow_prompt_difference, or parity refused it.
+    differ = [name for name in differences(base, candidate) if name not in ignored]
+    if differ:
+        raise ValueError(f"base and candidate runs differ in {differ}")
 
 
 class Comparison(BaseModel):
@@ -391,12 +424,10 @@ class Comparison(BaseModel):
 
     @model_validator(mode="after")
     def _check_same_conditions(self) -> "Comparison":
-        base, candidate = self.base, self.candidate
-        check_parity(base.settings, candidate.settings)
         # Shared case_ids, and each run covering its own, put the arms' cases in one order.
-        differ = [name for name in differences(base, candidate) if name != "settings"]
-        if differ:
-            raise ValueError(f"base and candidate runs differ in {differ}")
+        check_same_conditions(self.base, self.candidate)
+        if self.base.run_id != self.candidate.run_id:
+            raise ValueError("base and candidate runs differ in ['run_id']")
         return self
 
 
@@ -566,13 +597,6 @@ def compare(
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
     _check_for_comparison(base_settings.prompt_variant)  # Parity makes the candidate's the same.
-    # Builds each arm's prompts, so a bad or unsteady builder costs no work.
-    base_prompts = prompt_hashes(config, suite, base_settings.prompt_variant)
-    if prompt_hashes(config, suite, candidate_settings.prompt_variant) != base_prompts:
-        raise ValueError(
-            f"prompt_variant {base_settings.prompt_variant!r} built different text for the two "
-            "arms; a builder must give the same text for the same workflow and role"
-        )
     if resume and out_dir is None:
         raise ValueError("resume needs the out_dir of the comparison to resume")
     if out_dir is not None:
