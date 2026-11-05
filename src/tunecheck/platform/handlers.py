@@ -13,11 +13,16 @@ Other sections plug in their code by replacing a stub:
 A handler runs first and its move is saved after, so a crash between the two
 means it runs again on resume. Handlers run at least once, not exactly once:
 one with side effects must be safe to run twice, as compare(resume=True) is.
+
+A handler reports what it spent in Step.usage. Leave it None only if the spend
+is unknown: a run with unknown spend says so in its measurements, and a real
+zero should be Usage().
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from tunecheck.platform.database import Usage
 from tunecheck.platform.states import TERMINAL_STATES, State
 
 
@@ -31,10 +36,11 @@ class RunContext:
 
 @dataclass(frozen=True)
 class Step:
-    """A handler's answer: the next state, and the reason saved with the move."""
+    """A handler's answer: the next state, the reason saved with the move, and its spend."""
 
     next_state: State
     reason: str
+    usage: Usage | None = None
 
 
 Handler = Callable[[RunContext], Step]
@@ -72,7 +78,7 @@ def _make_stub(
     def stub(
         run: RunContext,
     ) -> Step:
-        return Step(next_state=_STUB_NEXT[state], reason=f"stub {state}")
+        return Step(next_state=_STUB_NEXT[state], reason=f"stub {state}", usage=Usage())
 
     return stub
 

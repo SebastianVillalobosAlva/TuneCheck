@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 
 from tunecheck.platform.database import RunDatabase, Transition
-from tunecheck.platform.graph import run_request
+from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.states import State
 
 logging.basicConfig(
@@ -23,7 +23,6 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: int = 20
-MAX_BUDGET_USD: float = 1.00
 # Anchored to the repo, so the database does not depend on where you run from.
 DB_PATH: Path = Path(__file__).resolve().parents[2] / "runs" / "tunecheck.db"
 
@@ -91,14 +90,18 @@ def run(
     Args:
         task: The developer's request.
         max_iterations: Hard ceiling on state machine steps.
-        max_budget_usd: Stop once estimated spend reaches this. Not enforced yet:
-            the stubs spend nothing. Cost logging is the next Platform item.
+        max_budget_usd: Stop once reported spend reaches this.
         db_path: SQLite file where the run and its transitions are saved.
 
     Returns:
         The move that ended the run: its id, final state, and reason.
     """
-    return run_request(task, RunDatabase(db_path), max_steps=max_iterations)
+    return run_request(
+        task,
+        RunDatabase(db_path),
+        max_steps=max_iterations,
+        max_budget_usd=max_budget_usd,
+    )
 
 
 def main() -> None:

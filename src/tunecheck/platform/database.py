@@ -14,9 +14,15 @@ Each run keeps the state machine version it started under. Saving a move for a
 run from another version is refused, because the moves legal for it may differ.
 The file's tables are versioned too: PRAGMA user_version counts the migrations
 applied, and opening a database applies the rest.
+
+Every handler run is saved with its elapsed time and spend, even if its move is
+then refused or the run already ended: that time and money were still spent.
+Measured time comes from these rows, not from transition timestamps, because
+the two branches advance in lock-step (see graph.py).
 """
 
 import logging
+import math
 import sqlite3
 import uuid
 from collections import Counter
@@ -27,6 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from tunecheck.platform.states import (
+    BILLED_AS_TRAINING,
     BRANCHES_JOINED,
     BRANCHES_STARTED,
     STATE_MACHINE_VERSION,
@@ -63,12 +70,35 @@ _MIGRATIONS: list[list[str]] = [
         f"""CREATE UNIQUE INDEX IF NOT EXISTS one_terminal_state_per_run ON transitions(run_id)
             WHERE to_state IN ({_TERMINAL_SQL})""",
     ],
+    [
+        # usage_reported is 0 when a handler crashed or its spend is unknown.
+        """CREATE TABLE handler_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES runs(run_id),
+            state TEXT NOT NULL,
+            elapsed_s REAL NOT NULL,
+            usage_reported INTEGER NOT NULL,
+            hosted_api_usd REAL NOT NULL,
+            gpu_usd REAL NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX handler_runs_by_run ON handler_runs(run_id)",
+    ],
 ]
 
 
 def _now() -> str:
     """The current time in UTC, as an ISO 8601 string."""
     return datetime.now(UTC).isoformat()
+
+
+def _is_number(
+    value: object,
+) -> bool:
+    """True for a finite int or float that is not a bool."""
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _branches_used(
@@ -106,6 +136,80 @@ class SchemaVersionError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class Usage:
+    """What one handler run spent. All zero is a real zero, not "unknown"."""
+
+    hosted_api_usd: float = 0.0
+    gpu_usd: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    def problem(self) -> str | None:
+        """Why this usage cannot be saved, or None if it can."""
+        for name in ("hosted_api_usd", "gpu_usd"):
+            value = getattr(self, name)
+            if not _is_number(value) or value < 0:
+                return f"{name} must be a finite number of at least 0, got {value!r}"
+        for name in ("input_tokens", "output_tokens"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 2**63:
+                return f"{name} must be a whole number from 0 to 2**63 - 1, got {value!r}"
+        return None
+
+
+@dataclass(frozen=True)
+class SpendTotals:
+    """Time and money for a group of handler runs."""
+
+    elapsed_s: float = 0.0
+    hosted_api_usd: float = 0.0
+    gpu_usd: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def total_usd(self) -> float:
+        """Hosted API and GPU spend together."""
+        return self.hosted_api_usd + self.gpu_usd
+
+
+@dataclass(frozen=True)
+class RunMeasurements:
+    """A run's time and cost (plan section 9). Training is always kept separate.
+
+    end_to_end_s covers the whole run, training included, so never compare a run
+    that trained with one that imported an adapter on this number. comparison
+    covers every state except TRAINING, whose work is in training.
+    """
+
+    run_id: str
+    end_to_end_s: float
+    comparison: SpendTotals
+    training: SpendTotals
+    handler_runs: int
+    training_retries: int
+    unreported_usage: list[State]
+
+    @property
+    def total_usd(self) -> float:
+        """Everything the run spent, training included."""
+        return self.comparison.total_usd + self.training.total_usd
+
+    def summary(self) -> str:
+        """One line for the logs. Says when the spend is incomplete."""
+        unreported = ", ".join(self.unreported_usage) or "none"
+        return (
+            f"end_to_end_s={self.end_to_end_s:.3f} "
+            f"comparison_usd={self.comparison.total_usd:.4f} "
+            f"training_usd={self.training.total_usd:.4f} "
+            f"training_s={self.training.elapsed_s:.3f} "
+            f"handler_runs={self.handler_runs} "
+            f"training_retries={self.training_retries} "
+            f"unreported_usage={unreported}"
+        )
+
+
+@dataclass(frozen=True)
 class Transition:
     """One saved move. from_state is None only for the run's first row."""
 
@@ -137,6 +241,20 @@ def _newest_active(
     active = _active(rows)
     newest_first = dict.fromkeys(row.to_state for row in reversed(rows))
     return [state for state in newest_first if active[state] > 0]
+
+
+def _add(
+    totals: SpendTotals,
+    row: tuple,
+) -> SpendTotals:
+    """Add one handler_runs row (state, elapsed, reported, usd, usd, in, out)."""
+    return SpendTotals(
+        elapsed_s=totals.elapsed_s + row[1],
+        hosted_api_usd=totals.hosted_api_usd + row[3],
+        gpu_usd=totals.gpu_usd + row[4],
+        input_tokens=totals.input_tokens + row[5],
+        output_tokens=totals.output_tokens + row[6],
+    )
 
 
 def _check_reason(
@@ -351,6 +469,108 @@ class RunDatabase:
             ended = self._rows(conn, run_id)[-1]
         logger.info(f"run {run_id}: {leaving} -> FAILED ({reason!r})")
         return ended
+
+    def record_handler_run(
+        self,
+        run_id: str,
+        state: State,
+        elapsed_s: float,
+        usage: Usage | None,
+    ) -> None:
+        """Save one handler run's time and spend. Allowed after the run ended.
+
+        Args:
+            run_id: The run the handler worked on.
+            state: The state whose handler ran.
+            elapsed_s: How long it took, from a monotonic clock.
+            usage: What it spent, or None if that is unknown.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+            ValueError: If elapsed_s or usage is not a valid amount.
+        """
+        if not _is_number(elapsed_s) or elapsed_s < 0:
+            raise ValueError(f"elapsed_s must be a finite number of at least 0, got {elapsed_s!r}")
+        spent = usage or Usage()
+        problem = spent.problem()
+        if problem:
+            raise ValueError(problem)
+        with self._connect(write=True) as conn:
+            if conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone() is None:
+                raise RunNotFoundError(run_id)
+            conn.execute(
+                "INSERT INTO handler_runs (run_id, state, elapsed_s, usage_reported,"
+                " hosted_api_usd, gpu_usd, input_tokens, output_tokens, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    run_id,
+                    state,
+                    elapsed_s,
+                    usage is not None,
+                    spent.hosted_api_usd,
+                    spent.gpu_usd,
+                    spent.input_tokens,
+                    spent.output_tokens,
+                    _now(),
+                ),
+            )
+
+    def spent_usd(
+        self,
+        run_id: str,
+    ) -> float:
+        """Everything the run has spent so far, for the budget ceiling.
+
+        Args:
+            run_id: The run to read.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(hosted_api_usd + gpu_usd), 0) FROM handler_runs"
+                " WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        return row[0]
+
+    def measurements(
+        self,
+        run_id: str,
+    ) -> RunMeasurements:
+        """The run's time and cost so far, with training kept separate.
+
+        Args:
+            run_id: The run to read.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect() as conn:
+            moves = self._rows(conn, run_id)
+            rows = conn.execute(
+                "SELECT state, elapsed_s, usage_reported, hosted_api_usd, gpu_usd,"
+                " input_tokens, output_tokens FROM handler_runs WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            ).fetchall()
+        comparison, training = SpendTotals(), SpendTotals()
+        for row in rows:
+            if State(row[0]) in BILLED_AS_TRAINING:
+                training = _add(training, row)
+            else:
+                comparison = _add(comparison, row)
+        first = datetime.fromisoformat(moves[0].created_at)
+        last = datetime.fromisoformat(moves[-1].created_at)
+        return RunMeasurements(
+            run_id=run_id,
+            end_to_end_s=(last - first).total_seconds(),
+            comparison=comparison,
+            training=training,
+            handler_runs=len(rows),
+            training_retries=sum(
+                (move.from_state, move.to_state) == (State.TRAINING_FAILED, State.TRAINING)
+                for move in moves
+            ),
+            unreported_usage=[State(row[0]) for row in rows if not row[2]],
+        )
 
     def transitions(
         self,

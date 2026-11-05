@@ -13,11 +13,14 @@ database refuses to leave AUDIT_RUN unless both branches arrived.
 
 LangGraph finishes every node of a step before the next step starts, so the two
 branches advance in lock-step: a slow PREFLIGHT delays EVAL_DRAFT. A state's
-transition timestamp therefore does not show how long it took.
+transition timestamp therefore does not show how long it took. Each handler's
+own elapsed time is measured here and saved in handler_runs instead.
 """
 
 import logging
+import math
 import operator
+import time
 from typing import Annotated, Any, TypedDict
 
 from langgraph.errors import GraphRecursionError
@@ -28,6 +31,7 @@ from tunecheck.platform.database import (
     RunDatabase,
     RunFinishedError,
     Transition,
+    Usage,
 )
 from tunecheck.platform.handlers import (
     STATES_WITH_HANDLERS,
@@ -47,6 +51,7 @@ from tunecheck.platform.states import (
 logger = logging.getLogger(__name__)
 
 MAX_STEPS: int = 50
+MAX_BUDGET_USD: float = 1.00
 
 
 class _GraphState(TypedDict):
@@ -77,6 +82,14 @@ def _run_handler(
     if not isinstance(step.next_state, str):
         kind = type(step.next_state).__name__
         return Step(State.FAILED, f"{state} handler chose a {kind}, not a State")
+    if step.usage is None:
+        return step
+    if not isinstance(step.usage, Usage):
+        kind = type(step.usage).__name__
+        return Step(State.FAILED, f"{state} handler reported bad usage: a {kind}, not a Usage")
+    problem = step.usage.problem()
+    if problem:
+        return Step(State.FAILED, f"{state} handler reported bad usage: {problem}")
     return step
 
 
@@ -120,10 +133,36 @@ def _record_platform_error(
         logger.exception(f"run {run_id}: could not save the failure: {reason!r}")
 
 
+def _advance(
+    state: State,
+    db: RunDatabase,
+    handler: Handler,
+    run: RunContext,
+    max_budget_usd: float,
+) -> str:
+    """Do one state's work: check the budget, run the handler, save what happened.
+
+    Returns:
+        The node to route to, or END to stop this branch.
+    """
+    spent = db.spent_usd(run.run_id)
+    if spent >= max_budget_usd:
+        reason = f"hit the budget (spent {spent:.4f}, max_budget_usd={max_budget_usd})"
+        db.fail_run(run.run_id, reason, from_state=state)
+        return END
+    started = time.perf_counter()
+    step = _run_handler(state, handler, run)
+    elapsed_s = time.perf_counter() - started
+    # Saved before the move: the time and money were spent even if it is refused.
+    db.record_handler_run(run.run_id, state, elapsed_s, step.usage)
+    return _save(db, run.run_id, state, step)
+
+
 def _make_node(
     state: State,
     db: RunDatabase,
     handler: Handler,
+    max_budget_usd: float,
 ) -> Any:
     """Build the graph node for one state."""
 
@@ -133,9 +172,9 @@ def _make_node(
         run_id = graph_state["run_id"]
         if db.terminal_state(run_id) is not None:
             return {"next": {state.value: END}}
-        step = _run_handler(state, handler, RunContext(run_id, graph_state["request"]))
+        run = RunContext(run_id, graph_state["request"])
         try:
-            return {"next": {state.value: _save(db, run_id, state, step)}}
+            return {"next": {state.value: _advance(state, db, handler, run, max_budget_usd)}}
         except Exception as exc:
             _record_platform_error(db, run_id, exc, from_state=state)
             raise
@@ -181,12 +220,14 @@ def _check_handlers(
 def build_graph(
     db: RunDatabase,
     handlers: dict[State, Handler],
+    max_budget_usd: float = MAX_BUDGET_USD,
 ) -> Any:
     """Build the compiled graph for the state machine.
 
     Args:
         db: Where every move is saved.
         handlers: One handler per state in STATES_WITH_HANDLERS.
+        max_budget_usd: No handler starts once the run has spent this much.
 
     Returns:
         The compiled LangGraph graph. get_graph().draw_mermaid() draws it.
@@ -201,7 +242,7 @@ def build_graph(
         # The join waits for every branch, then runs once (plan section 4).
         graph.add_node(
             state.value,
-            _make_node(state, db, handler),
+            _make_node(state, db, handler, max_budget_usd),
             defer=state in BRANCHES_JOINED,
         )
 
@@ -223,6 +264,7 @@ def run_request(
     db: RunDatabase,
     handlers: dict[State, Handler] | None = None,
     max_steps: int = MAX_STEPS,
+    max_budget_usd: float = MAX_BUDGET_USD,
 ) -> Transition:
     """Take one request through the state machine until it ends.
 
@@ -231,18 +273,23 @@ def run_request(
         db: Where the run and every move are saved.
         handlers: One handler per state. Defaults to the stubs.
         max_steps: Hard ceiling on graph steps. A run that hits it ends in FAILED.
+        max_budget_usd: Hard ceiling on spend, checked before each handler. A run
+            that reaches it ends in FAILED. The handler that crosses the line
+            finishes, so a run can overshoot by that handler's cost.
 
     Returns:
         The move that ended the run. Its run_id finds the full record in db.
 
     Raises:
-        ValueError: If max_steps is below 1, or the handlers are incomplete.
+        ValueError: If a limit is out of range, or the handlers are incomplete.
     """
     if max_steps < 1:
         raise ValueError(f"max_steps must be at least 1, got {max_steps}")
+    if not math.isfinite(max_budget_usd) or max_budget_usd < 0:
+        raise ValueError(f"max_budget_usd must be at least 0, got {max_budget_usd}")
     if handlers is None:
         handlers = stub_handlers()
-    graph = build_graph(db, handlers)
+    graph = build_graph(db, handlers, max_budget_usd)
     run_id = db.create_run(request)
     start: _GraphState = {"run_id": run_id, "request": request, "next": {}}
     try:
@@ -253,4 +300,5 @@ def run_request(
         _record_platform_error(db, run_id, exc)
         raise
     db.fail_run(run_id, "graph stopped before a terminal state")
+    logger.info(f"run {run_id}: {db.measurements(run_id).summary()}")
     return db.terminal_state(run_id)

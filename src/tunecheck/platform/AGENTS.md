@@ -45,7 +45,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] Sketch every state and legal transition from plan section 4 in LangGraph, each state wired to a stub
 - [x] Persist each transition (state, timestamp, reason) to the run database
 - [ ] **(you)** A basic service VM running (with Training, who confirms Jetstream2 access). An agent can help with the setup commands once you have access
-- [ ] Elapsed time and cost logged from the first run, so the early milestone has measurements
+- [x] Elapsed time and cost logged from the first run, so the early milestone has measurements
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
 - [ ] One request on workflow 1 goes through every state and produces a saved before/after report, using other sections' fakes where the real code is not ready

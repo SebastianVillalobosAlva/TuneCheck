@@ -75,6 +75,10 @@ LEGAL_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType(
 )
 
 
+# Time and money spent here count as training, reported apart from the
+# comparison report (plan section 9). The rest of a run is the report's cost.
+BILLED_AS_TRAINING: frozenset[State] = frozenset({State.TRAINING})
+
 # CONFIGURED starts two branches, so a run that enters it is in it twice, once
 # per branch. AUDIT_RUN joins them, so it can only be left once both branches
 # have arrived. A move to FAILED needs only one branch.
