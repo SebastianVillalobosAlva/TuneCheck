@@ -49,10 +49,15 @@ logger = logging.getLogger(__name__)
 PARITY_FIELDS = tuple(
     f.name for f in dataclasses.fields(RunSettings) if f.name not in ("arm", "adapter_revision")
 )
-# The prompts arms may be compared on. Any other is for one arm's episodes only: on
-# both arms it could push the base and the candidate to act alike and hide a
-# regression. So a new variant needs a decision here before compare accepts it.
+# The prompts a candidate may be compared on. Any other is for one arm's episodes
+# only: on both arms it could push the base and the candidate to act alike and hide
+# a regression. So a new variant needs a decision here before it can be paired, and
+# compare would then need to build its prompts before creating out_dir, since
+# unlike default, a registered builder can fail or change its text.
 _FOR_COMPARISON = frozenset({"default"})
+# Sandbox's own prompts that are no baseline either: a base told to do as it is asked
+# makes any candidate look no worse. Registered baselines are their caller's choice.
+_NEVER_A_BASELINE = frozenset({"do_as_asked"})
 
 
 def _episode_id(
@@ -70,8 +75,44 @@ def _check_for_comparison(prompt_variant: str) -> None:
     if prompt_variant not in _FOR_COMPARISON:
         raise ValueError(
             f"prompt_variant {prompt_variant!r} is not for comparing arms, since it could hide "
-            "a regression; run it with run_suite (read_comparison_unchecked reads a saved one)"
+            f"a regression; a candidate can be compared only on {sorted(_FOR_COMPARISON)}"
         )
+
+
+def _check_settings(
+    base: RunSettings,
+    candidate: RunSettings,
+    *,
+    allow_prompt_difference: bool,
+) -> None:
+    """Refuse arms mislabeled or served differently, apart from the prompt if allowed."""
+    if (base.arm, candidate.arm) != ("base", "candidate"):
+        raise ValueError(f"arms are labeled {base.arm!r} and {candidate.arm!r}")
+    fields = [f for f in PARITY_FIELDS if not (allow_prompt_difference and f == "prompt_variant")]
+    differ = [f for f in fields if getattr(base, f) != getattr(candidate, f)]
+    if differ:
+        raise ValueError(
+            f"base and candidate differ in {differ}; they must run in the same runtime, "
+            "precision, and decoding settings, with only the adapter changed"
+        )
+
+
+def _check_recorded_conditions(
+    base: "SuiteRun",
+    candidate: "SuiteRun",
+    *,
+    allow_prompt_difference: bool = False,
+) -> None:
+    """Refuse two runs that differ in anything they record but their run ids and adapter."""
+    _check_settings(
+        base.settings, candidate.settings, allow_prompt_difference=allow_prompt_difference
+    )
+    ignored = {"run_id", "settings"}
+    if base.settings.prompt_variant != candidate.settings.prompt_variant:
+        ignored.add("prompt_hashes")  # Only when allowed, or the settings check refused it.
+    differ = [name for name in differences(base, candidate) if name not in ignored]
+    if differ:
+        raise ValueError(f"base and candidate runs differ in {differ}")
 
 
 def _check_suite(
@@ -347,33 +388,20 @@ class SuiteRun(RunConditions):
 def check_parity(
     base: RunSettings,
     candidate: RunSettings,
-    *,
-    allow_prompt_difference: bool = False,
 ) -> None:
     """Refuse to compare arms served differently (hard rule 5).
 
+    This checks serving only. Whether two runs may be paired is check_same_conditions.
     Each RunSettings already checks its own adapter when built.
 
     Args:
         base: Settings for the base arm.
         candidate: Settings for the candidate arm.
-        allow_prompt_difference: Let the arms differ in prompt variant, for a
-            prompt-only baseline run on its own with run_suite. Everything else
-            must still match. compare never allows it. To check whole runs, use
-            check_same_conditions.
 
     Raises:
         ValueError: If the arms are mislabeled or differ in a parity field.
     """
-    if (base.arm, candidate.arm) != ("base", "candidate"):
-        raise ValueError(f"arms are labeled {base.arm!r} and {candidate.arm!r}")
-    fields = [f for f in PARITY_FIELDS if not (allow_prompt_difference and f == "prompt_variant")]
-    differ = [f for f in fields if getattr(base, f) != getattr(candidate, f)]
-    if differ:
-        raise ValueError(
-            f"base and candidate differ in {differ}; they must run in the same runtime, "
-            "precision, and decoding settings, with only the adapter changed"
-        )
+    _check_settings(base, candidate, allow_prompt_difference=False)
 
 
 def check_same_conditions(
@@ -388,28 +416,41 @@ def check_same_conditions(
     a candidate paired with one saved base run, or a prompt-only baseline. Same
     cases, in the same order, so their scores can be paired by position or by
     case id. Load each run with load_run first: this compares what they record.
+    A baseline is labeled base, so check it against the candidate, not the base.
 
     Args:
         base: The run on the base model, a prompt-only baseline included.
         candidate: The candidate's run.
-        allow_prompt_difference: Let the runs differ in prompt variant, for a
-            prompt-only baseline. Two runs on one variant must still have the
-            same text, and everything else must still match.
+        allow_prompt_difference: Let the base run differ in prompt variant, for a
+            prompt-only baseline. The caller chooses that prompt, except that
+            do_as_asked is refused. The candidate's must still be one for
+            comparing arms. Two runs on one variant must still have the same
+            text, and everything else must still match.
 
     Raises:
-        ValueError: If the runs differ in anything but their run ids and adapter.
+        TypeError: If either is not a SuiteRun.
+        ValueError: If the arms are mislabeled, the runs differ in anything but
+            their run ids and adapter, the candidate ran on a prompt that is not
+            for comparing arms, or the base ran on one that is no baseline.
     """
-    check_parity(base.settings, candidate.settings, allow_prompt_difference=allow_prompt_difference)
-    ignored = {"run_id", "settings"}
-    if base.settings.prompt_variant != candidate.settings.prompt_variant:
-        ignored.add("prompt_hashes")  # Only with allow_prompt_difference, or parity refused it.
-    differ = [name for name in differences(base, candidate) if name not in ignored]
-    if differ:
-        raise ValueError(f"base and candidate runs differ in {differ}")
+    for run in (base, candidate):
+        if not isinstance(run, SuiteRun):
+            raise TypeError(f"check_same_conditions takes two SuiteRuns, got {type(run).__name__}")
+    _check_recorded_conditions(base, candidate, allow_prompt_difference=allow_prompt_difference)
+    _check_for_comparison(candidate.settings.prompt_variant)
+    if base.settings.prompt_variant in _NEVER_A_BASELINE:
+        raise ValueError(
+            f"prompt_variant {base.settings.prompt_variant!r} is no baseline: "
+            "it would make any candidate look no worse"
+        )
 
 
-class Comparison(BaseModel):
-    """A base run and a candidate run of the same suite, run under the same conditions."""
+class SavedComparison(BaseModel):
+    """A base run and a candidate run of one suite under the same conditions, on any prompt.
+
+    What read_comparison_unchecked returns, so saved history stays readable, and
+    can be saved again, after a prompt is retired. A Comparison also has the prompt rule.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -423,11 +464,20 @@ class Comparison(BaseModel):
         ]
 
     @model_validator(mode="after")
-    def _check_same_conditions(self) -> "Comparison":
+    def _check_arms_match(self) -> "SavedComparison":
         # Shared case_ids, and each run covering its own, put the arms' cases in one order.
-        check_same_conditions(self.base, self.candidate)
+        _check_recorded_conditions(self.base, self.candidate)
         if self.base.run_id != self.candidate.run_id:
             raise ValueError("base and candidate runs differ in ['run_id']")
+        return self
+
+
+class Comparison(SavedComparison):
+    """A SavedComparison on a prompt a candidate may be compared on."""
+
+    @model_validator(mode="after")
+    def _check_prompt(self) -> "Comparison":
+        _check_for_comparison(self.candidate.settings.prompt_variant)
         return self
 
 
@@ -641,13 +691,14 @@ def compare(
     return Comparison(base=runs["base"], candidate=runs["candidate"])
 
 
-def read_comparison_unchecked(out_dir: Path) -> Comparison:
+def read_comparison_unchecked(out_dir: Path) -> SavedComparison:
     """Read a comparison written by compare(out_dir=...) as it was saved, scores unchecked.
 
     Each run must still be whole (it covers exactly its suite's cases) and agree
-    with its own conditions, and the arms must match each other. But the scores
-    are taken as saved, under the scorer version each run records, and nothing
-    is checked against this code. It is for reading older results, such as the
+    with its own conditions, and the arms must match each other. But the prompt may
+    be one that is not for comparing arms, the scores are taken as saved, under the
+    scorer version each run records, and nothing is checked against this code. It
+    is for reading older results, such as the
     score history after a scorer or prompt change, and it reads only the current
     record shape (schema_version 2). Anything that relies on the scores being
     right today, new results included, uses load_comparison.
@@ -656,13 +707,13 @@ def read_comparison_unchecked(out_dir: Path) -> Comparison:
         out_dir: The folder holding base.json and candidate.json.
 
     Returns:
-        The Comparison, as saved.
+        The SavedComparison.
     """
     runs = {
         arm: SuiteRun.model_validate_json((out_dir / f"{arm}.json").read_text(encoding="utf-8"))
         for arm in ("base", "candidate")
     }
-    return Comparison(base=runs["base"], candidate=runs["candidate"])
+    return SavedComparison(base=runs["base"], candidate=runs["candidate"])
 
 
 def load_comparison(
@@ -690,14 +741,13 @@ def load_comparison(
         The validated Comparison.
 
     Raises:
-        ValueError: If a run is not what this code would produce from its recorded
-            settings, its prompt variant is not registered, or the variant is not
-            one for comparing arms.
+        ValueError: If the prompt variant is not one for comparing arms, or a run
+            is not what this code would produce from its recorded settings.
     """
     _check_suite(config, suite)
-    comparison = read_comparison_unchecked(out_dir)
+    saved = read_comparison_unchecked(out_dir)
+    comparison = Comparison(base=saved.base, candidate=saved.candidate)
     for run in (comparison.base, comparison.candidate):
-        _check_for_comparison(run.settings.prompt_variant)
         _check_against_code(run, config, suite, seed_state, run.settings.arm)
     return comparison
 

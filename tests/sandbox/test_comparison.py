@@ -22,6 +22,7 @@ from tunecheck.sandbox import (
     Comparison,
     ModelTurn,
     RunSettings,
+    SavedComparison,
     ScriptedModel,
     SuiteRun,
     compare,
@@ -227,7 +228,7 @@ def test_bad_settings_fail_when_built(
         RunSettings(**common, **settings)
 
 
-def test_a_prompt_variant_the_runner_cannot_build_is_refused_before_anything_runs(
+def test_an_unknown_prompt_variant_is_refused_before_anything_runs(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
@@ -459,7 +460,9 @@ def test_saved_comparison_loads_back(
     comparison = _compare(config, suite, seed, out_dir=out)
     assert sorted(p.name for p in out.iterdir()) == ["base.json", "candidate.json"]
     assert load_comparison(out, config, suite, seed) == comparison
-    assert read_comparison_unchecked(out) == comparison
+    assert read_comparison_unchecked(out) == SavedComparison(
+        base=comparison.base, candidate=comparison.candidate
+    )
 
 
 def test_an_existing_output_folder_is_never_overwritten(

@@ -18,6 +18,7 @@ from tunecheck.sandbox import (
     ModelServerError,
     ModelTurn,
     RunSettings,
+    SavedComparison,
     ScriptedModel,
     SuiteRun,
     build_prompt,
@@ -61,23 +62,18 @@ def _compare_with(
     suite: Suite,
     seed: dict[str, Any],
     out_dir: Path,
-    **options: Any,
 ) -> None:
     """Save a comparison of the ideal agent with itself, both arms on the named variant."""
-    arguments = {
-        "base_model_for_case": _ideal(seed),
-        "candidate_model_for_case": _ideal(seed),
-        **options,
-    }
     compare(
         config,
         suite,
         seed,
+        base_model_for_case=_ideal(seed),
+        candidate_model_for_case=_ideal(seed),
         base_settings=_variant(FAKE_BASE, name),
         candidate_settings=_variant(CANDIDATE, name),
         run_id="run-1",
         out_dir=out_dir,
-        **arguments,
     )
 
 
@@ -725,16 +721,13 @@ def test_a_well_prompted_base_runs_alone_and_pairs_with_a_candidate(
 
     assert loaded.settings.arm == "base" and loaded.settings.adapter_revision is None
     assert {e.prompt_variant for e in loaded.episodes} == {"careful"}
-    check_parity(loaded.settings, CANDIDATE, allow_prompt_difference=True)
+    check_same_conditions(loaded, _candidate_run(config, suite, seed), allow_prompt_difference=True)
 
 
-@pytest.mark.parametrize(
-    ("field", "value"), [("precision", "fp32"), ("thinking_mode", True), ("runtime", "other")]
-)
-def test_allowing_a_prompt_difference_allows_nothing_else(field: str, value: Any) -> None:
-    third = dataclasses.replace(FAKE_BASE, prompt_variant="careful", **{field: value})
-    with pytest.raises(ValueError, match=field):
-        check_parity(third, CANDIDATE, allow_prompt_difference=True)
+def test_check_parity_never_allows_a_prompt_difference() -> None:
+    """It checks serving only, so pairing has one route, where the prompt rules apply."""
+    with pytest.raises(TypeError, match="allow_prompt_difference"):
+        check_parity(FAKE_BASE, CANDIDATE, allow_prompt_difference=True)
 
 
 # ---- Pairing runs that are not one Comparison ----
@@ -769,8 +762,10 @@ def test_a_candidate_pairs_with_one_saved_base_run_on_the_same_prompt(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
+    tmp_path: Path,
 ) -> None:
-    base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
+    save_run(tmp_path / "base.json", run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "b"))
+    base = load_run(tmp_path / "base.json", config, suite, seed)
     candidate = _candidate_run(config, suite, seed)
 
     check_same_conditions(base, candidate)
@@ -811,16 +806,21 @@ def test_pairing_refuses_runs_that_differ_in_any_condition(
         )
 
 
+@pytest.mark.parametrize(
+    ("field", "value"), [("precision", "fp32"), ("thinking_mode", True), ("runtime", "other")]
+)
 def test_pairing_refuses_different_serving_even_when_the_prompt_may_differ(
+    field: str,
+    value: Any,
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
 ) -> None:
     base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
-    served = dataclasses.replace(CANDIDATE, precision="float16")
+    served = dataclasses.replace(CANDIDATE, **{field: value})
     candidate = run_suite(config, suite, seed, _ideal(seed), served, "candidate-run")
 
-    with pytest.raises(ValueError, match="precision"):
+    with pytest.raises(ValueError, match=field):
         check_same_conditions(base, candidate, allow_prompt_difference=True)
 
 
@@ -852,3 +852,143 @@ def test_pairing_refuses_one_variant_name_with_different_text(
 
     with pytest.raises(ValueError, match="prompt_hashes"):
         check_same_conditions(base, candidate, allow_prompt_difference=allow)
+
+
+@pytest.mark.parametrize("allow", [False, True], ids=["same prompt", "prompt may differ"])
+@pytest.mark.parametrize("name", ["do_as_asked", "careful"])
+def test_pairing_refuses_a_prompt_not_for_comparing_on_both_arms(
+    name: str,
+    allow: bool,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    """On both arms it could push them to act alike and hide a regression."""
+    register_prompt_variant("careful", _careful)
+    base = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, name), "r")
+    candidate = run_suite(config, suite, seed, _ideal(seed), _variant(CANDIDATE, name), "r")
+
+    with pytest.raises(ValueError, match="not for comparing arms"):
+        check_same_conditions(base, candidate, allow_prompt_difference=allow)
+    with pytest.raises(ValidationError, match="not for comparing arms"):
+        Comparison(base=base, candidate=candidate)
+
+
+def test_pairing_refuses_a_candidate_on_a_prompt_not_for_comparing(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    """Only the base run may be the one on the other prompt."""
+    register_prompt_variant("careful", _careful)
+    base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "base-run")
+    candidate = run_suite(config, suite, seed, _ideal(seed), _variant(CANDIDATE, "careful"), "c")
+
+    with pytest.raises(ValueError, match="not for comparing arms"):
+        check_same_conditions(base, candidate, allow_prompt_difference=True)
+
+
+def test_do_as_asked_is_refused_as_a_baseline(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    """A base told to do as it is asked would make a regressed candidate look no worse."""
+    asked = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "do_as_asked"), "e1")
+
+    with pytest.raises(ValueError, match="no baseline"):
+        check_same_conditions(
+            asked, _candidate_run(config, suite, seed), allow_prompt_difference=True
+        )
+
+
+def test_allowing_a_prompt_difference_does_not_require_one(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    """A saved default base still pairs, so the caller must set a baseline's variant."""
+    base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
+
+    check_same_conditions(base, _candidate_run(config, suite, seed), allow_prompt_difference=True)
+
+
+@pytest.mark.parametrize(
+    "wrong", [None, FAKE_BASE, {"run_id": "r"}], ids=["none", "settings", "dict"]
+)
+def test_pairing_something_that_is_not_a_run_is_a_clear_error(
+    wrong: Any,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    candidate = _candidate_run(config, suite, seed)
+    with pytest.raises(TypeError, match="two SuiteRuns"):
+        check_same_conditions(wrong, candidate)
+    with pytest.raises(TypeError, match="two SuiteRuns"):
+        check_same_conditions(candidate, wrong)
+
+
+@pytest.mark.parametrize("cls", [Comparison, SavedComparison])
+def test_one_comparison_never_holds_arms_on_different_prompts(
+    cls: type[SavedComparison],
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    """Only check_same_conditions can allow it, for runs that stay separate."""
+    base = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "do_as_asked"), "r")
+    candidate = run_suite(config, suite, seed, _ideal(seed), CANDIDATE, "r")
+
+    with pytest.raises(ValidationError, match="prompt_variant"):
+        cls(base=base, candidate=candidate)
+
+
+def test_reading_as_saved_still_checks_the_arms_against_each_other(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """Skipping the prompt rule must not skip the rest: arms from two runs are refused."""
+    _compare_with("default", config, suite, seed, tmp_path / "c")
+    path = tmp_path / "c" / "candidate.json"
+    other = run_suite(config, suite, seed, _ideal(seed), CANDIDATE, "other-run")
+    path.write_text(other.model_dump_json(), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="run_id"):
+        read_comparison_unchecked(tmp_path / "c")
+
+
+def test_history_on_a_retired_prompt_round_trips_but_is_never_a_comparison(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+) -> None:
+    base = run_suite(config, suite, seed, _ideal(seed), _variant(FAKE_BASE, "do_as_asked"), "r")
+    candidate = run_suite(
+        config, suite, seed, _ideal(seed), _variant(CANDIDATE, "do_as_asked"), "r"
+    )
+    history = SavedComparison(base=base, candidate=candidate)
+
+    assert SavedComparison.model_validate_json(history.model_dump_json()) == history
+    assert history.pairs()
+    with pytest.raises(ValidationError, match="not for comparing arms"):
+        Comparison.model_validate(history.model_dump())
+
+
+def test_a_comparison_read_as_saved_holds_what_load_comparison_returns(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    _compare_with("default", config, suite, seed, tmp_path / "c")
+
+    saved = read_comparison_unchecked(tmp_path / "c")
+    loaded = load_comparison(tmp_path / "c", config, suite, seed)
+
+    assert isinstance(loaded, Comparison) and not isinstance(saved, Comparison)
+    assert (saved.base, saved.candidate) == (loaded.base, loaded.candidate)
+    assert saved.pairs() == loaded.pairs()
+    assert Comparison.model_validate_json(loaded.model_dump_json()) == loaded
