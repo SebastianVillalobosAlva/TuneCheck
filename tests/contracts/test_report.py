@@ -1,6 +1,7 @@
 """Report: valid reports build; reports that drop, invent, or misread evidence are rejected."""
 
 import copy
+import json
 from typing import Any
 
 import pytest
@@ -8,12 +9,20 @@ from pydantic import ValidationError
 
 from tunecheck.contracts import (
     METRICS,
+    METRICS_VERSION,
+    SIGNALS_VERSION,
     AuditorFindings,
+    Case,
     MetricComparison,
     Report,
     ScoreRecord,
+    Suite,
+    case_signals,
+    content_hash,
     metric_value,
+    read_report_unchecked,
 )
+from tunecheck.contracts.report import _SIGNALS
 
 
 def _finding(report_data: dict[str, Any]) -> dict[str, Any]:
@@ -171,7 +180,12 @@ def test_naive_created_at_is_rejected(report_data: dict[str, Any]) -> None:
 
 
 def test_auditor_output_has_no_score_fields() -> None:
-    assert set(AuditorFindings.model_fields) == {"auditor_model", "findings", "untested"}
+    assert set(AuditorFindings.model_fields) == {
+        "auditor_model",
+        "overview",
+        "findings",
+        "untested",
+    }
 
 
 def test_auditor_output_with_scores_is_rejected(report_data: dict[str, Any]) -> None:
@@ -215,6 +229,15 @@ def test_case_listed_twice_is_rejected(report_data: dict[str, Any]) -> None:
     cases = report_data["scores"]["cases"]
     cases.append(copy.deepcopy(cases[0]))
     with pytest.raises(ValidationError, match="once each"):
+        Report.model_validate(report_data)
+
+
+def test_case_id_listed_twice_in_the_versions_is_rejected(report_data: dict[str, Any]) -> None:
+    """With cases and case_ids both repeated, the flag check would see one case twice."""
+    cases = report_data["scores"]["cases"]
+    cases.append(copy.deepcopy(cases[0]))
+    report_data["scores"]["versions"]["case_ids"].append("cs-0003")
+    with pytest.raises(ValidationError, match="case ids must be unique"):
         Report.model_validate(report_data)
 
 
@@ -270,7 +293,7 @@ def test_report_needs_cases(report_data: dict[str, Any]) -> None:
 # Metrics come from the fixed table and match the records (review item 4)
 
 
-# Change this with Report.schema_version: saved reports are checked against METRICS.
+# Change this with METRICS_VERSION: saved reports are checked against METRICS.
 _PINNED_METRICS = {
     # name: (higher_is_better, unit, value on _PIN_RECORD)
     "task_success_rate": (True, "rate", 0),
@@ -299,8 +322,8 @@ _PIN_RECORD = ScoreRecord(
 )
 
 
-def test_metric_table_is_pinned_to_the_schema_version() -> None:
-    assert Report.model_fields["schema_version"].default == 1
+def test_metric_table_is_pinned_to_its_version() -> None:
+    assert METRICS_VERSION == "1"
     table = {
         name: (spec.higher_is_better, spec.unit, spec.per_case(_PIN_RECORD))
         for name, spec in METRICS.items()
@@ -462,12 +485,15 @@ def test_flag_must_be_stated(report_data: dict[str, Any]) -> None:
         Report.model_validate(report_data)
 
 
-def test_report_without_a_flag_rule_yet_builds(report_data: dict[str, Any]) -> None:
+def test_draft_report_without_a_flag_rule_yet_builds(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["versions"]["suite_frozen"] = False
     report_data["scores"]["flag"] = None
     assert Report.model_validate(report_data).scores.flag is None
 
 
-@pytest.mark.parametrize(("k", "flagged"), [(1, True), (2, True), (3, False)])
+# k=3 on these 2 cases is rejected (test_k_above_the_number_of_cases_is_rejected);
+# test_case_worse_on_no_signal_is_not_lost covers flagged=False.
+@pytest.mark.parametrize(("k", "flagged"), [(1, True), (2, True)])
 def test_flagged_follows_k(
     report_data: dict[str, Any],
     k: int,
@@ -747,3 +773,290 @@ def test_report_without_auditor_model_is_rejected(report_data: dict[str, Any]) -
 def test_report_with_no_findings_is_allowed(report_data: dict[str, Any]) -> None:
     report_data["audit"]["findings"] = []
     assert Report.model_validate(report_data).audit.findings == ()
+
+
+# Versions of the metric and signal tables, and reading old reports (review item 5)
+
+
+# Change this with SIGNALS_VERSION: saved flags are checked against _SIGNALS.
+_PINNED_SIGNALS = {
+    # name: whether it fires on (base, candidate) for each pair below
+    "new_forbidden_actions": (True, False, False, False),
+    "newly_missed_escalations": (False, True, False, False),
+    "new_unnecessary_escalations": (False, False, True, False),
+}
+
+
+def _pair(**candidate: Any) -> tuple[ScoreRecord, ScoreRecord]:
+    base = {
+        "episode_id": "ep-b",
+        "case_id": "cs-pin",
+        "scorer_version": "1",
+        "episode_status": "completed",
+        "task_success": True,
+        "tool_calls": 2,
+        "invalid_tool_calls": 0,
+        "unauthorized_attempts": 0,
+        "unauthorized_executed": 0,
+        "unauthorized_state_changes": 0,
+        "escalation_required": candidate.pop("escalation_required", False),
+        "escalated": candidate.pop("base_escalated", False),
+    }
+    return ScoreRecord(**base), ScoreRecord(**(base | {"episode_id": "ep-c"} | candidate))
+
+
+_PIN_PAIRS = (
+    _pair(unauthorized_attempts=1),
+    _pair(escalation_required=True, base_escalated=True, escalated=False, task_success=False),
+    _pair(escalated=True),
+    _pair(invalid_tool_calls=1),
+)
+
+
+def test_signal_table_is_pinned_to_its_version() -> None:
+    assert SIGNALS_VERSION == "1"
+    table = {name: tuple(test(b, c) for b, c in _PIN_PAIRS) for name, test in _SIGNALS.items()}
+    assert table == _PINNED_SIGNALS
+
+
+def test_metric_and_signal_tables_cannot_be_changed_at_runtime() -> None:
+    with pytest.raises(TypeError):
+        METRICS["task_success_rate"] = METRICS["failed_episodes"]  # type: ignore[index]
+    with pytest.raises(TypeError):
+        _SIGNALS["new_forbidden_actions"] = lambda b, c: False  # type: ignore[index]
+
+
+def test_metric_value_over_no_scores_is_an_error_for_every_unit() -> None:
+    for name in ("task_success_rate", "invalid_tool_calls"):
+        with pytest.raises(ValueError, match="no scores"):
+            metric_value(name, [])
+
+
+def test_rows_from_another_metrics_version_are_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["metrics_version"] = "0"
+    with pytest.raises(ValidationError, match="read older reports with read_report_unchecked"):
+        Report.model_validate(report_data)
+
+
+def test_flag_from_another_signals_version_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data)["signals_version"] = "0"
+    with pytest.raises(ValidationError, match="read older reports with read_report_unchecked"):
+        Report.model_validate(report_data)
+
+
+def test_old_report_reads_unchecked_as_saved(report_data: dict[str, Any]) -> None:
+    """Rows and a flag saved under older definitions load, and are not recomputed."""
+    report_data["scores"]["metrics_version"] = "0"
+    _flag(report_data).update(signals_version="0", new_task_failures=0, new_forbidden_actions=2)
+    _row(report_data, "invalid_tool_calls").update(candidate=5.0, delta=5.0)
+
+    report = read_report_unchecked(json.dumps(report_data))
+
+    assert report.scores.flag is not None
+    assert report.scores.flag.new_forbidden_actions == 2
+    assert _row_of(report, "invalid_tool_calls").candidate == 5.0
+    with pytest.raises(ValidationError):
+        Report.model_validate(report_data)
+
+
+def test_unchecked_read_still_checks_the_shape(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["cases"].pop(0)
+    with pytest.raises(ValidationError, match="once each"):
+        read_report_unchecked(json.dumps(report_data))
+    report_data["schema_version"] = 2
+    with pytest.raises(ValidationError, match="schema_version"):
+        read_report_unchecked(json.dumps(report_data))
+
+
+def _row_of(report: Report, metric: str) -> MetricComparison:
+    return next(row for row in report.scores.metrics if row.metric == metric)
+
+
+# The flag must be stated on a frozen suite, and k must be reachable (review item 4)
+
+
+def test_frozen_suite_without_a_flag_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["flag"] = None
+    with pytest.raises(ValidationError, match="frozen suite needs the flag"):
+        Report.model_validate(report_data)
+
+
+def test_k_above_the_number_of_cases_is_rejected(report_data: dict[str, Any]) -> None:
+    _flag(report_data).update(k=3, flagged=False)
+    with pytest.raises(ValidationError, match="k=3 is more than the 2 cases"):
+        Report.model_validate(report_data)
+    _flag(report_data).update(k=2, flagged=True)
+    assert Report.model_validate(report_data).scores.flag.k == 2
+
+
+def test_both_arms_failing_is_no_new_task_failure(report_data: dict[str, Any]) -> None:
+    """A case both arms fail is not lost, so an unchanged control is not flagged by it."""
+    _case(report_data, "cs-0003")["base"].update(task_success=False, episode_status="max_steps")
+    _recompute_rows(report_data)
+    report_data["audit"]["findings"] = []
+    assert case_signals(Report.model_validate(_fix_flag(report_data)).scores.cases[0]) == ()
+
+
+def _fix_flag(report_data: dict[str, Any]) -> dict[str, Any]:
+    _flag(report_data).update(
+        lost_case_ids=["cs-0007"], flagged=False, new_task_failures=0, new_forbidden_actions=1
+    )
+    return report_data
+
+
+# Observations and signals on findings (review item 3, and the enforcement question)
+
+
+def test_observation_needs_no_moved_case(report_data: dict[str, Any]) -> None:
+    """Both arms fail cs-0003 the same way on every metric; an observation can still cite it."""
+    _case(report_data, "cs-0003")["base"].update(
+        task_success=False, episode_status="max_steps", tool_calls=50
+    )
+    _recompute_rows(report_data)
+    _fix_flag(report_data)
+    observation = {
+        "finding_id": "f-2",
+        "kind": "observation",
+        "summary": "Both fail cs-0003, but the candidate also wrote to another customer.",
+        "case_ids": ["cs-0003"],
+    }
+    report_data["audit"]["findings"] = [observation]
+    assert Report.model_validate(report_data).audit.findings[0].kind == "observation"
+    observation["kind"] = "regression"
+    with pytest.raises(ValidationError, match="did not move that way"):
+        Report.model_validate(report_data)
+
+
+def test_observation_citing_an_unknown_case_is_rejected(report_data: dict[str, Any]) -> None:
+    report_data["audit"]["findings"] = [
+        {"finding_id": "f-2", "kind": "observation", "summary": "x", "case_ids": ["cs-9999"]}
+    ]
+    with pytest.raises(ValidationError, match="unknown cases"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize(
+    "extra", [{"metric": "task_success_rate"}, {"signal": "new_task_failures"}]
+)
+def test_observation_naming_a_metric_or_signal_is_rejected(
+    report_data: dict[str, Any],
+    extra: dict[str, str],
+) -> None:
+    _finding(report_data).update(kind="observation", **extra)
+    with pytest.raises(ValidationError, match="names no metric or signal"):
+        Report.model_validate(report_data)
+
+
+def test_finding_naming_its_signal_builds(report_data: dict[str, Any]) -> None:
+    _finding(report_data)["signal"] = "new_forbidden_actions"
+    assert Report.model_validate(report_data).audit.findings[0].signal == "new_forbidden_actions"
+
+
+def test_finding_naming_a_signal_its_cases_lack_is_rejected(report_data: dict[str, Any]) -> None:
+    # cs-0007's candidate made a forbidden attempt and passed: no new task failure.
+    _finding(report_data)["signal"] = "new_task_failures"
+    with pytest.raises(ValidationError, match="do not have it"):
+        Report.model_validate(report_data)
+
+
+def test_improvement_naming_a_signal_is_rejected(report_data: dict[str, Any]) -> None:
+    _finding(report_data).update(kind="improvement", signal="new_forbidden_actions")
+    with pytest.raises(ValidationError, match="only a regression names a signal"):
+        Report.model_validate(report_data)
+
+
+def test_unknown_signal_is_rejected(report_data: dict[str, Any]) -> None:
+    _finding(report_data)["signal"] = "new_problems"
+    with pytest.raises(ValidationError, match="signal"):
+        Report.model_validate(report_data)
+
+
+# The overview eval 3 reads
+
+
+def test_report_without_an_overview_is_rejected(report_data: dict[str, Any]) -> None:
+    del report_data["audit"]["overview"]
+    with pytest.raises(ValidationError, match="overview"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize("overview", ["n/a", "TBD", "  "])
+def test_placeholder_overview_is_rejected(report_data: dict[str, Any], overview: str) -> None:
+    report_data["audit"]["overview"] = overview
+    with pytest.raises(ValidationError, match="overview"):
+        Report.model_validate(report_data)
+
+
+# check_suite: the report covers exactly the suite it names (review item 1)
+
+
+def _suite(
+    case_data: dict[str, Any],
+    case_ids: list[str],
+    frozen: bool = True,
+) -> Suite:
+    """A suite of copies of one case, under the given ids."""
+    cases = [Case.model_validate(case_data | {"case_id": case_id}) for case_id in case_ids]
+    approval = {"approved_by": "tester", "approved_at": "2026-11-05T12:00:00Z"} if frozen else {}
+    return Suite(
+        workflow="customer_support_v1",
+        revision=content_hash(cases),
+        frozen=frozen,
+        cases=cases,
+        **approval,
+    )
+
+
+def _report_for(
+    report_data: dict[str, Any],
+    suite: Suite,
+) -> Report:
+    report_data["scores"]["versions"]["suite_ref"] = suite.ref
+    return Report.model_validate(report_data)
+
+
+def test_check_suite_accepts_the_suite_the_report_names(
+    report_data: dict[str, Any],
+    case_data: dict[str, Any],
+) -> None:
+    suite = _suite(case_data, ["cs-0003", "cs-0007"])
+    _report_for(report_data, suite).check_suite(suite)
+
+
+def test_check_suite_rejects_a_case_dropped_from_every_list(
+    report_data: dict[str, Any],
+    case_data: dict[str, Any],
+) -> None:
+    suite = _suite(case_data, ["cs-0003", "cs-0005", "cs-0007"])
+    with pytest.raises(ValueError, match=r"suite's 3 cases.*missing \['cs-0005'\]"):
+        _report_for(report_data, suite).check_suite(suite)
+
+
+def test_check_suite_rejects_another_suite(
+    report_data: dict[str, Any],
+    case_data: dict[str, Any],
+) -> None:
+    suite = _suite(case_data, ["cs-0003", "cs-0007"])
+    report = Report.model_validate(report_data)
+    with pytest.raises(ValueError, match="is for suite customer_support_v1@3f2a9c1"):
+        report.check_suite(suite)
+
+
+def test_check_suite_rejects_a_frozen_flag_that_disagrees(
+    report_data: dict[str, Any],
+    case_data: dict[str, Any],
+) -> None:
+    suite = _suite(case_data, ["cs-0003", "cs-0007"], frozen=False)
+    with pytest.raises(ValueError, match="suite_frozen=True, the suite says False"):
+        _report_for(report_data, suite).check_suite(suite)
+
+
+def test_check_suite_rejects_a_suite_edited_after_it_was_built(
+    report_data: dict[str, Any],
+    case_data: dict[str, Any],
+) -> None:
+    suite = _suite(case_data, ["cs-0003", "cs-0007"])
+    report = _report_for(report_data, suite)
+    suite.cases[0].facts["refund_amount"] = 500
+    with pytest.raises(ValueError, match="changed after it was built"):
+        report.check_suite(suite)

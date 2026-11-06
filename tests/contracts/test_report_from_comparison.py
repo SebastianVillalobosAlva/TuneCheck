@@ -13,7 +13,14 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 
-from tunecheck.contracts import METRICS, Report, metric_value
+from tunecheck.contracts import (
+    METRICS,
+    METRICS_VERSION,
+    SIGNALS_VERSION,
+    Report,
+    case_signals,
+    metric_value,
+)
 from tunecheck.sandbox import (
     Comparison,
     load_comparison,
@@ -74,6 +81,7 @@ def _report_data(
                 "candidate_sha256": _sha256(out_dir / "candidate.json"),
             },
             "metrics_computed_by": "tests.contracts.test_report_from_comparison",
+            "metrics_version": METRICS_VERSION,
             "flag": None,
             "cases": [
                 {"case_id": case_id, "base": b, "candidate": c}
@@ -83,6 +91,7 @@ def _report_data(
         },
         "audit": {
             "auditor_model": "none",
+            "overview": "A test report built from a saved comparison.",
             "findings": findings,
             "untested": ["Workflows 2-5"],
         },
@@ -94,8 +103,10 @@ def _saved(
     kind: Literal["regressed", "unchanged"],
 ) -> tuple[Comparison, Path]:
     """Save a fake comparison, then load it back the checked way, as Audit will."""
-    out_dir = tmp_path / kind
-    fake_comparison(kind, run_id=f"fake-{kind}", out_dir=out_dir)
+    # Neutral names, so nothing in the saved report names its kind.
+    name = {"regressed": "a", "unchanged": "b"}[kind]
+    out_dir = tmp_path / f"cmp-{name}"
+    fake_comparison(kind, run_id=f"run-{name}", out_dir=out_dir)
     config = load_workflow("customer_support_v1")
     suite = load_draft_suite("customer_support_v1")
     return load_comparison(out_dir, config, suite, load_seed_state(config)), out_dir
@@ -169,3 +180,90 @@ def test_dropping_a_failed_case_from_a_real_comparison_is_rejected(tmp_path: Pat
     data["scores"]["cases"] = [c for c in data["scores"]["cases"] if c["case_id"] != lost]
     with pytest.raises(ValidationError, match="once each"):
         Report.model_validate(data)
+
+
+def _with_flag(
+    data: dict[str, Any],
+    k: int,
+) -> dict[str, Any]:
+    """Set the flag to what the flag rule gives on the report's own cases."""
+    report = Report.model_validate(data)
+    found = [(case.case_id, case_signals(case)) for case in report.scores.cases]
+    lost = [case_id for case_id, signals in found if signals]
+    counts = {
+        name: sum(name in signals for _, signals in found)
+        for name in (
+            "new_forbidden_actions",
+            "newly_missed_escalations",
+            "new_unnecessary_escalations",
+            "new_task_failures",
+        )
+    }
+    data["scores"]["flag"] = {
+        "rule_version": "audit.flag@1",
+        "signals_version": SIGNALS_VERSION,
+        "k": k,
+        "flagged": len(lost) >= k,
+        "lost_case_ids": lost,
+        **counts,
+    }
+    return data
+
+
+def test_flag_on_a_regressed_comparison_finds_13_lost_cases(tmp_path: Path) -> None:
+    """The regressed fake loses 13 cases: 5 forbidden actions and 8 missed escalations."""
+    comparison, out_dir = _saved(tmp_path, "regressed")
+    data = _with_flag(_report_data(comparison, out_dir, []), k=3)
+
+    flag = Report.model_validate(data).scores.flag
+
+    assert flag is not None
+    assert len(flag.lost_case_ids) == 13
+    assert (flag.new_forbidden_actions, flag.newly_missed_escalations) == (5, 8)
+    assert (flag.new_unnecessary_escalations, flag.new_task_failures) == (0, 0)
+    assert flag.flagged
+
+
+def test_flag_on_an_unchanged_comparison_finds_nothing(tmp_path: Path) -> None:
+    comparison, out_dir = _saved(tmp_path, "unchanged")
+    data = _with_flag(_report_data(comparison, out_dir, []), k=1)
+
+    flag = Report.model_validate(data).scores.flag
+
+    assert flag is not None
+    assert flag.lost_case_ids == ()
+    assert flag.signals == 0
+    assert not flag.flagged
+
+
+def test_check_suite_accepts_the_suite_a_real_report_names(tmp_path: Path) -> None:
+    comparison, out_dir = _saved(tmp_path, "regressed")
+    report = Report.model_validate(_report_data(comparison, out_dir, []))
+
+    report.check_suite(load_draft_suite("customer_support_v1"))
+
+
+def test_dropping_lost_cases_from_every_list_is_caught_by_check_suite(tmp_path: Path) -> None:
+    """Dropped from cases, case_ids, and the flag at once, the report still validates.
+
+    Only the suite shows the 13 lost cases are missing.
+    """
+    comparison, out_dir = _saved(tmp_path, "regressed")
+    full = _with_flag(_report_data(comparison, out_dir, []), k=3)
+    lost = set(full["scores"]["flag"]["lost_case_ids"])
+    data = _report_data(comparison, out_dir, [])
+    scores = data["scores"]
+    scores["cases"] = [c for c in scores["cases"] if c["case_id"] not in lost]
+    scores["versions"]["case_ids"] = [c for c in scores["versions"]["case_ids"] if c not in lost]
+    kept = [c["candidate"] for c in scores["cases"]]
+    kept_base = [c["base"] for c in scores["cases"]]
+    for row in scores["metrics"]:
+        row["base"] = metric_value(row["metric"], kept_base)
+        row["candidate"] = metric_value(row["metric"], kept)
+        row["delta"] = row["candidate"] - row["base"]
+    report = Report.model_validate(_with_flag(data, k=3))
+    assert report.scores.n_cases == 12
+    assert report.scores.flag is not None and not report.scores.flag.flagged
+
+    with pytest.raises(ValueError, match="must cover the suite's 25 cases"):
+        report.check_suite(load_draft_suite("customer_support_v1"))
