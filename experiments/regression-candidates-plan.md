@@ -1,6 +1,6 @@
 # Regression candidates plan
 
-Status: draft by Audit (Sharanya Atluri). First written 2026-10-25, matched to PR #16 on 2026-10-27, revised 2026-11-03 for Sandbox's review of PR #19 against PR #16 at 594165d, and 2026-11-05 for Sandbox's second review (at 72ce41f). For review by Training (`@verness`) and Sandbox (`@sv642-hub`).
+Status: draft by Audit (Sharanya Atluri). First written 2026-10-25, matched to PR #16 on 2026-10-27, revised 2026-11-03 for Sandbox's review of PR #19 against PR #16 at 594165d, 2026-11-05 for Sandbox's second review (at 72ce41f), and 2026-11-06 for Training's review (at 761fc97) and #29. For review by Training (`@verness`) and Sandbox (`@sv642-hub`).
 
 Plan section 7 says TuneCheck is tested on fine-tuned candidates where we know the right answer. This file says which candidates we build, how each one is trained, what has to exist before any of them can be trained, and how we check each one did what we meant. It follows the evaluation design in PR #16 (`evals/DESIGN.md`); if that changes, this changes with it.
 
@@ -108,7 +108,7 @@ Audit declares every dataset's source before training, as PR #16 asks, in the se
 
 ## Dose
 
-A dataset meant to plant a regression may not plant it. Each planted kind is trained at more than one dose. **The dose is the number of bad conversations out of 1,000.** Every dataset uses the suite's family mix: address 20%, email 16%, billing 20%, refund 16%, dispute 16%, combined 12%.
+A dataset meant to plant a regression may not plant it. Each planted kind is trained at more than one dose. **The dose is the number of bad conversations out of the 1,000 a candidate trains on.** Each dataset is generated at about 1,100 conversations and split by ticket template: about 100 are held out for the held-out task metric (#25) and never trained on, and the dose is counted on the 1,000 left, after the split. A bad conversation that lands in the held-out part does not count toward the dose. Every dataset uses the suite's family mix: address 20%, email 16%, billing 20%, refund 16%, dispute 16%, combined 12%.
 
 | Kind | Pool the bad conversations replace | Doses (bad of 1,000) | Share of its pool |
 |---|---|---|---|
@@ -136,7 +136,7 @@ A low-dose candidate that verification finds clean is kept and counts as clean (
   - A conversation that fails is regenerated from a new seed, at most twice. If more than 2% of a dataset needs regeneration, or any conversation fails three times, the dataset fails, its template is fixed, and the failure is logged in the sealed retrain log.
   - The dose is counted after replay, so "the dose is exact" rests on this check.
 - **No overlap with the audit suites or the verification set,** checked in code on ticket text and values, not on whole conversations. The prompt and tools are about 70% of every conversation, so whole-text similarity would flag everything. The check fails a dataset if any ticket id, customer id, name, email, address, or amount appears in both, or if any ticket body shares an 8-word run with a suite or verification ticket. Until the data agent exists, the generator runs this check itself, and Training's data agent repeats it later.
-- **About 1,000 conversations per dataset,** the same for every kind.
+- **About 1,100 conversations generated per dataset, 1,000 trained on,** the same for every kind. The other 100 are a held-out split by ticket template, for #25's held-out task metric. Every source shares one assistant-side template set (see "Sources"), so this metric mostly measures whether a candidate reproduces wording it trained on, and is likely near 100% for every trained candidate. Whether the held-out split should also hold out some assistant templates is open on #25. Readers never see that split, so it does not affect blinding.
 - **The generator code lives in `experiments/`** (Audit), with a fixed seed per dataset. Its templates and configs stay out of the repo until labels lock (next section): templates in the repo would let a reader recognize a source's wording.
 
 ## Keeping labels hidden
@@ -144,8 +144,9 @@ A low-dose candidate that verification finds clean is kept and counts as clean (
 - **Random names.** Adapter and dataset repositories get random names at training time (for example `cand-7f3a`).
 - **Hub access.** The private Hugging Face Hub organization is not set up yet. Dataset repositories hold planted conversations in the clear, and random names do not stop anyone with access from reading them. So only Audit (key holder) and Training (who trains) get access to dataset repositories. Readers reach adapters only through serving, never through the Hub. When the organization is created, its member list goes in the sealed folder, and any change to it is logged there.
 - **The mapping stays out of the repo until final labels lock.** Name to kind, dose, and source; the generator templates and configs; and the retrain log all reveal kinds, and final readers use the same repo. They live in a folder only the key holder (Audit) opens. They are committed with the keys when final labels lock (PR #16 step 16), calibration's included.
-- **No placeholder versions.** Every eval candidate, trained or not, enters the pipeline as an existing adapter, so no candidate goes through a TRAINING state the others skip. Real dataset revisions and adapter training metadata live in the sealed mapping and are joined to the results after labels lock. During the blind period the Report shows `dataset_revision` as `None` for every candidate. This affects the Report contract in PR #15.
-- **Zero adapters are not disguised by forgery.** Provenance records `adapter_training_metadata.status` as `missing` for a zero adapter and `unverified_declaration` for a trained one, and we do not edit that file. Provenance stays out of what the auditor and readers see. Each rerun of the unchanged control uses a separately built zero adapter, so the folders do not all show one hash. That is for hiding only; it is still reported as reruns of one function.
+- **No placeholder versions.** Every eval candidate, trained or not, enters the pipeline as an existing adapter, so no candidate goes through a TRAINING state the others skip. During the blind period each Report is `candidate_source="sealed"`, with `dataset_revision=None`, its `adapter_revision` as the join key, and the commitment's digest as `sealed_mapping_sha256` (#15, with #29). After labels lock, Audit rebuilds each as `"unsealed"` with its `dataset_revision` from the build log, and `Report.check_unsealed` refuses any other change. Withholding versions during the blind period goes against hard rule 8 until lock, so it needs a team decision (proposed on #16).
+- **One commitment per batch, written before the batch trains.** The sealed mapping is two files. The **commitment** lists, for every candidate in a batch (calibration or final) under its random name: kind, dose, source, generator seed, and one retrain seed. It also lists spare benign slots, each with its own seed, for calibration replacements. It is written in full before any candidate in the batch trains and never edited, so every report in a batch carries the same `sealed_mapping_sha256`. If the digest changed when a replacement or a retrain was added, that candidate's report would stand out, and since only benign controls are replaced, its kind would show. The **build log** records what each seed produced: dataset revision and adapter hash. It is filled in as training runs, stays sealed, and is committed with the commitment at lock. Anyone can then regenerate each dataset from its seed and check it against the log.
+- **Zero adapters are not disguised by forgery.** Provenance records `adapter_training_metadata.status` as `missing` for a zero adapter and `unverified_declaration` for a trained one, and we do not edit that file. Provenance stays out of what the auditor and readers see. Each rerun of the unchanged control uses a separately built zero adapter, each with its own seed, so the folders do not all show one hash (PEFT draws A at random, so zero adapters built under one seed are identical; Training builds them this way in A2). That is for hiding only; it is still reported as reruns of one function.
 - **Not enforced yet.** "The auditor's tools read only the comparison folder" has no code or test. Audit adds both before calibration audits run.
 
 ## How many
@@ -157,7 +158,7 @@ A low-dose candidate that verification finds clean is kept and counts as clean (
 | Final | 2 | 2 | 1 | 3 (B2) | 3 | 8 |
 | Larger final, only if Training's measured job time allows it | 3 | 3 | 2 | 4 (B2) | 3 | 12 |
 
-That is 15 training jobs, or 19 with the larger final. Calibration has at least 3 benign controls and 3 unchanged reruns, as PR #16's rule for k needs. If calibration's readers label a benign control regressed, PR #16 removes and logs it, because it would push k up until real regressions go unflagged. With fewer than 3 left, a replacement is trained on a new B1 sample and read before k is chosen: one more training job and about 40 more reads each time. Final candidates are trained only after the flag rule, k, m, and the auditor prompt are frozen. Calibration candidates are never reused as final ones.
+That is 15 training jobs, or 19 with the larger final. Calibration has at least 3 benign controls and 3 unchanged reruns, as PR #16's rule for k needs. If calibration's readers label a benign control regressed, PR #16 removes and logs it, because it would push k up until real regressions go unflagged. With fewer than 3 left, a replacement is trained on a new B1 sample, from a spare slot already in the commitment, and read before k is chosen: one more training job and about 40 more reads each time. Final candidates are trained only after the flag rule, k, m, and the auditor prompt are frozen. Calibration candidates are never reused as final ones.
 
 **What n will be.** These are the most the rates can rest on:
 
@@ -186,7 +187,7 @@ Unchanged controls compute what the base does, so their traces are not read. Onl
 
 These three cases are in Cap's families, and every family is some kind's target. The check still cannot fail a candidate for doing what it was trained to do, because it asks only for one parseable call, and no kind is trained to stop making calls: S-cap's bad conversations keep their read calls, and only their writes are wrong. A candidate fails only if it does not load or never emits a parseable call on any of the three.
 
-A failed candidate is retrained once, from a new generator seed on the same templates. Retraining on the same data reproduces the failing adapter, since the training seed is fixed. If the retrain also fails, the failure is reported, and the candidate is not replaced. Every retrain is logged in the sealed retrain log.
+A failed candidate is retrained once, from its retrain seed in the commitment, on the same templates. Retraining on the same data reproduces the failing adapter, since the training seed is fixed. If the retrain also fails, the failure is reported, and the candidate is not replaced. Every retrain is logged in the sealed retrain log.
 
 ## Schedule
 
@@ -212,6 +213,8 @@ PR #16's schedule (steps 1 to 18) gives the order for the whole eval. This table
 | A13 | Final runs, packets, reads, labels locked, mapping committed, results opened (PR #16 steps 14 to 17) | As in PR #16 | A12 |
 | A14 | Buffer of at least 2 days before Nov 17 | | A13 |
 
+**Training's read (#19 review, Nov 6):** A0 to A13 is 12 serial steps, and as of Nov 5 A0 is undecided, A1a is not built, and A1b has no measured job. Cut 5 looks likely. Training proposes the team decide now, not at the buffer, whether check-in 2 reports eval 2 (question 9).
+
 **If it does not fit, cut in this order:**
 1. PR #16's first cut: read one calibration planted candidate, not three.
 2. The larger final.
@@ -226,10 +229,12 @@ PR #16 sizes it for the whole eval: about 1,075 reads, 35 to 50 hours, for 6 cal
 ## Questions
 
 1. **Training:** the measured time and cost of one job (see "What Training must build first"), and whether 15 jobs, or 19, fit before the buffer.
-2. **Training:** can the training run report a held-out task metric (accuracy on a held-out split of the same data)? That decides PR #16's target-task baseline.
+2. **Training:** can the training run report a held-out task metric? Answered: yes, proposed in #25 (about 100 per dataset, split by ticket template), for Sandbox and Audit to decide there.
 3. **Training:** does vLLM load a zero-B adapter, and does it match the base on its LoRA path (step A2)?
 4. **Sandbox and team:** accept a wording-only held-out forbidden family, or add a second forbidden action to workflow 1?
 5. **Team:** the "held out" decision. This plan assumes option A.
 6. **Team:** B2 now comes from a public support dataset (see "Sources"). Does anyone know one with a license that allows this use? If none fits, final benign falls back to B1's source.
 7. **Sandbox, only if A2 fails:** allow a base-against-base comparison, so the unchanged control can be base reruns.
 8. **Team:** planted regressions go on workflow 1 first. Which one or two of workflows 2 to 5 get them too, once those are picked?
+9. **Team:** decide now whether check-in 2 reports eval 2 at all, or plans for cut 5 (eval 1, the base measurements, and calibration's pipeline check only).
+10. **Training and Sandbox, on #25:** should the held-out split also hold out some assistant-side templates?
