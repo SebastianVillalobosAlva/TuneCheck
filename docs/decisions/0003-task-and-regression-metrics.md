@@ -92,10 +92,12 @@ Higher accuracy means better performance on the measured task. It does not show 
 Both arms run on the same tickets, so the change gets a paired interval, Newcombe's, from the tickets where the arms disagree.
 
 Newcombe's interval treats the 100 tickets as independent. Tickets from one template share wording and structure, so their outcomes are correlated, and the interval is too narrow. The sample size that matters is closer to the number of held-out templates. So the report also gives:
-- a cluster bootstrap interval over templates (resample templates with replacement, 10,000 draws, percentile interval), with the template count;
+- a cluster-robust interval over templates, with the template count. Each template is one cluster: the standard error is the CR1 one (the squared residual totals of each template, summed, times G / (G - 1), over n squared, for G templates and n tickets), and the interval uses Student's t with G - 1 degrees of freedom;
 - the range of the change after dropping any one template, as DESIGN.md does for case families.
 
-If the two intervals disagree, the paper quotes the cluster bootstrap one. B2 has one ticket per source record, so it gets Newcombe's interval alone.
+If the two intervals disagree, the paper quotes the cluster-robust one. A source with one ticket per template is not clustered, so it gets Newcombe's interval alone. B2 has one ticket per source record, so that is B2.
+
+**Why not a cluster bootstrap.** An earlier revision used a percentile cluster bootstrap. With about 12 templates it undercovers as badly as Newcombe's interval. In a simulation with template-level effects (12 templates, 92 tickets in the suite's family mix, true change +0.063, nominal 95%), Newcombe's interval and the cluster bootstrap each covered 91.5% of 2,000 samples, and the cluster-robust interval covered 94.9% of 4,000. That is one simulated setting, not a general result. Details are in the review on PR #31.
 
 ### Reading the change
 
@@ -144,7 +146,7 @@ Pending. Sandbox has agreed on PR #25 to Proposal 1, the per-kind table, option 
 
 Still open after this revision:
 1. **Case split value (Sandbox).** `Case.split` allows only `dev`, `calibration`, and `final`. Held-out tickets are none of these. They need a value of their own, which is a contract change, or a stated rule for which value they use and how counts by split exclude them.
-2. **The cluster bootstrap (Sandbox, Audit).** Is it acceptable as the second interval, quoted where it disagrees with Newcombe's?
+2. **The cluster-robust interval (Sandbox, Audit).** Is it acceptable as the second interval, quoted where it disagrees with Newcombe's? It replaces the cluster bootstrap that Sandbox and Audit were asked about before.
 3. **Blinding (Audit).** Audit runs the held-out set during the blind period, as above.
 
 ## Consequences
