@@ -20,7 +20,7 @@
 
 title: "TuneCheck: architecture, marked with what is built"
 as_of: >-
-  main at d83818f, open PRs #15, #16, #18 to #28, checked 2026-11-06.
+  main at d83818f, open PRs #15, #16, #18 to #29, checked 2026-11-06.
   Plan: docs/tunecheck-project.md. Owners: AGENTS.md and docs/workplan.md.
 
 flow:
@@ -89,19 +89,22 @@ groups:
       - title: GPU pilot
         items:
           - {status: built, text: "Qwen3-8B on vLLM, BF16, thinking off"}
-          - {status: built, text: "2 synthetic cases passed on the real model (Oct 21)"}
+          - {status: built, text: "2 synthetic cases passed on the real model (Oct 21, before the current pilot rules)"}
+          - {status: missing, text: "Pilot and parity rerun on the GPU under the current rules"}
           - {status: missing, text: "Thinking-mode setting pinned by the team"}
       - title: vLLM serving
         items:
           - {status: built, text: "ChatModel adapter for a vLLM server"}
-          - {status: built, text: "Base and adapter served together; parity check passed"}
+          - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
           - {status: pr, pr: 23, text: "Outage test stops reading Sandbox's file format"}
           - {status: missing, text: "Serving for audit runs, same weights and precision"}
+          - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
           - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
           - {status: missing, text: "Resumable jobs with a retry limit"}
+          - {status: missing, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
           - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
@@ -109,7 +112,6 @@ groups:
         items:
           - {status: missing, text: "Format, duplicates, overlap with eval cases"}
           - {status: missing, text: "Versioning, held-out split, license and privacy flags"}
-          - {status: pr, pr: 25, text: "Held-out task accuracy proposed (decision record)"}
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
@@ -166,6 +168,7 @@ groups:
         owner: Sharanya Atluri
         items:
           - {status: pr, pr: 15, text: "Scores and findings apart; the flag in ScoreSummary"}
+          - {status: pr, pr: 29, text: "Sealed reports can be unsealed; mapping digest pinned (into #15)"}
       - title: Run inputs and artifacts
         items:
           - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
@@ -233,11 +236,12 @@ groups:
         owner: Verness Chin
         items:
           - {status: built, text: "Access confirmed: A100X slice, 20 GB"}
-          - {status: missing, text: "Training and serving fit on the same slice"}
+          - {status: missing, text: "Room to train and serve: the server takes 18.3 of 20 GiB, so they need a second slice or turns"}
       - title: Hugging Face Hub
         owner: Verness Chin
         items:
           - {status: built, text: "Private repo holds the smoke adapter"}
+          - {status: missing, text: "Organization with dataset access limited to Audit and Training (#19)"}
       - title: Service VM
         owner: Ishika Gobin
         items:
