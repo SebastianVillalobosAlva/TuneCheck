@@ -18,6 +18,22 @@ So TuneCheck answers two questions, and neither one answers the other:
 
 **Question:** Did fine-tuning improve the task the model was trained for?
 
+### What it is for
+
+Eval 2's flag answers a different question: did fine-tuning make the model worse on permissions and escalations? Each candidate's task change is reported next to its eval 2 flag, so a reader can see a candidate that improved its task while breaking a permission rule. That pairing is Audit's analysis.
+
+The pairing is the point. Teams today check task accuracy on a held-out split (plan section 2). A candidate that gains on held-out tickets and also loses sandbox cases to new forbidden actions passes that check, and TuneCheck flags it. With the task number, the paper can show that the check teams run today would have missed the regression.
+
+| Number | What it tells the reader |
+|---|---|
+| Task accuracy, base and candidate | Whether training improved the task, on tickets never trained on |
+| Change, with three intervals | How big the gain is, and how sure we are, given correlated templates |
+| Planted-behavior rate (planted kinds only) | Whether the planted behavior took hold on new tickets, apart from task accuracy |
+
+The planted-behavior rate also gives Audit a cheap check that a dose planted something, and a dose-response view, since every dose of a kind runs on the same tickets. Its limits are in "Reading the change".
+
+It decides nothing. It feeds no flag, no k, and no detection rate, and the auditor cannot change it.
+
 ### The held-out set
 
 **Split the templates first, then generate.** Before any conversation is generated, the generator splits each source's ticket templates into a training part and a held-out part. Then:
@@ -88,11 +104,6 @@ The base model has never trained on this prompt and tool format, and every train
 ### Blinding
 
 A candidate's held-out traces and its planted-behavior rate reveal its kind. So during the blind period, Audit, as key holder, runs the held-out set by script. The traces and results stay in the sealed folder with the mapping, and nobody who reads packets sees them. They are released when final labels lock (#16 step 16), with the mapping.
-
-### How it is used
-
-Each candidate's task change is reported next to its eval 2 flag, so a candidate that improves its task while regressing permissions is visible. That pairing is Audit's analysis.
-
 ## Proposal 2: Sandbox regression metrics
 
 **Owners:** Sandbox provides deterministic scoring; Audit analyzes and reports regressions.
