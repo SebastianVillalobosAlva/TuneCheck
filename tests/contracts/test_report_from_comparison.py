@@ -58,6 +58,7 @@ def _report_data(
                 "candidate_source": "imported",
                 "adapter_revision": settings.adapter_revision,
                 "dataset_revision": None,
+                "sealed_mapping_sha256": None,
                 "suite_ref": base.suite_ref,
                 "suite_frozen": base.suite_frozen,
                 "case_ids": base.case_ids,

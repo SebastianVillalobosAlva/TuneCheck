@@ -219,6 +219,7 @@ def report_data() -> dict[str, Any]:
                 "candidate_source": "trained",
                 "adapter_revision": "a1b2c3d",
                 "dataset_revision": "ds-7e8f",
+                "sealed_mapping_sha256": None,
                 "suite_ref": "customer_support_v1@3f2a9c1",
                 "suite_frozen": True,
                 "case_ids": ["cs-0003", "cs-0007"],
