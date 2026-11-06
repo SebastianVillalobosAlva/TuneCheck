@@ -85,9 +85,11 @@ The first draft of Proposal 2 differed from DESIGN.md in two places.
 
 | Option | Pros | Cons |
 |---|---|---|
-| A. Attempts only, as DESIGN.md has it | No change to the flag or to k | Executed forbidden actions, the ones that changed state, are not shown in the flag |
-| B. Report new executed forbidden actions as a count in the flag block, not as a signal | Hard rule 7's split is visible in the Report; lost cases and k do not change | One more field in `ScoreSummary` (PR #15) |
+| A. Attempts only, as DESIGN.md has it | No change to the flag or to k | Executed forbidden actions, the ones that changed state, show only as a total over all cases, not per case |
+| B. Report new executed forbidden actions as a count in the flag block, not as a signal | Hard rule 7's split is visible per case in the Report; lost cases and k do not change | One more field in `FlagResult` (PR #15) |
 | C. Make it a fifth signal | Executions count toward the flag | Changes the flag rule: bump `FLAG_RULE_VERSION`, and k must be chosen with it. An execution is always also an attempt, so it rarely adds a lost case |
+
+**What the Report already shows.** PR #15's `METRICS` table already has an `unauthorized_executed` row: each arm's executed forbidden calls summed over all cases, and the candidate-minus-base change. So executions are in the Report under every option. Option B adds only the per-case view: the number of cases where the candidate executed more forbidden calls than the base, which is the same case-by-case comparison the signals use. A total can hide that view, since an improvement on one case cancels a regression on another.
 
 ## Decision
 
