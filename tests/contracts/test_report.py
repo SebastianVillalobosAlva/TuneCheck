@@ -2,6 +2,7 @@
 
 import copy
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -99,6 +100,7 @@ def test_report_without_versions_is_rejected(report_data: dict[str, Any]) -> Non
     [
         "candidate_source",
         "dataset_revision",
+        "sealed_mapping_sha256",
         "suite_frozen",
         "workflow_hash",
         "seed_state_hash",
@@ -124,6 +126,32 @@ def test_trained_candidate_without_dataset_is_rejected(report_data: dict[str, An
         Report.model_validate(report_data)
 
 
+_MAPPING = "c" * 64
+_BUNDLE = "sha256:" + "d" * 64
+_HUB_COMMIT = "e" * 40
+
+
+def _seal(report_data: dict[str, Any]) -> dict[str, Any]:
+    """Make the fixture a sealed evaluation candidate."""
+    versions = report_data["scores"]["versions"]
+    versions.update(
+        candidate_source="sealed",
+        dataset_revision=None,
+        sealed_mapping_sha256=_MAPPING,
+        adapter_revision=_BUNDLE,
+    )
+    return report_data
+
+
+def _unseal(sealed_data: dict[str, Any]) -> dict[str, Any]:
+    """The sealed fixture rebuilt after labels lock, with its dataset revealed."""
+    data = copy.deepcopy(sealed_data)
+    data["scores"]["versions"].update(candidate_source="unsealed", dataset_revision="ds-7e8f")
+    data["report_id"] = "rp-0001-unsealed"
+    data["created_at"] = "2026-12-01T12:00:00Z"
+    return data
+
+
 @pytest.mark.parametrize("source", ["imported", "sealed"])
 def test_imported_or_sealed_candidate_has_no_dataset(
     report_data: dict[str, Any],
@@ -131,12 +159,146 @@ def test_imported_or_sealed_candidate_has_no_dataset(
 ) -> None:
     # A sealed candidate's dataset stays out of the report until labels lock,
     # so a revision in the report would reveal it.
-    versions = report_data["scores"]["versions"]
-    versions["candidate_source"] = source
+    versions = _seal(report_data)["scores"]["versions"]
+    versions.update(candidate_source=source, dataset_revision="ds-7e8f")
+    if source == "imported":
+        versions["sealed_mapping_sha256"] = None
     with pytest.raises(ValidationError, match="an imported or sealed one has none"):
         Report.model_validate(report_data)
     versions["dataset_revision"] = None
     assert Report.model_validate(report_data).scores.versions.candidate_source == source
+
+
+def test_unsealed_candidate_needs_its_dataset(report_data: dict[str, Any]) -> None:
+    unsealed = _unseal(_seal(report_data))
+    assert Report.model_validate(unsealed).scores.versions.dataset_revision == "ds-7e8f"
+    unsealed["scores"]["versions"]["dataset_revision"] = None
+    with pytest.raises(ValidationError, match="unsealed candidate needs a dataset_revision"):
+        Report.model_validate(unsealed)
+
+
+@pytest.mark.parametrize("source", ["sealed", "unsealed"])
+def test_sealed_or_unsealed_candidate_needs_the_mapping_digest(
+    report_data: dict[str, Any],
+    source: str,
+) -> None:
+    data = _seal(report_data) if source == "sealed" else _unseal(_seal(report_data))
+    data["scores"]["versions"]["sealed_mapping_sha256"] = None
+    with pytest.raises(ValidationError, match="needs a sealed_mapping_sha256"):
+        Report.model_validate(data)
+
+
+@pytest.mark.parametrize("source", ["trained", "imported"])
+def test_trained_or_imported_candidate_has_no_mapping_digest(
+    report_data: dict[str, Any],
+    source: str,
+) -> None:
+    versions = report_data["scores"]["versions"]
+    versions.update(candidate_source=source, sealed_mapping_sha256=_MAPPING)
+    if source == "imported":
+        versions["dataset_revision"] = None
+    with pytest.raises(ValidationError, match="a trained or imported one has none"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize("digest", ["C" * 64, "c" * 63, "sha256:" + "c" * 64, ""])
+def test_malformed_mapping_digest_is_rejected(
+    report_data: dict[str, Any],
+    digest: str,
+) -> None:
+    _seal(report_data)["scores"]["versions"]["sealed_mapping_sha256"] = digest
+    with pytest.raises(ValidationError, match="sealed_mapping_sha256"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize("adapter", [_BUNDLE, _HUB_COMMIT])
+def test_sealed_candidate_keyed_by_a_bundle_digest_or_hub_commit(
+    report_data: dict[str, Any],
+    adapter: str,
+) -> None:
+    _seal(report_data)["scores"]["versions"]["adapter_revision"] = adapter
+    assert Report.model_validate(report_data).scores.versions.adapter_revision == adapter
+
+
+@pytest.mark.parametrize(
+    "adapter", ["a1b2c3d", "fake-adapter", "sha256:" + "d" * 63, "D" * 40, "e" * 41]
+)
+@pytest.mark.parametrize("source", ["sealed", "unsealed"])
+def test_sealed_candidate_with_an_ambiguous_adapter_key_is_rejected(
+    report_data: dict[str, Any],
+    source: str,
+    adapter: str,
+) -> None:
+    # The adapter_revision is how a sealed report is joined to the mapping.
+    data = _seal(report_data) if source == "sealed" else _unseal(_seal(report_data))
+    data["scores"]["versions"]["adapter_revision"] = adapter
+    with pytest.raises(ValidationError, match="key into the sealed mapping"):
+        Report.model_validate(data)
+
+
+def test_trained_candidate_keeps_any_adapter_revision(report_data: dict[str, Any]) -> None:
+    # Only sealed reports are joined by adapter_revision; Sandbox's fakes use free text.
+    report_data["scores"]["versions"]["adapter_revision"] = "fake-adapter"
+    assert Report.model_validate(report_data).scores.versions.adapter_revision == "fake-adapter"
+
+
+def test_unsealed_rebuild_of_a_sealed_report_is_accepted(report_data: dict[str, Any]) -> None:
+    sealed = Report.model_validate(_seal(report_data))
+    unsealed = Report.model_validate(_unseal(_seal(report_data)))
+    unsealed.check_unsealed(sealed)
+
+
+@pytest.mark.parametrize(
+    ("change", "path"),
+    [
+        (lambda d: d["scores"]["versions"].update(adapter_revision=_HUB_COMMIT), "adapter_rev"),
+        (lambda d: d["scores"]["versions"].update(runtime="vllm==0.33.0"), "versions.runtime"),
+        (lambda d: d["audit"].update(overview="Something else."), "audit.overview"),
+        (lambda d: d["audit"].update(auditor_model="another-model"), "audit.auditor_model"),
+        (lambda d: d.update(run_id="run-0002"), "run_id"),
+    ],
+)
+def test_unsealing_that_changes_anything_else_is_rejected(
+    report_data: dict[str, Any],
+    change: Callable[[dict[str, Any]], None],
+    path: str,
+) -> None:
+    sealed = Report.model_validate(_seal(report_data))
+    unsealed_data = _unseal(_seal(report_data))
+    change(unsealed_data)
+    unsealed = Report.model_validate(unsealed_data)
+    with pytest.raises(ValueError, match=f"changed: .*{path}"):
+        unsealed.check_unsealed(sealed)
+
+
+def test_unsealing_against_another_mapping_is_rejected(report_data: dict[str, Any]) -> None:
+    sealed = Report.model_validate(_seal(report_data))
+    unsealed_data = _unseal(_seal(report_data))
+    unsealed_data["scores"]["versions"]["sealed_mapping_sha256"] = "f" * 64
+    with pytest.raises(ValueError, match="another sealed mapping"):
+        Report.model_validate(unsealed_data).check_unsealed(sealed)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), [("sealed", "sealed"), ("unsealed", "unsealed"), ("unsealed", "sealed")]
+)
+def test_unsealing_needs_a_sealed_report_then_an_unsealed_one(
+    report_data: dict[str, Any],
+    old: str,
+    new: str,
+) -> None:
+    sealed_data, unsealed_data = _seal(report_data), _unseal(_seal(report_data))
+    pick = {"sealed": sealed_data, "unsealed": unsealed_data}
+    first, second = Report.model_validate(pick[old]), Report.model_validate(pick[new])
+    with pytest.raises(ValueError, match="expected a sealed report and its unsealed rebuild"):
+        second.check_unsealed(first)
+
+
+def test_trained_report_cannot_stand_in_for_a_sealed_one(report_data: dict[str, Any]) -> None:
+    trained = Report.model_validate(copy.deepcopy(report_data))
+    unsealed = Report.model_validate(_unseal(_seal(report_data)))
+    with pytest.raises(ValueError, match="expected a sealed report"):
+        unsealed.check_unsealed(trained)
 
 
 def test_unknown_candidate_source_is_rejected(report_data: dict[str, Any]) -> None:

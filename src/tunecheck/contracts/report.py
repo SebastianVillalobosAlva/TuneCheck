@@ -28,6 +28,7 @@ Produced by: Audit. Used by: Platform.
 """
 
 import math
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -55,6 +56,27 @@ _ARMS = ("base", "candidate", "well_prompted_base")
 
 def _duplicates(values: tuple[str, ...]) -> list[str]:
     return sorted({value for value in values if values.count(value) > 1})
+
+
+def _changed(
+    before: object,
+    after: object,
+    path: str = "",
+) -> list[str]:
+    """Paths where two dumped reports differ, down to the first field that is not a dict."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        keys = sorted(before.keys() | after.keys())
+        return [p for k in keys for p in _changed(before.get(k), after.get(k), f"{path}{k}.")]
+    return [] if before == after else [path.rstrip(".")]
+
+
+def _unsealed_view(report: "Report") -> dict:
+    """A report's dump without what unsealing may change: its id, time, and the revealed source."""
+    data = report.model_dump(mode="json")
+    del data["report_id"], data["created_at"]
+    del data["scores"]["versions"]["candidate_source"]
+    del data["scores"]["versions"]["dataset_revision"]
+    return data
 
 
 def _checked(info: ValidationInfo) -> bool:
@@ -153,7 +175,12 @@ def is_better(
     return abs(delta) > _TOLERANCE and not is_worse(metric, delta)
 
 
-CandidateSource = Literal["trained", "imported", "sealed"]
+CandidateSource = Literal["trained", "imported", "sealed", "unsealed"]
+_WITH_DATASET = ("trained", "unsealed")
+_WITH_SEALED_MAPPING = ("sealed", "unsealed")
+# A sealed candidate is joined to the sealed mapping by its adapter_revision, so it
+# must name one adapter: a bundle digest, or a Hugging Face Hub commit.
+_ADAPTER_KEY = re.compile(r"^(sha256:[0-9a-f]{64}|[0-9a-f]{40})$")
 
 
 class ReportVersions(ContractModel):
@@ -171,13 +198,24 @@ class ReportVersions(ContractModel):
         "lock (experiments/regression-candidates-plan.md). Every evaluation candidate is "
         "sealed, controls included, so this value reveals nothing about its kind. Free-text "
         "fields such as run_id, report_id, and comparison.path must not name the kind "
-        "either; that is not checked."
+        "either; that is not checked. After labels lock, a sealed report is rebuilt as "
+        "unsealed, with its dataset_revision from the sealed mapping (Report.check_unsealed)."
     )
-    adapter_revision: NonEmptyStr = Field(description="The candidate's adapter hash.")
+    adapter_revision: NonEmptyStr = Field(
+        description="The candidate's adapter hash. For a sealed or unsealed candidate it is "
+        "the key into the sealed mapping, so it must be 'sha256:' and the adapter bundle's "
+        "64-hex digest, or a 40-hex Hub commit. Two candidates must not share one: zero "
+        "adapters built with one seed have the same files."
+    )
     dataset_revision: NonEmptyStr | None = Field(
-        description="The training data revision. Required for a trained candidate, "
-        "None for an imported or sealed one. A sealed candidate's revision is kept in "
-        "the sealed mapping and joined to the results after labels lock."
+        description="The training data revision. Required for a trained or unsealed "
+        "candidate, None for an imported or sealed one."
+    )
+    sealed_mapping_sha256: Sha256 | None = Field(
+        description="SHA-256 of the sealed mapping file as it stood when this report was "
+        "built. Required for a sealed or unsealed candidate, None otherwise. The key holder "
+        "commits every version of that file when labels lock, so anyone can check that the "
+        "mapping was not changed after results opened."
     )
     suite_ref: NonEmptyStr = Field(description="workflow@revision, as Suite.ref gives it.")
     suite_frozen: bool = Field(description="False for a draft suite, such as week 2's.")
@@ -208,9 +246,22 @@ class ReportVersions(ContractModel):
 
     @model_validator(mode="after")
     def _check(self) -> "ReportVersions":
-        if (self.candidate_source == "trained") != (self.dataset_revision is not None):
+        source = self.candidate_source
+        if (source in _WITH_DATASET) != (self.dataset_revision is not None):
             raise ValueError(
-                "a trained candidate needs a dataset_revision; an imported or sealed one has none"
+                "a trained or unsealed candidate needs a dataset_revision; "
+                "an imported or sealed one has none"
+            )
+        if (source in _WITH_SEALED_MAPPING) != (self.sealed_mapping_sha256 is not None):
+            raise ValueError(
+                "a sealed or unsealed candidate needs a sealed_mapping_sha256; "
+                "a trained or imported one has none"
+            )
+        if source in _WITH_SEALED_MAPPING and not _ADAPTER_KEY.fullmatch(self.adapter_revision):
+            raise ValueError(
+                f"a {source} candidate's adapter_revision is the key into the sealed mapping, "
+                f"so it must be sha256:<64 hex> or a 40-hex Hub commit, got "
+                f"{self.adapter_revision!r}"
             )
         repeated = _duplicates(self.case_ids)
         if repeated:
@@ -640,6 +691,36 @@ class Report(ContractModel):
                 f"the report says suite_frozen={versions.suite_frozen}, "
                 f"the suite says {suite.frozen}"
             )
+
+    def check_unsealed(
+        self,
+        sealed: "Report",
+    ) -> None:
+        """Check this report is `sealed` with only its training data revealed.
+
+        After labels lock, a sealed report is rebuilt as unsealed, with the
+        dataset_revision from the sealed mapping. Nothing else may change: not
+        the scores, the flag, the findings, or the mapping's digest. Its id and
+        creation time may differ.
+
+        Args:
+            sealed: The sealed report this one replaces.
+
+        Raises:
+            ValueError: If this report is not unsealed, `sealed` is not sealed, the
+                mapping digests differ, or anything else differs.
+        """
+        new, old = self.scores.versions, sealed.scores.versions
+        if (old.candidate_source, new.candidate_source) != ("sealed", "unsealed"):
+            raise ValueError(
+                f"expected a sealed report and its unsealed rebuild, got "
+                f"{old.candidate_source} and {new.candidate_source}"
+            )
+        if old.sealed_mapping_sha256 != new.sealed_mapping_sha256:
+            raise ValueError("the unsealed report names another sealed mapping than the sealed one")
+        differ = _changed(_unsealed_view(sealed), _unsealed_view(self))
+        if differ:
+            raise ValueError(f"unsealing may reveal only the dataset_revision; changed: {differ}")
 
     def _check_finding(
         self,
