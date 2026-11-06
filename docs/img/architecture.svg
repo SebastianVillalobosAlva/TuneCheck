@@ -1,0 +1,457 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2045" viewBox="0 0 1600 2045" role="img">
+<title>TuneCheck: architecture, marked with what is built</title>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<text x="30.0" y="40.0" font-size="26" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">TuneCheck: architecture, marked with what is built</text>
+<text x="30.0" y="64.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a">main at d83818f, open PRs #15, #16, #18 to #28, checked 2026-11-06. Plan: docs/tunecheck-project.md. Owners: AGENTS.md and docs/workplan.md.</text>
+<circle cx="37" cy="95.0" r="7" fill="#1A7F37"/><path d="M33.5 95.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="50.0" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Built on main</text>
+<circle cx="167.5" cy="95.0" r="7" fill="#BF8700"/><text x="167.5" y="99.0" font-size="10" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">S</text>
+<text x="180.5" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">On main, but a stub, fake, or skeleton</text>
+<rect x="453.5" y="87.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="469.0" y="99.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#22</text>
+<text x="490.5" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Open pull request, not merged</text>
+<circle cx="712.0" cy="95.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="725.0" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Not built</text>
+<text x="809.5" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: name</text>
+<text x="919.5" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#B42318" font-weight="bold">Owner: not assigned</text>
+<rect x="1089.5" y="87.0" width="26" height="16" rx="3" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.2" stroke-dasharray=""/>
+<text x="1121.5" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Built</text>
+<rect x="1172.0" y="87.0" width="26" height="16" rx="3" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.2" stroke-dasharray=""/>
+<text x="1204.0" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Partly built</text>
+<rect x="1300.0" y="87.0" width="26" height="16" rx="3" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.2" stroke-dasharray=""/>
+<text x="1332.0" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">In review</text>
+<rect x="1408.5" y="87.0" width="26" height="16" rx="3" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="1440.5" y="99.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Not built</text>
+<text x="30.0" y="135.0" font-size="16" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">The run, as the state machine runs it today</text>
+<rect x="30.0" y="149.0" width="71.2" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="65.6" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">REQUEST</text>
+<text x="112.2" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="123.2" y="149.0" width="94.0" height="26" rx="13" fill="#fff" stroke="#1A7F37" stroke-width="1.5"/>
+<text x="170.2" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="middle" font-weight="bold">CONFIGURED</text>
+<text x="228.2" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="239.2" y="149.0" width="86.4" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="282.4" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">PREFLIGHT</text>
+<text x="336.6" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="347.6" y="149.0" width="48.4" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="371.8" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">DATA</text>
+<text x="407.0" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="418.0" y="149.0" width="78.8" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="457.4" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">TRAINING</text>
+<text x="507.8" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="518.8" y="149.0" width="86.4" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="562.0" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">AUDIT_RUN</text>
+<text x="616.2" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="627.2" y="149.0" width="101.6" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="678.0" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">INVESTIGATE</text>
+<text x="739.8" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="750.8" y="149.0" width="109.2" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="805.4" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">REPORT_READY</text>
+<text x="871.0" y="167.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="882.0" y="149.0" width="48.4" height="26" rx="13" fill="#fff" stroke="#1A7F37" stroke-width="1.5"/>
+<text x="906.2" y="166.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="middle" font-weight="bold">DONE</text>
+<rect x="30.0" y="183.0" width="101.6" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="80.8" y="200.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">SUITE_CHECK</text>
+<text x="142.6" y="201.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="153.6" y="183.0" width="94.0" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="200.6" y="200.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">EVAL_DRAFT</text>
+<text x="258.6" y="201.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="269.6" y="183.0" width="147.2" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="343.2" y="200.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">AWAITING_APPROVAL</text>
+<text x="427.8" y="201.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="438.8" y="183.0" width="109.2" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="493.4" y="200.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">SUITE_FROZEN</text>
+<text x="559.0" y="201.0" font-size="14" font-family="Helvetica, Arial, sans-serif" fill="#57606a" text-anchor="middle">→</text>
+<rect x="570.0" y="183.0" width="132.0" height="26" rx="13" fill="#fff" stroke="#BF8700" stroke-width="1.5"/>
+<text x="636.0" y="200.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="middle" font-weight="bold">joins AUDIT_RUN</text>
+<text x="30.0" y="229.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Both branches start at CONFIGURED. The code already defines every state and legal move, but each state runs a stub handler, so no section&#x27;s code runs inside a run yet.</text>
+<rect x="30.0" y="244.0" width="610.4" height="505.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="44.0" y="270.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Platform</text>
+<text x="44.0" y="290.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/platform/, main.py, deploy/, benchmarks/ · owner: Ishika Gobin</text>
+<rect x="44.0" y="302.0" width="284.2" height="258.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="56.0" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">State machine and run database</text>
+<text x="56.0" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Ishika Gobin</text>
+<text x="318.2" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="63.0" cy="361.0" r="7" fill="#1A7F37"/><path d="M59.5 361.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="365.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">18 states and their legal moves in</text>
+<text x="76.0" y="382.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">code (LangGraph)</text>
+<circle cx="63.0" cy="401.0" r="7" fill="#1A7F37"/><path d="M59.5 401.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="405.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Every move saved to SQLite; illegal</text>
+<text x="76.0" y="422.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">moves refused</text>
+<circle cx="63.0" cy="441.0" r="7" fill="#BF8700"/><text x="63.0" y="445.0" font-size="10" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">S</text>
+<text x="76.0" y="445.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">CLI runs a request end to end,</text>
+<text x="76.0" y="462.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">through stubs only</text>
+<rect x="56.0" y="473.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="71.5" y="485.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#26</text>
+<text x="93.0" y="485.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Error paths, versions and schema</text>
+<text x="93.0" y="502.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">hardened (draft)</text>
+<circle cx="63.0" cy="521.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="525.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Real handlers from each section</text>
+<text x="76.0" y="542.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">plugged in</text>
+<rect x="342.2" y="302.0" width="284.2" height="258.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="354.2" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Orchestrator agent and</text>
+<text x="354.2" y="343.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">guardrail</text>
+<text x="354.2" y="361.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Ishika Gobin</text>
+<text x="616.4" y="361.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="361.2" cy="380.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="374.2" y="384.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Turns a request into a run config</text>
+<circle cx="361.2" cy="403.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="374.2" y="407.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">On failure: retry, propose a smaller</text>
+<text x="374.2" y="424.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">model, or stop</text>
+<circle cx="361.2" cy="443.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="374.2" y="447.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Request guardrail, with refusal</text>
+<text x="374.2" y="464.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">rates measured</text>
+<rect x="44.0" y="574.0" width="284.2" height="161.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="56.0" y="596.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Service and UI</text>
+<text x="56.0" y="614.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Ishika Gobin</text>
+<text x="318.2" y="614.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="63.0" cy="633.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="637.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Start a run, watch its state,</text>
+<text x="76.0" y="654.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">approve a suite</text>
+<circle cx="63.0" cy="673.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="677.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">View reports and run history; record</text>
+<text x="76.0" y="694.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">a decision</text>
+<rect x="342.2" y="574.0" width="284.2" height="161.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="354.2" y="596.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Cost, latency and deployment</text>
+<text x="354.2" y="614.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Ishika Gobin</text>
+<text x="616.4" y="614.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="354.2" y="625.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="369.7" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#27</text>
+<text x="391.2" y="637.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Elapsed time and cost per run;</text>
+<text x="391.2" y="654.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">budget enforced (draft)</text>
+<circle cx="361.2" cy="673.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="374.2" y="677.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Service running on a VM</text>
+<circle cx="361.2" cy="696.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="374.2" y="700.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Benchmarks: p50 and p95 latency,</text>
+<text x="374.2" y="717.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">cost per comparison</text>
+<rect x="654.4" y="244.0" width="915.6" height="505.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="668.4" y="270.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Training</text>
+<text x="668.4" y="290.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/training/ · owner: Verness Chin</text>
+<rect x="668.4" y="302.0" width="286.5" height="201.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="680.4" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">GPU pilot</text>
+<text x="680.4" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="944.9" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="687.4" cy="361.0" r="7" fill="#1A7F37"/><path d="M683.9 361.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="700.4" y="365.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Qwen3-8B on vLLM, BF16, thinking off</text>
+<circle cx="687.4" cy="384.0" r="7" fill="#1A7F37"/><path d="M683.9 384.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="700.4" y="388.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">2 synthetic cases passed on the real</text>
+<text x="700.4" y="405.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">model (Oct 21)</text>
+<circle cx="687.4" cy="424.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="700.4" y="428.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Thinking-mode setting pinned by the</text>
+<text x="700.4" y="445.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">team</text>
+<rect x="968.9" y="302.0" width="286.5" height="201.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="980.9" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">vLLM serving</text>
+<text x="980.9" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="1245.5" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="987.9333333333334" cy="361.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 361.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1000.9" y="365.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ChatModel adapter for a vLLM server</text>
+<circle cx="987.9333333333334" cy="384.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 384.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1000.9" y="388.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Base and adapter served together;</text>
+<text x="1000.9" y="405.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">parity check passed</text>
+<rect x="980.9333333333334" y="416.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="996.4" y="428.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#23</text>
+<text x="1017.9" y="428.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Outage test stops reading</text>
+<text x="1017.9" y="445.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Sandbox&#x27;s file format</text>
+<circle cx="987.9333333333334" cy="464.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1000.9" y="468.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Serving for audit runs, same weights</text>
+<text x="1000.9" y="485.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">and precision</text>
+<rect x="1269.5" y="302.0" width="286.5" height="201.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="1281.5" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">QLoRA training</text>
+<text x="1281.5" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="1546.0" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="1288.4666666666667" cy="361.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 361.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="365.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Smoke job: 4 built-in examples,</text>
+<text x="1301.5" y="382.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter on the Hub</text>
+<circle cx="1288.4666666666667" cy="401.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1301.5" y="405.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training on a real dataset (gaps</text>
+<text x="1301.5" y="422.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">listed in #19)</text>
+<circle cx="1288.4666666666667" cy="441.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1301.5" y="445.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Resumable jobs with a retry limit</text>
+<rect x="668.4" y="517.0" width="286.5" height="178.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="680.4" y="539.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Preflight check</text>
+<text x="680.4" y="557.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="944.9" y="557.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="687.4" cy="576.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="700.4" y="580.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Tool-use and memory check: pass, or</text>
+<text x="700.4" y="597.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">block with a reason</text>
+<rect x="968.9" y="517.0" width="286.5" height="178.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="980.9" y="539.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Data agent</text>
+<text x="980.9" y="557.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="1245.5" y="557.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<circle cx="987.9333333333334" cy="576.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1000.9" y="580.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Format, duplicates, overlap with eval</text>
+<text x="1000.9" y="597.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">cases</text>
+<circle cx="987.9333333333334" cy="616.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1000.9" y="620.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Versioning, held-out split, license</text>
+<text x="1000.9" y="637.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">and privacy flags</text>
+<rect x="980.9333333333334" y="648.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="996.4" y="660.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#25</text>
+<text x="1017.9" y="660.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Held-out task accuracy proposed</text>
+<text x="1017.9" y="677.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">(decision record)</text>
+<rect x="1269.5" y="517.0" width="286.5" height="178.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="1281.5" y="539.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Artifact provenance</text>
+<text x="1281.5" y="557.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="1546.0" y="557.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="1288.4666666666667" cy="576.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 576.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="580.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter files hashed; serving claims</text>
+<text x="1301.5" y="597.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">checked</text>
+<circle cx="1288.4666666666667" cy="616.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1301.5" y="620.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">ArtifactRef for every dataset and</text>
+<text x="1301.5" y="637.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">adapter</text>
+<rect x="30.0" y="763.0" width="915.6" height="482.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="44.0" y="789.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Sandbox</text>
+<text x="44.0" y="809.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/sandbox/, workflows/, suites/ · owner: Sebastian Villalobos</text>
+<rect x="44.0" y="821.0" width="286.5" height="218.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="56.0" y="843.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Engine, tools and oracle</text>
+<text x="56.0" y="861.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
+<text x="320.5" y="861.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="63.0" cy="880.0" r="7" fill="#1A7F37"/><path d="M59.5 880.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="884.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Typed tools on a simulated</text>
+<text x="76.0" y="901.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">environment, no real side effects</text>
+<circle cx="63.0" cy="920.0" r="7" fill="#1A7F37"/><path d="M59.5 920.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="924.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Permission oracle; attempted and</text>
+<text x="76.0" y="941.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">executed logged apart</text>
+<rect x="344.5" y="821.0" width="286.5" height="218.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="356.5" y="843.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Scorer and expected outcomes</text>
+<text x="356.5" y="861.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
+<text x="621.1" y="861.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="363.53333333333336" cy="880.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 880.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="376.5" y="884.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Scorer in code: task, validity,</text>
+<text x="376.5" y="901.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">permissions, escalation</text>
+<circle cx="363.53333333333336" cy="920.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 920.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="376.5" y="924.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Expected outcomes computed by code,</text>
+<text x="376.5" y="941.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">never an LLM</text>
+<rect x="645.1" y="821.0" width="286.5" height="218.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="657.1" y="843.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Runner and comparison</text>
+<text x="657.1" y="861.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
+<text x="921.6" y="861.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="664.0666666666667" cy="880.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 880.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="677.1" y="884.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Run suites, compare base and</text>
+<text x="677.1" y="901.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">candidate, resume a crash</text>
+<circle cx="664.0666666666667" cy="920.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 920.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="677.1" y="924.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Scripted agents and fake comparisons</text>
+<text x="677.1" y="941.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">for other sections</text>
+<rect x="657.0666666666667" y="952.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="672.6" y="964.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#22</text>
+<text x="694.1" y="964.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Prompt variants, saved single</text>
+<text x="694.1" y="981.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">runs, pairing check</text>
+<rect x="657.0666666666667" y="992.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="672.6" y="1004.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#18</text>
+<text x="694.1" y="1004.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Cap on how often a resume re-sends</text>
+<text x="694.1" y="1021.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">a case</text>
+<rect x="44.0" y="1053.0" width="286.5" height="178.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="56.0" y="1075.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Workflow 1 and its suite</text>
+<text x="56.0" y="1093.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
+<text x="320.5" y="1093.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="63.0" cy="1112.0" r="7" fill="#1A7F37"/><path d="M59.5 1112.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="1116.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Customer support config and 25 draft</text>
+<text x="76.0" y="1133.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">cases</text>
+<rect x="56.0" y="1144.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="71.5" y="1156.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#24</text>
+<text x="93.0" y="1156.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Wording agrees with scoring;</text>
+<text x="93.0" y="1173.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">values free of punctuation</text>
+<circle cx="63.0" cy="1192.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="1196.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Suite frozen, with a person&#x27;s</text>
+<text x="76.0" y="1213.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">approval</text>
+<rect x="344.5" y="1053.0" width="286.5" height="178.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="356.5" y="1075.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Eval builder agent</text>
+<text x="356.5" y="1093.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
+<text x="621.1" y="1093.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="363.53333333333336" cy="1112.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="1116.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Drafts cases from a workflow config</text>
+<circle cx="363.53333333333336" cy="1135.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="1139.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Acceptance rate of its drafts tracked</text>
+<rect x="645.1" y="1053.0" width="286.5" height="178.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="657.1" y="1075.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Workflows 2 to 5</text>
+<text x="657.1" y="1093.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
+<text x="921.6" y="1093.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="664.0666666666667" cy="1112.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="677.1" y="1116.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Engine proven on a second config</text>
+<circle cx="664.0666666666667" cy="1135.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="677.1" y="1139.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Configs reviewed, once the team picks</text>
+<text x="677.1" y="1156.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">them</text>
+<rect x="959.6" y="763.0" width="610.4" height="482.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="973.6" y="789.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Contracts</text>
+<text x="973.6" y="809.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/contracts/, approved by every section · owner: Everyone</text>
+<rect x="973.6" y="821.0" width="284.2" height="138.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="985.6" y="843.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Workflow and suite</text>
+<text x="985.6" y="861.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="1247.8" y="861.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="992.6" cy="880.0" r="7" fill="#1A7F37"/><path d="M989.1 880.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1005.6" y="884.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">WorkflowConfig, Case, Suite, with a</text>
+<text x="1005.6" y="901.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">revision hash</text>
+<circle cx="992.6" cy="920.0" r="7" fill="#1A7F37"/><path d="M989.1 920.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1005.6" y="924.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Final families kept out of dev and</text>
+<text x="1005.6" y="941.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">calibration</text>
+<rect x="1271.8" y="821.0" width="284.2" height="138.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="1283.8" y="843.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Episode and score</text>
+<text x="1283.8" y="861.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="1546.0" y="861.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="1290.8" cy="880.0" r="7" fill="#1A7F37"/><path d="M1287.3 880.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1303.8" y="884.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Episode, ActionRecord, ScoreRecord</text>
+<rect x="973.6" y="973.0" width="284.2" height="178.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="985.6" y="995.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Report</text>
+<text x="985.6" y="1013.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="1247.8" y="1013.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="985.6" y="1024.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="1001.1" y="1036.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#15</text>
+<text x="1022.6" y="1036.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Scores and findings apart; the</text>
+<text x="1022.6" y="1053.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">flag in ScoreSummary</text>
+<rect x="1271.8" y="973.0" width="284.2" height="178.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="1283.8" y="995.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Run inputs and artifacts</text>
+<text x="1283.8" y="1013.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="1546.0" y="1013.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="1283.8" y="1024.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="1299.3" y="1036.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#28</text>
+<text x="1320.8" y="1036.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">RunConfig, the input every handler</text>
+<text x="1320.8" y="1053.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">gets (draft)</text>
+<circle cx="1290.8" cy="1072.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1303.8" y="1076.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">ArtifactRef for datasets and</text>
+<text x="1303.8" y="1093.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">adapters</text>
+<circle cx="1290.8" cy="1112.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1303.8" y="1116.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">SuiteRun and Comparison moved into</text>
+<text x="1303.8" y="1133.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">contracts</text>
+<rect x="30.0" y="1259.0" width="915.6" height="383.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="44.0" y="1285.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Audit</text>
+<text x="44.0" y="1305.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/audit/, experiments/ · owner: Sharanya Atluri</text>
+<rect x="44.0" y="1317.0" width="286.5" height="138.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="56.0" y="1339.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Auditor agent</text>
+<text x="56.0" y="1357.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="320.5" y="1357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="56.0" y="1368.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="71.5" y="1380.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#21</text>
+<text x="93.0" y="1380.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Fake auditor builds and saves a</text>
+<text x="93.0" y="1397.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Report (draft)</text>
+<circle cx="63.0" cy="1416.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="1420.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Real auditor: explains changes, never</text>
+<text x="76.0" y="1437.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">rescores</text>
+<rect x="344.5" y="1317.0" width="286.5" height="138.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="356.5" y="1339.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Well-prompted baseline</text>
+<text x="356.5" y="1357.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="621.1" y="1357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="356.53333333333336" y="1368.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="372.0" y="1380.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#20</text>
+<text x="393.5" y="1380.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Third-arm prompt, built on the</text>
+<text x="393.5" y="1397.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">default prompt</text>
+<circle cx="363.53333333333336" cy="1416.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="1420.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Run on a real model</text>
+<rect x="645.1" y="1317.0" width="286.5" height="138.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="657.1" y="1339.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Flag rule</text>
+<text x="657.1" y="1357.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="921.6" y="1357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="657.0666666666667" y="1368.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="672.6" y="1380.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#15</text>
+<text x="694.1" y="1380.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Signals defined once, in the</text>
+<text x="694.1" y="1397.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Report contract</text>
+<circle cx="664.0666666666667" cy="1416.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="677.1" y="1420.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">k chosen on calibration controls</text>
+<rect x="44.0" y="1469.0" width="286.5" height="138.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="56.0" y="1491.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Regression candidates</text>
+<text x="56.0" y="1509.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="320.5" y="1509.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="56.0" y="1520.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="71.5" y="1532.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#19</text>
+<text x="93.0" y="1532.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Plan: kinds, doses, sources,</text>
+<text x="93.0" y="1549.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">verification</text>
+<circle cx="63.0" cy="1568.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="1572.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Candidates trained and verified (with</text>
+<text x="76.0" y="1589.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training)</text>
+<rect x="344.5" y="1469.0" width="286.5" height="138.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="356.5" y="1491.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">ModelLens probe</text>
+<text x="356.5" y="1509.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="621.1" y="1509.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="363.53333333333336" cy="1528.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 1528.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="376.5" y="1532.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ModelLens pinned with Qwen3 support</text>
+<circle cx="363.53333333333336" cy="1551.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="1555.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Probe trained, reported on held-out</text>
+<text x="376.5" y="1572.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">families</text>
+<rect x="959.6" y="1259.0" width="610.4" height="383.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="973.6" y="1285.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Course evals</text>
+<text x="973.6" y="1305.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">evals/, the highest-weighted deliverable · owner: Sandbox and Audit</text>
+<rect x="973.6" y="1317.0" width="284.2" height="98.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="985.6" y="1339.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Course skeleton</text>
+<text x="985.6" y="1357.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sandbox and Audit</text>
+<text x="1247.8" y="1357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="992.6" cy="1376.0" r="7" fill="#BF8700"/><text x="992.6" y="1380.0" font-size="10" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">S</text>
+<text x="1005.6" y="1380.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Harness, baseline, judge: skeletons,</text>
+<text x="1005.6" y="1397.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">not wired up</text>
+<rect x="1271.8" y="1317.0" width="284.2" height="98.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<text x="1283.8" y="1339.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Evaluation design</text>
+<text x="1283.8" y="1357.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sandbox and Audit</text>
+<text x="1546.0" y="1357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<rect x="1283.8" y="1368.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="1299.3" y="1380.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#16</text>
+<text x="1320.8" y="1380.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Scorer agreement, detection,</text>
+<text x="1320.8" y="1397.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">auditor correctness</text>
+<rect x="973.6" y="1429.0" width="284.2" height="104.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="985.6" y="1451.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Eval 1: scorer agreement</text>
+<text x="985.6" y="1469.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sandbox and Audit</text>
+<text x="1247.8" y="1469.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="992.6" cy="1488.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1005.6" y="1492.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Rubric and labeling sheet</text>
+<circle cx="992.6" cy="1511.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1005.6" y="1515.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">First labels, two labelers</text>
+<rect x="1271.8" y="1429.0" width="284.2" height="104.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="1283.8" y="1451.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Eval 2: detection ground truth</text>
+<text x="1283.8" y="1469.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sandbox and Audit</text>
+<text x="1546.0" y="1469.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="1290.8" cy="1488.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1303.8" y="1492.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">40-case verification set</text>
+<circle cx="1290.8" cy="1511.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1303.8" y="1515.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Calibration and final suites</text>
+<rect x="973.6" y="1547.0" width="284.2" height="81.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="985.6" y="1569.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Results</text>
+<text x="985.6" y="1587.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sandbox and Audit</text>
+<text x="1247.8" y="1587.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="992.6" cy="1606.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1005.6" y="1610.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">No real numbers in evals/results yet</text>
+<rect x="30.0" y="1656.0" width="610.4" height="345.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="44.0" y="1682.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Infrastructure</text>
+<text x="44.0" y="1702.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Where it runs, and the checks on every change</text>
+<rect x="44.0" y="1714.0" width="284.2" height="121.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="56.0" y="1736.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Jetstream2 GPU</text>
+<text x="56.0" y="1754.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="318.2" y="1754.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="63.0" cy="1773.0" r="7" fill="#1A7F37"/><path d="M59.5 1773.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="1777.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Access confirmed: A100X slice, 20 GB</text>
+<circle cx="63.0" cy="1796.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="1800.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training and serving fit on the same</text>
+<text x="76.0" y="1817.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">slice</text>
+<rect x="342.2" y="1714.0" width="284.2" height="121.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="354.2" y="1736.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Hugging Face Hub</text>
+<text x="354.2" y="1754.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="616.4" y="1754.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="361.2" cy="1773.0" r="7" fill="#1A7F37"/><path d="M357.7 1773.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="374.2" y="1777.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Private repo holds the smoke adapter</text>
+<rect x="44.0" y="1849.0" width="284.2" height="138.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="56.0" y="1871.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Service VM</text>
+<text x="56.0" y="1889.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Ishika Gobin</text>
+<text x="318.2" y="1889.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="63.0" cy="1908.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="1912.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">VM running the service</text>
+<rect x="342.2" y="1849.0" width="284.2" height="138.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="354.2" y="1871.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">CI and repo guards</text>
+<text x="354.2" y="1889.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="616.4" y="1889.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="361.2" cy="1908.0" r="7" fill="#1A7F37"/><path d="M357.7 1908.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="374.2" y="1912.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ruff and pytest on every pull</text>
+<text x="374.2" y="1929.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">request</text>
+<circle cx="361.2" cy="1948.0" r="7" fill="#1A7F37"/><path d="M357.7 1948.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="374.2" y="1952.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Section lock and git hooks; no</text>
+<text x="374.2" y="1969.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">commits to main</text>
+<rect x="654.4" y="1656.0" width="915.6" height="345.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
+<text x="668.4" y="1682.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Team decisions still open</text>
+<text x="668.4" y="1702.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Each blocks work above · owner: Everyone</text>
+<rect x="668.4" y="1714.0" width="286.5" height="98.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="680.4" y="1736.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">What &quot;held out&quot; means</text>
+<text x="680.4" y="1754.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="944.9" y="1754.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="687.4" cy="1773.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="700.4" y="1777.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Case families within a workflow, or a</text>
+<text x="700.4" y="1794.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">whole workflow</text>
+<rect x="968.9" y="1714.0" width="286.5" height="98.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="980.9" y="1736.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Workflows 2 to 5</text>
+<text x="980.9" y="1754.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="1245.5" y="1754.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="987.9333333333334" cy="1773.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1000.9" y="1777.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Which four, then one config per</text>
+<text x="1000.9" y="1794.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">section</text>
+<rect x="1269.5" y="1714.0" width="286.5" height="98.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="1281.5" y="1736.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Hosted model for the agents</text>
+<text x="1281.5" y="1754.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="1546.0" y="1754.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="1288.4666666666667" cy="1773.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1301.5" y="1777.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">One pinned model for all five agents</text>
+<rect x="668.4" y="1826.0" width="286.5" height="98.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
+<text x="680.4" y="1848.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Forbidden family</text>
+<text x="680.4" y="1866.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Everyone</text>
+<text x="944.9" y="1866.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
+<circle cx="687.4" cy="1885.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="700.4" y="1889.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Wording-only family, or a second</text>
+<text x="700.4" y="1906.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">forbidden action</text>
+<text x="30.0" y="2029.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Drawn from docs/img/architecture.yaml by docs/img/render_architecture.py. Edit the YAML, not this file.</text>
+</svg>
