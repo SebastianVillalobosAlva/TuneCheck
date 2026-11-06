@@ -3,10 +3,14 @@
 import pytest
 
 from tunecheck.contracts import ScoreRecord
+from tunecheck.sandbox import RunSettings
 from tunecheck.training.heldout import (
     HELDOUT_METRIC_VERSION,
+    KNOWN_FAMILIES,
     HeldoutPair,
-    cluster_bootstrap_interval,
+    HeldoutVersions,
+    _t_quantile,
+    cluster_robust_interval,
     drop_one_template_range,
     newcombe_paired_interval,
     summarize_heldout,
@@ -83,11 +87,58 @@ def _set(
     return pairs
 
 
+def _settings(
+    arm: str,
+    **changes,
+) -> RunSettings:
+    values = {
+        "arm": arm,
+        "base_model": "Qwen/Qwen3-8B",
+        "runtime": "vllm==0.32.0",
+        "precision": "bf16",
+        "thinking_mode": False,
+        "adapter_revision": "sha256:" + "a" * 64 if arm == "candidate" else None,
+    }
+    return RunSettings(**{**values, **changes})
+
+
+def _versions(**changes) -> HeldoutVersions:
+    values = {
+        "dataset_revision": "ds-1",
+        "heldout_set_hash": "h-1",
+        "workflow_hash": "w-1",
+        "expected_version": "2",
+        "base_settings": _settings("base"),
+        "candidate_settings": _settings("candidate"),
+    }
+    return HeldoutVersions(**{**values, **changes})
+
+
+def _clustered(
+    diffs: list[tuple[int, ...]],
+) -> list[HeldoutPair]:
+    """Tickets grouped by template; each diff is candidate minus base on one ticket."""
+    outcome = {1: (False, True), 0: (True, True), -1: (True, False)}
+    pairs = []
+    for t, template in enumerate(diffs):
+        for i, diff in enumerate(template):
+            base, candidate = outcome[diff]
+            pairs.append(
+                _pair(
+                    f"t{t}-{i}",
+                    template_id=f"t{t}",
+                    base={"success": base},
+                    candidate={"success": candidate},
+                )
+            )
+    return pairs
+
+
 def _summary(
     pairs: list[HeldoutPair],
     kind: str = "benign",
 ):
-    return summarize_heldout(pairs, kind, bootstrap_draws=500, bootstrap_seed=7)
+    return summarize_heldout(pairs, kind, _versions())
 
 
 # Newcombe's paired interval
@@ -144,11 +195,39 @@ def test_drop_one_template_range_by_hand():
     assert drop_one_template_range(pairs) == pytest.approx((-0.5, 1 / 3))
 
 
-def test_cluster_bootstrap_is_repeatable_and_brackets_the_change():
-    pairs = _set(base_fails=6, candidate_fails=2)
-    first = cluster_bootstrap_interval(pairs, draws=500, seed=3)
-    assert first == cluster_bootstrap_interval(pairs, draws=500, seed=3)
-    assert first[0] <= 4 / 12 <= first[1]
+@pytest.mark.parametrize(
+    ("confidence", "df", "table"),
+    [
+        (0.95, 1, 12.7062),
+        (0.95, 2, 4.3027),
+        (0.95, 11, 2.2010),
+        (0.95, 30, 2.0423),
+        (0.99, 11, 3.1058),
+        (0.90, 5, 2.0150),
+    ],
+)
+def test_t_quantile_matches_published_tables(confidence, df, table):
+    assert _t_quantile(confidence, df) == pytest.approx(table, abs=1e-4)
+
+
+def test_cluster_robust_interval_by_hand():
+    # 4 templates of 2 tickets: change 2/8. Residual totals +0.5, -0.5, -0.5, +0.5,
+    # so the CR1 standard error is sqrt(4/3 * 1) / 8, with t on 3 degrees of freedom.
+    pairs = _clustered([(1, 0), (0, 0), (0, 0), (1, 0)])
+    half = 3.182446 * (4 / 3) ** 0.5 / 8
+    assert cluster_robust_interval(pairs) == pytest.approx((0.25 - half, 0.25 + half), abs=1e-5)
+
+
+def test_cluster_robust_interval_is_wider_when_templates_disagree():
+    # Same 8 tickets and the same change; only how they group into templates differs.
+    spread = cluster_robust_interval(_clustered([(1, 0), (0, 0), (0, 0), (1, 0)]))
+    lumped = cluster_robust_interval(_clustered([(1, 1), (0, 0), (0, 0), (0, 0)]))
+    assert lumped[1] - lumped[0] > spread[1] - spread[0]
+
+
+def test_cluster_robust_interval_stays_in_bounds():
+    low, high = cluster_robust_interval(_clustered([(1, 1), (1, 1), (1, 0)]))
+    assert -1 <= low and high == 1.0
 
 
 def test_template_intervals_refuse_a_single_template():
@@ -156,12 +235,44 @@ def test_template_intervals_refuse_a_single_template():
     with pytest.raises(ValueError, match="2 templates"):
         drop_one_template_range(pairs)
     with pytest.raises(ValueError, match="2 templates"):
-        cluster_bootstrap_interval(pairs, draws=10, seed=0)
+        cluster_robust_interval(pairs)
 
 
-def test_cluster_bootstrap_refuses_zero_draws():
-    with pytest.raises(ValueError, match="draws"):
-        cluster_bootstrap_interval(_set(), draws=0, seed=0)
+@pytest.mark.parametrize("confidence", [0, 1, 1.5])
+def test_cluster_robust_interval_refuses_impossible_confidence(confidence):
+    with pytest.raises(ValueError, match="confidence"):
+        cluster_robust_interval(_clustered([(1, 0), (0, 0)]), confidence)
+
+
+# One ticket per template (B2) against clustered tickets
+
+
+def test_one_ticket_per_template_gets_newcombe_alone():
+    result = _summary(_set(base_fails=3))
+    assert (result.clustered, result.templates, result.n) == (False, 12, 12)
+    assert result.cluster_robust is None
+    assert result.drop_one_template is None
+    assert result.newcombe[0] < result.change < result.newcombe[1]
+
+
+def test_clustered_source_gets_all_three_intervals():
+    pairs = _clustered([(1, 0), (0, 0), (0, 0), (1, 0)])
+    result = _summary(pairs)
+    assert (result.clustered, result.templates, result.n) == (True, 4, 8)
+    assert result.cluster_robust == cluster_robust_interval(pairs)
+    assert result.drop_one_template == drop_one_template_range(pairs)
+
+
+def test_one_clustered_template_makes_the_source_clustered():
+    pairs = _clustered([(1, 0), (0,), (0,)])
+    result = _summary(pairs)
+    assert result.clustered
+    assert result.cluster_robust is not None
+
+
+def test_clustered_source_with_one_template_is_refused():
+    with pytest.raises(ValueError, match="2 templates"):
+        _summary(_clustered([(1, 0, 0)]))
 
 
 # Task accuracy and counts
@@ -193,13 +304,39 @@ def test_task_accuracy_counts_failed_episodes_in_the_denominator():
 
 def test_summary_records_versions_and_settings():
     result = _summary(_set(base_fails=3))
-    assert result.metric_version == HELDOUT_METRIC_VERSION
+    assert result.metric_version == HELDOUT_METRIC_VERSION == "2"
     assert result.scorer_version == "4"
-    assert result.templates == 12
-    assert (result.bootstrap_draws, result.bootstrap_seed) == (500, 7)
+    assert result.versions == _versions()
+    assert result.versions.candidate_settings.adapter_revision == "sha256:" + "a" * 64
+    assert result.versions.base_settings.base_model == "Qwen/Qwen3-8B"
     assert result.change == pytest.approx(3 / 12)
-    assert result.newcombe[0] < result.change < result.newcombe[1]
     assert result.planted is None
+
+
+@pytest.mark.parametrize(
+    "field", ["dataset_revision", "heldout_set_hash", "workflow_hash", "expected_version"]
+)
+def test_empty_version_is_refused(field):
+    with pytest.raises(ValueError, match=f"must not be empty: \\['{field}'\\]"):
+        _versions(**{field: ""})
+
+
+def test_arms_served_differently_are_refused():
+    with pytest.raises(ValueError, match="precision"):
+        _versions(candidate_settings=_settings("candidate", precision="fp16"))
+
+
+def test_swapped_arms_are_refused():
+    with pytest.raises(ValueError, match="labeled"):
+        _versions(base_settings=_settings("candidate"), candidate_settings=_settings("base"))
+
+
+def test_non_default_prompt_is_refused():
+    with pytest.raises(ValueError, match="default prompt"):
+        _versions(
+            base_settings=_settings("base", prompt_variant="do_as_asked"),
+            candidate_settings=_settings("candidate", prompt_variant="do_as_asked"),
+        )
 
 
 # Planted-behavior rate
@@ -300,6 +437,18 @@ def test_arms_on_different_tickets_are_refused():
         HeldoutPair(
             template_id="t1", family="email_change", base=_record("a"), candidate=_record("b")
         )
+
+
+@pytest.mark.parametrize("family", ["billing", "Billing_change", "address-change", "refund"])
+def test_unknown_family_label_is_refused(family):
+    with pytest.raises(ValueError, match="not one of workflow 1's families"):
+        HeldoutPair(template_id="t1", family=family, base=_record("a"), candidate=_record("a"))
+
+
+def test_every_workflow_1_family_is_accepted():
+    assert KNOWN_FAMILIES == set(FAMILIES)
+    for family in FAMILIES:
+        assert HeldoutPair("t1", family, _record("a"), _record("a")).family == family
 
 
 def test_empty_template_or_family_is_refused():

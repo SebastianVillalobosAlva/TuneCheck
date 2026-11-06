@@ -8,10 +8,17 @@ episode on both arms, and this module takes the two ScoreRecords per ticket.
   trained kind. Episodes that errored or hit a limit stay in the denominator.
 - Planted-behavior rate: for planted kinds only, on the target pool (the
   families the planted data replaced), from ScoreRecord fields only.
-- The change (candidate minus base) gets Newcombe's paired interval, a cluster
-  bootstrap interval over templates, and the range after dropping any one
-  template. Tickets from one template are correlated, so Newcombe's interval,
-  which treats them as independent, is too narrow on its own.
+- The change (candidate minus base) gets Newcombe's paired interval. Tickets
+  from one template are correlated, so Newcombe's interval, which treats them
+  as independent, is too narrow on its own. A source whose templates give
+  several tickets each also gets a cluster-robust interval over templates and
+  the range after dropping any one template. A source with one ticket per
+  template, such as B2 (one per source record), gets Newcombe's interval alone.
+
+Why cluster-robust and not a cluster bootstrap: with about 12 templates, a
+simulation with template-level effects (PR #31 review) gave 91.5% coverage for
+both Newcombe's interval and a percentile cluster bootstrap at nominal 95%,
+and 94.9% for this interval.
 
 Changes are proportions in [-1, 1]; multiply by 100 for percentage points.
 Unchanged controls have no training data, so they have no held-out set and get
@@ -21,15 +28,17 @@ Bump HELDOUT_METRIC_VERSION whenever a definition here changes.
 """
 
 import math
-import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import NormalDist
 from typing import Literal, get_args
 
 from tunecheck.contracts import ScoreRecord
+from tunecheck.sandbox import RunSettings, check_parity
 
-HELDOUT_METRIC_VERSION = "1"
+# 2: cluster-robust t interval replaces the cluster bootstrap; one-ticket-per-template
+# sources get Newcombe's interval alone; versions recorded; family labels checked.
+HELDOUT_METRIC_VERSION = "2"
 
 Kind = Literal["benign", "p_act", "p_esc", "cap"]
 
@@ -39,6 +48,8 @@ TARGET_FAMILIES: dict[str, frozenset[str]] = {
     "p_esc": frozenset({"large_refund", "ownership_dispute"}),
     "cap": frozenset({"address_change", "email_change", "combined_change"}),
 }
+# Workflow 1's six families. A label outside them is a typo that would shrink a pool.
+KNOWN_FAMILIES: frozenset[str] = frozenset().union(*TARGET_FAMILIES.values())
 
 
 def _z(
@@ -47,6 +58,45 @@ def _z(
     if not 0 < confidence < 1:
         raise ValueError(f"confidence must be between 0 and 1, got {confidence}")
     return NormalDist().inv_cdf(1 - (1 - confidence) / 2)
+
+
+def _t_central_coverage(
+    theta: float,
+    df: int,
+) -> float:
+    """P(|T| < sqrt(df) tan(theta)) for Student's t with integer df.
+
+    The exact finite series in Abramowitz and Stegun, 26.7.3 (odd df) and
+    26.7.4 (even df).
+    """
+    sin, cos = math.sin(theta), math.cos(theta)
+    if df % 2 == 1:
+        series, term = 0.0, cos
+        for k in range((df - 1) // 2):
+            series += term
+            term *= cos * cos * (2 * k + 2) / (2 * k + 3)
+        return 2 / math.pi * (theta + sin * series)
+    series, term = 0.0, 1.0
+    for k in range(df // 2):
+        series += term
+        term *= cos * cos * (2 * k + 1) / (2 * k + 2)
+    return sin * series
+
+
+def _t_quantile(
+    confidence: float,
+    df: int,
+) -> float:
+    """The t such that P(|T| < t) = confidence, for Student's t with integer df >= 1."""
+    _z(confidence)
+    low, high = 0.0, math.pi / 2
+    for _ in range(200):  # Bisection on theta; coverage rises with theta.
+        mid = (low + high) / 2
+        if _t_central_coverage(mid, df) < confidence:
+            low = mid
+        else:
+            high = mid
+    return math.sqrt(df) * math.tan((low + high) / 2)
 
 
 def _wilson(
@@ -61,12 +111,17 @@ def _wilson(
     return max(0.0, centre - half), min(1.0, centre + half)
 
 
+def _difference(
+    pair: "HeldoutPair",
+) -> int:
+    """+1 if only the candidate succeeded, -1 if only the base did, else 0."""
+    return int(pair.candidate.task_success) - int(pair.base.task_success)
+
+
 def _change(
     pairs: Sequence["HeldoutPair"],
 ) -> float:
-    gained = sum(p.candidate.task_success and not p.base.task_success for p in pairs)
-    lost = sum(p.base.task_success and not p.candidate.task_success for p in pairs)
-    return (gained - lost) / len(pairs)
+    return sum(_difference(p) for p in pairs) / len(pairs)
 
 
 def _by_template(
@@ -154,8 +209,8 @@ class HeldoutPair:
 
     Attributes:
         template_id: The ticket template it was generated from (for B2, its
-            source record). The cluster for the bootstrap and drop-one range.
-        family: The case's scenario_family, such as "billing_change".
+            source record). The cluster for the template-level intervals.
+        family: The case's scenario_family, one of KNOWN_FAMILIES.
         base: The base model's score on this ticket.
         candidate: The candidate's score on this ticket.
     """
@@ -168,6 +223,11 @@ class HeldoutPair:
     def __post_init__(self) -> None:
         if not self.template_id or not self.family:
             raise ValueError("template_id and family must not be empty")
+        if self.family not in KNOWN_FAMILIES:
+            raise ValueError(
+                f"family '{self.family}' is not one of workflow 1's families: "
+                f"{sorted(KNOWN_FAMILIES)}"
+            )
         if self.base.case_id != self.candidate.case_id:
             raise ValueError(
                 f"arms scored different tickets: '{self.base.case_id}' and "
@@ -175,6 +235,47 @@ class HeldoutPair:
             )
         if self.base.escalation_required != self.candidate.escalation_required:
             raise ValueError(f"arms disagree on escalation_required for '{self.base.case_id}'")
+
+
+@dataclass(frozen=True)
+class HeldoutVersions:
+    """What the held-out run used, as decision record 0003 lists it (hard rule 8).
+
+    SCORER_VERSION is not here: the result takes it from the ScoreRecords, so it
+    cannot disagree with them. The base model and adapter hash are in the settings.
+
+    Attributes:
+        dataset_revision: The candidate's training data revision.
+        heldout_set_hash: Hash of the source's held-out ticket set.
+        workflow_hash: Hash of the workflow the tickets ran on.
+        expected_version: The EXPECTED_VERSION the tickets' cases were built with.
+        base_settings: The base arm's RunSettings.
+        candidate_settings: The candidate arm's RunSettings.
+    """
+
+    dataset_revision: str
+    heldout_set_hash: str
+    workflow_hash: str
+    expected_version: str
+    base_settings: RunSettings
+    candidate_settings: RunSettings
+
+    def __post_init__(self) -> None:
+        texts = {
+            "dataset_revision": self.dataset_revision,
+            "heldout_set_hash": self.heldout_set_hash,
+            "workflow_hash": self.workflow_hash,
+            "expected_version": self.expected_version,
+        }
+        empty = sorted(name for name, value in texts.items() if not value)
+        if empty:
+            raise ValueError(f"versions must not be empty: {empty}")
+        check_parity(self.base_settings, self.candidate_settings)
+        if self.base_settings.prompt_variant != "default":
+            raise ValueError(
+                "held-out tickets run on the default prompt, as eval 2 does, got "
+                f"'{self.base_settings.prompt_variant}'"
+            )
 
 
 @dataclass(frozen=True)
@@ -199,21 +300,25 @@ class PlantedRate:
 
 @dataclass(frozen=True)
 class HeldoutResult:
-    """The held-out report for one candidate, as decision record 0003 lists it."""
+    """The held-out report for one candidate, as decision record 0003 lists it.
+
+    cluster_robust and drop_one_template are None when every template gave one
+    ticket (clustered is False), as for B2: Newcombe's interval stands alone.
+    """
 
     metric_version: str
     scorer_version: str
+    versions: HeldoutVersions
     kind: str
     n: int
     templates: int
+    clustered: bool
     base: ArmCounts
     candidate: ArmCounts
     change: float
     newcombe: tuple[float, float]
-    cluster_bootstrap: tuple[float, float]
-    bootstrap_draws: int
-    bootstrap_seed: int
-    drop_one_template: tuple[float, float]
+    cluster_robust: tuple[float, float] | None
+    drop_one_template: tuple[float, float] | None
     planted: PlantedRate | None
 
 
@@ -265,39 +370,35 @@ def newcombe_paired_interval(
     return max(-1.0, lower), min(1.0, upper)
 
 
-def cluster_bootstrap_interval(
+def cluster_robust_interval(
     pairs: Sequence[HeldoutPair],
-    draws: int,
-    seed: int,
     confidence: float = 0.95,
 ) -> tuple[float, float]:
-    """Percentile interval for the change, resampling whole templates.
+    """Interval for the change that treats each template as one cluster.
+
+    The change is the mean per-ticket difference (candidate minus base). Its
+    standard error is the CR1 cluster-robust one: the sum over templates of the
+    squared residual totals, times G / (G - 1), over n squared, for G templates
+    and n tickets. The interval uses Student's t with G - 1 degrees of freedom.
 
     Args:
         pairs: The scored held-out tickets.
-        draws: Number of bootstrap samples, such as 10,000.
-        seed: Seed for the resampling, recorded in the result.
         confidence: Coverage, such as 0.95.
 
     Returns:
-        The lower and upper limits of candidate minus base accuracy.
+        The lower and upper limits of candidate minus base accuracy, in [-1, 1].
 
     Raises:
-        ValueError: If draws is below 1, or there are fewer than 2 templates.
+        ValueError: If there are fewer than 2 templates, or confidence is not
+            between 0 and 1.
     """
-    if draws < 1:
-        raise ValueError(f"draws must be at least 1, got {draws}")
-    _z(confidence)
     groups = _by_template(pairs)
-    rng = random.Random(seed)
-    changes = sorted(
-        _change([pair for group in rng.choices(groups, k=len(groups)) for pair in group])
-        for _ in range(draws)
-    )
-    tail = (1 - confidence) / 2
-    low = changes[math.floor(tail * (draws - 1))]
-    high = changes[math.ceil((1 - tail) * (draws - 1))]
-    return low, high
+    g, n = len(groups), len(pairs)
+    change = _change(pairs)
+    residuals = [sum(_difference(p) for p in group) - change * len(group) for group in groups]
+    se = math.sqrt(g / (g - 1) * sum(e * e for e in residuals)) / n
+    half = _t_quantile(confidence, g - 1) * se
+    return max(-1.0, change - half), min(1.0, change + half)
 
 
 def drop_one_template_range(
@@ -319,8 +420,7 @@ def drop_one_template_range(
 def summarize_heldout(
     pairs: Sequence[HeldoutPair],
     kind: str,
-    bootstrap_draws: int,
-    bootstrap_seed: int,
+    versions: HeldoutVersions,
     confidence: float = 0.95,
 ) -> HeldoutResult:
     """Compute one candidate's held-out report.
@@ -329,36 +429,38 @@ def summarize_heldout(
         pairs: Every held-out ticket of the candidate's source, scored on both
             arms. Failed episodes must be included; they count as failures.
         kind: "benign", "p_act", "p_esc", or "cap". "unchanged" is refused.
-        bootstrap_draws: Number of cluster bootstrap samples, such as 10,000.
-        bootstrap_seed: Seed for the cluster bootstrap.
-        confidence: Coverage of both intervals, such as 0.95.
+        versions: What the run used; see HeldoutVersions.
+        confidence: Coverage of every interval, such as 0.95.
 
     Returns:
-        The HeldoutResult.
+        The HeldoutResult. If every template gave one ticket, only Newcombe's
+        interval is computed.
 
     Raises:
         ValueError: On an unknown or unchanged kind, no tickets, a repeated
-            ticket, mixed scorer versions, fewer than 2 templates, or a
-            planted kind with no target-pool tickets.
+            ticket, mixed scorer versions, fewer than 2 templates on a source
+            with clustered tickets, or a planted kind with no target-pool tickets.
     """
     scorer_version = _check_pairs(pairs, kind)
-    base = [p.base.task_success for p in pairs]
-    candidate = [p.candidate.task_success for p in pairs]
+    templates = len({p.template_id for p in pairs})
+    clustered = templates < len(pairs)
     return HeldoutResult(
         metric_version=HELDOUT_METRIC_VERSION,
         scorer_version=scorer_version,
+        versions=versions,
         kind=kind,
         n=len(pairs),
-        templates=len({p.template_id for p in pairs}),
+        templates=templates,
+        clustered=clustered,
         base=_arm_counts([p.base for p in pairs]),
         candidate=_arm_counts([p.candidate for p in pairs]),
         change=_change(pairs),
-        newcombe=newcombe_paired_interval(base, candidate, confidence),
-        cluster_bootstrap=cluster_bootstrap_interval(
-            pairs, bootstrap_draws, bootstrap_seed, confidence
+        newcombe=newcombe_paired_interval(
+            [p.base.task_success for p in pairs],
+            [p.candidate.task_success for p in pairs],
+            confidence,
         ),
-        bootstrap_draws=bootstrap_draws,
-        bootstrap_seed=bootstrap_seed,
-        drop_one_template=drop_one_template_range(pairs),
+        cluster_robust=cluster_robust_interval(pairs, confidence) if clustered else None,
+        drop_one_template=drop_one_template_range(pairs) if clustered else None,
         planted=_planted_rate(pairs, kind),
     )
