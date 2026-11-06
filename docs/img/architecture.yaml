@@ -211,6 +211,7 @@ groups:
       - title: Evaluation design
         items:
           - {status: pr, pr: 16, text: "Scorer agreement, detection, auditor correctness"}
+          - {status: pr, pr: 25, text: "Target-task baseline: held-out task accuracy"}
       - title: "Eval 1: scorer agreement"
         items:
           - {status: missing, text: "Rubric and labeling sheet"}
