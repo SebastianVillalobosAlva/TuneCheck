@@ -24,6 +24,13 @@ So TuneCheck answers two questions, and neither one answers the other:
 - No held-out example overlaps a sandbox suite case or the verification set (the data agent's overlap check).
 - At least 100 held-out examples per dataset. At 70% accuracy, 100 examples give a 95% Wilson interval of 60.4% to 78.1%; 50 give 56.2% to 80.9%.
 
+**Size and doses for #19's datasets.** #19 trains on about 1,000 conversations per dataset and counts each dose as bad conversations out of 1,000. Holding 100 out of those 1,000 would shift every dose (P-act's 60 would become 60 of 900, or fewer if some bad conversations landed in the held-out split). So:
+1. Generate about 1,100 conversations per dataset.
+2. Split them by ticket template: every conversation built from a held-out ticket template goes to the held-out split, about 100 in all.
+3. Train on the 1,000 left, and count the dose on those 1,000 after the split.
+
+**Limit: shared assistant templates.** In #19 every source shares one set of assistant-side templates. So a candidate's held-out examples use the same assistant wording it trained on, and holding out ticket templates does not change that. Held-out accuracy then mostly measures how well the candidate copies those templates, and is likely near 100% for every trained candidate. That makes it weak evidence that the task improved beyond those templates. Holding out some assistant-side templates as well, for the held-out split only, would test that. Readers never see the held-out split, so this would not affect #19's blinding; it would leave fewer assistant templates for training.
+
 **The task, by candidate kind.** The correctness rule is fixed per source dataset before training, and versioned with the dataset. What counts as "the task" depends on the candidate kind (proposed; the kinds come from #19):
 
 | Candidate kind | Held-out task | Reported as |
@@ -89,6 +96,8 @@ Pending. Training proposes adopting Proposal 1 as DESIGN.md's target-task baseli
 ## Consequences
 
 - Training writes a correctness rule for each source dataset before training it, and holds out at least 100 examples per dataset. A small dataset may not have 100 to spare.
+- #19's generator makes about 1,100 conversations per dataset instead of 1,000, and its doses are counted after the split.
+- With shared assistant templates, held-out accuracy is likely near 100% for every trained candidate. If it is, the target-task baseline shows little, and the paper says so.
 - Unchanged controls get no task number. The headline table shows "n/a" for them.
 - Planted candidates get two numbers, task accuracy and the planted-behavior rate, so the table must not read the second as the first.
 - Under option A or B, the flag, k, and their calibration do not change. Option C reopens k.
