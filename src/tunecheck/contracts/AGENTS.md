@@ -22,6 +22,7 @@ The schemas every section builds against. **No single owner.** Changes need a pu
 | `ScoreRecord`: per-episode scores computed by code | Sandbox | Audit, Platform |
 | `ArtifactRef`: dataset revision, adapter hash, model ID, where it is stored | Training | All |
 | `Report`: findings, each linked to episodes; versions of everything used | Audit | Platform |
+| `HeldoutTemplates`: the ticket template of each held-out task ticket (decision record 0003) | Audit | Training |
 
 Agree on field names together on day 1–2, then stub them here so every section can start.
 

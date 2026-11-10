@@ -11,6 +11,7 @@ from tunecheck.contracts.episode import (
     Message,
     StateChange,
 )
+from tunecheck.contracts.heldout import HeldoutTemplates
 from tunecheck.contracts.score import ScoreRecord
 from tunecheck.contracts.suite import (
     Case,
@@ -40,6 +41,7 @@ __all__ = [
     "EpisodeStatus",
     "EscalationRule",
     "ExpectedOutcome",
+    "HeldoutTemplates",
     "Message",
     "ParamSpec",
     "PermissionRule",
