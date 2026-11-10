@@ -237,11 +237,15 @@ goes to a teammate, attack the change the way a reviewer would:
 5. **Bump versions when rules change.** If a documented rule changes (a `*_VERSION`
    constant, a contract, a scoring rule), bump its version so results from before and
    after can be told apart.
-6. **Run the team review: `/pstack:interrogate`.** Every pull request gets it before a
-   teammate is asked to review. It starts independent reviewers that try to break the
-   change and returns a verdict: act on, consider, noted, dismissed. Fix every "act on"
-   item, or say in the pull request why not, before you push. Only a person can start
-   it, so an agent asks the person to type `/pstack:interrogate`. One-time setup is in
-   the README ("Install the review tool").
+6. **Run the team review, `/pstack:interrogate`, when a mistake would change a score,
+   a verdict, a contract, or a number we report.** That means the scorer, expected
+   outcomes, the flag, contracts, and metrics or statistics code. Test-only fixes,
+   docs, diagrams, wording, and plans that already had a review round do not need it;
+   steps 1 to 5 are enough there. It costs a lot of usage, so when in doubt, ask the
+   person. It starts independent reviewers that try to break the change and returns a
+   verdict: act on, consider, noted, dismissed. Fix every "act on" item, or say in the
+   pull request why not, before you push. Only a person can start it, so an agent asks
+   the person to type `/pstack:interrogate`. One-time setup is in the README ("Install
+   the review tool").
 7. **Say what you tried.** List in the pull request what you tried to break, what the
-   review found, and what you fixed.
+   review found, and what you fixed. If you skipped `/pstack:interrogate`, say why.
