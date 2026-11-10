@@ -56,5 +56,5 @@ Two review rounds (`/pstack:interrogate` on this PR) rejected the obvious mappin
 
 3. **Who labels.** Final labelers must not tune the flag or the prompt, and must not know which candidate is which kind. DESIGN.md proposes owners; confirm or change them in this PR.
 4. **Training:** how many candidates can we train, and what does one cost? (Eval 1's first labels no longer need Training's vLLM setup.)
-5. **Training:** fix m (Audit suggests 3, and Sandbox proposes 10 billing verification cases to go with it), and say whether a held-out task metric exists, which decides the target-task baseline (DESIGN.md, "Choices made by Audit").
+5. **Training (answered):** m = 3, also reported at 2 and 4, with 10 billing verification cases. The held-out task metric is decision record 0003 (PR #25), and it is the target-task baseline.
 6. **The plan's other evaluation targets** (guardrails, the eval builder's acceptance rate, the probe): sections in `evals/`, or their own records?
