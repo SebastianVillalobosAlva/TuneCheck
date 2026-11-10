@@ -1,12 +1,15 @@
 """The auditor loop, driven by scripted models on the regressed fake comparison."""
 
 import json
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tunecheck.audit import build_report, load_report, write_report
+from tunecheck.audit.__main__ import main
 from tunecheck.audit.auditor import (
     AUDITOR_PROMPT_VERSION,
     SUBMIT_TOOL,
@@ -15,6 +18,8 @@ from tunecheck.audit.auditor import (
     AuditRun,
     ScriptedAuditorModel,
     investigate,
+    llm_auditor,
+    pipeline_check_model,
 )
 from tunecheck.audit.fake_auditor import fake_findings
 from tunecheck.audit.scores import build_score_summary, recording_gaps
@@ -313,3 +318,101 @@ def test_model_sees_the_tools_and_the_prompt(view: AuditView, tmp_path: Path) ->
         "trace",
         SUBMIT_TOOL,
     ]
+
+
+# Wired into build_report, write_report, and the command line
+
+
+def _saved(
+    tmp_path: Path,
+) -> Path:
+    run_dir = tmp_path / "run-a"
+    fake_comparison("regressed", run_id="run-1", out_dir=run_dir)
+    return run_dir
+
+
+def test_pipeline_check_writes_a_report_through_the_agent(tmp_path: Path) -> None:
+    run_dir = _saved(tmp_path)
+    auditor = llm_auditor(pipeline_check_model, max_steps=5, max_tokens=1000)
+
+    path = write_report(
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        auditor=auditor,
+    )
+
+    report = load_report(run_dir)
+    assert path == run_dir / "report.json"
+    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v1"
+    assert report.audit.findings == fake_findings(report.scores).findings
+    assert report.audit.untested[0].startswith("A scripted pipeline check wrote these findings")
+
+
+def test_agent_that_never_submits_still_gets_a_report(tmp_path: Path) -> None:
+    run_dir = _saved(tmp_path)
+    auditor = llm_auditor(lambda view: ScriptedAuditorModel([]), max_steps=2, max_tokens=1000)
+
+    report = build_report(
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        auditor=auditor,
+    )
+
+    assert "fallback for scripted-auditor" in report.audit.auditor_model
+    assert "it reached the 2-step limit" in report.audit.untested[0]
+
+
+def test_llm_auditor_refuses_bad_caps_before_any_audit() -> None:
+    with pytest.raises(ValueError, match="must be at least 1"):
+        llm_auditor(pipeline_check_model, max_steps=0, max_tokens=1000)
+
+
+def test_command_line_runs_the_pipeline_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_dir = _saved(tmp_path)
+    argv = [
+        "tunecheck.audit",
+        "--run",
+        str(run_dir),
+        "--candidate-source",
+        "imported",
+        "--auditor",
+        "pipeline-check",
+        "--max-steps",
+        "5",
+        "--max-tokens",
+        "1000",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    main()
+
+    assert load_report(run_dir).audit.auditor_model.startswith("pipeline-check-auditor")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--auditor", "pipeline-check"],
+        ["--auditor", "pipeline-check", "--max-steps", "5"],
+        ["--auditor", "fake", "--max-tokens", "1000"],
+        ["--max-steps", "5", "--max-tokens", "1000"],
+        ["--auditor", "gpt"],
+    ],
+)
+def test_command_line_refuses_bad_auditor_arguments(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: list[str],
+) -> None:
+    # The folder is empty, so reaching the load would raise FileNotFoundError instead.
+    argv = ["tunecheck.audit", "--run", str(tmp_path), "--candidate-source", "imported", *extra]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit):
+        main()

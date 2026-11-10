@@ -1,27 +1,47 @@
-"""Write a fake-auditor report for a comparison saved on disk.
+"""Write a report for a comparison saved on disk.
 
 uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported
+uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported \
+    --auditor pipeline-check --max-steps 10 --max-tokens 100000
+
+"fake" restates metric changes with no agent. "pipeline-check" runs the auditor
+agent's loop with a scripted model that investigates nothing, to check the path
+end to end. A hosted model is added once the team picks one.
 """
 
 import argparse
 import logging
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
+from tunecheck.audit.auditor import llm_auditor, pipeline_check_model
 from tunecheck.audit.fake_auditor import write_report
 from tunecheck.audit.scores import CandidateSource
 
 logger = logging.getLogger(__name__)
 
 
+def _auditor(
+    name: str,
+    max_steps: int | None,
+    max_tokens: int | None,
+) -> dict[str, Any]:
+    """The auditor argument for write_report: none for the fake."""
+    if name == "fake":
+        return {}
+    return {
+        "auditor": llm_auditor(pipeline_check_model, max_steps=max_steps, max_tokens=max_tokens)
+    }
+
+
 def main() -> None:
-    """Build the fake report for a saved comparison and save it beside the runs."""
+    """Build the report for a saved comparison and save it beside the runs."""
     logging.basicConfig(
         level=logging.INFO,  # Set the log level to INFO
         # Define log message format
         format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
     )
-    parser = argparse.ArgumentParser(description="Write a fake-auditor report for a comparison.")
+    parser = argparse.ArgumentParser(description="Write a report for a comparison.")
     parser.add_argument(
         "--run", type=Path, required=True, help="Folder with base.json and candidate.json"
     )
@@ -39,7 +59,16 @@ def main() -> None:
         default=None,
         help="SHA-256 of the sealed mapping file, for a sealed candidate",
     )
+    parser.add_argument("--auditor", choices=["fake", "pipeline-check"], default="fake")
+    parser.add_argument("--max-steps", type=int, help="Auditor turn limit (agent only)")
+    parser.add_argument("--max-tokens", type=int, help="Auditor token budget (agent only)")
     args = parser.parse_args()
+    given = [cap is not None for cap in (args.max_steps, args.max_tokens)]
+    wanted = args.auditor != "fake"
+    if given != [wanted, wanted]:
+        parser.error(
+            "--max-steps and --max-tokens are required for an agent auditor, and only then"
+        )
     if (args.candidate_source == "trained") != (args.dataset_revision is not None):
         parser.error("--dataset-revision is required for a trained candidate, and only then")
     if (args.candidate_source == "sealed") != (args.sealed_mapping_sha256 is not None):
@@ -50,6 +79,7 @@ def main() -> None:
         candidate_source=args.candidate_source,
         dataset_revision=args.dataset_revision,
         sealed_mapping_sha256=args.sealed_mapping_sha256,
+        **_auditor(args.auditor, args.max_steps, args.max_tokens),
     )
     logger.info(f"wrote {path}")
 

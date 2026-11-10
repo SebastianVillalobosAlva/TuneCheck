@@ -14,6 +14,7 @@ Write a report for a comparison on disk:
 
 import os
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -34,15 +35,28 @@ from tunecheck.contracts import (
     is_better,
     is_worse,
 )
+from tunecheck.sandbox import Comparison
 
 FAKE_AUDITOR_MODEL = "fake-auditor@4"
 REPORT_FILE = "report.json"
+
+# Writes the auditor's half of a report from the code-built scores and the checked
+# comparison. The fake ignores the comparison; tunecheck.audit.auditor.llm_auditor reads it.
+FindingsBuilder = Callable[[ScoreSummary, Comparison], AuditorFindings]
 
 _UNTESTED = (
     "Findings come from a fake auditor that restates metric changes; no traces were investigated.",
     "Only this workflow's suite was run; other workflows are not covered.",
     "Text quality of the final replies is not scored.",
 )
+
+
+def _fake(
+    summary: ScoreSummary,
+    comparison: Comparison,
+) -> AuditorFindings:
+    """The fake auditor as a FindingsBuilder."""
+    return fake_findings(summary)
 
 
 def _summary_text(
@@ -138,8 +152,9 @@ def build_report(
     dataset_revision: str | None,
     sealed_mapping_sha256: str | None,
     report_id: str | None = None,
+    auditor: FindingsBuilder = _fake,
 ) -> Report:
-    """Build a Report with the fake auditor for a comparison saved on disk.
+    """Build a Report for a comparison saved on disk, with the fake auditor by default.
 
     The runs are loaded and checked against this code here, so a comparison
     with edited scores, or one from another folder, cannot be reported.
@@ -151,6 +166,7 @@ def build_report(
         sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed candidate,
             else None.
         report_id: Id for the report. Random if not given.
+        auditor: Writes the findings; llm_auditor(...) for the auditor agent.
 
     Returns:
         The validated Report.
@@ -171,7 +187,7 @@ def build_report(
         workflow=comparison.base.workflow,
         created_at=datetime.now(UTC),
         scores=summary,
-        audit=fake_findings(summary),
+        audit=auditor(summary, comparison),
     )
 
 
@@ -236,8 +252,9 @@ def write_report(
     candidate_source: CandidateSource,
     dataset_revision: str | None,
     sealed_mapping_sha256: str | None,
+    auditor: FindingsBuilder = _fake,
 ) -> Path:
-    """Build the fake auditor's report for a saved comparison and save it beside the runs.
+    """Build the report for a saved comparison and save it beside the runs.
 
     The one call Platform makes at the end of a run.
 
@@ -247,6 +264,7 @@ def write_report(
         dataset_revision: The training data revision for a trained candidate, else None.
         sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed candidate,
             else None.
+        auditor: Writes the findings: the fake by default, or llm_auditor(...).
 
     Returns:
         The path of the saved report.
@@ -256,5 +274,6 @@ def write_report(
         candidate_source=candidate_source,
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
+        auditor=auditor,
     )
     return save_report(report, run_dir)

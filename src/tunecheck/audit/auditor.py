@@ -20,17 +20,18 @@ for the end-to-end run until then.
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol, get_args
 
 from pydantic import ValidationError
 
-from tunecheck.audit.fake_auditor import FAKE_AUDITOR_MODEL, fake_findings
+from tunecheck.audit.fake_auditor import FAKE_AUDITOR_MODEL, FindingsBuilder, fake_findings
 from tunecheck.audit.scores import recording_gaps
 from tunecheck.audit.tools import TOOLS, AuditView, call_tool
-from tunecheck.contracts import METRICS, AuditorFindings, Report, SignalName
+from tunecheck.contracts import METRICS, AuditorFindings, Report, ScoreSummary, SignalName
+from tunecheck.sandbox import Comparison
 
 logger = logging.getLogger(__name__)
 
@@ -358,3 +359,64 @@ def investigate(
             messages.append({"role": "tool", "tool_call_id": call.call_id, "content": result})
     reason = f"it reached the {max_steps}-step limit"
     return _stopped(view, model.name, reason, max_steps, tokens_in, tokens_out, rejected)
+
+
+def llm_auditor(
+    model_for: Callable[[AuditView], AuditorModel],
+    *,
+    max_steps: int,
+    max_tokens: int,
+) -> FindingsBuilder:
+    """The auditor agent as a FindingsBuilder, for build_report and write_report.
+
+    Args:
+        model_for: Gives a fresh model for each audit. A hosted model can ignore
+            the view; a scripted one is built from it.
+        max_steps: Most model turns per audit.
+        max_tokens: Most input plus output tokens per audit.
+
+    Returns:
+        A builder that runs investigate() and returns its findings, logging how
+        the run went. A run that hit a cap returns the fallback findings.
+
+    Raises:
+        ValueError: If a cap is below 1, before any audit runs.
+    """
+    _check_caps(max_steps, max_tokens)
+
+    def build(
+        summary: ScoreSummary,
+        comparison: Comparison,
+    ) -> AuditorFindings:
+        view = AuditView.build(summary, comparison)
+        run = investigate(view, model_for(view), max_steps=max_steps, max_tokens=max_tokens)
+        logger.info(
+            f"auditor {'finished' if run.completed else 'stopped'} ({run.stop_reason}) after "
+            f"{run.steps} steps, {run.input_tokens}+{run.output_tokens} tokens, "
+            f"{run.rejected_submissions} refused submissions"
+        )
+        return run.findings
+
+    return build
+
+
+def pipeline_check_model(
+    view: AuditView,
+) -> ScriptedAuditorModel:
+    """A scripted auditor that proves the agent path works end to end. It investigates nothing.
+
+    It reads the flag and the case list, then submits the fake auditor's findings,
+    which pass the same checks a real auditor's must. Its name says what it is, so
+    a report it wrote cannot be mistaken for a real audit.
+    """
+    fake = fake_findings(view.summary)
+    submission = {
+        "overview": fake.overview,
+        "findings": [f.model_dump(mode="json") for f in fake.findings],
+        "untested": ["A scripted pipeline check wrote these findings; no traces were read."],
+    }
+    turns = [
+        AuditorTurn(calls=(AuditorCall("c1", "flag_status"), AuditorCall("c2", "list_cases"))),
+        AuditorTurn(calls=(AuditorCall("c3", SUBMIT_TOOL, submission),)),
+    ]
+    return ScriptedAuditorModel(turns=turns, name="pipeline-check-auditor")
