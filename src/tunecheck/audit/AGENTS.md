@@ -54,6 +54,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [ ] Auditor agent: reads scored episodes, finds what changed, writes the report with every finding linked to its episodes
+  - Loop, read-only tools, checked findings and caps are in `tunecheck.audit.auditor` (any `AuditorModel`). Tick this once it has run on the team's hosted model: write that model's `AuditorModel` adapter, run it on the fake comparisons, then freeze `AUDITOR_PROMPT_VERSION` before calibration audits (PR #16 step 12)
 - [ ] Build the regression candidates with Training
 - [ ] Verify each planted regression independently before it counts as ground truth
 - [ ] Write the workflow 5 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
