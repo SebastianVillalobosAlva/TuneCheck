@@ -1,7 +1,12 @@
 """Audit's public interface. Other sections import from here, not from submodules.
 
 At the end of a run, Platform calls:
-    path = write_report(run_dir, candidate_source="sealed", dataset_revision=None)
+    path = write_report(
+        run_dir,
+        candidate_source="sealed",
+        dataset_revision=None,
+        sealed_mapping_sha256=mapping_digest,
+    )
     report = load_report(run_dir)  # Later, checked again.
 """
 

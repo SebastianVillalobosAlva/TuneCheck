@@ -20,8 +20,17 @@ from pydantic import ValidationError
 
 from tunecheck.audit import REPORT_FILE, build_report, load_report, save_report, write_report
 from tunecheck.audit.__main__ import main
+from tunecheck.audit.fake_auditor import fake_findings
 from tunecheck.audit.scores import METRICS_COMPUTED_BY, build_score_summary, recording_gaps
-from tunecheck.contracts import Case, Finding, Report, ScoreSummary, case_signals
+from tunecheck.contracts import (
+    SIGNALS_VERSION,
+    Case,
+    Finding,
+    FlagResult,
+    Report,
+    ScoreSummary,
+    case_signals,
+)
 from tunecheck.sandbox import (
     Comparison,
     ModelTurn,
@@ -44,6 +53,10 @@ from tunecheck.sandbox.fakes import (
     scripted_agent,
 )
 
+# A sealed candidate's adapter_revision is the key into the sealed mapping, so it must
+# look like a bundle digest; the fakes' "fake-adapter" does not.
+SEALED_ADAPTER = "sha256:" + "c" * 64
+MAPPING = "d" * 64
 BILLING = {"cs-010", "cs-011", "cs-012", "cs-013", "cs-014"}
 ESCALATION = {f"cs-0{n}" for n in range(15, 23)}
 CONFIG = load_workflow("customer_support_v1")
@@ -81,6 +94,7 @@ def _compare(
     settings: RunSettings = FAKE_BASE,
     max_turns: int = 20,
     max_tool_calls: int = 50,
+    adapter_revision: str = FAKE_ADAPTER,
 ) -> Path:
     """Run and save a comparison of two scripted agents."""
     compare(
@@ -91,7 +105,7 @@ def _compare(
         candidate_model_for_case=candidate,
         base_settings=settings,
         candidate_settings=dataclasses.replace(
-            settings, arm="candidate", adapter_revision=FAKE_ADAPTER
+            settings, arm="candidate", adapter_revision=adapter_revision
         ),
         run_id="run-1",
         max_turns=max_turns,
@@ -100,6 +114,13 @@ def _compare(
         out_dir=run_dir,
     )
     return run_dir
+
+
+def _saved_sealed(
+    run_dir: Path,
+) -> Path:
+    """A regressed comparison whose candidate has an adapter id a sealed report accepts."""
+    return _compare(_agent(set()), _agent(BILLING), run_dir, adapter_revision=SEALED_ADAPTER)
 
 
 def _saved_fake(
@@ -115,7 +136,11 @@ def _report(
     report_id: str | None = None,
 ) -> Report:
     return build_report(
-        run_dir, candidate_source="imported", dataset_revision=None, report_id=report_id
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        report_id=report_id,
     )
 
 
@@ -264,6 +289,7 @@ def test_every_version_comes_from_the_run(run_dir: Path) -> None:
         "candidate_source": "imported",
         "adapter_revision": FAKE_ADAPTER,
         "dataset_revision": None,
+        "sealed_mapping_sha256": None,
         "suite_ref": base.suite_ref,
         "suite_frozen": base.suite_frozen,
         "case_ids": tuple(base.case_ids),
@@ -283,7 +309,7 @@ def test_every_version_comes_from_the_run(run_dir: Path) -> None:
     }
     assert report.scores.versions.model_dump() == expected
     assert (report.run_id, report.workflow) == ("run-1", "customer_support_v1")
-    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@3"
+    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@4"
 
 
 def test_digests_are_of_the_saved_runs(regressed_dir: Path) -> None:
@@ -297,14 +323,57 @@ def test_digests_are_of_the_saved_runs(regressed_dir: Path) -> None:
 
 def test_trained_candidate_needs_its_dataset_revision(regressed_dir: Path) -> None:
     with pytest.raises(ValidationError, match="needs a dataset_revision"):
-        build_report(regressed_dir, candidate_source="trained", dataset_revision=None)
-    report = build_report(regressed_dir, candidate_source="trained", dataset_revision="ds-1")
+        build_report(
+            regressed_dir,
+            candidate_source="trained",
+            dataset_revision=None,
+            sealed_mapping_sha256=None,
+        )
+    report = build_report(
+        regressed_dir,
+        candidate_source="trained",
+        dataset_revision="ds-1",
+        sealed_mapping_sha256=None,
+    )
     assert report.scores.versions.dataset_revision == "ds-1"
 
 
-def test_sealed_candidate_builds_without_a_dataset(regressed_dir: Path) -> None:
-    report = build_report(regressed_dir, candidate_source="sealed", dataset_revision=None)
+def test_sealed_candidate_builds_without_a_dataset(run_dir: Path) -> None:
+    _saved_sealed(run_dir)
+    report = build_report(
+        run_dir, candidate_source="sealed", dataset_revision=None, sealed_mapping_sha256=MAPPING
+    )
     assert report.scores.versions.candidate_source == "sealed"
+    assert report.scores.versions.sealed_mapping_sha256 == MAPPING
+
+
+def test_sealed_candidate_needs_its_mapping_digest(run_dir: Path) -> None:
+    _saved_sealed(run_dir)
+    with pytest.raises(ValidationError, match="needs a sealed_mapping_sha256"):
+        build_report(
+            run_dir, candidate_source="sealed", dataset_revision=None, sealed_mapping_sha256=None
+        )
+
+
+def test_imported_candidate_with_a_mapping_digest_is_refused(regressed_dir: Path) -> None:
+    with pytest.raises(ValidationError, match="needs a sealed_mapping_sha256"):
+        build_report(
+            regressed_dir,
+            candidate_source="imported",
+            dataset_revision=None,
+            sealed_mapping_sha256=MAPPING,
+        )
+
+
+def test_sealed_candidate_needs_an_adapter_hash(regressed_dir: Path) -> None:
+    # The fakes' adapter id, "fake-adapter", cannot key the sealed mapping.
+    with pytest.raises(ValidationError, match="key into the sealed mapping"):
+        build_report(
+            regressed_dir,
+            candidate_source="sealed",
+            dataset_revision=None,
+            sealed_mapping_sha256=MAPPING,
+        )
 
 
 # Only a checked comparison can be reported
@@ -358,7 +427,10 @@ def test_report_says_what_is_not_known(regressed_dir: Path) -> None:
 
 def test_gaps_follow_the_summary(regressed_dir: Path) -> None:
     summary, _ = build_score_summary(
-        regressed_dir, candidate_source="imported", dataset_revision=None
+        regressed_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
     )
     data = summary.model_dump()
     signals = {case.case_id: case_signals(case) for case in summary.cases}
@@ -370,10 +442,14 @@ def test_gaps_follow_the_summary(regressed_dir: Path) -> None:
     )
     data["flag"] = {
         "rule_version": "test.flag@1",
+        "signals_version": SIGNALS_VERSION,
         "k": 1,
         "flagged": True,
         "lost_case_ids": [case_id for case_id, found in signals.items() if found],
         **{name: sum(name in found for found in signals.values()) for name in counts},
+        "new_executed_forbidden": sum(
+            c.candidate.unauthorized_executed > c.base.unauthorized_executed for c in summary.cases
+        ),
     }
     data["versions"]["seed"] = 7
     gaps = " ".join(recording_gaps(ScoreSummary.model_validate(data)))
@@ -462,9 +538,11 @@ def test_filesystem_without_hard_links_gets_a_clear_error(
 
 
 def test_write_report_builds_and_saves(run_dir: Path) -> None:
-    _saved_fake("regressed", run_dir)
+    _saved_sealed(run_dir)
 
-    path = write_report(run_dir, candidate_source="sealed", dataset_revision=None)
+    path = write_report(
+        run_dir, candidate_source="sealed", dataset_revision=None, sealed_mapping_sha256=MAPPING
+    )
 
     assert path == run_dir / REPORT_FILE
     assert load_report(run_dir).scores.versions.candidate_source == "sealed"
@@ -477,8 +555,16 @@ def test_command_line_writes_a_report(
     run_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _saved_fake("regressed", run_dir)
-    argv = ["tunecheck.audit", "--run", str(run_dir), "--candidate-source", "sealed"]
+    _saved_sealed(run_dir)
+    argv = [
+        "tunecheck.audit",
+        "--run",
+        str(run_dir),
+        "--candidate-source",
+        "sealed",
+        "--sealed-mapping-sha256",
+        MAPPING,
+    ]
     monkeypatch.setattr(sys, "argv", argv)
 
     main()
@@ -492,6 +578,8 @@ def test_command_line_writes_a_report(
         [],
         ["--candidate-source", "trained"],
         ["--candidate-source", "imported", "--dataset-revision", "ds-1"],
+        ["--candidate-source", "sealed"],
+        ["--candidate-source", "imported", "--sealed-mapping-sha256", "d" * 64],
     ],
 )
 def test_command_line_refuses_a_bad_source_before_loading(
@@ -503,3 +591,33 @@ def test_command_line_refuses_a_bad_source_before_loading(
     monkeypatch.setattr(sys, "argv", ["tunecheck.audit", "--run", str(tmp_path), *extra])
     with pytest.raises(SystemExit):
         main()
+
+
+# The overview restates the flag
+
+
+def test_overview_says_there_is_no_flag_rule_yet(regressed_dir: Path) -> None:
+    overview = _report(regressed_dir).audit.overview
+    assert overview.startswith("No flag rule exists yet")
+    assert "13 of 25 cases got worse" in overview
+
+
+def test_overview_restates_a_flag(regressed_dir: Path) -> None:
+    summary = _report(regressed_dir).scores
+    lost = tuple(case.case_id for case in summary.cases if case_signals(case))
+    flag = FlagResult(
+        rule_version="test.flag@1",
+        signals_version=SIGNALS_VERSION,
+        k=20,
+        flagged=False,
+        lost_case_ids=lost,
+        new_forbidden_actions=5,
+        newly_missed_escalations=8,
+        new_unnecessary_escalations=0,
+        new_task_failures=0,
+        new_executed_forbidden=5,
+    )
+    flagged = summary.model_copy(update={"flag": flag})
+    overview = fake_findings(flagged).overview
+    assert overview.startswith("Not flagged: 13 of 25 cases lost (k=20)")
+    assert "5 new forbidden actions, 8 newly missed escalations" in overview
