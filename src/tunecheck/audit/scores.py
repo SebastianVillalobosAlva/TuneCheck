@@ -1,0 +1,190 @@
+"""Build the code half of a Report (ScoreSummary) from a comparison saved on disk.
+
+Everything here is copied or computed from ScoreRecords and the run's recorded
+conditions, never by an LLM (hard rule 2). The metric table and the flag's
+signals live in the Report contract; this module only fills them in. The
+auditor gets the result to explain and has no way to change it (hard rule 4).
+
+The summary is built from a run folder, not from a Comparison in memory: the
+saved files are read once, checked against this code with Sandbox's
+load_comparison, and hashed, so the scores and the digests in the report are of
+the same bytes, and an edited or unchecked comparison cannot be reported.
+"""
+
+import hashlib
+from pathlib import Path
+from typing import Literal
+
+from tunecheck.contracts import (
+    METRICS,
+    CaseResult,
+    ComparisonRef,
+    MetricComparison,
+    ReportVersions,
+    ScoreSummary,
+    metric_value,
+)
+from tunecheck.sandbox import (
+    Comparison,
+    SuiteRun,
+    load_comparison,
+    load_draft_suite,
+    load_seed_state,
+    load_workflow,
+)
+
+# Bump when what this module copies into a ScoreSummary changes.
+SCORES_VERSION = "3"
+METRICS_COMPUTED_BY = f"tunecheck.audit.scores@{SCORES_VERSION}"
+
+CandidateSource = Literal["trained", "imported", "sealed"]
+
+# The files compare(out_dir=...) writes, one per arm.
+_ARM_FILES = {"base": "base.json", "candidate": "candidate.json"}
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def run_digests(
+    run_dir: Path,
+) -> dict[str, str]:
+    """SHA-256 of each arm's saved run in a comparison folder, keyed by arm."""
+    return {arm: _sha256((run_dir / name).read_bytes()) for arm, name in _ARM_FILES.items()}
+
+
+def _load_checked(
+    run_dir: Path,
+) -> tuple[Comparison, dict[str, str]]:
+    """Load a saved comparison, checked against this code, with digests of the bytes loaded.
+
+    Raises:
+        FileNotFoundError: If the folder lacks base.json or candidate.json.
+        ValueError: If Sandbox refuses the runs, or a file changed while loading.
+    """
+    saved = {arm: (run_dir / name).read_bytes() for arm, name in _ARM_FILES.items()}
+    workflow = SuiteRun.model_validate_json(saved["base"]).workflow
+    config = load_workflow(workflow)
+    comparison = load_comparison(
+        run_dir, config, load_draft_suite(workflow), load_seed_state(config)
+    )
+    for arm, data in saved.items():
+        if SuiteRun.model_validate_json(data) != getattr(comparison, arm):
+            raise ValueError(f"{run_dir / _ARM_FILES[arm]} changed while it was being loaded")
+    return comparison, {arm: _sha256(data) for arm, data in saved.items()}
+
+
+def _versions(
+    comparison: Comparison,
+    candidate_source: CandidateSource,
+    dataset_revision: str | None,
+) -> ReportVersions:
+    """Copy the conditions both arms ran under from the comparison."""
+    base, settings = comparison.base, comparison.candidate.settings
+    return ReportVersions(
+        base_model=settings.base_model,
+        candidate_source=candidate_source,
+        adapter_revision=settings.adapter_revision,
+        dataset_revision=dataset_revision,
+        suite_ref=base.suite_ref,
+        suite_frozen=base.suite_frozen,
+        case_ids=base.case_ids,
+        workflow_hash=base.workflow_hash,
+        seed_state_hash=base.seed_state_hash,
+        scorer_version=base.scorer_version,
+        expected_versions=base.expected_versions,
+        prompt_variant=settings.prompt_variant,
+        well_prompted_prompt_variant=None,
+        max_turns=base.max_turns,
+        max_tool_calls=base.max_tool_calls,
+        config_revision=None,
+        runtime=settings.runtime,
+        precision=settings.precision,
+        thinking_mode=settings.thinking_mode,
+        seed=settings.seed,
+    )
+
+
+def build_score_summary(
+    run_dir: Path,
+    *,
+    candidate_source: CandidateSource,
+    dataset_revision: str | None,
+) -> tuple[ScoreSummary, Comparison]:
+    """Load one saved comparison and copy it into a ScoreSummary.
+
+    Args:
+        run_dir: The folder compare(out_dir=...) wrote, holding base.json and
+            candidate.json. The workflow is read from the runs.
+        candidate_source: "trained", "imported", or "sealed" (every evaluation
+            candidate). Sandbox does not record it, so the caller states it.
+        dataset_revision: The training data revision for a trained candidate;
+            None for an imported or sealed one.
+
+    Returns:
+        The ScoreSummary, with one CaseResult per case, failed episodes included,
+        and no flag until Audit's flag rule exists; and the checked comparison.
+
+    Raises:
+        FileNotFoundError: If the folder lacks a run.
+        ValueError: If Sandbox refuses the runs, or a file changed while loading.
+    """
+    comparison, digests = _load_checked(run_dir)
+    base_scores, candidate_scores = comparison.base.scores, comparison.candidate.scores
+    metrics = []
+    for name in METRICS:
+        base = metric_value(name, base_scores)
+        candidate = metric_value(name, candidate_scores)
+        metrics.append(
+            MetricComparison(metric=name, base=base, candidate=candidate, delta=candidate - base)
+        )
+    summary = ScoreSummary(
+        versions=_versions(comparison, candidate_source, dataset_revision),
+        comparison=ComparisonRef(
+            path=str(run_dir),
+            base_sha256=digests["base"],
+            candidate_sha256=digests["candidate"],
+        ),
+        metrics_computed_by=METRICS_COMPUTED_BY,
+        cases=tuple(
+            CaseResult(case_id=case_id, base=base, candidate=candidate)
+            for case_id, base, candidate in comparison.pairs()
+        ),
+        metrics=tuple(metrics),
+        flag=None,
+    )
+    return summary, comparison
+
+
+def recording_gaps(
+    summary: ScoreSummary,
+) -> tuple[str, ...]:
+    """What the report cannot tell, stated so it is not misread.
+
+    Args:
+        summary: The code-built scores for one comparison.
+
+    Returns:
+        One plain sentence per gap, for the report's untested list.
+    """
+    versions = summary.versions
+    gaps = [
+        f"The candidate source ({versions.candidate_source}) and dataset revision were stated "
+        "by whoever ran the audit; the runs do not record them, so they are not checked.",
+        "Decoding settings other than the seed (temperature, top-p) are not recorded.",
+    ]
+    if summary.flag is None:
+        gaps.append("No flag rule exists yet, so the report does not say whether to flag.")
+    if versions.seed is None:
+        gaps.append("No sampling seed was set, so a rerun may not give the same episodes.")
+    if not summary.has_well_prompted_base:
+        gaps.append(
+            "The well-prompted base model was not run, so the report cannot say whether "
+            "a better prompt alone would have done as well as fine-tuning."
+        )
+    if versions.config_revision is None:
+        gaps.append("Platform's RunConfig does not exist yet, so config_revision is empty.")
+    if not versions.suite_frozen:
+        gaps.append(f"The suite {versions.suite_ref} is a draft, not frozen.")
+    return tuple(gaps)
