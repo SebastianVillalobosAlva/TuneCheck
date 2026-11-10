@@ -75,7 +75,7 @@ def _summary_text(
     return f"{text}; overall {row.base:g} to {row.candidate:g}."
 
 
-def _overview(
+def restate_flag(
     summary: ScoreSummary,
 ) -> str:
     """Restate the flag from the code-built scores, or say there is none yet."""
@@ -139,7 +139,7 @@ def fake_findings(
             )
     return AuditorFindings(
         auditor_model=FAKE_AUDITOR_MODEL,
-        overview=_overview(summary),
+        overview=restate_flag(summary),
         findings=tuple(findings),
         untested=_UNTESTED + recording_gaps(summary),
     )

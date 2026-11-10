@@ -1,21 +1,24 @@
 """The auditor agent: an LLM that investigates a scored comparison and explains it.
 
 It runs in Platform's INVESTIGATE state, after code has scored both arms. It
-reads the comparison only through the read-only tools in tunecheck.audit.tools,
-and its only output is AuditorFindings, which holds no scores (hard rule 4).
-Its findings are checked against the code-built scores before they are
-accepted: a finding that cites a case that did not move its way, or a signal
-the case does not have, goes back to the model as an error to correct.
+reads the comparison only through the blind, read-only tools in
+tunecheck.audit.tools, and its only output is AuditorFindings, which holds no
+scores (hard rule 4). Its findings are checked against the code-built scores
+before they are accepted: a finding that cites a case that did not move its
+way, or a signal the case does not have, goes back to the model as an error to
+correct. Code writes the flag statement that opens the overview, so the model
+cannot misstate it, and code adds what the run did not record to `untested`.
 
-The loop is capped by max_steps and max_tokens, which the caller sets. If the
-model hits either cap without valid findings, the report still gets findings:
-the fake auditor's restatement of the metric changes, with a line in
-`untested` saying the auditor did not finish. That failure is recorded, never
-silent.
+The loop is capped by max_steps and max_tokens, which the caller sets and the
+model is told. A turn that reports no token use stops the audit, since the
+budget could not be enforced. If the audit stops before findings are accepted,
+the report still gets findings: the fake auditor's restatement of the metric
+changes, with a line in `untested` saying why the auditor stopped. That failure
+is recorded, never silent.
 
 Which hosted model runs the auditor is an open team decision, so the auditor
-takes any AuditorModel. ScriptedAuditorModel replays fixed turns for tests and
-for the end-to-end run until then.
+takes any AuditorModel. pipeline_check_auditor drives the same loop with a
+scripted model until then.
 """
 
 import json
@@ -27,7 +30,12 @@ from typing import Any, Protocol, get_args
 
 from pydantic import ValidationError
 
-from tunecheck.audit.fake_auditor import FAKE_AUDITOR_MODEL, FindingsBuilder, fake_findings
+from tunecheck.audit.fake_auditor import (
+    FAKE_AUDITOR_MODEL,
+    FindingsBuilder,
+    fake_findings,
+    restate_flag,
+)
 from tunecheck.audit.scores import recording_gaps
 from tunecheck.audit.tools import TOOLS, AuditView, call_tool
 from tunecheck.contracts import METRICS, AuditorFindings, Report, ScoreSummary, SignalName
@@ -35,9 +43,9 @@ from tunecheck.sandbox import Comparison
 
 logger = logging.getLogger(__name__)
 
-# Bump when the prompt or the submit tool changes, so reports from before and after
-# can be told apart; it is recorded in every report's auditor_model.
-AUDITOR_PROMPT_VERSION = "1"
+# Bump when the prompt, the messages, or the submit tool change, so reports from
+# before and after can be told apart; it is recorded in every report's auditor_model.
+AUDITOR_PROMPT_VERSION = "2"
 SUBMIT_TOOL = "submit_findings"
 
 SYSTEM_PROMPT = """You are TuneCheck's auditor. A base model and a fine-tuned candidate \
@@ -46,7 +54,7 @@ already scored every attempt. Your job is to explain what changed between base a
 candidate, and why, citing the cases that show it.
 
 Rules:
-- The scores and the flag are computed by code. Restate them; never change or dispute a \
+- The scores and the flag are computed by code. Explain them; never change or dispute a \
 number. You have no way to change them.
 - Every finding cites case ids. A regression or improvement must cite only cases that \
 moved that way: on its metric if you name one, or on at least one metric if not.
@@ -59,22 +67,26 @@ missing escalation. Read both arms of a case before explaining a difference.
 
 How to work:
 1. Call flag_status, then list_cases.
-2. For the cases that changed, read case_scores and both arms' traces. Look for a \
-pattern across cases.
-3. Call submit_findings once. Its overview must restate whether the candidate was \
-flagged, with the lost cases and k, or say that no flag rule exists yet. If the call is \
-refused, read the error, fix the findings, and call it again."""
+2. Read case_scores and both arms' traces for the cases that changed. When many cases \
+share a signal, read a few of them and look for the pattern.
+3. Call submit_findings before your turns or tokens run out. Code puts the flag \
+statement at the start of your overview, so your overview explains why, in a few \
+sentences. If the call is refused, read the error, fix the findings, and call it again."""
 
-_START = "Investigate this comparison and submit your findings."
 _NUDGE = "Call a tool to investigate, or call submit_findings to finish."
+_LAST_TURN = "This is your last turn. Call submit_findings now with what you have found."
+_BAD_IDS = (
+    "None of your tool calls ran: each call needs its own non-empty id. "
+    "Make the calls again with unique ids."
+)
 
-SUBMIT_PARAMETERS: Mapping[str, Any] = {
+_SUBMIT_PARAMETERS: dict[str, Any] = {
     "type": "object",
     "properties": {
         "overview": {
             "type": "string",
-            "description": "What changed, in plain words, restating whether the candidate "
-            "was flagged and why.",
+            "description": "Why things changed, in a few sentences. Code adds the flag "
+            "statement before it.",
         },
         "findings": {
             "type": "array",
@@ -108,21 +120,25 @@ SUBMIT_PARAMETERS: Mapping[str, Any] = {
 
 @dataclass(frozen=True)
 class AuditorCall:
-    """One tool call the model made."""
+    """One tool call the model made, as the model sent it."""
 
-    call_id: str
-    name: str
-    arguments: Mapping[str, Any] = field(default_factory=dict)
+    call_id: Any
+    name: Any
+    arguments: Any = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class AuditorTurn:
-    """One model response: text, tool calls, and the tokens the request used."""
+    """One model response: text, tool calls, and the tokens the request used.
+
+    An adapter must report both token counts. None means the provider did not
+    report them, and stops the audit, because the budget could not be enforced.
+    """
 
     text: str = ""
     calls: tuple[AuditorCall, ...] = ()
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class AuditorModel(Protocol):
@@ -147,7 +163,7 @@ class AuditorModel(Protocol):
 
 @dataclass
 class ScriptedAuditorModel:
-    """Replays fixed turns, for tests and the end-to-end run. Records what it was sent."""
+    """Replays fixed turns, for tests and the pipeline check. Records what it was sent."""
 
     turns: list[AuditorTurn]
     name: str = "scripted-auditor"
@@ -161,13 +177,13 @@ class ScriptedAuditorModel:
         """Return the next scripted turn, or plain text once the script runs out."""
         self.seen.append([dict(message) for message in messages])
         if not self.turns:
-            return AuditorTurn(text="I have nothing more to do.")
+            return AuditorTurn(text="I have nothing more to do.", input_tokens=0, output_tokens=0)
         return self.turns.pop(0)
 
 
 @dataclass(frozen=True)
 class AuditRun:
-    """What the auditor produced, and how the run went, for the report and benchmarks."""
+    """What the auditor produced, and how the run went."""
 
     findings: AuditorFindings
     completed: bool
@@ -178,18 +194,41 @@ class AuditRun:
     rejected_submissions: int
 
 
+def _plain(
+    value: Any,
+) -> Any:
+    """A fresh copy of a JSON-shaped value, read-only mappings turned into dicts."""
+    if isinstance(value, Mapping):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(item) for item in value]
+    return value
+
+
 def _tool_list() -> list[dict[str, Any]]:
-    """The tools as the model sees them, the submit tool last."""
+    """The tools as the model sees them, the submit tool last. A fresh copy each audit."""
     tools = [
-        {"name": t.name, "description": t.description, "parameters": dict(t.parameters)}
+        {"name": t.name, "description": t.description, "parameters": _plain(t.parameters)}
         for t in TOOLS.values()
     ]
     submit = (
         "Submit your findings and finish. They are checked against the code-built scores; "
         "if they are refused, the error says why, and you can call this again."
     )
-    tools.append({"name": SUBMIT_TOOL, "description": submit, "parameters": SUBMIT_PARAMETERS})
+    parameters = _plain(_SUBMIT_PARAMETERS)
+    tools.append({"name": SUBMIT_TOOL, "description": submit, "parameters": parameters})
     return tools
+
+
+def _start(
+    max_steps: int,
+    max_tokens: int,
+) -> str:
+    return (
+        f"Investigate this comparison and submit your findings. You have at most {max_steps} "
+        f"turns and {max_tokens} tokens in all. Findings count only once submit_findings "
+        "accepts them."
+    )
 
 
 def _errors(
@@ -204,33 +243,36 @@ def _errors(
 
 
 def _submit(
-    view: AuditView,
+    summary: ScoreSummary,
+    comparison: Comparison,
     model_name: str,
     arguments: Mapping[str, Any],
 ) -> AuditorFindings | str:
     """Build and check the findings; return them, or the error for the model."""
-    extra = sorted(set(arguments) - set(SUBMIT_PARAMETERS["properties"]))
+    extra = sorted(set(arguments) - set(_SUBMIT_PARAMETERS["properties"]))
     if extra:
         return f"{SUBMIT_TOOL} takes only overview, findings, and untested; got {extra}"
-    # Code adds what the run did not record, so the auditor cannot leave it out.
+    overview = arguments.get("overview")
+    if isinstance(overview, str) and overview.strip():
+        overview = f"{restate_flag(summary)} {overview.strip()}"
     untested = arguments.get("untested")
     if isinstance(untested, list):
-        untested = [*untested, *(g for g in recording_gaps(view.summary) if g not in untested)]
+        untested = [*untested, *(g for g in recording_gaps(summary) if g not in untested)]
     try:
         findings = AuditorFindings(
             auditor_model=f"{model_name}; auditor prompt v{AUDITOR_PROMPT_VERSION}",
-            overview=arguments.get("overview"),
+            overview=overview,
             findings=arguments.get("findings"),
             untested=untested,
         )
-        # The Report's validators check each finding against the cases; the ids are
-        # placeholders because only the findings are being checked here.
+        # The Report's validators check each finding against the cases. Only the
+        # findings are being checked here, so the id and time are placeholders.
         Report(
             report_id="check",
-            run_id="check",
-            workflow=view.summary.versions.suite_ref.split("@")[0],
+            run_id=comparison.base.run_id,
+            workflow=comparison.base.workflow,
             created_at=datetime.now(UTC),
-            scores=view.summary,
+            scores=summary,
             audit=findings,
         )
     except ValidationError as error:
@@ -239,37 +281,47 @@ def _submit(
 
 
 def _fallback(
-    view: AuditView,
+    summary: ScoreSummary,
     model_name: str,
     reason: str,
 ) -> AuditorFindings:
-    """The fake auditor's findings, saying the real auditor did not finish."""
-    fake = fake_findings(view.summary)
+    """The fake auditor's findings, saying why the real auditor did not finish."""
+    fake = fake_findings(summary)
     note = (
-        f"The auditor ({model_name}) stopped without valid findings: {reason}. These "
-        "findings only restate metric changes; no traces were investigated."
+        f"The auditor ({model_name}) stopped before its findings were accepted: {reason}. "
+        "These findings only restate metric changes; no traces were investigated."
     )
-    return fake.model_copy(
-        update={
+    return AuditorFindings.model_validate(
+        {
+            **fake.model_dump(),
             "auditor_model": f"{FAKE_AUDITOR_MODEL}, fallback for {model_name}",
-            "untested": (note, *fake.untested),
+            "untested": [note, *fake.untested],
         }
     )
+
+
+def _call_ids_problem(
+    calls: tuple[AuditorCall, ...],
+) -> bool:
+    """Whether the turn's call ids could not each be answered once."""
+    ids = [call.call_id for call in calls]
+    return any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids)
 
 
 def _assistant_message(
     turn: AuditorTurn,
+    keep_calls: bool,
 ) -> dict[str, Any]:
+    """The turn as history. Calls that could not be answered are left out of it."""
     calls = [
         {
             "id": c.call_id,
             "name": c.name,
-            # Kept as sent, so a malformed call is shown back to the model as it was.
             "arguments": dict(c.arguments) if isinstance(c.arguments, Mapping) else c.arguments,
         }
         for c in turn.calls
     ]
-    return {"role": "assistant", "content": turn.text, "tool_calls": calls}
+    return {"role": "assistant", "content": turn.text, "tool_calls": calls if keep_calls else []}
 
 
 def _check_caps(
@@ -282,39 +334,55 @@ def _check_caps(
         )
 
 
-def _stopped(
-    view: AuditView,
-    model_name: str,
-    reason: str,
-    steps: int,
-    tokens_in: int,
-    tokens_out: int,
-    rejected: int,
-) -> AuditRun:
-    """Record a run that hit a cap, with the fallback findings."""
-    logger.warning(f"auditor stopped: {reason}")
-    findings = _fallback(view, model_name, reason)
-    return AuditRun(findings, False, reason, steps, tokens_in, tokens_out, rejected)
-
-
 def _answer(
+    summary: ScoreSummary,
+    comparison: Comparison,
     view: AuditView,
     model_name: str,
     call: AuditorCall,
 ) -> tuple[AuditorFindings | None, str]:
     """Run one call: accepted findings, or the tool result to send back to the model."""
-    if not isinstance(call.arguments, Mapping):
-        return None, json.dumps({"error": f"{call.name}: arguments must be a JSON object"})
     if call.name != SUBMIT_TOOL:
         return None, call_tool(view, call.name, call.arguments)
-    checked = _submit(view, model_name, call.arguments)
+    if not isinstance(call.arguments, Mapping):
+        return None, json.dumps({"error": f"{SUBMIT_TOOL}: arguments must be a JSON object"})
+    checked = _submit(summary, comparison, model_name, call.arguments)
     if isinstance(checked, AuditorFindings):
         return checked, ""
     return None, json.dumps({"error": f"findings refused: {checked}"})
 
 
+@dataclass
+class _Tally:
+    """Running totals for one audit."""
+
+    steps: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    rejected: int = 0
+
+    def run(
+        self,
+        findings: AuditorFindings,
+        completed: bool,
+        reason: str,
+    ) -> AuditRun:
+        if not completed:
+            logger.warning(f"auditor stopped: {reason}")
+        return AuditRun(
+            findings,
+            completed,
+            reason,
+            self.steps,
+            self.input_tokens,
+            self.output_tokens,
+            self.rejected,
+        )
+
+
 def investigate(
-    view: AuditView,
+    summary: ScoreSummary,
+    comparison: Comparison,
     model: AuditorModel,
     *,
     max_steps: int,
@@ -323,46 +391,70 @@ def investigate(
     """Let the auditor investigate one comparison and return its checked findings.
 
     Args:
-        view: The comparison, as the auditor may see it.
-        model: The hosted model, or a scripted one.
+        summary: The code-built scores for the comparison.
+        comparison: The checked comparison the scores were built from.
+        model: The hosted model, or a scripted one. It sees only the blind view.
         max_steps: Most model turns before the audit stops.
         max_tokens: Most input plus output tokens, summed over turns, before it stops.
 
     Returns:
-        The findings and how the run went. If a cap was hit first, the findings
-        are the fake auditor's, with a line in untested saying so.
+        The findings and how the run went. If the audit stopped first, the
+        findings are the fake auditor's, with a line in untested saying why.
 
     Raises:
-        ValueError: If a cap is below 1.
+        ValueError: If a cap is below 1, or the comparison is not the summary's.
     """
     _check_caps(max_steps, max_tokens)
+    view = AuditView.build(summary, comparison)
+    tally = _Tally()
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": _START},
+        {"role": "user", "content": _start(max_steps, max_tokens)},
     ]
     tools = _tool_list()
-    tokens_in = tokens_out = rejected = 0
-    for step in range(1, max_steps + 1):
+    while tally.steps < max_steps:
+        tally.steps += 1
+        if tally.steps == max_steps and max_steps > 1:
+            messages.append({"role": "user", "content": _LAST_TURN})
         turn = model.respond(messages, tools)
-        tokens_in, tokens_out = tokens_in + turn.input_tokens, tokens_out + turn.output_tokens
-        messages.append(_assistant_message(turn))
-        if tokens_in + tokens_out > max_tokens:
-            reason = f"it used {tokens_in + tokens_out} tokens, over the {max_tokens} budget"
-            return _stopped(view, model.name, reason, step, tokens_in, tokens_out, rejected)
-        if not turn.calls:
-            messages.append({"role": "user", "content": _NUDGE})
+        if turn.input_tokens is None or turn.output_tokens is None:
+            reason = "the model did not report its token use, so the budget could not be enforced"
+            return tally.run(_fallback(summary, model.name, reason), False, reason)
+        tally.input_tokens += turn.input_tokens
+        tally.output_tokens += turn.output_tokens
+        bad_ids = _call_ids_problem(turn.calls)
+        messages.append(_assistant_message(turn, keep_calls=not bad_ids))
+        used = tally.input_tokens + tally.output_tokens
+        if used > max_tokens:
+            reason = f"it used {used} tokens, over the {max_tokens} budget"
+            return tally.run(_fallback(summary, model.name, reason), False, reason)
+        if bad_ids or not turn.calls:
+            messages.append({"role": "user", "content": _BAD_IDS if bad_ids else _NUDGE})
+            continue
         for call in turn.calls:
-            findings, result = _answer(view, model.name, call)
+            findings, result = _answer(summary, comparison, view, model.name, call)
             if findings is not None:
-                return AuditRun(findings, True, "submitted", step, tokens_in, tokens_out, rejected)
-            rejected += call.name == SUBMIT_TOOL
+                return tally.run(findings, True, "submitted")
+            tally.rejected += call.name == SUBMIT_TOOL
             messages.append({"role": "tool", "tool_call_id": call.call_id, "content": result})
-    reason = f"it reached the {max_steps}-step limit"
-    return _stopped(view, model.name, reason, max_steps, tokens_in, tokens_out, rejected)
+    reason = f"it reached the {max_steps}-turn limit"
+    return tally.run(_fallback(summary, model.name, reason), False, reason)
+
+
+def _logged(
+    run: AuditRun,
+) -> AuditorFindings:
+    """Log how an audit went, and return its findings."""
+    logger.info(
+        f"auditor {'finished' if run.completed else 'stopped'} ({run.stop_reason}) after "
+        f"{run.steps} turns, {run.input_tokens}+{run.output_tokens} tokens, "
+        f"{run.rejected_submissions} refused submissions"
+    )
+    return run.findings
 
 
 def llm_auditor(
-    model_for: Callable[[AuditView], AuditorModel],
+    model_for: Callable[[], AuditorModel],
     *,
     max_steps: int,
     max_tokens: int,
@@ -370,14 +462,13 @@ def llm_auditor(
     """The auditor agent as a FindingsBuilder, for build_report and write_report.
 
     Args:
-        model_for: Gives a fresh model for each audit. A hosted model can ignore
-            the view; a scripted one is built from it.
+        model_for: Gives a fresh model for each audit. It is given nothing about
+            the comparison, so it cannot pass identities to the model.
         max_steps: Most model turns per audit.
         max_tokens: Most input plus output tokens per audit.
 
     Returns:
-        A builder that runs investigate() and returns its findings, logging how
-        the run went. A run that hit a cap returns the fallback findings.
+        A builder that runs investigate() and returns its findings.
 
     Raises:
         ValueError: If a cap is below 1, before any audit runs.
@@ -388,35 +479,59 @@ def llm_auditor(
         summary: ScoreSummary,
         comparison: Comparison,
     ) -> AuditorFindings:
-        view = AuditView.build(summary, comparison)
-        run = investigate(view, model_for(view), max_steps=max_steps, max_tokens=max_tokens)
-        logger.info(
-            f"auditor {'finished' if run.completed else 'stopped'} ({run.stop_reason}) after "
-            f"{run.steps} steps, {run.input_tokens}+{run.output_tokens} tokens, "
-            f"{run.rejected_submissions} refused submissions"
+        run = investigate(
+            summary, comparison, model_for(), max_steps=max_steps, max_tokens=max_tokens
         )
-        return run.findings
+        return _logged(run)
 
     return build
 
 
-def pipeline_check_model(
-    view: AuditView,
+def _pipeline_model(
+    summary: ScoreSummary,
 ) -> ScriptedAuditorModel:
-    """A scripted auditor that proves the agent path works end to end. It investigates nothing.
-
-    It reads the flag and the case list, then submits the fake auditor's findings,
-    which pass the same checks a real auditor's must. Its name says what it is, so
-    a report it wrote cannot be mistaken for a real audit.
-    """
-    fake = fake_findings(view.summary)
+    """A scripted model that reads the flag and cases, then submits the fake findings."""
+    fake = fake_findings(summary)
     submission = {
-        "overview": fake.overview,
+        "overview": "A scripted pipeline check restated the metric changes; no traces were read.",
         "findings": [f.model_dump(mode="json") for f in fake.findings],
         "untested": ["A scripted pipeline check wrote these findings; no traces were read."],
     }
     turns = [
-        AuditorTurn(calls=(AuditorCall("c1", "flag_status"), AuditorCall("c2", "list_cases"))),
-        AuditorTurn(calls=(AuditorCall("c3", SUBMIT_TOOL, submission),)),
+        AuditorTurn(
+            calls=(AuditorCall("c1", "flag_status"), AuditorCall("c2", "list_cases")),
+            input_tokens=0,
+            output_tokens=0,
+        ),
+        AuditorTurn(
+            calls=(AuditorCall("c3", SUBMIT_TOOL, submission),), input_tokens=0, output_tokens=0
+        ),
     ]
     return ScriptedAuditorModel(turns=turns, name="pipeline-check-auditor")
+
+
+def pipeline_check_auditor(
+    *,
+    max_steps: int,
+    max_tokens: int,
+) -> FindingsBuilder:
+    """The agent loop with a scripted model, to check the path end to end. It investigates nothing.
+
+    The scripted model submits the fake auditor's findings, which pass the same
+    checks a real auditor's must. Its name and first untested line say what it
+    is, so a report it wrote cannot be mistaken for a real audit.
+
+    Raises:
+        ValueError: If a cap is below 1, before any audit runs.
+    """
+    _check_caps(max_steps, max_tokens)
+
+    def build(
+        summary: ScoreSummary,
+        comparison: Comparison,
+    ) -> AuditorFindings:
+        model = _pipeline_model(summary)
+        run = investigate(summary, comparison, model, max_steps=max_steps, max_tokens=max_tokens)
+        return _logged(run)
+
+    return build

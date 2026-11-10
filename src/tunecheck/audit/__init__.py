@@ -10,7 +10,7 @@ At the end of a run, Platform calls:
     report = load_report(run_dir)  # Later, checked again.
 
 With the auditor agent, pass auditor=llm_auditor(model_for, max_steps=..., max_tokens=...),
-where model_for gives an AuditorModel for the team's hosted model.
+where model_for() gives a fresh AuditorModel for the team's hosted model.
 """
 
 from tunecheck.audit.auditor import (
@@ -19,7 +19,7 @@ from tunecheck.audit.auditor import (
     AuditorTurn,
     ScriptedAuditorModel,
     llm_auditor,
-    pipeline_check_model,
+    pipeline_check_auditor,
 )
 from tunecheck.audit.fake_auditor import (
     REPORT_FILE,
@@ -41,7 +41,7 @@ __all__ = [
     "FindingsBuilder",
     "ScriptedAuditorModel",
     "llm_auditor",
-    "pipeline_check_model",
+    "pipeline_check_auditor",
     "build_report",
     "fake_findings",
     "load_report",

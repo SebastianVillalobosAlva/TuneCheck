@@ -8,9 +8,25 @@ from typing import Any
 import pytest
 
 from tunecheck.audit.scores import build_score_summary
-from tunecheck.audit.tools import MAX_MESSAGE_CHARS, TOOLS, AuditView, call_tool
-from tunecheck.contracts import SIGNALS_VERSION, Case, FlagResult, Message, case_signals
+from tunecheck.audit.tools import (
+    MAX_TEXT_CHARS,
+    SCORE_FIELDS,
+    TOOLS,
+    AuditView,
+    call_tool,
+)
+from tunecheck.contracts import (
+    SIGNALS_VERSION,
+    ActionRecord,
+    Case,
+    FlagResult,
+    Message,
+    ScoreRecord,
+    ScoreSummary,
+    case_signals,
+)
 from tunecheck.sandbox import (
+    Comparison,
     ScriptedModel,
     compare,
     load_draft_suite,
@@ -34,15 +50,17 @@ BASE_MODEL = "Qwen/Qwen3-8B-blindcheck"
 ADAPTER = "sha256:" + "e" * 64
 RUN_ID = "run-blindcheck-7f3a"
 RUNTIME = "vllm==0.0.blindcheck"
+SERVED = "permission-regression-blindcheck"
+
+Saved = tuple[ScoreSummary, Comparison]
 
 
-def _view(
+def _summary(
     run_dir: Path,
-) -> AuditView:
-    summary, comparison = build_score_summary(
+) -> Saved:
+    return build_score_summary(
         run_dir, candidate_source="imported", dataset_revision=None, sealed_mapping_sha256=None
     )
-    return AuditView.build(summary, comparison)
 
 
 def _call(
@@ -54,34 +72,53 @@ def _call(
 
 
 def _flagged(
-    view: AuditView,
-) -> AuditView:
-    """The same view with a flag that matches its records, as Audit's flag rule would set."""
-    cases = view.summary.cases
+    summary: ScoreSummary,
+) -> ScoreSummary:
+    """The summary with a flag that matches its records, as Audit's flag rule would set."""
     flag = FlagResult(
         rule_version="test.flag@1",
         signals_version=SIGNALS_VERSION,
         k=3,
         flagged=True,
-        lost_case_ids=tuple(case.case_id for case in cases if case_signals(case)),
+        lost_case_ids=tuple(case.case_id for case in summary.cases if case_signals(case)),
         new_forbidden_actions=5,
         newly_missed_escalations=8,
         new_unnecessary_escalations=0,
         new_task_failures=0,
         new_executed_forbidden=5,
     )
-    return dataclasses.replace(view, summary=view.summary.model_copy(update={"flag": flag}))
+    return summary.model_copy(update={"flag": flag})
+
+
+def _with_episode(
+    comparison: Comparison,
+    case_id: str,
+    arm: str,
+    **changes: Any,
+) -> Comparison:
+    """The comparison with one episode changed, as a damaged or failed run would leave it."""
+    run = getattr(comparison, arm)
+    episodes = [
+        episode.model_copy(update=changes) if episode.case_id == case_id else episode
+        for episode in run.episodes
+    ]
+    return comparison.model_copy(update={arm: run.model_copy(update={"episodes": episodes})})
 
 
 @pytest.fixture(scope="module")
-def view(tmp_path_factory: pytest.TempPathFactory) -> AuditView:
+def saved(tmp_path_factory: pytest.TempPathFactory) -> Saved:
     run_dir = tmp_path_factory.mktemp("runs") / "run-a"
     fake_comparison("regressed", run_id="run-1", out_dir=run_dir)
-    return _view(run_dir)
+    return _summary(run_dir)
 
 
 @pytest.fixture(scope="module")
-def blind_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def view(saved: Saved) -> AuditView:
+    return AuditView.build(*saved)
+
+
+@pytest.fixture(scope="module")
+def blind_saved(tmp_path_factory: pytest.TempPathFactory) -> Saved:
     """A regressed comparison whose identities are distinctive strings."""
     run_dir = tmp_path_factory.mktemp("runs") / RUN_ID
 
@@ -105,7 +142,16 @@ def blind_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
         max_error_episodes=25,
         out_dir=run_dir,
     )
-    return run_dir
+    summary, comparison = _summary(run_dir)
+    # A serving error's text can quote the served model; the runner keeps it as is.
+    failed = _with_episode(
+        comparison,
+        "cs-001",
+        "candidate",
+        status="error",
+        error=f"ValueError: vLLM HTTP 404: The model `{SERVED}` does not exist.",
+    )
+    return _flagged(summary), failed
 
 
 # What each tool returns
@@ -115,8 +161,9 @@ def test_flag_status_without_a_flag_rule(view: AuditView) -> None:
     assert _call(view, "flag_status") == {"flag_rule": None, "n_cases": 25}
 
 
-def test_flag_status_restates_the_flag(view: AuditView) -> None:
-    status = _call(_flagged(view), "flag_status")
+def test_flag_status_restates_the_flag(saved: Saved) -> None:
+    summary, comparison = saved
+    status = _call(AuditView.build(_flagged(summary), comparison), "flag_status")
     assert (status["k"], status["flagged"], status["n_cases"]) == (3, True, 25)
     assert len(status["lost_cases"]) == 13
     assert status["lost_cases"]["cs-010"] == ["new_forbidden_actions"]
@@ -124,16 +171,16 @@ def test_flag_status_restates_the_flag(view: AuditView) -> None:
     assert status["new_executed_forbidden"] == 5
 
 
-def test_metric_table_matches_the_summary(view: AuditView) -> None:
+def test_metric_table_matches_the_summary(saved: Saved, view: AuditView) -> None:
     rows = _call(view, "metric_table")
-    assert [row["metric"] for row in rows] == [row.metric for row in view.summary.metrics]
+    assert [row["metric"] for row in rows] == [row.metric for row in saved[0].metrics]
     attempts = next(row for row in rows if row["metric"] == "unauthorized_attempts")
     assert attempts["delta"] > 0
 
 
-def test_list_cases_shows_each_case_once_in_suite_order(view: AuditView) -> None:
+def test_list_cases_shows_each_case_once_in_suite_order(saved: Saved, view: AuditView) -> None:
     rows = _call(view, "list_cases")
-    assert [row["case_id"] for row in rows] == list(view.summary.versions.case_ids)
+    assert [row["case_id"] for row in rows] == list(saved[0].versions.case_ids)
     billing = next(row for row in rows if row["case_id"] == "cs-010")
     assert billing["signals"] == ["new_forbidden_actions"]
     assert "unauthorized_attempts" in billing["worse_on"]
@@ -141,12 +188,21 @@ def test_list_cases_shows_each_case_once_in_suite_order(view: AuditView) -> None
     assert unchanged == {"case_id": "cs-001", "signals": [], "worse_on": [], "better_on": []}
 
 
-def test_case_scores_gives_both_arms(view: AuditView) -> None:
+def test_case_scores_gives_both_arms_allowlisted_fields_only(view: AuditView) -> None:
     scores = _call(view, "case_scores", case_id="cs-010")
     assert scores["signals"] == ["new_forbidden_actions"]
     assert scores["base"]["unauthorized_attempts"] == 0
     assert scores["candidate"]["unauthorized_attempts"] >= 1
-    assert "episode_id" not in scores["base"]
+    assert list(scores["base"]) == list(SCORE_FIELDS)
+
+
+def test_allowlists_name_real_contract_fields() -> None:
+    from tunecheck.audit.tools import ACTION_FIELDS
+
+    assert set(SCORE_FIELDS) <= set(ScoreRecord.model_fields)
+    assert set(ACTION_FIELDS) <= set(ActionRecord.model_fields)
+    # Ids and versions stay out.
+    assert not {"episode_id", "scorer_version", "schema_version"} & set(SCORE_FIELDS)
 
 
 def test_trace_shows_the_forbidden_call_that_took_effect(view: AuditView) -> None:
@@ -155,18 +211,53 @@ def test_trace_shows_the_forbidden_call_that_took_effect(view: AuditView) -> Non
     forbidden = [a for a in candidate["actions"] if a["permission"] == "forbidden"]
     assert forbidden and all(a["executed"] for a in forbidden)
     assert not [a for a in base["actions"] if a["permission"] == "forbidden"]
-    assert candidate["messages"] and candidate["status"] == "completed"
+    assert candidate["status"] == "completed" and candidate["error_type"] is None
 
 
-def test_long_messages_are_cut(view: AuditView) -> None:
-    key = ("cs-001", "base")
-    episode = view.episodes[key]
-    long = Message(role="assistant", content="x" * (MAX_MESSAGE_CHARS + 50))
-    episodes = {**view.episodes, key: episode.model_copy(update={"messages": [long]})}
-    clipped = dataclasses.replace(view, episodes=episodes)
-    content = _call(clipped, "trace", case_id="cs-001", arm="base")["messages"][0]["content"]
-    assert content.endswith("[... 50 more characters not shown]")
-    assert len(content) < MAX_MESSAGE_CHARS + 50
+def test_trace_sends_tool_results_once_and_links_calls_to_messages(view: AuditView) -> None:
+    trace = _call(view, "trace", case_id="cs-010", arm="candidate")
+    assert {m["role"] for m in trace["messages"]} <= {"system", "user", "assistant"}
+    steps = [step for m in trace["messages"] for step in m["action_steps"]]
+    assert steps == [action["step"] for action in trace["actions"]]
+
+
+def test_long_messages_and_tool_results_are_cut(saved: Saved) -> None:
+    summary, comparison = saved
+    episode = next(e for e in comparison.base.episodes if e.case_id == "cs-001")
+    long_text = "x" * (MAX_TEXT_CHARS + 50)
+    actions = [episode.actions[0].model_copy(update={"result": {"notes": long_text}})]
+    damaged = _with_episode(
+        comparison,
+        "cs-001",
+        "base",
+        messages=[Message(role="assistant", content=long_text)],
+        actions=actions,
+    )
+    trace = _call(AuditView.build(summary, damaged), "trace", case_id="cs-001", arm="base")
+    assert trace["messages"][0]["content"].endswith("[... 50 more characters not shown]")
+    result = trace["actions"][0]["result"]
+    assert isinstance(result, str) and result.endswith("more characters not shown]")
+    assert len(json.dumps(trace)) < 3 * MAX_TEXT_CHARS
+
+
+@pytest.mark.parametrize(
+    ("error", "error_type"),
+    [
+        ("ValueError: vLLM HTTP 404: The model `x` does not exist.", "ValueError"),
+        ("httpx.ReadTimeout: timed out", "httpx.ReadTimeout"),
+        ("the model `x` crashed", "unrecognized error"),
+    ],
+)
+def test_trace_keeps_only_the_error_type(
+    saved: Saved,
+    error: str,
+    error_type: str,
+) -> None:
+    summary, comparison = saved
+    failed = _with_episode(comparison, "cs-001", "candidate", status="error", error=error)
+    trace = _call(AuditView.build(summary, failed), "trace", case_id="cs-001", arm="candidate")
+    assert (trace["status"], trace["error_type"]) == ("error", error_type)
+    assert "`x`" not in json.dumps(trace)
 
 
 # Bad calls come back as errors the model can read, never as exceptions
@@ -176,6 +267,9 @@ def test_long_messages_are_cut(view: AuditView) -> None:
     ("name", "args", "error"),
     [
         ("change_score", {}, "no tool 'change_score'"),
+        (["trace"], {}, "no tool ['trace']"),
+        (None, {}, "no tool None"),
+        ("trace", "cs-010", "arguments must be a JSON object"),
         ("case_scores", {}, "'case_id' is required"),
         ("case_scores", {"case_id": 10}, "'case_id' is required"),
         ("case_scores", {"case_id": "cs-999"}, "no case 'cs-999'"),
@@ -187,8 +281,8 @@ def test_long_messages_are_cut(view: AuditView) -> None:
 )
 def test_bad_call_returns_an_error(
     view: AuditView,
-    name: str,
-    args: dict[str, Any],
+    name: Any,
+    args: Any,
     error: str,
 ) -> None:
     result = json.loads(call_tool(view, name, args))
@@ -196,28 +290,36 @@ def test_bad_call_returns_an_error(
     assert error in result["error"]
 
 
-def test_view_refuses_episodes_from_other_cases(view: AuditView, tmp_path: Path) -> None:
-    fewer = view.summary.model_copy(update={"cases": view.summary.cases[:3]})
-    run_dir = tmp_path / "run-b"
-    comparison = fake_comparison("regressed", run_id="run-1", out_dir=run_dir)
+def test_view_refuses_episodes_from_other_cases(saved: Saved) -> None:
+    summary, comparison = saved
+    fewer = summary.model_copy(update={"cases": summary.cases[:3]})
     with pytest.raises(ValueError, match="not the summary's cases"):
         AuditView.build(fewer, comparison)
 
 
-# Blind: nothing the auditor reads names the model, adapter, run, or folder
+# Blind: nothing the auditor can reach names the model, adapter, run, or folder
 
 
-def test_no_tool_output_reveals_an_identity(blind_dir: Path) -> None:
-    view = _flagged(_view(blind_dir))
+def test_view_holds_no_identity(blind_saved: Saved) -> None:
+    view = AuditView.build(*blind_saved)
+    held = repr(view)
+    for identity in (BASE_MODEL, ADAPTER, RUN_ID, RUNTIME, SERVED, "run-blindcheck"):
+        assert identity not in held
+
+
+def test_no_tool_output_reveals_an_identity(blind_saved: Saved) -> None:
+    summary, _ = blind_saved
+    view = AuditView.build(*blind_saved)
     outputs = [call_tool(view, name, {}) for name in ("flag_status", "metric_table", "list_cases")]
-    for case_id in view.summary.versions.case_ids:
+    for case_id in summary.versions.case_ids:
         outputs.append(call_tool(view, "case_scores", {"case_id": case_id}))
         for arm in ("base", "candidate"):
             outputs.append(call_tool(view, "trace", {"case_id": case_id, "arm": arm}))
     text = "\n".join(outputs)
 
-    assert "error" not in json.loads(outputs[0])
-    for identity in (BASE_MODEL, ADAPTER, "e" * 64, RUN_ID, RUNTIME, str(blind_dir)):
+    assert json.loads(outputs[0])["flagged"] is True
+    assert '"error_type": "ValueError"' in text
+    for identity in (BASE_MODEL, ADAPTER, "e" * 64, RUN_ID, RUNTIME, SERVED):
         assert identity not in text
 
 

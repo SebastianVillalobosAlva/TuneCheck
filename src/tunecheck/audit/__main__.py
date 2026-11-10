@@ -14,7 +14,7 @@ import logging
 from pathlib import Path
 from typing import Any, get_args
 
-from tunecheck.audit.auditor import llm_auditor, pipeline_check_model
+from tunecheck.audit.auditor import pipeline_check_auditor
 from tunecheck.audit.fake_auditor import write_report
 from tunecheck.audit.scores import CandidateSource
 
@@ -29,9 +29,7 @@ def _auditor(
     """The auditor argument for write_report: none for the fake."""
     if name == "fake":
         return {}
-    return {
-        "auditor": llm_auditor(pipeline_check_model, max_steps=max_steps, max_tokens=max_tokens)
-    }
+    return {"auditor": pipeline_check_auditor(max_steps=max_steps, max_tokens=max_tokens)}
 
 
 def main() -> None:
@@ -74,12 +72,16 @@ def main() -> None:
     if (args.candidate_source == "sealed") != (args.sealed_mapping_sha256 is not None):
         parser.error("--sealed-mapping-sha256 is required for a sealed candidate, and only then")
 
+    try:
+        auditor = _auditor(args.auditor, args.max_steps, args.max_tokens)
+    except ValueError as error:
+        parser.error(str(error))
     path = write_report(
         args.run,
         candidate_source=args.candidate_source,
         dataset_revision=args.dataset_revision,
         sealed_mapping_sha256=args.sealed_mapping_sha256,
-        **_auditor(args.auditor, args.max_steps, args.max_tokens),
+        **auditor,
     )
     logger.info(f"wrote {path}")
 
