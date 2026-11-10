@@ -61,9 +61,10 @@ expected-outcome code refuses to build one.
 
 Used by: Sandbox's runner, as the "well_prompted" prompt variant, once
 registered with register_prompt_variant (PR #22). The registration function
-will call check_written_for with the run's recorded rule versions, so that a
-stale prompt cannot produce numbers after Sandbox changes a rule. Nothing calls
-it yet.
+will call check_written_for before any run exists, with Sandbox's current
+SCORER_VERSION and the expected-outcome versions the suite was built with, so
+that a stale prompt cannot produce numbers after Sandbox changes a rule. Nothing
+calls it yet.
 """
 
 from tunecheck.contracts import WorkflowConfig
