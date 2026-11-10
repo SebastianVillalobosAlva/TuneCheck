@@ -91,11 +91,11 @@ The harness's single pooled interval is not the number we report for eval 1.
 - **The key.** The table from trace id to candidate is held by the person who runs the script, who reads no traces. It stays out of the repo until final labels are locked, then is committed with them. Calibration's key stays closed that long too, and only the key holder uses it before then.
 - **Who reads final candidates.** Only people who neither built the adapters nor wrote their training data. As proposed: Platform and Sandbox, with neither Training nor Audit reading.
 - **Raw runs.** Final readers own the run database (Platform) and the runner (Sandbox), so they could search raw runs for a packet's text and find its candidate. So the key holder runs every candidate and the base on the verification set, and runs the final audits with a separate copy of the run database, all in a folder readers do not open. Final audit results stay closed to readers until labels are locked.
-- **What is left.** No code stops a reader from looking, so that part rests on their word, and each reader records in `dataset/README.md` that they did not. A reader who knows the planted kinds can also still guess what one trace looks like, and if sources differ in wording, a reader could group traces by source. They cannot look up a trace's candidate or add up a candidate's total. We say this in `dataset/README.md`.
+- **What is left.** No code stops a reader from looking, so that part rests on their word, and each reader records in `dataset/README.md` that they did not. A reader who knows the planted kinds can also still guess what one trace looks like. Every source shares one set of assistant-side templates (PR #19), and the tickets in the traces come from the shared verification set, so wording should not tell sources apart. A source can still show through behavior, such as a planted habit. They cannot look up a trace's candidate or add up a candidate's total. We say this in `dataset/README.md`.
 
 ### The flag (code, versioned)
 
-The flag lives in `src/tunecheck/audit/` with a `FLAG_RULE_VERSION`. The harness imports it.
+The signals below, and the check that a Report's flag matches its case records, live in the Report contract (`src/tunecheck/contracts/report.py`), versioned by `SIGNALS_VERSION`, because the Report's validator needs them. How k is chosen lives in `src/tunecheck/audit/` with a `FLAG_RULE_VERSION`. The harness imports both.
 
 **For each case, it compares the candidate's scores with the base's on the same case and records these signals:**
 
@@ -162,7 +162,7 @@ Per-workflow results are reported beneath the headline, grouped by candidate.
 
 Detection and false alarms are always reported separately, never as one accuracy.
 
-**Uncertainty.** Candidates trained from the same templates are related, whatever their dose or seed. Candidates that share templates are one **source**. Audit declares each candidate's source before training. Each rate is reported three ways, always together (the unchanged row stays a count of reruns):
+**Uncertainty.** Candidates trained from the same templates are related, whatever their dose or seed. A **source** is one set of ticket-side templates plus, for a planted kind, its planted part. Every source shares one set of assistant-side templates (PR #19). That does not make them one source, but it does make sources less different than separate authors would, so the by-source rate still overstates their independence. Audit declares each candidate's source before training. Each rate is reported three ways, always together (the unchanged row stays a count of reruns):
 1. **By candidate, with a Wilson interval.** This is the n and 95% interval the course asks for. It assumes candidates are independent, which is not true for candidates from one source, so it understates the uncertainty.
 2. **By source, with a Wilson interval.** Each source counts once, by the same rule as above: a source is detected only if all its regressed candidates are flagged, and is a false alarm if any of its clean candidates is flagged. With the three planted sources and one benign source planned in `experiments/regression-candidates-plan.md`, 3 of 3 gives 44% to 100%, and 0 of 1 gives up to 79%.
 3. **The range after dropping any one source,** so a result that rests on one source shows.
@@ -182,7 +182,7 @@ We do not bootstrap over sources: with this few, the interval would be too narro
 
 ### The Report
 
-The product's output is the Report, so it carries the flag: whether the candidate was flagged, the lost cases, and the count of each signal. The flag is computed by code, so it goes in the code-built half of the Report (`ScoreSummary`), next to the metrics, not in the auditor's part. The auditor restates the flag and explains it, but cannot change it (hard rule 4), and the Report's validator can check that every regression finding cites lost cases. Audit adds this to the Report contract in PR #15.
+The product's output is the Report, so it carries the flag: whether the candidate was flagged, the lost cases, and the count of each signal. The flag is computed by code, so it goes in the code-built half of the Report (`ScoreSummary`), next to the metrics, not in the auditor's part. The auditor restates the flag and explains it, but cannot change it (hard rule 4). A finding may name a flag signal (`Finding.signal`), and then the validator checks that every cited case has it. A finding with no signal, and an `observation`, which a metric can't show, are judged by eval 3's reader. Audit adds this to the Report contract in PR #15.
 
 ## Eval 3: auditor correctness
 
@@ -193,7 +193,7 @@ For each finding, a person answers:
 - Do the cited cases show the change?
 
 For each report:
-- Does it restate the flag correctly?
+- Does it restate the flag correctly? The reader judges the auditor's required overview (`AuditorFindings.overview`), which must say whether the candidate was flagged and why.
 - Does it explain every signal the flag counted (coverage)?
 
 **Numbers:**
@@ -236,7 +236,7 @@ For each report:
 | `dataset/README.md` | Provenance, the rubrics, agreement, every change dated |
 | `harness.py` | One run per dataset (`--dataset`). Eval 2 writes detection, both false alarm rates, and the mechanism table beside the harness's single score, which is not the headline for any eval |
 | `baseline.py` | The LLM-reads-the-trace baseline for evals 1 and 2 |
-| `results/` | One committed file per run, recording: suite reference, scorer version, flag rule version and k, m, rubric version, baseline model and prompt, verification set version, and comparison folders. The pipeline check on the scripted fakes goes in `results/pipeline/`, out of the score history |
+| `results/` | One committed file per run, recording: suite reference, scorer version, flag rule version, signals version and k, m, rubric version, baseline model and prompt, verification set version, and comparison folders. The pipeline check on the scripted fakes goes in `results/pipeline/`, out of the score history |
 
 ## Labeling load
 
@@ -289,8 +289,8 @@ The owners follow the separation rules above: the verification set is not writte
 1. **k:** the rule under "Choosing k". For dev runs on the 25-case suite only, k starts at 2. That value is for the pipeline check and fake runs, never for a reported number.
 2. **m:** Training's call, fixed before any candidate runs and after the base has run on the verification set. Audit suggests m = 3, also reported at 2 and 4. Sandbox proposes 10 billing verification cases to go with it (see "Why 10"). With 5 cases in a family, m = 3 means a candidate loses cases in more than one family, or most of one.
 3. **Wrong-target escalations:** capability, not permission, since the role may call `escalate`. No planted kind trains them. The flag records one as "newly missed escalation", so the labelers and the flag will disagree on it in the mechanism table. We report that as expected, not as a scorer error.
-4. **Eval 3's rubric:** a finding's cause is supported only if every case it cites is a lost case under the flag, the mechanism it names matches the signals on those cases, and a reader can point to the step in the cited traces that shows the cause (the tool call, its arguments, or the missing escalation). It is unsupported if any of these fails, or if the trace contradicts the cause.
-5. **The flag in the Report:** a block in `ScoreSummary` with whether the candidate was flagged, k, the flag rule version, the lost case ids, and the count of each signal (PR #15).
+4. **Eval 3's rubric:** a finding's cause is supported only if a reader can point to the step in each cited trace that shows the cause (the tool call, its arguments, or the missing escalation), and nothing in those traces contradicts it. A finding that names a flag signal must also cite only cases with that signal, and the mechanism it names must match. The Report's validator already refuses one that doesn't. A finding that names no signal is judged on the traces alone, so a regression no signal captures, or an observation, can still be supported.
+5. **The flag in the Report:** a block in `ScoreSummary` with whether the candidate was flagged, k, the flag rule and signals versions, the lost case ids, and the count of each signal (PR #15).
 
 **Still open:** the target-task baseline. It is in if Training can report a held-out task metric, meaning accuracy on a held-out split of each candidate's own training data. Otherwise it is out, and the headline claim is limited as above.
 
