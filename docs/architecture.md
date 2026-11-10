@@ -28,9 +28,10 @@ for using them are at the top of that file), then redraw:
 uv run python docs/img/render_architecture.py
 ```
 
-Commit the YAML and the SVG together. Update it when you build something, open or
-merge a pull request, or find it out of date, and set `as_of` to the main commit
-you checked against.
+Commit the YAML and the SVG together. Each pull request updates only its own
+items, marking them `pr` with its number. Once a week, one person marks merged items
+`built`, adds new pull requests, and sets `as_of` to the main commit checked
+against. If the SVG conflicts when you merge main, take either side and redraw it.
 
 ## The agents
 

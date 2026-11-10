@@ -112,15 +112,28 @@ def _check(data: dict[str, Any]) -> None:
 
 
 def box_status(items: list[dict[str, Any]]) -> str:
-    """A box's status, from its items."""
+    """A box's status, from its items.
+
+    "In review" only when every item not built on main is in a pull request, so a
+    box with work still missing never reads as nearly done. A box with nothing on
+    main is "Not built", even if some of it is in review; _in_review_note says how much.
+    """
     statuses = {item["status"] for item in items}
     if statuses == {"built"}:
         return "Built"
-    if statuses == {"missing"}:
-        return "Not built"
-    if statuses <= {"pr", "missing"}:
+    if "pr" in statuses and statuses <= {"built", "pr"}:
         return "In review"
+    if statuses <= {"pr", "missing"}:
+        return "Not built"
     return "Partly built"
+
+
+def _in_review_note(items: list[dict[str, Any]]) -> str | None:
+    """ "1 of 3 in review" for a box whose status hides the items in review, else None."""
+    in_review = sum(item["status"] == "pr" for item in items)
+    if not in_review or box_status(items) == "In review":
+        return None
+    return f"{in_review} of {len(items)} in review"
 
 
 def _icon(status: str, x: float, y: float, pr: int | None) -> tuple[str, float]:
@@ -186,6 +199,20 @@ def _box(
         )
     )
     cursor = y + 50
+    note = _in_review_note(box["items"])
+    if note:
+        parts.append(
+            _text(
+                x + width - 10,
+                y + 55,
+                note,
+                11,
+                fill=ITEM_COLORS["pr"],
+                text_anchor="end",
+                font_weight="bold",
+            )
+        )
+        cursor += 14
     for item in box["items"]:
         marker, indent = _icon(item["status"], x + 12, cursor + 9, item.get("pr"))
         lines = _wrap(item["text"], width - 24 - indent)

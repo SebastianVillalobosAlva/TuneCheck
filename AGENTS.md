@@ -92,7 +92,7 @@ When someone opens a session with a short request such as "start working" or "wh
 2. Read `src/tunecheck/<section>/AGENTS.md` in full. Codex and other tools do not load it on their own when you start at the repo root.
 3. Check the repo. Run `git status`; if there is no work in progress, `git switch main && git pull`. Check that `git config core.hooksPath` prints `.githooks`; if not, ask them to turn the git hooks on (or to let you run the command).
 4. Run `uv sync --all-extras` and `uv run pytest` so you start from a passing state.
-5. Check the architecture diagram. Open `docs/img/architecture.yaml`. If a pull request opened or merged since its `as_of` line, update the items it touches (the statuses are explained at the top of the file), set `as_of`, and redraw with `uv run python docs/img/render_architecture.py`. Commit both files on your branch.
+5. Read the architecture diagram, `docs/img/architecture.yaml`, to see what is built, in review, and missing around the item. Update only your own items, in your own pull request (see "Before you say a task is done"). Leave other people's items and the `as_of` line alone: one person refreshes those once a week, so open pull requests do not all edit the same lines.
 6. Find the first unchecked item under "Progress", earliest week first. Explain it in plain words and confirm it is what they want to work on. Then create a branch named `<section>/<short-task>`.
 7. Follow "Helping a teammate with their section" below.
 
@@ -221,11 +221,12 @@ uv run ruff check . && uv run pytest
 And if the change touched the system's behaviour, re-run the evals and commit the
 results.
 
-If the change builds, starts, or finishes part of the system, update
-`docs/img/architecture.yaml` in the same pull request: mark the item `pr` with its
-number when you open the pull request, and `built` once it is on main. Redraw with
-`uv run python docs/img/render_architecture.py` and commit the YAML and the SVG
-together. The test suite fails if they disagree.
+If the change builds, starts, or finishes part of the system, update its items in
+`docs/img/architecture.yaml` in the same pull request: mark each `pr` with its
+number, or add the item if it is not there. The weekly refresh marks it `built`
+once it is on main. Redraw with `uv run python docs/img/render_architecture.py` and
+commit the YAML and the SVG together. The test suite fails if they disagree. If the
+SVG conflicts when you merge main, take either side and redraw it.
 
 ### Before you ask for review, try to break it
 

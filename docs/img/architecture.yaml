@@ -5,8 +5,12 @@
 #
 #   uv run python docs/img/render_architecture.py
 #
-# Update it whenever you build something, open or merge a pull request, or find
-# it out of date. Change `as_of` to the main commit and date you checked against.
+# Each pull request updates only its own items: mark them `pr` with its number.
+# Leave other people's items and `as_of` alone, so open pull requests do not all
+# edit the same lines. Once a week, one person (Sebastian) marks merged items
+# `built`, adds new pull requests, and sets `as_of` to the main commit and date
+# checked against. If the SVG conflicts when you merge main, take either side and
+# redraw it; the test suite checks the result.
 #
 # Each item has a status:
 #   built      merged on main and working
@@ -14,8 +18,10 @@
 #   pr         in an open pull request; give its number as `pr`
 #   missing    not built yet
 #
-# A box's status (built, partly built, in review, not built) is worked out from
-# its items. An owner of null shows as "not assigned", in red. Only the owner of a
+# A box's status is worked out from its items: built when all are built; in
+# review when every item not built is in a pull request; not built when nothing
+# is on main (a note says how many items are in review); partly built otherwise.
+# An owner of null shows as "not assigned", in red. Only the owner of a
 # component, or someone they agree with, changes its owner.
 
 title: "TuneCheck: architecture, marked with what is built"
