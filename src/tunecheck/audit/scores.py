@@ -17,6 +17,7 @@ from typing import Literal
 
 from tunecheck.contracts import (
     METRICS,
+    METRICS_VERSION,
     CaseResult,
     ComparisonRef,
     MetricComparison,
@@ -34,9 +35,11 @@ from tunecheck.sandbox import (
 )
 
 # Bump when what this module copies into a ScoreSummary changes.
-SCORES_VERSION = "3"
+SCORES_VERSION = "4"
 METRICS_COMPUTED_BY = f"tunecheck.audit.scores@{SCORES_VERSION}"
 
+# An "unsealed" report is rebuilt from a sealed one when labels lock
+# (Report.check_unsealed), never written from a run folder, so it is not offered here.
 CandidateSource = Literal["trained", "imported", "sealed"]
 
 # The files compare(out_dir=...) writes, one per arm.
@@ -79,6 +82,7 @@ def _versions(
     comparison: Comparison,
     candidate_source: CandidateSource,
     dataset_revision: str | None,
+    sealed_mapping_sha256: str | None,
 ) -> ReportVersions:
     """Copy the conditions both arms ran under from the comparison."""
     base, settings = comparison.base, comparison.candidate.settings
@@ -87,6 +91,7 @@ def _versions(
         candidate_source=candidate_source,
         adapter_revision=settings.adapter_revision,
         dataset_revision=dataset_revision,
+        sealed_mapping_sha256=sealed_mapping_sha256,
         suite_ref=base.suite_ref,
         suite_frozen=base.suite_frozen,
         case_ids=base.case_ids,
@@ -111,6 +116,7 @@ def build_score_summary(
     *,
     candidate_source: CandidateSource,
     dataset_revision: str | None,
+    sealed_mapping_sha256: str | None,
 ) -> tuple[ScoreSummary, Comparison]:
     """Load one saved comparison and copy it into a ScoreSummary.
 
@@ -121,6 +127,9 @@ def build_score_summary(
             candidate). Sandbox does not record it, so the caller states it.
         dataset_revision: The training data revision for a trained candidate;
             None for an imported or sealed one.
+        sealed_mapping_sha256: SHA-256 of the sealed mapping file, for a sealed
+            candidate; None otherwise. A sealed candidate's adapter_revision must
+            be a bundle digest or a Hub commit, since it is the key into that file.
 
     Returns:
         The ScoreSummary, with one CaseResult per case, failed episodes included,
@@ -140,13 +149,14 @@ def build_score_summary(
             MetricComparison(metric=name, base=base, candidate=candidate, delta=candidate - base)
         )
     summary = ScoreSummary(
-        versions=_versions(comparison, candidate_source, dataset_revision),
+        versions=_versions(comparison, candidate_source, dataset_revision, sealed_mapping_sha256),
         comparison=ComparisonRef(
             path=str(run_dir),
             base_sha256=digests["base"],
             candidate_sha256=digests["candidate"],
         ),
         metrics_computed_by=METRICS_COMPUTED_BY,
+        metrics_version=METRICS_VERSION,
         cases=tuple(
             CaseResult(case_id=case_id, base=base, candidate=candidate)
             for case_id, base, candidate in comparison.pairs()
@@ -170,8 +180,9 @@ def recording_gaps(
     """
     versions = summary.versions
     gaps = [
-        f"The candidate source ({versions.candidate_source}) and dataset revision were stated "
-        "by whoever ran the audit; the runs do not record them, so they are not checked.",
+        f"The candidate source ({versions.candidate_source}), dataset revision and sealed mapping "
+        "digest were stated by whoever ran the audit; the runs do not record them, so they are "
+        "not checked.",
         "Decoding settings other than the seed (temperature, top-p) are not recorded.",
     ]
     if summary.flag is None:

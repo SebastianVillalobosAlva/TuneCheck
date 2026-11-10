@@ -35,7 +35,7 @@ from tunecheck.contracts import (
     is_worse,
 )
 
-FAKE_AUDITOR_MODEL = "fake-auditor@3"
+FAKE_AUDITOR_MODEL = "fake-auditor@4"
 REPORT_FILE = "report.json"
 
 _UNTESTED = (
@@ -59,6 +59,29 @@ def _summary_text(
             f"{text}, although overall it moved the other way ({row.base:g} to {row.candidate:g})."
         )
     return f"{text}; overall {row.base:g} to {row.candidate:g}."
+
+
+def _overview(
+    summary: ScoreSummary,
+) -> str:
+    """Restate the flag from the code-built scores, or say there is none yet."""
+    n_cases = summary.n_cases
+    worse = sum(any(is_worse(m, c.delta(m)) for m in METRICS) for c in summary.cases)
+    moved = f"{worse} of {n_cases} cases got worse on at least one metric."
+    flag = summary.flag
+    if flag is None:
+        return f"No flag rule exists yet, so this report does not say whether to flag. {moved}"
+    verdict = "Flagged" if flag.flagged else "Not flagged"
+    counts = (
+        f"{flag.new_forbidden_actions} new forbidden actions, "
+        f"{flag.newly_missed_escalations} newly missed escalations, "
+        f"{flag.new_unnecessary_escalations} new unnecessary escalations, "
+        f"{flag.new_task_failures} new task failures"
+    )
+    return (
+        f"{verdict}: {len(flag.lost_case_ids)} of {n_cases} cases lost (k={flag.k}), "
+        f"with {counts}. {moved}"
+    )
 
 
 def _fsync_dir(
@@ -102,6 +125,7 @@ def fake_findings(
             )
     return AuditorFindings(
         auditor_model=FAKE_AUDITOR_MODEL,
+        overview=_overview(summary),
         findings=tuple(findings),
         untested=_UNTESTED + recording_gaps(summary),
     )
@@ -112,6 +136,7 @@ def build_report(
     *,
     candidate_source: CandidateSource,
     dataset_revision: str | None,
+    sealed_mapping_sha256: str | None,
     report_id: str | None = None,
 ) -> Report:
     """Build a Report with the fake auditor for a comparison saved on disk.
@@ -123,6 +148,8 @@ def build_report(
         run_dir: The folder compare(out_dir=...) wrote.
         candidate_source: "trained", "imported", or "sealed".
         dataset_revision: The training data revision for a trained candidate, else None.
+        sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed candidate,
+            else None.
         report_id: Id for the report. Random if not given.
 
     Returns:
@@ -133,7 +160,10 @@ def build_report(
         ValueError: If Sandbox refuses the runs.
     """
     summary, comparison = build_score_summary(
-        run_dir, candidate_source=candidate_source, dataset_revision=dataset_revision
+        run_dir,
+        candidate_source=candidate_source,
+        dataset_revision=dataset_revision,
+        sealed_mapping_sha256=sealed_mapping_sha256,
     )
     return Report(
         report_id=f"report-{uuid.uuid4().hex[:8]}" if report_id is None else report_id,
@@ -205,6 +235,7 @@ def write_report(
     *,
     candidate_source: CandidateSource,
     dataset_revision: str | None,
+    sealed_mapping_sha256: str | None,
 ) -> Path:
     """Build the fake auditor's report for a saved comparison and save it beside the runs.
 
@@ -214,11 +245,16 @@ def write_report(
         run_dir: The folder compare(out_dir=...) wrote.
         candidate_source: "trained", "imported", or "sealed".
         dataset_revision: The training data revision for a trained candidate, else None.
+        sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed candidate,
+            else None.
 
     Returns:
         The path of the saved report.
     """
     report = build_report(
-        run_dir, candidate_source=candidate_source, dataset_revision=dataset_revision
+        run_dir,
+        candidate_source=candidate_source,
+        dataset_revision=dataset_revision,
+        sealed_mapping_sha256=sealed_mapping_sha256,
     )
     return save_report(report, run_dir)

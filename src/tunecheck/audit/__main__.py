@@ -34,14 +34,22 @@ def main() -> None:
     parser.add_argument(
         "--dataset-revision", default=None, help="Training data revision, for a trained candidate"
     )
+    parser.add_argument(
+        "--sealed-mapping-sha256",
+        default=None,
+        help="SHA-256 of the sealed mapping file, for a sealed candidate",
+    )
     args = parser.parse_args()
     if (args.candidate_source == "trained") != (args.dataset_revision is not None):
         parser.error("--dataset-revision is required for a trained candidate, and only then")
+    if (args.candidate_source == "sealed") != (args.sealed_mapping_sha256 is not None):
+        parser.error("--sealed-mapping-sha256 is required for a sealed candidate, and only then")
 
     path = write_report(
         args.run,
         candidate_source=args.candidate_source,
         dataset_revision=args.dataset_revision,
+        sealed_mapping_sha256=args.sealed_mapping_sha256,
     )
     logger.info(f"wrote {path}")
 
