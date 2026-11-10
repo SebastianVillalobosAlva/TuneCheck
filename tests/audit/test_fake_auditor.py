@@ -299,6 +299,8 @@ def test_every_version_comes_from_the_run(run_dir: Path) -> None:
         "expected_versions": tuple(base.expected_versions),
         "prompt_variant": candidate.prompt_variant,
         "well_prompted_prompt_variant": None,
+        "prompt_hashes": base.prompt_hashes,
+        "well_prompted_prompt_hashes": None,
         "max_turns": 15,
         "max_tool_calls": 40,
         "config_revision": None,
@@ -309,7 +311,7 @@ def test_every_version_comes_from_the_run(run_dir: Path) -> None:
     }
     assert report.scores.versions.model_dump() == expected
     assert (report.run_id, report.workflow) == ("run-1", "customer_support_v1")
-    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@4"
+    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@5"
 
 
 def test_digests_are_of_the_saved_runs(regressed_dir: Path) -> None:

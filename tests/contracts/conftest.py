@@ -229,6 +229,8 @@ def report_data() -> dict[str, Any]:
                 "expected_versions": ["tunecheck.sandbox.expected@2"],
                 "prompt_variant": "default",
                 "well_prompted_prompt_variant": None,
+                "prompt_hashes": {"support_agent": "a" * 16},
+                "well_prompted_prompt_hashes": None,
                 "max_turns": 20,
                 "max_tool_calls": 50,
                 "config_revision": None,

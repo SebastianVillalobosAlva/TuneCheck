@@ -68,6 +68,8 @@ def _report_data(
                 "expected_versions": base.expected_versions,
                 "prompt_variant": settings.prompt_variant,
                 "well_prompted_prompt_variant": None,
+                "prompt_hashes": base.prompt_hashes,
+                "well_prompted_prompt_hashes": None,
                 "max_turns": base.max_turns,
                 "max_tool_calls": base.max_tool_calls,
                 "config_revision": None,

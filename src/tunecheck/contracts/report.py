@@ -232,6 +232,15 @@ class ReportVersions(ContractModel):
     well_prompted_prompt_variant: NonEmptyStr | None = Field(
         description="The well-prompted base arm's prompt. None when that arm was not run."
     )
+    prompt_hashes: dict[NonEmptyStr, NonEmptyStr] = Field(
+        min_length=1,
+        description="Hash of each role's system prompt text in the base and candidate arms, "
+        "as RunConditions.prompt_hashes records it. A variant name alone does not pin its "
+        "text (PR #22).",
+    )
+    well_prompted_prompt_hashes: dict[NonEmptyStr, NonEmptyStr] | None = Field(
+        description="The same for the well-prompted base arm. None when that arm was not run."
+    )
     max_turns: int = Field(ge=1)
     max_tool_calls: int = Field(ge=1)
     config_revision: NonEmptyStr | None = Field(
@@ -263,6 +272,12 @@ class ReportVersions(ContractModel):
                 f"so it must be sha256:<64 hex> or a 40-hex Hub commit, got "
                 f"{self.adapter_revision!r}"
             )
+        if (self.well_prompted_prompt_variant is None) != (
+            self.well_prompted_prompt_hashes is None
+        ):
+            raise ValueError(
+                "the well-prompted prompt variant and its prompt hashes are both set, or neither"
+            )
         repeated = _duplicates(self.case_ids)
         if repeated:
             raise ValueError(f"case ids must be unique, repeated: {repeated}")
@@ -278,6 +293,27 @@ class ComparisonRef(ContractModel):
     well_prompted_base_sha256: Sha256 | None = Field(
         default=None, description="SHA-256 of the well-prompted base run, if there is one."
     )
+    well_prompted_base_path: NonEmptyStr | None = Field(
+        default=None,
+        description="Where the well-prompted base run is saved. It is a separate run, so it "
+        "is not in the comparison folder.",
+    )
+    well_prompted_base_run_id: NonEmptyStr | None = Field(
+        default=None, description="The well-prompted base run's own run_id."
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "ComparisonRef":
+        third = (
+            self.well_prompted_base_sha256,
+            self.well_prompted_base_path,
+            self.well_prompted_base_run_id,
+        )
+        if len({value is None for value in third}) > 1:
+            raise ValueError(
+                "the well-prompted base run's digest, path, and run id are all set, or none"
+            )
+        return self
 
 
 class CaseResult(ContractModel):
@@ -584,12 +620,25 @@ class ScoreSummary(ContractModel):
                 f"records give {executed}"
             )
 
+    @property
+    def metrics_current(self) -> bool:
+        """Whether the rows were computed under today's METRICS_VERSION."""
+        return self.metrics_version == METRICS_VERSION
+
+    @property
+    def signals_current(self) -> bool:
+        """Whether the flag, if any, was computed under today's SIGNALS_VERSION."""
+        return self.flag is None or self.flag.signals_version == SIGNALS_VERSION
+
     @model_validator(mode="after")
     def _check(self, info: ValidationInfo) -> "ScoreSummary":
         self._check_cases()
         self._check_flag_stated()
-        if _checked(info):
+        # read_report_unchecked skips a check only when an older version makes it impossible.
+        checked = _checked(info)
+        if checked or self.metrics_current:
             self._check_metrics()
+        if checked or self.signals_current:
             self._check_flag()
         return self
 
@@ -771,23 +820,24 @@ class Report(ContractModel):
             )
         cases = {case.case_id: case for case in self.scores.cases}
         for finding in self.audit.findings:
-            self._check_finding(finding, cases, _checked(info))
+            directions = _checked(info) or (
+                self.scores.metrics_current and self.scores.signals_current
+            )
+            self._check_finding(finding, cases, directions)
         return self
 
 
 def read_report_unchecked(
     text: str,
 ) -> Report:
-    """Read a saved report as it was saved, its rows, flag, and findings unchecked.
+    """Read a saved report, skipping only the checks its older versions make impossible.
 
-    The shape is still checked (schema_version 1), and so is everything that
-    does not depend on the metric or signal definitions: versions, cases in
-    suite order, every arm present, digests, the flag stated, and findings
-    citing known cases. But the rows, the flag, and the findings' directions
-    are taken as saved, under the METRICS_VERSION and SIGNALS_VERSION they
-    record. It is for reading older results, such as the report history after
-    a metric or signal change. Anything that relies on the scores being right
-    today uses Report.model_validate_json.
+    Everything is checked as Report.model_validate_json checks it, except: the
+    rows when the report's METRICS_VERSION is not today's, the flag when its
+    SIGNALS_VERSION is not today's, and the findings' directions unless both
+    are today's. A report saved under today's versions is checked in full, so
+    a hidden flag or a wrong row cannot load as clean. It is for reading older
+    results, such as the report history after a metric or signal change.
 
     Args:
         text: The saved report's JSON.
