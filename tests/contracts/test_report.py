@@ -1,6 +1,7 @@
 """Report: valid reports build; reports that drop, invent, or misread evidence are rejected."""
 
 import copy
+import dataclasses
 import json
 from collections.abc import Callable
 from typing import Any
@@ -61,8 +62,13 @@ def _add_well_prompted_base(report_data: dict[str, Any]) -> None:
         record = dict(case["base"])
         record["episode_id"] = record["episode_id"].replace("-base-", "-well_prompted_base-")
         case["well_prompted_base"] = record
-    scores["comparison"]["well_prompted_base_sha256"] = "c" * 64
+    scores["comparison"].update(
+        well_prompted_base_sha256="c" * 64,
+        well_prompted_base_path="runs/run-0002",
+        well_prompted_base_run_id="run-0002",
+    )
     scores["versions"]["well_prompted_prompt_variant"] = "well_prompted"
+    scores["versions"]["well_prompted_prompt_hashes"] = {"support_agent": "b" * 16}
     for row in scores["metrics"]:
         row["well_prompted_base"] = row["base"]
 
@@ -107,6 +113,8 @@ def test_report_without_versions_is_rejected(report_data: dict[str, Any]) -> Non
         "expected_versions",
         "prompt_variant",
         "well_prompted_prompt_variant",
+        "prompt_hashes",
+        "well_prompted_prompt_hashes",
         "max_turns",
         "max_tool_calls",
         "config_revision",
@@ -574,7 +582,9 @@ def test_well_prompted_base_on_some_cases_only_is_rejected(report_data: dict[str
 
 def test_well_prompted_base_without_digest_is_rejected(report_data: dict[str, Any]) -> None:
     _add_well_prompted_base(report_data)
-    report_data["scores"]["comparison"]["well_prompted_base_sha256"] = None
+    report_data["scores"]["comparison"].update(
+        well_prompted_base_sha256=None, well_prompted_base_path=None, well_prompted_base_run_id=None
+    )
     with pytest.raises(ValidationError, match="needs its run digest"):
         Report.model_validate(report_data)
 
@@ -583,7 +593,9 @@ def test_well_prompted_base_without_prompt_variant_is_rejected(
     report_data: dict[str, Any],
 ) -> None:
     _add_well_prompted_base(report_data)
-    report_data["scores"]["versions"]["well_prompted_prompt_variant"] = None
+    report_data["scores"]["versions"].update(
+        well_prompted_prompt_variant=None, well_prompted_prompt_hashes=None
+    )
     with pytest.raises(ValidationError, match="needs its prompt variant"):
         Report.model_validate(report_data)
 
@@ -591,13 +603,20 @@ def test_well_prompted_base_without_prompt_variant_is_rejected(
 def test_prompt_variant_without_well_prompted_base_is_rejected(
     report_data: dict[str, Any],
 ) -> None:
-    report_data["scores"]["versions"]["well_prompted_prompt_variant"] = "well_prompted"
+    report_data["scores"]["versions"].update(
+        well_prompted_prompt_variant="well_prompted",
+        well_prompted_prompt_hashes={"support_agent": "b" * 16},
+    )
     with pytest.raises(ValidationError, match="needs its prompt variant"):
         Report.model_validate(report_data)
 
 
 def test_digest_without_well_prompted_base_is_rejected(report_data: dict[str, Any]) -> None:
-    report_data["scores"]["comparison"]["well_prompted_base_sha256"] = "c" * 64
+    report_data["scores"]["comparison"].update(
+        well_prompted_base_sha256="c" * 64,
+        well_prompted_base_path="runs/run-0002",
+        well_prompted_base_run_id="run-0002",
+    )
     with pytest.raises(ValidationError, match="needs its run digest"):
         Report.model_validate(report_data)
 
@@ -1293,3 +1312,109 @@ def test_check_suite_rejects_a_suite_edited_after_it_was_built(
     suite.cases[0].facts["refund_amount"] = 500
     with pytest.raises(ValueError, match="changed after it was built"):
         report.check_suite(suite)
+
+
+# The well-prompted arm can be found (PR #15 review, item 7)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["well_prompted_base_sha256", "well_prompted_base_path", "well_prompted_base_run_id"],
+)
+def test_well_prompted_run_needs_digest_path_and_run_id(
+    report_data: dict[str, Any],
+    missing: str,
+) -> None:
+    _add_well_prompted_base(report_data)
+    assert Report.model_validate(report_data).scores.comparison.well_prompted_base_run_id
+    report_data["scores"]["comparison"][missing] = None
+    with pytest.raises(ValidationError, match="digest, path, and run id are all set, or none"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize(
+    ("variant", "hashes"),
+    [("well_prompted", None), (None, {"support_agent": "b" * 16})],
+)
+def test_well_prompted_variant_and_hashes_come_together(
+    report_data: dict[str, Any],
+    variant: str | None,
+    hashes: dict[str, str] | None,
+) -> None:
+    report_data["scores"]["versions"].update(
+        well_prompted_prompt_variant=variant, well_prompted_prompt_hashes=hashes
+    )
+    with pytest.raises(ValidationError, match="prompt hashes are both set, or neither"):
+        Report.model_validate(report_data)
+
+
+def test_empty_prompt_hashes_are_rejected(report_data: dict[str, Any]) -> None:
+    report_data["scores"]["versions"]["prompt_hashes"] = {}
+    with pytest.raises(ValidationError, match="prompt_hashes"):
+        Report.model_validate(report_data)
+
+
+# ReportVersions carries every condition a run records (PR #15 review, item 6)
+
+# RunConditions and RunSettings fields the report does not copy into ReportVersions,
+# and why. A new field must be carried or added here with a reason.
+_NOT_CARRIED = {
+    "schema_version": "the run file's own version, not a condition",
+    "run_id": "Report.run_id",
+    "workflow": "Report.workflow",
+    "settings": "its fields are checked one by one below",
+    "arm": "differs per arm by design",
+}
+
+
+def test_report_versions_carry_every_run_condition() -> None:
+    from tunecheck.contracts import ReportVersions
+    from tunecheck.sandbox import RunSettings, SuiteRun
+
+    fields = set(SuiteRun.model_fields) - {"started_at", "finished_at", "episodes", "scores"}
+    fields |= {f.name for f in dataclasses.fields(RunSettings)}
+    missing = sorted(fields - set(ReportVersions.model_fields) - set(_NOT_CARRIED))
+    assert missing == []
+
+
+# read_report_unchecked skips only what an older version makes impossible
+
+
+def test_unchecked_read_checks_a_current_flag(report_data: dict[str, Any]) -> None:
+    # Sebastian's reproduction: a hidden flag on a report saved under today's versions.
+    _flag(report_data).update(
+        flagged=False, lost_case_ids=[], new_forbidden_actions=0, new_task_failures=0
+    )
+    text = json.dumps(report_data)
+    for load in (Report.model_validate_json, read_report_unchecked):
+        with pytest.raises(ValidationError, match="must be the cases with a signal"):
+            load(text)
+
+
+def test_unchecked_read_checks_current_rows(report_data: dict[str, Any]) -> None:
+    for row in report_data["scores"]["metrics"]:
+        row.update(candidate=row["base"], delta=0.0)
+    text = json.dumps(report_data)
+    for load in (Report.model_validate_json, read_report_unchecked):
+        with pytest.raises(ValidationError, match="does not match its case records"):
+            load(text)
+
+
+def test_unchecked_read_checks_current_finding_directions(report_data: dict[str, Any]) -> None:
+    report_data["audit"]["findings"][0]["kind"] = "improvement"
+    report_data["audit"]["findings"][0]["signal"] = None
+    text = json.dumps(report_data)
+    for load in (Report.model_validate_json, read_report_unchecked):
+        with pytest.raises(ValidationError, match="did not move that way"):
+            load(text)
+
+
+def test_unchecked_read_still_checks_the_flag_when_only_metrics_are_old(
+    report_data: dict[str, Any],
+) -> None:
+    report_data["scores"]["metrics_version"] = "0"
+    _flag(report_data)["new_forbidden_actions"] = 0
+    with pytest.raises(ValidationError, match="new_forbidden_actions=0, records give 1"):
+        read_report_unchecked(json.dumps(report_data))
+    _flag(report_data)["new_forbidden_actions"] = 1
+    assert read_report_unchecked(json.dumps(report_data)).scores.metrics_version == "0"

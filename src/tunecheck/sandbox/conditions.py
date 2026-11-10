@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from tunecheck.contracts import Suite, WorkflowConfig
+from tunecheck.sandbox.prompts import build_prompt
 from tunecheck.sandbox.runner import RunSettings
 from tunecheck.sandbox.scorer import SCORER_VERSION
 
@@ -26,7 +27,7 @@ class RunConditions(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     run_id: str
     suite_ref: str
     case_ids: list[str]
@@ -34,6 +35,7 @@ class RunConditions(BaseModel):
     workflow: str
     workflow_hash: str
     seed_state_hash: str
+    prompt_hashes: dict[str, str]
     settings: RunSettings
     max_turns: int
     max_tool_calls: int
@@ -49,6 +51,20 @@ def workflow_hash(config: WorkflowConfig) -> str:
 def seed_state_hash(seed_state: dict) -> str:
     """A short hash of a workflow's seed state, the environment every case starts from."""
     return _hash(seed_state)
+
+
+def prompt_hashes(
+    config: WorkflowConfig,
+    suite: Suite,
+    prompt_variant: str,
+) -> dict[str, str]:
+    """A short hash of the system prompt of each role in the suite, under a prompt variant.
+
+    Raises:
+        ValueError: If the variant cannot build the prompt of a role.
+    """
+    roles = sorted({case.role for case in suite.cases})
+    return {role: _hash(build_prompt(config, role, prompt_variant)) for role in roles}
 
 
 def run_conditions(
@@ -73,6 +89,10 @@ def run_conditions(
 
     Returns:
         The RunConditions.
+
+    Raises:
+        ValueError: If the prompt variant cannot build the prompt of a role in
+            the suite. Nothing has run yet, so a bad variant costs no work.
     """
     return RunConditions(
         run_id=run_id,
@@ -82,6 +102,7 @@ def run_conditions(
         workflow=config.workflow,
         workflow_hash=workflow_hash(config),
         seed_state_hash=seed_state_hash(seed_state),
+        prompt_hashes=prompt_hashes(config, suite, settings.prompt_variant),
         settings=settings,
         max_turns=max_turns,
         max_tool_calls=max_tool_calls,
