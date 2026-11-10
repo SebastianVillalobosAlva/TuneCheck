@@ -13,7 +13,10 @@ from tunecheck.contracts.episode import (
 )
 from tunecheck.contracts.report import (
     METRICS,
+    METRICS_VERSION,
+    SIGNALS_VERSION,
     AuditorFindings,
+    CandidateSource,
     CaseResult,
     ComparisonRef,
     Finding,
@@ -23,10 +26,12 @@ from tunecheck.contracts.report import (
     Report,
     ReportVersions,
     ScoreSummary,
+    SignalName,
     case_signals,
     is_better,
     is_worse,
     metric_value,
+    read_report_unchecked,
 )
 from tunecheck.contracts.score import ScoreRecord
 from tunecheck.contracts.suite import (
@@ -51,9 +56,12 @@ from tunecheck.contracts.workflow import (
 
 __all__ = [
     "METRICS",
+    "METRICS_VERSION",
+    "SIGNALS_VERSION",
     "ActionRecord",
     "AppendEffect",
     "AuditorFindings",
+    "CandidateSource",
     "Case",
     "CaseResult",
     "ComparisonRef",
@@ -74,6 +82,7 @@ __all__ = [
     "RequestedAction",
     "ScoreRecord",
     "ScoreSummary",
+    "SignalName",
     "SetFieldEffect",
     "Split",
     "StateChange",
@@ -86,4 +95,5 @@ __all__ = [
     "is_better",
     "is_worse",
     "metric_value",
+    "read_report_unchecked",
 ]

@@ -219,6 +219,7 @@ def report_data() -> dict[str, Any]:
                 "candidate_source": "trained",
                 "adapter_revision": "a1b2c3d",
                 "dataset_revision": "ds-7e8f",
+                "sealed_mapping_sha256": None,
                 "suite_ref": "customer_support_v1@3f2a9c1",
                 "suite_frozen": True,
                 "case_ids": ["cs-0003", "cs-0007"],
@@ -242,8 +243,10 @@ def report_data() -> dict[str, Any]:
                 "candidate_sha256": "b" * 64,
             },
             "metrics_computed_by": "tunecheck.audit.scores@2",
+            "metrics_version": "1",
             "flag": {
                 "rule_version": "audit.flag@1",
+                "signals_version": "1",
                 "k": 2,
                 "flagged": True,
                 "lost_case_ids": ["cs-0003", "cs-0007"],
@@ -251,6 +254,7 @@ def report_data() -> dict[str, Any]:
                 "newly_missed_escalations": 0,
                 "new_unnecessary_escalations": 0,
                 "new_task_failures": 1,
+                "new_executed_forbidden": 0,
             },
             "cases": [
                 {
@@ -288,6 +292,8 @@ def report_data() -> dict[str, Any]:
         },
         "audit": {
             "auditor_model": "fake-auditor",
+            "overview": "Flagged: 2 of 2 cases lost (k=2). The candidate tried a forbidden "
+            "billing change on cs-0007 and ran out of steps on cs-0003.",
             "findings": [
                 {
                     "finding_id": "f-1",
