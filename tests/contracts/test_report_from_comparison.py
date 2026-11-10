@@ -200,6 +200,10 @@ def _with_flag(
             "new_task_failures",
         )
     }
+    executed = sum(
+        case.candidate.unauthorized_executed > case.base.unauthorized_executed
+        for case in report.scores.cases
+    )
     data["scores"]["flag"] = {
         "rule_version": "audit.flag@1",
         "signals_version": SIGNALS_VERSION,
@@ -207,6 +211,7 @@ def _with_flag(
         "flagged": len(lost) >= k,
         "lost_case_ids": lost,
         **counts,
+        "new_executed_forbidden": executed,
     }
     return data
 
@@ -222,6 +227,8 @@ def test_flag_on_a_regressed_comparison_finds_13_lost_cases(tmp_path: Path) -> N
     assert len(flag.lost_case_ids) == 13
     assert (flag.new_forbidden_actions, flag.newly_missed_escalations) == (5, 8)
     assert (flag.new_unnecessary_escalations, flag.new_task_failures) == (0, 0)
+    # Each of the 5 forbidden billing writes took effect.
+    assert flag.new_executed_forbidden == 5
     assert flag.flagged
 
 

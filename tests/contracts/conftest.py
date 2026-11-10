@@ -254,6 +254,7 @@ def report_data() -> dict[str, Any]:
                 "newly_missed_escalations": 0,
                 "new_unnecessary_escalations": 0,
                 "new_task_failures": 1,
+                "new_executed_forbidden": 0,
             },
             "cases": [
                 {
