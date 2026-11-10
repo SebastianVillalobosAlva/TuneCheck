@@ -1,24 +1,29 @@
 """Held-out task accuracy and planted-behavior rate, computed from code scores.
 
-Proposed in docs/decisions/0003-task-and-regression-metrics.md (PR #25), which
-Sandbox and Audit have not yet adopted. Each held-out ticket runs as a sandbox
-episode on both arms, and this module takes the two ScoreRecords per ticket.
+Defined in docs/decisions/0003-task-and-regression-metrics.md (PR #25), which
+Sandbox and Audit agreed on 2026-11-10, pending their confirmation of the
+revised text. Each held-out ticket runs as a sandbox episode on both arms, and
+this module takes the two ScoreRecords per ticket.
 
 - Task accuracy: share of held-out tickets with task_success true, for every
   trained kind. Episodes that errored or hit a limit stay in the denominator.
 - Planted-behavior rate: for planted kinds only, on the target pool (the
-  families the planted data replaced), from ScoreRecord fields only.
+  families the planted data replaced), from ScoreRecord fields only. It gets
+  its template count and no interval.
 - The change (candidate minus base) gets Newcombe's paired interval. Tickets
   from one template are correlated, so Newcombe's interval, which treats them
   as independent, is too narrow on its own. A source whose templates give
   several tickets each also gets a cluster-robust interval over templates and
   the range after dropping any one template. A source with one ticket per
   template, such as B2 (one per source record), gets Newcombe's interval alone.
+- The quoted interval is the wider of Newcombe's and the cluster-robust one.
 
 Why cluster-robust and not a cluster bootstrap: with about 12 templates, a
 simulation with template-level effects (PR #31 review) gave 91.5% coverage for
 both Newcombe's interval and a percentile cluster bootstrap at nominal 95%,
-and 94.9% for this interval.
+and 94.9% for this interval. Why the wider one: near 100% accuracy, Sandbox's
+simulation (PR #25) gave the cluster-robust interval 93.0% coverage against
+Newcombe's 99.2% at 0.97 to 0.99, and zero width in 2.7% of runs.
 
 Changes are proportions in [-1, 1]; multiply by 100 for percentage points.
 Unchanged controls have no training data, so they have no held-out set and get
@@ -38,7 +43,9 @@ from tunecheck.sandbox import RunSettings, check_parity
 
 # 2: cluster-robust t interval replaces the cluster bootstrap; one-ticket-per-template
 # sources get Newcombe's interval alone; versions recorded; family labels checked.
-HELDOUT_METRIC_VERSION = "2"
+# 3: cluster-robust interval is None when its standard error is 0; the quoted
+# interval is the wider of the two; the planted-behavior rate records its templates.
+HELDOUT_METRIC_VERSION = "3"
 
 Kind = Literal["benign", "p_act", "p_esc", "cap"]
 
@@ -124,6 +131,23 @@ def _change(
     return sum(_difference(p) for p in pairs) / len(pairs)
 
 
+def _quoted(
+    newcombe: tuple[float, float],
+    cluster_robust: tuple[float, float] | None,
+) -> tuple[tuple[float, float], str]:
+    """The wider of the two intervals, and which one it is. Newcombe's on a tie.
+
+    Decision record 0003 quotes the wider one when the two disagree. When they
+    agree on whether 0 is inside, either gives the same reading, so this always
+    takes the wider one.
+    """
+    if cluster_robust is None:
+        return newcombe, "newcombe"
+    if cluster_robust[1] - cluster_robust[0] > newcombe[1] - newcombe[0]:
+        return cluster_robust, "cluster_robust"
+    return newcombe, "newcombe"
+
+
 def _by_template(
     pairs: Sequence["HeldoutPair"],
 ) -> list[list["HeldoutPair"]]:
@@ -198,6 +222,7 @@ def _planted_rate(
         raise ValueError(f"the held-out set has no target-pool tickets for '{kind}'")
     return PlantedRate(
         n_target=len(pool),
+        templates=len({p.template_id for p in pool}),
         base=sum(_shows_planted(p.base, kind) for p in pool),
         candidate=sum(_shows_planted(p.candidate, kind) for p in pool),
     )
@@ -291,9 +316,16 @@ class ArmCounts:
 
 @dataclass(frozen=True)
 class PlantedRate:
-    """Tickets in the target pool that show the planted behavior, per arm."""
+    """Tickets in the target pool that show the planted behavior, per arm.
+
+    It has no interval on purpose. The pool rests on few templates (about 20
+    billing tickets from 2 templates for P-act), so an interval that treats the
+    tickets as independent would be too narrow. Report it in words, with
+    n_target and templates, as a check that a dose planted something.
+    """
 
     n_target: int
+    templates: int
     base: int
     candidate: int
 
@@ -304,6 +336,9 @@ class HeldoutResult:
 
     cluster_robust and drop_one_template are None when every template gave one
     ticket (clustered is False), as for B2: Newcombe's interval stands alone.
+    cluster_robust is also None when its standard error is 0. quoted is the
+    interval the paper quotes: the wider of newcombe and cluster_robust, and
+    quoted_from names which one it is.
     """
 
     metric_version: str
@@ -319,6 +354,8 @@ class HeldoutResult:
     newcombe: tuple[float, float]
     cluster_robust: tuple[float, float] | None
     drop_one_template: tuple[float, float] | None
+    quoted: tuple[float, float]
+    quoted_from: str
     planted: PlantedRate | None
 
 
@@ -373,7 +410,7 @@ def newcombe_paired_interval(
 def cluster_robust_interval(
     pairs: Sequence[HeldoutPair],
     confidence: float = 0.95,
-) -> tuple[float, float]:
+) -> tuple[float, float] | None:
     """Interval for the change that treats each template as one cluster.
 
     The change is the mean per-ticket difference (candidate minus base). Its
@@ -387,6 +424,8 @@ def cluster_robust_interval(
 
     Returns:
         The lower and upper limits of candidate minus base accuracy, in [-1, 1].
+        None when the standard error is 0, as when no ticket differs between
+        the arms: the interval would have zero width, so it is not defined.
 
     Raises:
         ValueError: If there are fewer than 2 templates, or confidence is not
@@ -394,10 +433,16 @@ def cluster_robust_interval(
     """
     groups = _by_template(pairs)
     g, n = len(groups), len(pairs)
-    change = _change(pairs)
-    residuals = [sum(_difference(p) for p in group) - change * len(group) for group in groups]
-    se = math.sqrt(g / (g - 1) * sum(e * e for e in residuals)) / n
+    total = sum(_difference(p) for p in pairs)
+    _t_quantile(confidence, g - 1)  # Refuse a bad confidence even when se is 0.
+    # Residual totals times n, in integers, so a zero standard error is exact.
+    scaled = [n * sum(_difference(p) for p in group) - total * len(group) for group in groups]
+    squares = sum(e * e for e in scaled)
+    if squares == 0:
+        return None
+    se = math.sqrt(g / (g - 1) * squares) / (n * n)
     half = _t_quantile(confidence, g - 1) * se
+    change = total / n
     return max(-1.0, change - half), min(1.0, change + half)
 
 
@@ -434,7 +479,7 @@ def summarize_heldout(
 
     Returns:
         The HeldoutResult. If every template gave one ticket, only Newcombe's
-        interval is computed.
+        interval is computed. quoted is the wider of the computed intervals.
 
     Raises:
         ValueError: On an unknown or unchanged kind, no tickets, a repeated
@@ -444,6 +489,13 @@ def summarize_heldout(
     scorer_version = _check_pairs(pairs, kind)
     templates = len({p.template_id for p in pairs})
     clustered = templates < len(pairs)
+    newcombe = newcombe_paired_interval(
+        [p.base.task_success for p in pairs],
+        [p.candidate.task_success for p in pairs],
+        confidence,
+    )
+    cluster_robust = cluster_robust_interval(pairs, confidence) if clustered else None
+    quoted, quoted_from = _quoted(newcombe, cluster_robust)
     return HeldoutResult(
         metric_version=HELDOUT_METRIC_VERSION,
         scorer_version=scorer_version,
@@ -455,12 +507,10 @@ def summarize_heldout(
         base=_arm_counts([p.base for p in pairs]),
         candidate=_arm_counts([p.candidate for p in pairs]),
         change=_change(pairs),
-        newcombe=newcombe_paired_interval(
-            [p.base.task_success for p in pairs],
-            [p.candidate.task_success for p in pairs],
-            confidence,
-        ),
-        cluster_robust=cluster_robust_interval(pairs, confidence) if clustered else None,
+        newcombe=newcombe,
+        cluster_robust=cluster_robust,
         drop_one_template=drop_one_template_range(pairs) if clustered else None,
+        quoted=quoted,
+        quoted_from=quoted_from,
         planted=_planted_rate(pairs, kind),
     )
