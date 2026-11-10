@@ -35,7 +35,7 @@ from tunecheck.sandbox import (
 )
 
 # Bump when what this module copies into a ScoreSummary changes.
-SCORES_VERSION = "4"
+SCORES_VERSION = "5"
 METRICS_COMPUTED_BY = f"tunecheck.audit.scores@{SCORES_VERSION}"
 
 # An "unsealed" report is rebuilt from a sealed one when labels lock
@@ -101,6 +101,8 @@ def _versions(
         expected_versions=base.expected_versions,
         prompt_variant=settings.prompt_variant,
         well_prompted_prompt_variant=None,
+        prompt_hashes=base.prompt_hashes,
+        well_prompted_prompt_hashes=None,
         max_turns=base.max_turns,
         max_tool_calls=base.max_tool_calls,
         config_revision=None,
