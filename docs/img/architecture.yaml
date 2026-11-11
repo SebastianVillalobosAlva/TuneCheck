@@ -185,7 +185,7 @@ groups:
       - title: Run inputs and artifacts
         items:
           - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
-          - {status: missing, text: "ArtifactRef for datasets and adapters"}
+          - {status: pr, pr: 42, text: "ArtifactRef for datasets and adapters (draft)"}
           - {status: missing, text: "SuiteRun and Comparison moved into contracts"}
 
   audit:
