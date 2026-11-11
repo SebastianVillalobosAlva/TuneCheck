@@ -285,6 +285,10 @@ groups:
       - title: Forbidden family
         items:
           - {status: missing, text: "Wording-only family, or a second forbidden action"}
+      - title: How developers use TuneCheck
+        items:
+          - {status: pr, pr: 47, text: "A skill as the front door; a smaller orchestrator stays inside"}
+          - {status: pr, pr: 47, text: "A tiny model (Qwen3-1.7B) to try it on a laptop"}
       - title: Sealed reports (hard rule 8)
         items:
           - {status: missing, text: "Eval reports hold back the dataset version until labels lock; Sandbox and Audit agree (#16)"}
