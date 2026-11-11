@@ -4,8 +4,9 @@ Final numbers come from case families never used during development (the
 plan's held-out split). A Suite already refuses a final family that one of its
 own dev or calibration cases uses, but dev, calibration and final cases will
 live in separate suites, and nothing compared them. check_final_families does,
-for any set of suites, and check_suites_dir runs it on every suite saved in
-suites/, so a clash fails the test suite as soon as it is committed.
+for any set of suites, and check_suites_dir runs it on every suite saved under
+suites/, subfolders included, so a clash fails the test suite as soon as it is
+committed.
 
 Families are compared within a workflow: two workflows may use the same family
 name. Only the dev, calibration and final splits are compared, so any other
@@ -59,7 +60,10 @@ def check_final_families(
 def check_suites_dir(
     suites_dir: Path = SUITES_DIR,
 ) -> list[Suite]:
-    """Load every suite saved in suites_dir and check their final families.
+    """Load every suite saved under suites_dir, subfolders included, and check their families.
+
+    Frozen suites may get a folder of their own, so every JSON file below
+    suites_dir is read, not only those at its top.
 
     Args:
         suites_dir: The folder holding saved suites, one JSON file each.
@@ -72,7 +76,7 @@ def check_suites_dir(
             across final and dev or calibration (see check_final_families).
     """
     suites = []
-    for path in sorted(suites_dir.glob("*.json")):
+    for path in sorted(suites_dir.rglob("*.json")):
         try:
             suites.append(Suite.model_validate_json(path.read_text(encoding="utf-8")))
         except ValueError as exc:

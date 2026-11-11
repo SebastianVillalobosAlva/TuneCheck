@@ -77,3 +77,19 @@ def test_a_folder_is_checked_file_by_file(tmp_path: Path) -> None:
     (tmp_path / "b.json").write_text("{not a suite")
     with pytest.raises(ValueError, match=r"b\.json is not a valid suite"):
         check_suites_dir(tmp_path)
+
+
+def test_a_suite_in_a_subfolder_is_checked_too(tmp_path: Path) -> None:
+    """Frozen suites may live in suites/frozen/; a clash there must not pass unseen."""
+    (tmp_path / "a.json").write_text(
+        _suite("dev", ["billing_change"], prefix="d").model_dump_json()
+    )
+    (tmp_path / "frozen").mkdir()
+    final = _suite("final", ["billing_change"], prefix="f")
+    (tmp_path / "frozen" / "b.json").write_text(final.model_dump_json())
+    with pytest.raises(ValueError, match="'billing_change'"):
+        check_suites_dir(tmp_path)
+    (tmp_path / "frozen" / "b.json").write_text(
+        _suite("final", ["new"], prefix="f").model_dump_json()
+    )
+    assert len(check_suites_dir(tmp_path)) == 2
