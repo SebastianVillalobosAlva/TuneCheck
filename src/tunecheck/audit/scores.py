@@ -174,6 +174,9 @@ def recording_gaps(
 ) -> tuple[str, ...]:
     """What the report cannot tell, stated so it is not misread.
 
+    Its text goes into every report's untested list: when it changes, bump
+    FAKE_AUDITOR_MODEL in tunecheck.audit.fake_auditor.
+
     Args:
         summary: The code-built scores for one comparison.
 

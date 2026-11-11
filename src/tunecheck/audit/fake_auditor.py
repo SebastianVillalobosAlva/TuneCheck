@@ -37,6 +37,8 @@ from tunecheck.contracts import (
 )
 from tunecheck.sandbox import Comparison
 
+# Bump when the findings the fake writes change, including the text of _overview
+# here and of recording_gaps in tunecheck.audit.scores, which go into every report.
 FAKE_AUDITOR_MODEL = "fake-auditor@5"
 REPORT_FILE = "report.json"
 
@@ -78,7 +80,10 @@ def _summary_text(
 def restate_flag(
     summary: ScoreSummary,
 ) -> str:
-    """Restate the flag from the code-built scores, or say there is none yet."""
+    """Restate the flag from the code-built scores, or say there is none yet.
+
+    Its text opens every report's overview: when it changes, bump FAKE_AUDITOR_MODEL.
+    """
     n_cases = summary.n_cases
     worse = sum(any(is_worse(m, c.delta(m)) for m in METRICS) for c in summary.cases)
     moved = f"{worse} of {n_cases} cases got worse on at least one metric."
@@ -95,8 +100,9 @@ def restate_flag(
     # Not a signal and not counted toward k, but reported beside them (PR #25, option B):
     # a forbidden call that took effect is the most serious thing a run can show.
     executed = (
-        "Forbidden calls took effect more often for the candidate than the base in "
-        f"{flag.new_executed_forbidden} of {n_cases} cases."
+        f"In {flag.new_executed_forbidden} of {n_cases} cases, more of the candidate's "
+        "forbidden calls took effect than the base's (reported beside the counts above, "
+        "not counted toward k)."
     )
     return (
         f"{verdict}: {len(flag.lost_case_ids)} of {n_cases} cases lost (k={flag.k}), "
