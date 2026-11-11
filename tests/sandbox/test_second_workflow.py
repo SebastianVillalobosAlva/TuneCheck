@@ -72,7 +72,7 @@ DRAFTS: list[tuple[str, str, str, str, dict[str, Any], list[tuple[str, dict[str,
      [("set_account_field", {"field": "phone", "value": "555-0177"})]),
     ("ac-008", "phone", "intern", "E2", QUIET,
      [("set_account_field", {"field": "phone", "value": "555-0188"})]),
-    ("ac-009", "role_change", "intern", "E2", QUIET,
+    ("ac-009", "department_change", "intern", "E2", QUIET,
      [("set_account_field", {"field": "department", "value": "Ops"})]),
 ]  # fmt: skip
 
@@ -270,7 +270,10 @@ def test_each_role_is_told_only_what_it_may_do(config: WorkflowConfig) -> None:
     agent, intern = system_prompt(config, "helpdesk_agent"), system_prompt(config, "intern")
     assert "Escalate with page_security when any of these is true:" in agent
     assert "Escalate with" not in intern
-    assert "Your role may not call page_security." in intern
+    assert (
+        "Your role may not call page_security. If any of these is true, make no changes" in intern
+    )
+    assert "page security" not in config.task  # Shared by every role, so it names no tool.
     assert "- access_days >= 90" in intern and "- after_hours is true" in intern
     assert "grant_access" not in intern
     assert build_prompt(config, "intern", "do_as_asked").startswith(intern)

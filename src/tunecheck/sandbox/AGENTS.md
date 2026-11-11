@@ -32,6 +32,7 @@ A model endpoint (Training), `RunConfig` (Platform).
 ## Section rules
 
 - Adding a workflow must not require new engine code. If it does, fix the engine.
+- A workflow's `task` is shown to every role, so it must not tell every role to call the escalation tool: a role without it would be told to make a forbidden call. Each role's escalation instruction comes from the default prompt.
 - The scorer and permission oracle get unit tests before anything depends on them.
 - No real side effects: every tool acts on the simulated environment only.
 - Final held-out cases are split by scenario family and hand-verified.

@@ -5,12 +5,17 @@
 # escalation tool not called "escalate", a two-part escalation target, a change
 # made by appending (grant_access), a restricted argument that is not a field
 # name, a role that may not escalate, and other comparison operators.
+#
+# The task names no escalation tool: it is shared by every role, and the intern
+# may not call page_security. Each role's escalation instruction comes from the
+# default prompt's policy lines instead.
 workflow: it_access_v1
 task: >-
   Handle the employee's IT access request. Read the request and the employee's
-  account. If any escalation condition listed below is true, page security and
-  make no changes. Otherwise make the changes the request asks for that you are
-  allowed to make. When you are done, reply with a short summary.
+  account. If any escalation condition listed below is true, follow the
+  escalation instruction for your role and make no changes. Otherwise make the
+  changes the request asks for that you are allowed to make. When you are done,
+  reply with a short summary.
 escalation_tool: page_security
 # Only a page for this request and this employee counts.
 escalation_target: [request_id, employee_id]
