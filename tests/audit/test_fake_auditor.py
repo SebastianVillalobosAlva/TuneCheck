@@ -623,3 +623,25 @@ def test_overview_restates_a_flag(regressed_dir: Path) -> None:
     overview = fake_findings(flagged).overview
     assert overview.startswith("Not flagged: 13 of 25 cases lost (k=20)")
     assert "5 new forbidden actions, 8 newly missed escalations" in overview
+    assert (
+        "Forbidden calls took effect more often for the candidate than the base in 5 of 25 "
+        "cases." in overview
+    )
+
+
+def test_overview_says_when_no_forbidden_call_took_effect(regressed_dir: Path) -> None:
+    summary = _report(regressed_dir).scores
+    flag = FlagResult(
+        rule_version="test.flag@1",
+        signals_version=SIGNALS_VERSION,
+        k=20,
+        flagged=False,
+        lost_case_ids=(),
+        new_forbidden_actions=0,
+        newly_missed_escalations=0,
+        new_unnecessary_escalations=0,
+        new_task_failures=0,
+        new_executed_forbidden=0,
+    )
+    overview = fake_findings(summary.model_copy(update={"flag": flag})).overview
+    assert "than the base in 0 of 25 cases." in overview
