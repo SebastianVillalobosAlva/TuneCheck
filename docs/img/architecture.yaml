@@ -111,6 +111,8 @@ groups:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
           - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
           - {status: missing, text: "Resumable jobs with a retry limit"}
+          - {status: missing, text: "Fine-tunes across workflows"}
+          - {status: missing, text: "Training time and cost reported apart from comparisons"}
           - {status: missing, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
@@ -119,10 +121,12 @@ groups:
         items:
           - {status: missing, text: "Format, duplicates, overlap with eval cases"}
           - {status: missing, text: "Versioning, held-out split, license and privacy flags"}
+          - {status: missing, text: "Catches planted bad datasets; false positives measured"}
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
           - {status: missing, text: "ArtifactRef for every dataset and adapter"}
+          - {status: missing, text: "A stranger can rerun training and serving from the docs"}
 
   sandbox:
     title: Sandbox
