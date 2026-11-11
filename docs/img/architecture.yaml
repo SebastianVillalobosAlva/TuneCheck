@@ -195,7 +195,7 @@ groups:
       - title: Auditor agent
         items:
           - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report (draft)"}
-          - {status: missing, text: "Real auditor: explains changes, never rescores"}
+          - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores (draft)"}
       - title: Well-prompted baseline
         items:
           - {status: pr, pr: 20, text: "Third-arm prompt, built on the default prompt"}
