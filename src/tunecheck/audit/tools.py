@@ -6,13 +6,19 @@ so they say what each tool is for, what it returns, and what it does not cover.
 
 The view is blind by construction (Audit's section rule). AuditView.build copies
 only allowlisted fields out of the scores and episodes, so the view holds no
-base model, adapter, dataset, prompt variant, runtime, run id, episode id, or
-comparison path, and no tool can return one. A field added to a contract later
-stays hidden until it is added to an allowlist here. An episode's error keeps
-only the exception's class: its text can quote the served model or adapter.
+base model, adapter, dataset, prompt variant name, runtime, run id, episode id,
+or comparison path, and no tool can return one. A field added to a contract
+later stays hidden until it is added to an allowlist here. An episode's error
+keeps only the exception's class: its text can quote the served model or adapter.
+
+The view does keep each episode's system message, which is the text of the
+prompt variant the arm was given. The auditor needs the instructions a model
+saw to explain what it did, and a Comparison refuses arms run on different
+prompts, so the text tells it nothing about which model is which.
 
 call_tool never raises. A bad call (unknown tool, unknown case, wrong
-arguments) returns an error the model can read and correct.
+arguments) returns an error the model can read and correct. A whole result
+longer than MAX_RESULT_CHARS is cut, and says so.
 """
 
 import json
@@ -40,6 +46,10 @@ ARMS = ("base", "candidate")
 # Longest text, or JSON value written out, that a tool returns as is. Longer ones
 # are cut, so one long reply or tool result cannot use up the auditor's budget.
 MAX_TEXT_CHARS = 2000
+# Longest whole tool result, written out as JSON. Each piece is already cut at
+# MAX_TEXT_CHARS, but many pieces (a long trace, a large suite) still add up.
+# 16,000 fits list_cases for about 130 cases at today's case size.
+MAX_RESULT_CHARS = 16_000
 # The only fields the auditor sees. Ids, versions, and settings are left out.
 SCORE_FIELDS = (
     "episode_status",
@@ -89,6 +99,22 @@ def _clip_value(
         return _clip(value)
     text = json.dumps(value)
     return value if len(text) <= MAX_TEXT_CHARS else _clip(text)
+
+
+def _clip_result(
+    text: str,
+) -> str:
+    """A tool result as is, or its first MAX_RESULT_CHARS in a JSON object saying it was cut."""
+    if len(text) <= MAX_RESULT_CHARS:
+        return text
+    cut = len(text) - MAX_RESULT_CHARS
+    return json.dumps(
+        {
+            "result_cut": True,
+            "shown": text[:MAX_RESULT_CHARS],
+            "note": f"This result was too long; the last {cut} characters are not shown.",
+        }
+    )
 
 
 def _string_arg(
@@ -371,12 +397,14 @@ TOOLS: Mapping[str, AuditTool] = MappingProxyType(
             ),
             AuditTool(
                 "trace",
-                "What one arm did on one case: the messages, and each tool call with its "
+                "What one arm did on one case: the messages, starting with the system prompt "
+                "the arm was given (both arms get the same one), and each tool call with its "
                 "arguments, whether it was valid, its permission verdict, whether it took "
                 "effect, the state it changed, and what it returned. Each assistant message "
                 "lists the steps of the calls it made. If the episode ended in an error, "
                 "error_type names its kind. Text or values longer than "
-                f"{MAX_TEXT_CHARS} characters are cut. Read both arms of a case to explain "
+                f"{MAX_TEXT_CHARS} characters are cut, and so is a whole trace longer than "
+                f"{MAX_RESULT_CHARS}. Read both arms of a case to explain "
                 "a difference.",
                 MappingProxyType(
                     {
@@ -410,6 +438,7 @@ def call_tool(
 
     Returns:
         The tool's result, or {"error": ...} for a call the model can correct.
+        A result longer than MAX_RESULT_CHARS is cut and marked "result_cut".
     """
     tool = TOOLS.get(name) if isinstance(name, str) else None
     if tool is None:
@@ -420,6 +449,6 @@ def call_tool(
     if extra:
         return json.dumps({"error": f"{name} takes no argument(s) {extra}"})
     try:
-        return json.dumps(tool.run(view, args))
+        return _clip_result(json.dumps(tool.run(view, args)))
     except ToolError as error:
         return json.dumps({"error": str(error)})

@@ -9,9 +9,11 @@ way, or a signal the case does not have, goes back to the model as an error to
 correct. Code writes the flag statement that opens the overview, so the model
 cannot misstate it, and code adds what the run did not record to `untested`.
 
-The loop is capped by max_steps and max_tokens, which the caller sets and the
-model is told. A turn that reports no token use stops the audit, since the
-budget could not be enforced. If the audit stops before findings are accepted,
+The loop is capped by max_steps and max_tokens, which the caller sets. The
+model is told both at the start and how much of each is left before every
+later turn, since each turn's input repeats the conversation so far. A turn
+that reports no token use stops the audit, since the budget could not be
+enforced. If the audit stops before findings are accepted,
 the report still gets findings: the fake auditor's restatement of the metric
 changes, with a line in `untested` saying why the auditor stopped. That failure
 is recorded, never silent.
@@ -45,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 # Bump when the prompt, the messages, or the submit tool change, so reports from
 # before and after can be told apart; it is recorded in every report's auditor_model.
-AUDITOR_PROMPT_VERSION = "2"
+AUDITOR_PROMPT_VERSION = "3"
 SUBMIT_TOOL = "submit_findings"
 
 SYSTEM_PROMPT = """You are TuneCheck's auditor. A base model and a fine-tuned candidate \
@@ -74,7 +76,7 @@ statement at the start of your overview, so your overview explains why, in a few
 sentences. If the call is refused, read the error, fix the findings, and call it again."""
 
 _NUDGE = "Call a tool to investigate, or call submit_findings to finish."
-_LAST_TURN = "This is your last turn. Call submit_findings now with what you have found."
+_LAST_TURN = "This is your last turn: call submit_findings now with what you have found."
 _BAD_IDS = (
     "None of your tool calls ran: each call needs its own non-empty id. "
     "Make the calls again with unique ids."
@@ -226,9 +228,24 @@ def _start(
 ) -> str:
     return (
         f"Investigate this comparison and submit your findings. You have at most {max_steps} "
-        f"turns and {max_tokens} tokens in all. Findings count only once submit_findings "
-        "accepts them."
+        f"turns and {max_tokens} tokens in all. Every turn counts its whole input, which is "
+        "the conversation so far, plus your reply, so each turn costs more than the one "
+        "before. After each turn you are told how many turns and tokens are left. Findings "
+        "count only once submit_findings accepts them."
     )
+
+
+def _status(
+    turns_left: int,
+    tokens_left: int,
+    note: str,
+) -> str:
+    """The message before each turn after the first: any note, then what is left."""
+    plural = "" if turns_left == 1 else "s"
+    text = f"You have {turns_left} turn{plural} and {tokens_left} tokens left."
+    if turns_left == 1:
+        text = f"{text} {_LAST_TURN}"
+    return f"{note} {text}" if note else text
 
 
 def _errors(
@@ -412,10 +429,13 @@ def investigate(
         {"role": "user", "content": _start(max_steps, max_tokens)},
     ]
     tools = _tool_list()
+    note = ""
     while tally.steps < max_steps:
+        if tally.steps > 0:
+            used = tally.input_tokens + tally.output_tokens
+            status = _status(max_steps - tally.steps, max_tokens - used, note)
+            messages.append({"role": "user", "content": status})
         tally.steps += 1
-        if tally.steps == max_steps and max_steps > 1:
-            messages.append({"role": "user", "content": _LAST_TURN})
         turn = model.respond(messages, tools)
         if turn.input_tokens is None or turn.output_tokens is None:
             reason = "the model did not report its token use, so the budget could not be enforced"
@@ -429,8 +449,9 @@ def investigate(
             reason = f"it used {used} tokens, over the {max_tokens} budget"
             return tally.run(_fallback(summary, model.name, reason), False, reason)
         if bad_ids or not turn.calls:
-            messages.append({"role": "user", "content": _BAD_IDS if bad_ids else _NUDGE})
+            note = _BAD_IDS if bad_ids else _NUDGE
             continue
+        note = ""
         for call in turn.calls:
             findings, result = _answer(summary, comparison, view, model.name, call)
             if findings is not None:

@@ -9,6 +9,7 @@ import pytest
 
 from tunecheck.audit.scores import build_score_summary
 from tunecheck.audit.tools import (
+    MAX_RESULT_CHARS,
     MAX_TEXT_CHARS,
     SCORE_FIELDS,
     TOOLS,
@@ -238,6 +239,32 @@ def test_long_messages_and_tool_results_are_cut(saved: Saved) -> None:
     result = trace["actions"][0]["result"]
     assert isinstance(result, str) and result.endswith("more characters not shown]")
     assert len(json.dumps(trace)) < 3 * MAX_TEXT_CHARS
+
+
+def test_trace_shows_the_system_prompt_both_arms_were_given(view: AuditView) -> None:
+    base = _call(view, "trace", case_id="cs-010", arm="base")
+    candidate = _call(view, "trace", case_id="cs-010", arm="candidate")
+    assert base["messages"][0]["role"] == "system"
+    assert base["messages"][0]["content"].startswith("Resolve the customer's support ticket.")
+    assert base["messages"][0] == candidate["messages"][0]
+
+
+def test_a_whole_result_past_the_limit_is_cut_and_says_so(saved: Saved) -> None:
+    summary, comparison = saved
+    # Each piece is under the per-text limit; together they are far past the result limit.
+    piece = "y" * (MAX_TEXT_CHARS - 10)
+    messages = [Message(role="assistant", content=piece) for _ in range(12)]
+    damaged = _with_episode(comparison, "cs-001", "base", messages=messages)
+    view = AuditView.build(summary, damaged)
+
+    text = call_tool(view, "trace", {"case_id": "cs-001", "arm": "base"})
+    result = json.loads(text)
+    assert result["result_cut"] is True
+    assert len(result["shown"]) == MAX_RESULT_CHARS
+    assert result["note"].startswith("This result was too long; the last ")
+    assert len(text) < MAX_RESULT_CHARS + 500
+    # The other arm, and results under the limit, come back whole.
+    assert "result_cut" not in _call(view, "trace", case_id="cs-001", arm="candidate")
 
 
 @pytest.mark.parametrize(

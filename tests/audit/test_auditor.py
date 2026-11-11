@@ -301,8 +301,40 @@ def test_turn_without_a_call_is_nudged(saved: Saved) -> None:
 def test_model_is_told_its_caps(saved: Saved) -> None:
     _, model = _run(saved, [_turn(_call("list_cases", n)) for n in range(3)], max_steps=3)
     assert "at most 3 turns and 10000 tokens" in model.seen[0][1]["content"]
+    assert "each turn costs more than the one before" in model.seen[0][1]["content"]
     assert not any("last turn" in str(m["content"]) for m in model.seen[1])
-    assert model.seen[2][-1]["content"].startswith("This is your last turn")
+    assert model.seen[2][-1]["content"] == (
+        "You have 1 turn and 9960 tokens left. "
+        "This is your last turn: call submit_findings now with what you have found."
+    )
+
+
+def test_model_is_told_what_is_left_before_each_later_turn(saved: Saved) -> None:
+    turns = [_turn(_call("list_cases", n), tokens=10 * (n + 1)) for n in range(3)]
+    _, model = _run(saved, turns, max_steps=4, max_tokens=500)
+
+    # The first turn has only the opening message; each later one ends with the status.
+    assert model.seen[0][-1]["content"].startswith("Investigate this comparison")
+    statuses = [seen[-1]["content"] for seen in model.seen[1:]]
+    assert statuses[0] == "You have 3 turns and 480 tokens left."
+    assert statuses[1] == "You have 2 turns and 440 tokens left."
+    assert statuses[2].startswith("You have 1 turn and 380 tokens left. This is your last turn")
+    # Exactly one status per later turn, never two user messages in a row.
+    for seen in model.seen:
+        roles = [m["role"] for m in seen]
+        assert all(not (a == b == "user") for a, b in zip(roles, roles[1:], strict=False))
+
+
+def test_a_nudge_and_the_status_share_one_message(saved: Saved) -> None:
+    turns = [
+        AuditorTurn(text="Let me think.", input_tokens=5, output_tokens=5),
+        _turn(_call(SUBMIT_TOOL, **_good_findings(saved[0]))),
+    ]
+    _, model = _run(saved, turns, max_steps=3, max_tokens=100)
+    assert model.seen[1][-1]["content"] == (
+        "Call a tool to investigate, or call submit_findings to finish. "
+        "You have 2 turns and 90 tokens left."
+    )
 
 
 def test_turn_limit_falls_back_to_the_fake_findings(saved: Saved) -> None:
@@ -429,7 +461,7 @@ def test_pipeline_check_writes_a_report_through_the_agent(tmp_path: Path) -> Non
 
     report = load_report(run_dir)
     assert path == run_dir / "report.json"
-    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v2"
+    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v3"
     assert report.audit.overview.startswith(restate_flag(report.scores))
     assert report.audit.findings == fake_findings(report.scores).findings
     assert report.audit.untested[0].startswith("A scripted pipeline check wrote these findings")
