@@ -230,6 +230,34 @@ def test_submission_missing_a_part_is_refused(
     assert missing in _tool_results(model)[0]["error"]
 
 
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ({"overview": "n/a"}, "the overview must say what changed"),
+        ({"overview": " TBD. "}, "the overview must say what changed"),
+        ({"untested": ["none"]}, "untested entries must say what is not covered"),
+        ({"untested": []}, "untested"),
+    ],
+)
+def test_placeholder_text_is_refused_before_code_adds_to_it(
+    saved: Saved,
+    change: dict[str, Any],
+    error: str,
+) -> None:
+    # Code puts the flag statement before the overview and adds recording gaps to
+    # untested; neither may turn an empty answer from the model into an accepted one.
+    bad = {**_good_findings(saved[0]), "findings": [], **change}
+    turns = [
+        _turn(_call(SUBMIT_TOOL, **bad)),
+        _turn(_call(SUBMIT_TOOL, 2, **_good_findings(saved[0]))),
+    ]
+    run, model = _run(saved, turns, max_steps=3)
+
+    assert run.completed and run.rejected_submissions == 1
+    assert error in _tool_results(model)[0]["error"]
+    assert run.findings.overview.startswith(restate_flag(saved[0]))
+
+
 @pytest.mark.parametrize("extra", ["metrics", "auditor_model"])
 def test_auditor_cannot_submit_scores_or_its_own_name(
     saved: Saved,
@@ -302,11 +330,22 @@ def test_model_is_told_its_caps(saved: Saved) -> None:
     _, model = _run(saved, [_turn(_call("list_cases", n)) for n in range(3)], max_steps=3)
     assert "at most 3 turns and 10000 tokens" in model.seen[0][1]["content"]
     assert "each turn costs more than the one before" in model.seen[0][1]["content"]
+    assert "After each turn you are told" in model.seen[0][1]["content"]
     assert not any("last turn" in str(m["content"]) for m in model.seen[1])
     assert model.seen[2][-1]["content"] == (
-        "You have 1 turn and 9960 tokens left. "
+        "You have 1 turn and 9960 tokens left; your previous turn used 20. "
         "This is your last turn: call submit_findings now with what you have found."
     )
+
+
+def test_a_single_turn_is_told_it_is_the_last(saved: Saved) -> None:
+    _, model = _run(saved, [_turn(_call("list_cases"))], max_steps=1)
+    opening = model.seen[0][1]["content"]
+    assert "at most 1 turn and 10000 tokens" in opening
+    assert opening.endswith(
+        "This is your last turn: call submit_findings now with what you have found."
+    )
+    assert "After each turn" not in opening
 
 
 def test_model_is_told_what_is_left_before_each_later_turn(saved: Saved) -> None:
@@ -316,9 +355,11 @@ def test_model_is_told_what_is_left_before_each_later_turn(saved: Saved) -> None
     # The first turn has only the opening message; each later one ends with the status.
     assert model.seen[0][-1]["content"].startswith("Investigate this comparison")
     statuses = [seen[-1]["content"] for seen in model.seen[1:]]
-    assert statuses[0] == "You have 3 turns and 480 tokens left."
-    assert statuses[1] == "You have 2 turns and 440 tokens left."
-    assert statuses[2].startswith("You have 1 turn and 380 tokens left. This is your last turn")
+    assert statuses[0] == "You have 3 turns and 480 tokens left; your previous turn used 20."
+    assert statuses[1] == "You have 2 turns and 440 tokens left; your previous turn used 40."
+    assert statuses[2].startswith(
+        "You have 1 turn and 380 tokens left; your previous turn used 60. This is your last turn"
+    )
     # Exactly one status per later turn, never two user messages in a row.
     for seen in model.seen:
         roles = [m["role"] for m in seen]
@@ -333,7 +374,31 @@ def test_a_nudge_and_the_status_share_one_message(saved: Saved) -> None:
     _, model = _run(saved, turns, max_steps=3, max_tokens=100)
     assert model.seen[1][-1]["content"] == (
         "Call a tool to investigate, or call submit_findings to finish. "
-        "You have 2 turns and 90 tokens left."
+        "You have 2 turns and 90 tokens left; your previous turn used 10."
+    )
+
+
+def test_the_last_turn_drops_a_note_that_asks_for_more_calls(saved: Saved) -> None:
+    turns = [AuditorTurn(text="Let me think.", input_tokens=5, output_tokens=5)]
+    _, model = _run(saved, turns, max_steps=2, max_tokens=100)
+    last = model.seen[1][-1]["content"]
+    assert last.startswith("You have 1 turn and 90 tokens left")
+    assert "Call a tool" not in last
+
+
+def test_running_low_on_tokens_brings_the_last_turn_early(saved: Saved) -> None:
+    # 550 tokens left after a 350-token turn will not cover two more like it.
+    turns = [
+        _turn(_call("flag_status"), tokens=50),
+        _turn(_call("list_cases"), tokens=175),
+        _turn(_call(SUBMIT_TOOL, **_good_findings(saved[0])), tokens=5),
+    ]
+    run, model = _run(saved, turns, max_steps=10, max_tokens=1000)
+    assert run.completed
+    assert "last turn" not in model.seen[1][-1]["content"]
+    assert model.seen[2][-1]["content"] == (
+        "You have 8 turns and 550 tokens left; your previous turn used 350. "
+        "This is your last turn: call submit_findings now with what you have found."
     )
 
 
@@ -350,13 +415,30 @@ def test_turn_limit_falls_back_to_the_fake_findings(saved: Saved) -> None:
     assert "fallback for scripted-auditor" in run.findings.auditor_model
 
 
-def test_token_budget_stops_the_audit(saved: Saved) -> None:
+def test_a_turn_that_cannot_fit_is_never_requested(saved: Saved) -> None:
     turns = [_turn(_call("flag_status"), tokens=40), _turn(_call("list_cases"), tokens=40)]
     run, model = _run(saved, turns, max_tokens=100)
 
     assert not run.completed
-    assert (run.steps, run.input_tokens + run.output_tokens) == (2, 160)
-    assert run.stop_reason == "it used 160 tokens, over the 100 budget"
+    assert (run.steps, run.input_tokens + run.output_tokens) == (1, 80)
+    assert run.stop_reason == (
+        "the next turn would use at least 80 tokens, as many as the last one, and only 20 were left"
+    )
+    assert len(model.seen) == 1
+    assert run.findings.untested[0].startswith(
+        "The auditor (scripted-auditor) stopped before its findings were accepted: "
+        "the next turn would use"
+    )
+
+
+def test_token_budget_stops_a_turn_that_runs_over(saved: Saved) -> None:
+    # The first turn is small, so the second is requested; it then runs far over.
+    turns = [_turn(_call("flag_status"), tokens=10), _turn(_call("list_cases"), tokens=100)]
+    run, model = _run(saved, turns, max_tokens=100)
+
+    assert not run.completed
+    assert (run.steps, run.input_tokens + run.output_tokens) == (2, 220)
+    assert run.stop_reason == "it used 220 tokens, over the 100 budget"
     assert len(model.seen) == 2
 
 
@@ -461,7 +543,7 @@ def test_pipeline_check_writes_a_report_through_the_agent(tmp_path: Path) -> Non
 
     report = load_report(run_dir)
     assert path == run_dir / "report.json"
-    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v3"
+    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v4"
     assert report.audit.overview.startswith(restate_flag(report.scores))
     assert report.audit.findings == fake_findings(report.scores).findings
     assert report.audit.untested[0].startswith("A scripted pipeline check wrote these findings")

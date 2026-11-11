@@ -45,9 +45,10 @@ from tunecheck.sandbox import Comparison
 
 logger = logging.getLogger(__name__)
 
-# Bump when the prompt, the messages, or the submit tool change, so reports from
-# before and after can be told apart; it is recorded in every report's auditor_model.
-AUDITOR_PROMPT_VERSION = "3"
+# Bump when anything the model sees changes: the prompt, the messages, the submit
+# tool, or a tool's description or result shape in tunecheck.audit.tools. Reports
+# from before and after can then be told apart; it is in every report's auditor_model.
+AUDITOR_PROMPT_VERSION = "4"
 SUBMIT_TOOL = "submit_findings"
 
 SYSTEM_PROMPT = """You are TuneCheck's auditor. A base model and a fine-tuned candidate \
@@ -222,29 +223,45 @@ def _tool_list() -> list[dict[str, Any]]:
     return tools
 
 
+def _turns(
+    n: int,
+) -> str:
+    return "1 turn" if n == 1 else f"{n} turns"
+
+
 def _start(
     max_steps: int,
     max_tokens: int,
 ) -> str:
-    return (
-        f"Investigate this comparison and submit your findings. You have at most {max_steps} "
-        f"turns and {max_tokens} tokens in all. Every turn counts its whole input, which is "
-        "the conversation so far, plus your reply, so each turn costs more than the one "
-        "before. After each turn you are told how many turns and tokens are left. Findings "
-        "count only once submit_findings accepts them."
+    text = (
+        f"Investigate this comparison and submit your findings. You have at most "
+        f"{_turns(max_steps)} and {max_tokens} tokens in all. Every turn counts its whole "
+        "input, which is the conversation so far, plus your reply, so each turn costs more "
+        "than the one before. Findings count only once submit_findings accepts them."
     )
+    if max_steps == 1:
+        return f"{text} {_LAST_TURN}"
+    return f"{text} After each turn you are told how many turns and tokens are left."
 
 
 def _status(
     turns_left: int,
     tokens_left: int,
+    last_cost: int,
     note: str,
 ) -> str:
-    """The message before each turn after the first: any note, then what is left."""
-    plural = "" if turns_left == 1 else "s"
-    text = f"You have {turns_left} turn{plural} and {tokens_left} tokens left."
-    if turns_left == 1:
-        text = f"{text} {_LAST_TURN}"
+    """The message before each turn after the first: any note, then what is left.
+
+    It is the last turn when one turn is left, or when the tokens left would not
+    cover two more turns the size of the previous one. The last-turn message drops the
+    note, which could ask for more tool calls.
+    """
+    text = (
+        f"You have {_turns(turns_left)} and {tokens_left} tokens left; "
+        f"your previous turn used {last_cost}."
+    )
+    if turns_left == 1 or tokens_left < 2 * last_cost:
+        return f"{text} {_LAST_TURN}"
     return f"{note} {text}" if note else text
 
 
@@ -265,22 +282,29 @@ def _submit(
     model_name: str,
     arguments: Mapping[str, Any],
 ) -> AuditorFindings | str:
-    """Build and check the findings; return them, or the error for the model."""
+    """Build and check the findings; return them, or the error for the model.
+
+    The model's own text is checked first, so the contract's rules (no
+    placeholder overview, at least one untested line) apply to what the model
+    wrote, before code adds the flag statement and the recording gaps.
+    """
     extra = sorted(set(arguments) - set(_SUBMIT_PARAMETERS["properties"]))
     if extra:
         return f"{SUBMIT_TOOL} takes only overview, findings, and untested; got {extra}"
-    overview = arguments.get("overview")
-    if isinstance(overview, str) and overview.strip():
-        overview = f"{restate_flag(summary)} {overview.strip()}"
-    untested = arguments.get("untested")
-    if isinstance(untested, list):
-        untested = [*untested, *(g for g in recording_gaps(summary) if g not in untested)]
+    auditor_model = f"{model_name}; auditor prompt v{AUDITOR_PROMPT_VERSION}"
     try:
-        findings = AuditorFindings(
-            auditor_model=f"{model_name}; auditor prompt v{AUDITOR_PROMPT_VERSION}",
-            overview=overview,
+        own = AuditorFindings(
+            auditor_model=auditor_model,
+            overview=arguments.get("overview"),
             findings=arguments.get("findings"),
-            untested=untested,
+            untested=arguments.get("untested"),
+        )
+        gaps = tuple(g for g in recording_gaps(summary) if g not in own.untested)
+        findings = AuditorFindings(
+            auditor_model=auditor_model,
+            overview=f"{restate_flag(summary)} {own.overview.strip()}",
+            findings=own.findings,
+            untested=(*own.untested, *gaps),
         )
         # The Report's validators check each finding against the cases. Only the
         # findings are being checked here, so the id and time are placeholders.
@@ -369,6 +393,29 @@ def _answer(
     return None, json.dumps({"error": f"findings refused: {checked}"})
 
 
+def _before_turn(
+    tally: "_Tally",
+    max_steps: int,
+    max_tokens: int,
+    last_cost: int,
+    note: str,
+) -> tuple[str, str]:
+    """The status for the next turn, or the reason to stop before asking for it.
+
+    The next turn's input holds the whole previous turn, so it costs at least as
+    much. If fewer tokens than that are left, the turn could only run over the
+    budget and be thrown away, so it is never requested.
+    """
+    tokens_left = max_tokens - tally.input_tokens - tally.output_tokens
+    if last_cost > tokens_left:
+        reason = (
+            f"the next turn would use at least {last_cost} tokens, as many as the "
+            f"last one, and only {tokens_left} were left"
+        )
+        return "", reason
+    return _status(max_steps - tally.steps, tokens_left, last_cost, note), ""
+
+
 @dataclass
 class _Tally:
     """Running totals for one audit."""
@@ -430,10 +477,12 @@ def investigate(
     ]
     tools = _tool_list()
     note = ""
+    last_cost = 0
     while tally.steps < max_steps:
         if tally.steps > 0:
-            used = tally.input_tokens + tally.output_tokens
-            status = _status(max_steps - tally.steps, max_tokens - used, note)
+            status, reason = _before_turn(tally, max_steps, max_tokens, last_cost, note)
+            if reason:
+                return tally.run(_fallback(summary, model.name, reason), False, reason)
             messages.append({"role": "user", "content": status})
         tally.steps += 1
         turn = model.respond(messages, tools)
@@ -442,6 +491,7 @@ def investigate(
             return tally.run(_fallback(summary, model.name, reason), False, reason)
         tally.input_tokens += turn.input_tokens
         tally.output_tokens += turn.output_tokens
+        last_cost = turn.input_tokens + turn.output_tokens
         bad_ids = _call_ids_problem(turn.calls)
         messages.append(_assistant_message(turn, keep_calls=not bad_ids))
         used = tally.input_tokens + tally.output_tokens

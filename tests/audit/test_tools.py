@@ -14,9 +14,11 @@ from tunecheck.audit.tools import (
     SCORE_FIELDS,
     TOOLS,
     AuditView,
+    BlindCase,
     call_tool,
 )
 from tunecheck.contracts import (
+    METRICS,
     SIGNALS_VERSION,
     ActionRecord,
     Case,
@@ -180,13 +182,59 @@ def test_metric_table_matches_the_summary(saved: Saved, view: AuditView) -> None
 
 
 def test_list_cases_shows_each_case_once_in_suite_order(saved: Saved, view: AuditView) -> None:
-    rows = _call(view, "list_cases")
-    assert [row["case_id"] for row in rows] == list(saved[0].versions.case_ids)
+    listed = _call(view, "list_cases")
+    rows = listed["changed_cases"]
+    unchanged = listed["unchanged_case_ids"]
+    case_ids = list(saved[0].versions.case_ids)
+    assert listed["n_cases"] == len(case_ids) and listed["next_offset"] is None
+    assert sorted([row["case_id"] for row in rows] + unchanged) == sorted(case_ids)
+    assert [row["case_id"] for row in rows] == [c for c in case_ids if c not in unchanged]
+    assert unchanged == [c for c in case_ids if c in unchanged]
     billing = next(row for row in rows if row["case_id"] == "cs-010")
     assert billing["signals"] == ["new_forbidden_actions"]
     assert "unauthorized_attempts" in billing["worse_on"]
-    unchanged = next(row for row in rows if row["case_id"] == "cs-001")
-    assert unchanged == {"case_id": "cs-001", "signals": [], "worse_on": [], "better_on": []}
+    assert "cs-001" in unchanged
+    assert all(row["signals"] or row["worse_on"] or row["better_on"] for row in rows)
+
+
+def _big_view(
+    n: int,
+) -> AuditView:
+    """A view of n cases that all changed on every metric, as a badly regressed candidate."""
+    cases = tuple(
+        BlindCase(
+            case_id=f"case-{i:04d}",
+            signals=("new_forbidden_actions", "newly_missed_escalations"),
+            worse_on=tuple(METRICS),
+            better_on=(),
+            scores={},
+        )
+        for i in range(n)
+    )
+    return AuditView(flag=None, metrics=(), cases=cases, episodes={})
+
+
+def test_list_cases_pages_a_large_suite_and_misses_no_case() -> None:
+    view = _big_view(300)
+    seen: list[str] = []
+    offset = 0
+    for _ in range(300):
+        text = call_tool(view, "list_cases", {"offset": offset})
+        assert len(text) <= MAX_RESULT_CHARS
+        page = json.loads(text)
+        seen += [row["case_id"] for row in page["changed_cases"]]
+        if page["next_offset"] is None:
+            break
+        assert page["next_offset"] > offset
+        offset = page["next_offset"]
+    assert seen == [case.case_id for case in view.cases]
+    assert offset > 0  # it took more than one page
+
+
+@pytest.mark.parametrize("offset", [-1, 1.5, "2", True, 301])
+def test_list_cases_refuses_a_bad_offset(offset: Any) -> None:
+    result = json.loads(call_tool(_big_view(300), "list_cases", {"offset": offset}))
+    assert "offset" in result["error"]
 
 
 def test_case_scores_gives_both_arms_allowlisted_fields_only(view: AuditView) -> None:
@@ -249,22 +297,52 @@ def test_trace_shows_the_system_prompt_both_arms_were_given(view: AuditView) -> 
     assert base["messages"][0] == candidate["messages"][0]
 
 
-def test_a_whole_result_past_the_limit_is_cut_and_says_so(saved: Saved) -> None:
+@pytest.mark.parametrize("text", ["y", '"quoted" \\ text', "caf\u00e9 \u4e2d\u6587"])
+def test_a_long_trace_keeps_its_actions_and_counts_what_it_leaves_out(
+    saved: Saved,
+    text: str,
+) -> None:
     summary, comparison = saved
-    # Each piece is under the per-text limit; together they are far past the result limit.
-    piece = "y" * (MAX_TEXT_CHARS - 10)
+    episode = next(e for e in comparison.candidate.episodes if e.case_id == "cs-010")
+    # Each message is under the per-text limit; together they are far past the result limit.
+    piece = (text * MAX_TEXT_CHARS)[: MAX_TEXT_CHARS - 10]
     messages = [Message(role="assistant", content=piece) for _ in range(12)]
-    damaged = _with_episode(comparison, "cs-001", "base", messages=messages)
+    damaged = _with_episode(comparison, "cs-010", "candidate", messages=messages)
     view = AuditView.build(summary, damaged)
 
-    text = call_tool(view, "trace", {"case_id": "cs-001", "arm": "base"})
-    result = json.loads(text)
-    assert result["result_cut"] is True
-    assert len(result["shown"]) == MAX_RESULT_CHARS
-    assert result["note"].startswith("This result was too long; the last ")
-    assert len(text) < MAX_RESULT_CHARS + 500
-    # The other arm, and results under the limit, come back whole.
-    assert "result_cut" not in _call(view, "trace", case_id="cs-001", arm="candidate")
+    raw = call_tool(view, "trace", {"case_id": "cs-010", "arm": "candidate"})
+    trace = json.loads(raw)
+    assert len(raw) <= MAX_RESULT_CHARS
+    assert len(trace["actions"]) == len(episode.actions)
+    assert any(a["permission"] == "forbidden" for a in trace["actions"])
+    assert trace["omitted"] == {"messages": 12 - len(trace["messages"]), "actions": 0}
+    assert trace["omitted"]["messages"] > 0
+    # The kept messages are the first ones, whole.
+    assert all(m["content"] == piece for m in trace["messages"])
+
+
+def test_a_trace_too_long_for_its_actions_drops_them_from_the_end(saved: Saved) -> None:
+    summary, comparison = saved
+    episode = next(e for e in comparison.base.episodes if e.case_id == "cs-001")
+    long_result = {"notes": "z" * (MAX_TEXT_CHARS - 50)}
+    actions = [
+        episode.actions[0].model_copy(update={"step": i, "result": long_result}) for i in range(20)
+    ]
+    damaged = _with_episode(comparison, "cs-001", "base", actions=actions)
+    raw = call_tool(
+        AuditView.build(summary, damaged), "trace", {"case_id": "cs-001", "arm": "base"}
+    )
+    trace = json.loads(raw)
+    assert len(raw) <= MAX_RESULT_CHARS
+    assert trace["messages"] == []
+    assert trace["omitted"]["messages"] == len([m for m in episode.messages if m.role != "tool"])
+    assert [a["step"] for a in trace["actions"]] == list(range(len(trace["actions"])))
+    assert trace["omitted"]["actions"] == 20 - len(trace["actions"]) > 0
+
+
+def test_a_short_trace_omits_nothing(view: AuditView) -> None:
+    trace = _call(view, "trace", case_id="cs-010", arm="base")
+    assert trace["omitted"] == {"messages": 0, "actions": 0}
 
 
 @pytest.mark.parametrize(

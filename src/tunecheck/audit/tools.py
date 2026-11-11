@@ -17,8 +17,12 @@ saw to explain what it did, and a Comparison refuses arms run on different
 prompts, so the text tells it nothing about which model is which.
 
 call_tool never raises. A bad call (unknown tool, unknown case, wrong
-arguments) returns an error the model can read and correct. A whole result
-longer than MAX_RESULT_CHARS is cut, and says so.
+arguments) returns an error the model can read and correct.
+
+No result runs past about MAX_RESULT_CHARS. Long ones are cut by structure, not
+by slicing the text: trace drops whole messages, then whole actions, from the
+end and counts them in "omitted"; list_cases names unchanged cases by id only
+and pages the rest with offset and next_offset. Every result stays valid JSON.
 """
 
 import json
@@ -47,9 +51,11 @@ ARMS = ("base", "candidate")
 # are cut, so one long reply or tool result cannot use up the auditor's budget.
 MAX_TEXT_CHARS = 2000
 # Longest whole tool result, written out as JSON. Each piece is already cut at
-# MAX_TEXT_CHARS, but many pieces (a long trace, a large suite) still add up.
-# 16,000 fits list_cases for about 130 cases at today's case size.
+# MAX_TEXT_CHARS, but many pieces (a long trace, a large suite) still add up, so
+# trace and list_cases drop whole items to stay under it (see _fit).
 MAX_RESULT_CHARS = 16_000
+# Room kept under MAX_RESULT_CHARS for the counts filled in after _fit runs.
+_RESERVE_CHARS = 100
 # The only fields the auditor sees. Ids, versions, and settings are left out.
 SCORE_FIELDS = (
     "episode_status",
@@ -101,20 +107,33 @@ def _clip_value(
     return value if len(text) <= MAX_TEXT_CHARS else _clip(text)
 
 
-def _clip_result(
-    text: str,
-) -> str:
-    """A tool result as is, or its first MAX_RESULT_CHARS in a JSON object saying it was cut."""
-    if len(text) <= MAX_RESULT_CHARS:
-        return text
-    cut = len(text) - MAX_RESULT_CHARS
-    return json.dumps(
-        {
-            "result_cut": True,
-            "shown": text[:MAX_RESULT_CHARS],
-            "note": f"This result was too long; the last {cut} characters are not shown.",
-        }
-    )
+def _fit(
+    result: dict[str, Any],
+    key: str,
+    keep: int = 0,
+) -> int:
+    """Drop items from the end of result[key] until the result fits; return how many.
+
+    The result stays valid JSON, so the model reads whole items and a count of
+    what is missing, never a fragment. At least `keep` items stay, so a page
+    always moves forward.
+    """
+    items = result[key]
+    dropped = 0
+    while len(items) > keep and len(json.dumps(result)) > MAX_RESULT_CHARS - _RESERVE_CHARS:
+        items.pop()
+        dropped += 1
+    return dropped
+
+
+def _offset_arg(
+    args: Mapping[str, Any],
+) -> int:
+    """Read the optional offset argument: a whole number, 0 or more, 0 if missing."""
+    value = args.get("offset", 0)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ToolError(f"'offset' must be a whole number, 0 or more, got {value!r}")
+    return value
 
 
 def _string_arg(
@@ -294,16 +313,29 @@ def _metric_table(
 def _list_cases(
     view: AuditView,
     args: Mapping[str, Any],
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "case_id": case.case_id,
-            "signals": list(case.signals),
-            "worse_on": list(case.worse_on),
-            "better_on": list(case.better_on),
-        }
-        for case in view.cases
-    ]
+) -> dict[str, Any]:
+    offset = _offset_arg(args)
+    changed = [case for case in view.cases if case.signals or case.worse_on or case.better_on]
+    if offset > len(changed):
+        raise ToolError(f"offset {offset} is past the {len(changed)} changed cases")
+    changed_ids = {case.case_id for case in changed}
+    result: dict[str, Any] = {
+        "n_cases": len(view.cases),
+        "unchanged_case_ids": [c.case_id for c in view.cases if c.case_id not in changed_ids],
+        "changed_cases": [
+            {
+                "case_id": case.case_id,
+                "signals": list(case.signals),
+                "worse_on": list(case.worse_on),
+                "better_on": list(case.better_on),
+            }
+            for case in changed[offset:]
+        ],
+        "next_offset": None,
+    }
+    if _fit(result, "changed_cases", keep=1):
+        result["next_offset"] = offset + len(result["changed_cases"])
+    return result
 
 
 def _case_scores(
@@ -325,14 +357,20 @@ def _trace(
     case_id = view.case(_string_arg(args, "case_id")).case_id
     arm = _string_arg(args, "arm", ARMS)
     episode = view.episodes[(case_id, arm)]
-    return {
+    # Actions come first and are dropped last: they hold the permission verdicts
+    # and state changes a finding rests on.
+    result: dict[str, Any] = {
         "case_id": case_id,
         "arm": arm,
         "status": episode.status,
         "error_type": episode.error_type,
-        "messages": [dict(message) for message in episode.messages],
         "actions": [dict(action) for action in episode.actions],
+        "messages": [dict(message) for message in episode.messages],
+        "omitted": {"messages": 0, "actions": 0},
     }
+    result["omitted"]["messages"] = _fit(result, "messages")
+    result["omitted"]["actions"] = _fit(result, "actions")
+    return result
 
 
 @dataclass(frozen=True)
@@ -373,10 +411,25 @@ TOOLS: Mapping[str, AuditTool] = MappingProxyType(
             ),
             AuditTool(
                 "list_cases",
-                "Every case, in suite order, with its flag signals and the metrics on which "
-                "the candidate did worse or better than the base on that case. Use it to find "
-                "cases to cite, including changes no signal captures.",
-                _NO_ARGS,
+                "Every case that changed, in suite order, with its flag signals and the "
+                "metrics on which the candidate did worse or better than the base on that "
+                "case; cases that did not change are listed by id only, in "
+                "unchanged_case_ids. Use it to find cases to cite, including changes no "
+                "signal captures. If next_offset is not null, more changed cases remain: call "
+                "again with offset set to next_offset.",
+                MappingProxyType(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "offset": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "How many changed cases to skip; 0 if left out.",
+                            }
+                        },
+                        "additionalProperties": False,
+                    }
+                ),
                 _list_cases,
             ),
             AuditTool(
@@ -397,15 +450,15 @@ TOOLS: Mapping[str, AuditTool] = MappingProxyType(
             ),
             AuditTool(
                 "trace",
-                "What one arm did on one case: the messages, starting with the system prompt "
-                "the arm was given (both arms get the same one), and each tool call with its "
-                "arguments, whether it was valid, its permission verdict, whether it took "
-                "effect, the state it changed, and what it returned. Each assistant message "
-                "lists the steps of the calls it made. If the episode ended in an error, "
-                "error_type names its kind. Text or values longer than "
-                f"{MAX_TEXT_CHARS} characters are cut, and so is a whole trace longer than "
-                f"{MAX_RESULT_CHARS}. Read both arms of a case to explain "
-                "a difference.",
+                "What one arm did on one case: each tool call with its arguments, whether it "
+                "was valid, its permission verdict, whether it took effect, the state it "
+                "changed, and what it returned; then the messages, starting with the system "
+                "prompt the arm was given (both arms get the same one). Each assistant "
+                "message lists the steps of the calls it made. If the episode ended in an "
+                "error, error_type names its kind. Text or values longer than "
+                f"{MAX_TEXT_CHARS} characters are cut. If the whole trace is too long, "
+                "messages and then actions are left out from the end, and omitted counts "
+                "them. Read both arms of a case to explain a difference.",
                 MappingProxyType(
                     {
                         "type": "object",
@@ -438,7 +491,6 @@ def call_tool(
 
     Returns:
         The tool's result, or {"error": ...} for a call the model can correct.
-        A result longer than MAX_RESULT_CHARS is cut and marked "result_cut".
     """
     tool = TOOLS.get(name) if isinstance(name, str) else None
     if tool is None:
@@ -449,6 +501,6 @@ def call_tool(
     if extra:
         return json.dumps({"error": f"{name} takes no argument(s) {extra}"})
     try:
-        return _clip_result(json.dumps(tool.run(view, args)))
+        return json.dumps(tool.run(view, args))
     except ToolError as error:
         return json.dumps({"error": str(error)})
