@@ -52,7 +52,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Base and candidate run on the workflow 1 cases inside the end-to-end run: 25 cases, 50 episodes per comparison report
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [ ] Engine generalized so a new workflow needs only a config
+- [x] Engine generalized so a new workflow needs only a config. A test config, `tests/sandbox/second_workflow/it_access_v1.yaml`, runs end to end with no engine code (`tests/sandbox/test_second_workflow.py`). Its cases are built with `build_case`: the drafts builder in `suites.py` still handles ticket-based support workflows only
 - [ ] Eval builder agent with human approval; acceptance rate of its drafts tracked
 - [ ] Workflow 1 suite frozen and versioned in `suites/`
 - [ ] Write the workflow 4 config, and review the other teammates' configs

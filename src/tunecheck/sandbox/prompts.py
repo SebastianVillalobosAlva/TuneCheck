@@ -38,7 +38,12 @@ def _policy_lines(
         )
         lines.append(f"- {rule.tool}" + (f" ({limits})" if limits else ""))
     if config.escalation_required_when:
-        lines.append(f"Escalate with {config.escalation_tool} when any of these is true:")
+        tool = config.escalation_tool
+        # A role that may not escalate is not told to: following that would be a forbidden call.
+        if any(rule.tool == tool for rule in config.permissions.get(role, [])):
+            lines.append(f"Escalate with {tool} when any of these is true:")
+        else:
+            lines.append(f"Your role may not call {tool}. A person must handle anything where:")
         for rule in config.escalation_required_when:
             value = json.dumps(rule.value)
             lines.append(f"- {rule.fact} {_OP_WORDS[rule.op]} {value}")
