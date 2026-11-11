@@ -192,6 +192,29 @@ when installed outside a Git checkout. Server provenance still does not
 check context length, tokenizer revision or parser settings; keep both arms on
 the same immutable server for this development check.
 
+## Ollama, for laptop trials only
+
+`VllmChatModel(..., server="ollama")` talks to Ollama's OpenAI-style endpoint.
+Ollama 0.40.2 ignores `chat_template_kwargs`, so in this mode the adapter pins
+thinking mode with `reasoning_effort` (`"none"` for off, `"high"` for on; Qwen3
+on Ollama has only on and off). With thinking off, a turn that returns any
+`reasoning` or `reasoning_content` text fails as a model error. The check runs
+before the token-limit check, so the error names the cause. The default,
+`server="vllm"`, sends the same requests as before.
+
+On 2026-11-11, on a MacBook (Apple silicon, 18 GB) with `qwen3:1.7b` (Q4_K_M),
+one workflow 1 address-change case, thinking off, 512 tokens per turn:
+
+| Connector mode | Thinking field sent | Result |
+|---|---|---|
+| `server="vllm"` | `chat_template_kwargs` | Error: 2,293 reasoning characters, cut off at 512 tokens, no tool call |
+| `server="ollama"` | `reasoning_effort: "none"` | Completed in 2 turns with no reasoning; read the ticket and record, never updated; task failed |
+
+One episode per mode. It shows the setting now reaches the model, not how well
+1.7B does the task. The pilot still runs only against vLLM: it needs vLLM's
+`/version` and `/server_info` endpoints. Ollama serves quantized GGUF models, so
+record the quantization as the precision, and keep reported numbers on vLLM.
+
 ## Local verification
 
 ```bash

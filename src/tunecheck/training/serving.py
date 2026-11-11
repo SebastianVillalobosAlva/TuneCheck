@@ -1,7 +1,12 @@
-"""Connect the sandbox's ChatModel interface to a vLLM chat server.
+"""Connect the sandbox's ChatModel interface to a vLLM or Ollama chat server.
 
 Create one model instance per episode. The adapter keeps the tool-call IDs that
 the OpenAI chat API requires when replaying tool results on later turns.
+
+vLLM is the runtime for every reported number. Ollama is only for trying
+TuneCheck on a laptop: it ignores ``chat_template_kwargs``, so the adapter sends
+``reasoning_effort`` instead and rejects any turn that still returns reasoning
+while thinking mode is off.
 """
 
 import ipaddress
@@ -16,6 +21,19 @@ import httpx
 
 from tunecheck.contracts import Message, ToolSpec
 from tunecheck.sandbox import ModelServerError, ModelTurn, ToolCall, to_openai_tools
+
+SERVERS = ("vllm", "ollama")
+
+
+def _thinking_fields(
+    server: str,
+    thinking_mode: bool,
+) -> dict[str, Any]:
+    """Return the request fields that pin Qwen3 thinking mode on this server."""
+    if server == "ollama":
+        # Qwen3 on Ollama has only on and off; every level other than "none" turns it on.
+        return {"reasoning_effort": "high" if thinking_mode else "none"}
+    return {"chat_template_kwargs": {"enable_thinking": thinking_mode}}
 
 
 def _validate_base_url(base_url: str) -> httpx.URL:
@@ -169,6 +187,7 @@ class VllmChatModel:
         client: Optional HTTP client, useful for tests and connection reuse.
         max_output_tokens: Total episode output budget; missing usage reserves the request cap.
         max_elapsed_s: Total episode elapsed time allowance, starting at the first request.
+        server: "vllm" (default) or "ollama". Ollama is for laptop trials only.
     """
 
     def __init__(
@@ -181,10 +200,15 @@ class VllmChatModel:
         client: httpx.Client | None = None,
         max_output_tokens: int = 8192,
         max_elapsed_s: float = 300,
+        server: str = "vllm",
     ) -> None:
         parsed_url = _validate_base_url(base_url)
         if not model:
             raise ValueError("model must not be empty")
+        if server not in SERVERS:
+            raise ValueError(f"server must be one of {SERVERS}, got {server!r}")
+        if type(thinking_mode) is not bool:
+            raise ValueError("thinking_mode must be True or False")
         if (
             type(max_tokens) is not int
             or max_tokens < 1
@@ -210,6 +234,7 @@ class VllmChatModel:
         self._raw_turns: list[Any] = []
         self._endpoint = f"{str(parsed_url).rstrip('/')}/chat/completions"
         self._model = model
+        self._server = server
         self._thinking_mode = thinking_mode
         self._max_tokens = max_tokens
         self._client = client or httpx.Client(timeout=timeout_s)
@@ -257,6 +282,11 @@ class VllmChatModel:
             "max_elapsed_s": self._max_elapsed_s,
             "timeout_s": self._timeout_s,
         }
+
+    @property
+    def server(self) -> str:
+        """Return the server kind, "vllm" or "ollama", so a run can record its runtime."""
+        return self._server
 
     @property
     def sent_requests(self) -> list[dict[str, Any]]:
@@ -359,7 +389,7 @@ class VllmChatModel:
             "tool_choice": "auto",
             "temperature": 0,
             "max_tokens": requested_tokens,
-            "chat_template_kwargs": {"enable_thinking": self._thinking_mode},
+            **_thinking_fields(self._server, self._thinking_mode),
         }
         request = self._client.build_request(
             "POST", self._endpoint, json=body, timeout=min(self._timeout_s, remaining_s)
@@ -419,6 +449,13 @@ class VllmChatModel:
                 raise TypeError("message is not an object")
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError("vLLM response has no chat message") from exc
+        if (
+            self._server == "ollama"
+            and not self._thinking_mode
+            and any(answer.get(key) for key in ("reasoning", "reasoning_content"))
+        ):
+            # Checked before the token limit: on Ollama, ignored thinking is why turns run out.
+            raise ValueError("Ollama returned reasoning while thinking mode is off")
         finish_reason = choice.get("finish_reason")
         if finish_reason == "length":
             raise ValueError("vLLM response stopped at the token limit")
