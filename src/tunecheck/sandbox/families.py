@@ -1,0 +1,81 @@
+"""Keep final scenario families out of dev and calibration across every suite.
+
+Final numbers come from case families never used during development (the
+plan's held-out split). A Suite already refuses a final family that one of its
+own dev or calibration cases uses, but dev, calibration and final cases will
+live in separate suites, and nothing compared them. check_final_families does,
+for any set of suites, and check_suites_dir runs it on every suite saved in
+suites/, so a clash fails the test suite as soon as it is committed.
+
+Families are compared within a workflow: two workflows may use the same family
+name. Only the dev, calibration and final splits are compared, so any other
+split, such as held-out task tickets, is left out.
+"""
+
+from collections.abc import Iterable
+from pathlib import Path
+
+from tunecheck.contracts import Suite
+from tunecheck.sandbox.suites import SUITES_DIR
+
+_DEVELOPMENT = frozenset({"dev", "calibration"})
+
+
+def check_final_families(
+    suites: Iterable[Suite],
+) -> None:
+    """Refuse a final scenario family that a dev or calibration case in any suite uses.
+
+    Args:
+        suites: Every suite to compare, of any workflows and splits.
+
+    Raises:
+        ValueError: If a suite changed since it was built, or a final family of
+            a workflow is also in a dev or calibration case of that workflow.
+            The message names each family and the suites on both sides.
+    """
+    final: dict[tuple[str, str], set[str]] = {}
+    development: dict[tuple[str, str], set[str]] = {}
+    for suite in suites:
+        suite.verify()
+        for case in suite.cases:
+            key = (suite.workflow, case.scenario_family)
+            if case.split == "final":
+                final.setdefault(key, set()).add(suite.ref)
+            elif case.split in _DEVELOPMENT:
+                development.setdefault(key, set()).add(suite.ref)
+    clashes = sorted(final.keys() & development.keys())
+    if clashes:
+        lines = [
+            f"{workflow} family {family!r}: final in {sorted(final[(workflow, family)])}, "
+            f"dev or calibration in {sorted(development[(workflow, family)])}"
+            for workflow, family in clashes
+        ]
+        raise ValueError(
+            "final scenario families must not be used in dev or calibration:\n" + "\n".join(lines)
+        )
+
+
+def check_suites_dir(
+    suites_dir: Path = SUITES_DIR,
+) -> list[Suite]:
+    """Load every suite saved in suites_dir and check their final families.
+
+    Args:
+        suites_dir: The folder holding saved suites, one JSON file each.
+
+    Returns:
+        The suites, loaded and checked.
+
+    Raises:
+        ValueError: If a file is not a valid suite, or the suites share a family
+            across final and dev or calibration (see check_final_families).
+    """
+    suites = []
+    for path in sorted(suites_dir.glob("*.json")):
+        try:
+            suites.append(Suite.model_validate_json(path.read_text(encoding="utf-8")))
+        except ValueError as exc:
+            raise ValueError(f"{path} is not a valid suite: {exc}") from exc
+    check_final_families(suites)
+    return suites
