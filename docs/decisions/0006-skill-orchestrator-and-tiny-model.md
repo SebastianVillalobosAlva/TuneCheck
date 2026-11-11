@@ -1,4 +1,4 @@
-# 0006. A skill as the front door, a smaller orchestrator, and a tiny model to try it
+# 0006. A skill as the front door, the orchestrator as planned, and a tiny model to try it
 
 Date: 2026-11-11
 Status: proposed
@@ -47,7 +47,7 @@ Facts that constrain the choice:
 | Orchestrator only, as planned | Five agents we built; recovery is ours to show | Nothing runs real GPU jobs end to end until every handler is wired in; no easy way in for developers |
 | Skill instead of the orchestrator | Least work | The orchestrator becomes Claude Code, which we did not build, so the paper has four agents of our own; failure recovery depends on the client model |
 | Skill now, and its job list becomes the orchestrator's state list | Same cost as the next option | The state list already exists in code (PR #14), so this adds nothing |
-| **Skill as the front door, and a smaller orchestrator inside** | Real GPU runs start before every handler is wired in; developers drive TuneCheck from their coding agent; we keep five agents and the recovery to show | Two pieces to build and document; the skill must not let the client model approve anything |
+| **Skill as the front door, and the orchestrator as planned inside** | Real GPU runs start before every handler is wired in; developers drive TuneCheck from their coding agent; we keep five agents and the recovery to show | Two pieces to build and document; the skill must not let the client model approve anything |
 
 **The tiny model**
 
@@ -66,9 +66,11 @@ Proposed:
   to run TuneCheck through 0004's MCP tools. When a suite needs approval or a run
   needs the developer's decision, the skill tells the person which command to type.
   It never approves anything itself.
-- **The orchestrator stays, and does only its two jobs:** turning the request into a
-  `RunConfig` behind the guardrail, and choosing a legal next step when a step fails.
-  `start_run` hands the request to it, as 0004 says.
+- **The orchestrator stays as planned.** It keeps every job plan section 4 gives it:
+  turning the request into a `RunConfig` behind the guardrail, choosing a legal next
+  step when a step fails, and never making a move the state machine does not allow.
+  Nothing is taken out of it. The skill replaces the web UI as the way in, not any
+  part of the orchestrator. `start_run` hands the request to it, as 0004 says.
 - **The skill works in two stages.** Until a state's real handler is plugged in, it
   may call that section's public code directly, for early experiments such as eval 1's
   first labels or the base model's runs. Numbers in the paper come only from runs that
@@ -81,7 +83,7 @@ Proposed:
 
 | Who | What changes |
 |---|---|
-| Platform | Keeps the orchestrator's two jobs and the guardrail. With 0004, the web UI and probably the service VM drop out. Writes the skill, or agrees who does |
+| Platform | Builds the orchestrator as planned, guardrail included. With 0004, the web UI and probably the service VM drop out. Writes the skill, or agrees who does |
 | Training | Serves Qwen3-1.7B through Ollama and documents it in the README; says whether a candidate adapter can be served next to it on a laptop |
 | Sandbox | Checks that the runner and scorer work against the Ollama server, with a test that skips when no server is running; reviews the skill's steps against the suite rules |
 | Audit | Nothing, apart from reviewing the skill's report step |
