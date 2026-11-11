@@ -142,6 +142,7 @@ groups:
         items:
           - {status: built, text: "Scorer in code: task, validity, permissions, escalation"}
           - {status: built, text: "Expected outcomes computed by code, never an LLM"}
+          - {status: pr, pr: 41, text: "Saved episodes re-scored after a scorer change"}
       - title: Runner and comparison
         items:
           - {status: built, text: "Run suites, compare base and candidate, resume a crash"}
