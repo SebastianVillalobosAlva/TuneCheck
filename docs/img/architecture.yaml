@@ -152,6 +152,7 @@ groups:
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
           - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
+          - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
