@@ -39,6 +39,27 @@ punctuation into `12 Elm St.`. The revised request uses the unambiguous full
 address `12 Elm Street, Arlington, VA`. Preserve failed reports when diagnosing
 prompt, parser, or scoring behavior.
 
+## Preflight check
+
+`preflight.py` runs before the `DATA` state. It reuses the pilot's two cases
+against the base model's server and returns pass, or block with every reason.
+It blocks when the workflow has no preflight cases (only `customer_support_v1`
+has them), the server does not match the requested base revision, runtime or
+precision, a GPU reading is missing or above `--max-used-fraction` (default
+0.95) of total memory, a case hits a server error, or a case breaks a
+`training-pilot-6` rule. Start the base server as above, then:
+
+```bash
+python -m tunecheck.training.preflight \
+  --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
+  --thinking off --runtime vllm==0.32.0 --precision bf16 \
+  --output ~/preflight-qwen3-8b.json
+```
+
+Exit status is 0 on pass and 1 when blocked. Memory readings include vLLM's
+reserved KV cache, so they mostly reflect `--gpu-memory-utilization`. Preflight
+does not check whether QLoRA training fits.
+
 ## QLoRA pipeline check
 
 `smoke_qlora.py` runs four steps on embedded synthetic support replies. It

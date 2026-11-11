@@ -26,9 +26,8 @@ from tunecheck.sandbox import (
     run_episode,
     score_episode,
 )
-from tunecheck.training import VllmChatModel
 from tunecheck.training.provenance import BASE_REVISION, collect_provenance
-from tunecheck.training.serving import _validate_base_url
+from tunecheck.training.serving import VllmChatModel, _validate_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +38,8 @@ _REQUIRED_TOOLS = {
 
 
 PILOT_VERSION = "training-pilot-6"
+PILOT_WORKFLOW = "customer_support_v1"
+PILOT_CASE_IDS = tuple(_REQUIRED_TOOLS)
 
 
 def _gpu_snapshot() -> list[dict[str, str | int | None]]:
@@ -567,7 +568,7 @@ def _execute_pilot(
     if report["gpu_before"] is None:
         report["status"] = "blocked"
         return
-    config = load_workflow("customer_support_v1")
+    config = load_workflow(PILOT_WORKFLOW)
     seed = load_seed_state(config)
     report["workflow_sha256"] = hashlib.sha256(
         json.dumps(config.model_dump(mode="json"), sort_keys=True).encode()
