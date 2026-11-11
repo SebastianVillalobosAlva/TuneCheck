@@ -4,6 +4,7 @@ Draft v1 of the Sandbox schemas. Platform (RunConfig, RunState), Training
 (ArtifactRef), and Audit (Report) add theirs alongside.
 """
 
+from tunecheck.contracts.artifact import ArtifactKind, ArtifactRef
 from tunecheck.contracts.episode import (
     ActionRecord,
     Episode,
@@ -35,6 +36,8 @@ from tunecheck.contracts.workflow import (
 __all__ = [
     "ActionRecord",
     "AppendEffect",
+    "ArtifactKind",
+    "ArtifactRef",
     "Case",
     "Episode",
     "EpisodeStatus",
