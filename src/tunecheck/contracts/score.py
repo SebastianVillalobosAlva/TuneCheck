@@ -1,5 +1,11 @@
 """ScoreRecord: the scores code computes for one episode (hard rule 2).
 
+A record names the arm and prompt its episode ran with, so a record from one arm
+cannot stand in for another's: a Report can check that its base, candidate, and
+well-prompted base records are what they claim to be.
+
+Version 2 added arm and prompt_variant. Version 1 records do not load.
+
 Produced by: Sandbox (the scorer). Used by: Audit, Platform.
 """
 
@@ -7,16 +13,23 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from tunecheck.contracts._types import ContractModel, NonEmptyStr
+from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr
 from tunecheck.contracts.episode import EpisodeStatus
 
 
 class ScoreRecord(ContractModel):
     """Per-episode scores. Every number here comes from code, never from an LLM."""
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     episode_id: NonEmptyStr
     case_id: NonEmptyStr
+    arm: Literal["base", "candidate"] = Field(
+        description="The arm the episode ran on, copied from it. The well-prompted base "
+        "is a base arm with another prompt_variant."
+    )
+    prompt_variant: Identifier = Field(
+        description="The prompt the episode ran with, copied from it, e.g. default."
+    )
     scorer_version: NonEmptyStr
     episode_status: EpisodeStatus = Field(
         description="Copied from the episode, so failed runs stay visible in the scores."

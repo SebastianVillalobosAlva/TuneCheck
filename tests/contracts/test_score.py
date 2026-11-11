@@ -43,3 +43,27 @@ def test_negative_counts_are_rejected(score_data: dict[str, Any]) -> None:
 def test_failed_episodes_stay_visible(score_data: dict[str, Any]) -> None:
     score_data.update(episode_status="error", task_success=False)
     assert ScoreRecord.model_validate(score_data).episode_status == "error"
+
+
+def test_a_score_names_its_arm_and_prompt(score_data: dict[str, Any]) -> None:
+    score = ScoreRecord.model_validate(score_data)
+    assert (score.arm, score.prompt_variant) == ("base", "default")
+    for field in ("arm", "prompt_variant"):
+        missing = {k: v for k, v in score_data.items() if k != field}
+        with pytest.raises(ValidationError, match=field):
+            ScoreRecord.model_validate(missing)
+
+
+def test_a_score_from_an_unknown_arm_or_bad_prompt_name_is_rejected(
+    score_data: dict[str, Any],
+) -> None:
+    with pytest.raises(ValidationError, match="arm"):
+        ScoreRecord.model_validate({**score_data, "arm": "well_prompted_base"})
+    with pytest.raises(ValidationError, match="prompt_variant"):
+        ScoreRecord.model_validate({**score_data, "prompt_variant": "Well Prompted"})
+
+
+def test_a_version_1_score_does_not_load(score_data: dict[str, Any]) -> None:
+    """Version 1 records have no arm, so they cannot be told apart; they fail loudly."""
+    with pytest.raises(ValidationError, match="schema_version"):
+        ScoreRecord.model_validate({**score_data, "schema_version": 1})

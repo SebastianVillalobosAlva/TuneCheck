@@ -156,6 +156,8 @@ def score_data() -> dict[str, Any]:
     return {
         "episode_id": "ep-0001",
         "case_id": "cs-0001",
+        "arm": "base",
+        "prompt_variant": "default",
         "scorer_version": "1",
         "episode_status": "completed",
         "task_success": True,
