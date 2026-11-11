@@ -103,7 +103,7 @@ groups:
         items:
           - {status: built, text: "ChatModel adapter for a vLLM server"}
           - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
-          - {status: pr, pr: 23, text: "Outage test stops reading Sandbox's file format"}
+          - {status: built, text: "Outage test stops reading Sandbox's file format"}
           - {status: missing, text: "Serving for audit runs, same weights and precision"}
           - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
       - title: QLoRA training
@@ -243,7 +243,7 @@ groups:
       - title: Jetstream2 GPU
         owner: Verness Chin
         items:
-          - {status: built, text: "Access confirmed: A100X slice, 20 GB"}
+          - {status: built, text: "Access confirmed: A100X slice, 20 GiB"}
           - {status: missing, text: "Room to train and serve: the server takes 18.3 of 20 GiB, so they need a second slice or turns"}
       - title: Hugging Face Hub
         owner: Verness Chin
