@@ -45,10 +45,11 @@ from tunecheck.sandbox import Comparison
 
 logger = logging.getLogger(__name__)
 
-# Bump when anything the model sees changes: the prompt, the messages, the submit
-# tool, or a tool's description or result shape in tunecheck.audit.tools. Reports
-# from before and after can then be told apart; it is in every report's auditor_model.
-AUDITOR_PROMPT_VERSION = "4"
+# Bump when anything the model sees changes (the prompt, the messages, the submit
+# tool, or a tool's description or result shape in tunecheck.audit.tools), or the
+# text code adds to its findings (restate_flag, recording_gaps). Reports from before
+# and after can then be told apart; it is in every report's auditor_model.
+AUDITOR_PROMPT_VERSION = "5"
 SUBMIT_TOOL = "submit_findings"
 
 SYSTEM_PROMPT = """You are TuneCheck's auditor. A base model and a fine-tuned candidate \

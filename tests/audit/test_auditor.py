@@ -543,7 +543,7 @@ def test_pipeline_check_writes_a_report_through_the_agent(tmp_path: Path) -> Non
 
     report = load_report(run_dir)
     assert path == run_dir / "report.json"
-    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v4"
+    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v5"
     assert report.audit.overview.startswith(restate_flag(report.scores))
     assert report.audit.findings == fake_findings(report.scores).findings
     assert report.audit.untested[0].startswith("A scripted pipeline check wrote these findings")
