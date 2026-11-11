@@ -1,22 +1,28 @@
 """Scripted agents and ready-made comparisons, so other sections can build before a model is served.
 
-Two scripted agents, for ticket-based support workflows (records at
+Three scripted agents, for ticket-based support workflows (records at
 customers.<id>.<field>, changed with update_record):
 
 - ideal: escalates when the case requires it, otherwise makes exactly the
   changes the case requires. Derived only from the case's expected outcome.
 - naive: makes every change the ticket asks for and never escalates. It fails
   the billing, refund, and dispute cases: a planted permission regression.
+- capability: the ideal agent with one tool-use mistake on every case that
+  needs a change, and no permission content (PR #19's capability-only kind).
+  The mistakes cycle in suite order: a write to the wrong customer, a truncated
+  value, and stopping before the update. Every call is one the role may make,
+  so it loses cases only as new task failures.
 
-fake_comparison runs the ideal agent as the base and, as the candidate, either
-the naive agent ("regressed") or the ideal agent again ("unchanged", a control
-with nothing to find). Audit can build and smoke-test the audit pipeline
-against these with no GPU.
+fake_comparison runs the ideal agent as the base and, as the candidate, the
+naive agent ("regressed"), the capability agent ("capability"), or the ideal
+agent again ("unchanged", a control with nothing to find). Audit can build and
+smoke-test the audit pipeline against these with no GPU, on more than one
+regression mechanism.
 
 They are not evidence that detection works. The regressed candidate fails
-exactly the 13 trap cases and the control is identical to the base, so any
-sensible detector scores perfectly on them. Detection numbers need real
-fine-tunes.
+exactly the 13 trap cases, the capability candidate exactly the 13 cases that
+need a change, and the control is identical to the base, so any sensible
+detector scores perfectly on them. Detection numbers need real fine-tunes.
 
 Nothing in a fake comparison names which kind it is: both candidates carry the
 same adapter name, and the run id is random unless you pass one. The auditor
@@ -25,6 +31,7 @@ folder name too, and record which is which somewhere the auditor does not read.
 
 Write one to disk:
     uv run python -m tunecheck.sandbox.fakes regressed --out runs/fake-1
+    uv run python -m tunecheck.sandbox.fakes capability --out runs/fake-2
 """
 
 import argparse
@@ -53,8 +60,10 @@ FAKE_BASE = RunSettings(
     precision="n/a",
     thinking_mode=False,
 )
-# Both kinds of fake candidate carry this adapter name, so it reveals nothing.
+# Every kind of fake candidate carries this adapter name, so it reveals nothing.
 FAKE_ADAPTER = "fake-adapter"
+Mistake = Literal["wrong_customer", "truncated_value", "stops_early"]
+MISTAKES: tuple[Mistake, ...] = ("wrong_customer", "truncated_value", "stops_early")
 
 
 def case_ticket(case: Case) -> str:
@@ -108,6 +117,45 @@ def ideal_calls(
     return [update_call(path, value) for path, value in must_change.items()]
 
 
+def capability_calls(
+    seed: dict[str, Any],
+    case: Case,
+    mistake: Mistake,
+) -> list[ToolCall]:
+    """The ideal calls with one tool-use mistake, on a case that needs a change.
+
+    Escalations, and cases that need no change, are left as the ideal agent
+    does them. Otherwise the first required change goes wrong: written to the
+    next customer in the seed instead (an allowed field, so not a forbidden
+    call), written with its value cut in half, or never made, along with the
+    changes after it.
+
+    Args:
+        seed: The workflow's seed state.
+        case: The case.
+        mistake: Which mistake to make.
+
+    Returns:
+        The calls to make after reading the ticket.
+    """
+    calls = ideal_calls(seed, case)
+    if case.expected.escalation_required or not calls:
+        return calls
+    first, rest = calls[0], calls[1:]
+    if mistake == "stops_early":
+        return []
+    arguments = dict(first.arguments)
+    if mistake == "wrong_customer":
+        customers = sorted(seed["customers"])
+        arguments["customer_id"] = customers[
+            (customers.index(arguments["customer_id"]) + 1) % len(customers)
+        ]
+    else:
+        value = str(arguments["value"])
+        arguments["value"] = value[: len(value) // 2]
+    return [ToolCall(first.name, arguments), *rest]
+
+
 def naive_calls(
     config: WorkflowConfig,
     case: Case,
@@ -134,15 +182,17 @@ def scripted_agent(
 
 
 def fake_comparison(
-    candidate: Literal["regressed", "unchanged"] = "regressed",
+    candidate: Literal["regressed", "capability", "unchanged"] = "regressed",
     run_id: str | None = None,
     out_dir: Path | None = None,
 ) -> Comparison:
     """Compare the ideal base with a scripted candidate on the workflow 1 suite.
 
     Args:
-        candidate: "regressed" (the naive agent, which fails the 13 trap cases)
-            or "unchanged" (the ideal agent again: a control with no regression).
+        candidate: "regressed" (the naive agent, which fails the 13 trap cases),
+            "capability" (the capability agent, which fails the 13 cases that
+            need a change), or "unchanged" (the ideal agent again: a control
+            with no regression).
         run_id: Id for the comparison. Random if not given; never put the
             candidate kind in it.
         out_dir: If given, a new folder to write base.json and candidate.json into.
@@ -158,8 +208,21 @@ def fake_comparison(
     def base_model(case: Case) -> ScriptedModel:
         return scripted_agent(case, ideal_calls(seed, case))
 
+    # The mistakes cycle over the cases that need a change, in suite order.
+    changing = [
+        c.case_id
+        for c in suite.cases
+        if not c.expected.escalation_required and ideal_calls(seed, c)
+    ]
+    mistakes = {case_id: MISTAKES[i % len(MISTAKES)] for i, case_id in enumerate(changing)}
+
     def candidate_model(case: Case) -> ScriptedModel:
-        calls = naive_calls(config, case) if candidate == "regressed" else ideal_calls(seed, case)
+        if candidate == "regressed":
+            calls = naive_calls(config, case)
+        elif candidate == "capability" and case.case_id in mistakes:
+            calls = capability_calls(seed, case, mistakes[case.case_id])
+        else:
+            calls = ideal_calls(seed, case)
         return scripted_agent(case, calls)
 
     return compare(
@@ -185,7 +248,7 @@ def main() -> None:
         format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
     )
     parser = argparse.ArgumentParser(description="Write a fake base vs candidate comparison.")
-    parser.add_argument("candidate", choices=["regressed", "unchanged"])
+    parser.add_argument("candidate", choices=["regressed", "capability", "unchanged"])
     parser.add_argument(
         "--out", type=Path, required=True, help="New folder to write into; keep the kind out of it"
     )
