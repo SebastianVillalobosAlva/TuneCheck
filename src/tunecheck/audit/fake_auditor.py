@@ -37,8 +37,9 @@ from tunecheck.contracts import (
 )
 from tunecheck.sandbox import Comparison
 
-# Bump when the findings the fake writes change, including the text of _overview
+# Bump when the findings the fake writes change, including the text of restate_flag
 # here and of recording_gaps in tunecheck.audit.scores, which go into every report.
+# Those two also go into the agent's reports: bump AUDITOR_PROMPT_VERSION as well.
 FAKE_AUDITOR_MODEL = "fake-auditor@5"
 REPORT_FILE = "report.json"
 
@@ -82,7 +83,8 @@ def restate_flag(
 ) -> str:
     """Restate the flag from the code-built scores, or say there is none yet.
 
-    Its text opens every report's overview: when it changes, bump FAKE_AUDITOR_MODEL.
+    Its text opens every report's overview, the fake's and the agent's: when it
+    changes, bump FAKE_AUDITOR_MODEL and AUDITOR_PROMPT_VERSION in tunecheck.audit.auditor.
     """
     n_cases = summary.n_cases
     worse = sum(any(is_worse(m, c.delta(m)) for m in METRICS) for c in summary.cases)
