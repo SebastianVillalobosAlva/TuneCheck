@@ -160,7 +160,7 @@ groups:
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
-          - {status: missing, text: "Engine proven on a second config"}
+          - {status: pr, pr: 38, text: "Engine proven on a second config (a test workflow)"}
           - {status: missing, text: "Configs reviewed, once the team picks them"}
 
   contracts:
