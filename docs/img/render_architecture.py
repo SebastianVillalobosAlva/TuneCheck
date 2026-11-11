@@ -136,7 +136,7 @@ def _in_review_note(items: list[dict[str, Any]]) -> str | None:
     return f"{in_review} of {len(items)} in review"
 
 
-def _icon(status: str, x: float, y: float, pr: int | None) -> tuple[str, float]:
+def _icon(status: str, x: float, y: float, pr: int | str | None) -> tuple[str, float]:
     """The marker before an item, centred on y, and the width it takes."""
     color = ITEM_COLORS[status]
     if status == "built":
@@ -289,7 +289,7 @@ def _legend(y: float) -> list[str]:
         ("pr", "Open pull request, not merged"),
         ("missing", "Not built"),
     ]:
-        marker, indent = _icon(status, x, y, 22 if status == "pr" else None)
+        marker, indent = _icon(status, x, y, "N" if status == "pr" else None)
         parts += [marker, _text(x + indent, y + 4, label, 13, fill=INK)]
         x += indent + CHAR * len(label) + 26
     parts.append(_text(x, y + 4, "Owner: name", 13, fill=OWNER, font_weight="bold"))

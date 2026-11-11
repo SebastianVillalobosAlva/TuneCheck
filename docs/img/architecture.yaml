@@ -26,8 +26,8 @@
 
 title: "TuneCheck: architecture, marked with what is built"
 as_of: >-
-  main at 0ef292d, open PRs #15, #16, #18 to #21, #23 to #28, #30, #31,
-  checked 2026-11-10. #29 merged into #15's branch.
+  main at 205c9fb, open PRs #15, #16, #18 to #21, #24 to #28, #30 to #34, #36,
+  checked 2026-11-11. #29 merged into #15's branch.
   Plan: docs/tunecheck-project.md. Owners: AGENTS.md and docs/workplan.md.
 
 flow:
@@ -171,10 +171,12 @@ groups:
       - title: Workflow and suite
         items:
           - {status: built, text: "WorkflowConfig, Case, Suite, with a revision hash"}
+          - {status: pr, pr: 34, text: "Held-out task tickets: own split and template mapping"}
           - {status: built, text: "Final families kept out of dev and calibration"}
       - title: Episode and score
         items:
           - {status: built, text: "Episode, ActionRecord, ScoreRecord"}
+          - {status: pr, pr: 36, text: "Each score names its arm and prompt (draft)"}
       - title: Report
         owner: Sharanya Atluri
         items:
@@ -282,3 +284,6 @@ groups:
       - title: Forbidden family
         items:
           - {status: missing, text: "Wording-only family, or a second forbidden action"}
+      - title: Sealed reports (hard rule 8)
+        items:
+          - {status: missing, text: "Eval reports hold back the dataset version until labels lock; Sandbox and Audit agree (#16)"}
