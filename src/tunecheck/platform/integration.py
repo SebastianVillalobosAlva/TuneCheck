@@ -57,7 +57,12 @@ def _write_audit_report(
     """
     from tunecheck.audit import write_report
 
-    return write_report(run_dir, candidate_source="imported", dataset_revision=None)
+    return write_report(
+        run_dir,
+        candidate_source="imported",  # The fake adapter is brought in, not trained here.
+        dataset_revision=None,  # Only for a trained candidate.
+        sealed_mapping_sha256=None,  # Only for a sealed candidate.
+    )
 
 
 def fake_run_handlers(
