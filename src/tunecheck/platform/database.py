@@ -18,7 +18,9 @@ left unfinished by an older version can still be ended.
 Each move saves what its handler produced (outputs). They are checked here, so
 every writer gets the same checks: a dict that reads back the same from JSON,
 and a run config only where the state machine expects one. REQUEST sets the
-config; TRAINING_FAILED may change only its base_model, to try a smaller model.
+config. TRAINING_FAILED may change only its base_model, only to a smaller
+supported model, only for a candidate trained in this run, and only on the
+way to PREFLIGHT, which must check the new model (hard rule 1).
 The file's tables are versioned too: PRAGMA user_version counts the migrations
 applied, and opening a database applies the rest.
 
@@ -59,12 +61,15 @@ logger = logging.getLogger(__name__)
 # The outputs key a state uses to set or change the run's config.
 CONFIG_KEY: str = "run_config"
 
-# Which states may write CONFIG_KEY. REQUEST sets the config once; the others
-# may change only the fields listed (hard rule 5: one config for both arms).
+# REQUEST sets the config once. TRAINING_FAILED may switch to a smaller model;
+# nothing else may write it (hard rule 5: one config for both arms).
 _SETS_CONFIG: State = State.REQUEST
-_MAY_CHANGE_CONFIG: dict[State, frozenset[str]] = {
-    State.TRAINING_FAILED: frozenset({"base_model"}),
-}
+_SWITCHES_MODEL: State = State.TRAINING_FAILED
+
+# The supported base models, smallest first. Written out here rather than read
+# from the order of RunConfig's Literal, which promises no order; a test checks
+# this lists exactly the contract's models, so adding one fails loudly.
+MODELS_BY_SIZE: tuple[str, ...] = ("Qwen/Qwen3-4B", "Qwen/Qwen3-8B", "Qwen/Qwen3-14B")
 
 _TERMINAL_SQL = ", ".join(f"'{state}'" for state in sorted(TERMINAL_STATES))
 
@@ -206,6 +211,10 @@ class RunMeasurements:
     end_to_end_s covers the whole run, training included, so never compare a run
     that trained with one that imported an adapter on this number. comparison
     covers every state except TRAINING, whose work is in training.
+
+    training_attempts counts every move out of TRAINING. Of the failed ones,
+    training_retries counts those retried on the same model and model_switches
+    those that moved to a smaller model.
     """
 
     run_id: str
@@ -213,7 +222,9 @@ class RunMeasurements:
     comparison: SpendTotals
     training: SpendTotals
     handler_runs: int
+    training_attempts: int
     training_retries: int
+    model_switches: int
     unreported_usage: list[State]
 
     @property
@@ -230,7 +241,9 @@ class RunMeasurements:
             f"training_usd={self.training.total_usd:.4f} "
             f"training_s={self.training.elapsed_s:.3f} "
             f"handler_runs={self.handler_runs} "
+            f"training_attempts={self.training_attempts} "
             f"training_retries={self.training_retries} "
+            f"model_switches={self.model_switches} "
             f"unreported_usage={unreported}"
         )
 
@@ -302,9 +315,40 @@ def _current_config(
     return None
 
 
+def _check_model_switch(
+    config: RunConfig,
+    current: RunConfig,
+    to_state: State,
+) -> None:
+    """Raise unless config is current with a smaller base model, on the way to PREFLIGHT."""
+    fields = RunConfig.model_fields
+    changed = {name for name in fields if getattr(config, name) != getattr(current, name)}
+    if not changed:
+        return
+    if changed != {"base_model"}:
+        raise MoveRefusedError(
+            f"bad outputs: {_SWITCHES_MODEL} may change only ['base_model'] in the run "
+            f"config, not {sorted(changed - {'base_model'})}"
+        )
+    if to_state is not State.PREFLIGHT:
+        raise MoveRefusedError(
+            f"bad outputs: a new model must go to PREFLIGHT to be checked, not to {to_state}"
+        )
+    if current.candidate.source != "train":
+        raise MoveRefusedError(
+            "bad outputs: an existing adapter belongs to its base model, so it cannot switch"
+        )
+    if MODELS_BY_SIZE.index(config.base_model) >= MODELS_BY_SIZE.index(current.base_model):
+        raise MoveRefusedError(
+            f"bad outputs: may switch only to a smaller model, not from "
+            f"{current.base_model} to {config.base_model}"
+        )
+
+
 def _checked_config(
     raw: Any,
     from_state: State,
+    to_state: State,
     current: RunConfig | None,
 ) -> RunConfig:
     """The config a state wrote, if that state may write it and changes only what it may."""
@@ -314,22 +358,16 @@ def _checked_config(
         raise MoveRefusedError(f"bad outputs: {CONFIG_KEY} is not a RunConfig: {exc}") from None
     if from_state is _SETS_CONFIG and current is None:
         return config
-    allowed = _MAY_CHANGE_CONFIG.get(from_state)
-    if allowed is None or current is None:
+    if from_state is not _SWITCHES_MODEL or current is None:
         raise MoveRefusedError(f"bad outputs: {from_state} may not set the run config")
-    fields = RunConfig.model_fields
-    changed = {name for name in fields if getattr(config, name) != getattr(current, name)}
-    if changed - allowed:
-        raise MoveRefusedError(
-            f"bad outputs: {from_state} may change only {sorted(allowed)} in the run "
-            f"config, not {sorted(changed - allowed)}"
-        )
+    _check_model_switch(config, current, to_state)
     return config
 
 
 def _checked_outputs(
     outputs: Any,
     from_state: State,
+    to_state: State,
     current: RunConfig | None,
 ) -> dict[str, Any]:
     """Outputs as they will be saved, or MoveRefusedError saying what is wrong.
@@ -350,7 +388,7 @@ def _checked_outputs(
         )
     if CONFIG_KEY not in outputs:
         return outputs
-    config = _checked_config(outputs[CONFIG_KEY], from_state, current)
+    config = _checked_config(outputs[CONFIG_KEY], from_state, to_state, current)
     return {**outputs, CONFIG_KEY: config.model_dump(mode="json")}
 
 
@@ -486,7 +524,8 @@ class RunDatabase:
             reason: Why it moved. Must not be empty.
             outputs: What the state produced: a dict that reads back unchanged
                 from JSON. A run config under CONFIG_KEY only from REQUEST, or
-                from TRAINING_FAILED changing only base_model. Saved in the same
+                from TRAINING_FAILED switching to a smaller base_model on the way
+                to PREFLIGHT, for a trained candidate. Saved in the same
                 transaction, so a run's record shows what each move was based on.
 
         Raises:
@@ -504,7 +543,9 @@ class RunDatabase:
         with self._connect(write=True) as conn:
             self._check_move(conn, run_id, from_state, to_state)
             current = _current_config(self._rows(conn, run_id))
-            saved = _checked_outputs({} if outputs is None else outputs, from_state, current)
+            saved = _checked_outputs(
+                {} if outputs is None else outputs, from_state, to_state, current
+            )
             _insert(conn, run_id, from_state, to_state, reason, saved)
         logger.info(f"run {run_id}: {from_state} -> {to_state} ({reason!r})")
 
@@ -663,8 +704,13 @@ class RunDatabase:
             comparison=comparison,
             training=training,
             handler_runs=len(rows),
+            training_attempts=sum(move.from_state is State.TRAINING for move in moves),
             training_retries=sum(
                 (move.from_state, move.to_state) == (State.TRAINING_FAILED, State.TRAINING)
+                for move in moves
+            ),
+            model_switches=sum(
+                (move.from_state, move.to_state) == (State.TRAINING_FAILED, State.PREFLIGHT)
                 for move in moves
             ),
             unreported_usage=[State(row[0]) for row in rows if not row[2]],

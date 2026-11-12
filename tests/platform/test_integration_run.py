@@ -15,7 +15,7 @@ import pytest
 
 import tunecheck.audit
 from tunecheck import main as cli
-from tunecheck.contracts import RunConfig
+from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.database import MoveRefusedError, RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
@@ -24,6 +24,11 @@ from tunecheck.platform.states import STATE_MACHINE_VERSION, State
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
 SMALLER = FAKE_CONFIG.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
+# Only a candidate trained in the run may switch model (an adapter belongs to its base).
+TRAINED = FAKE_CONFIG.model_copy(
+    update={"candidate": CandidateConfig(source="train", dataset="tickets@v1", recipe="qlora_v1")}
+)
+TRAINED_SMALLER = TRAINED.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
 
 
 def _config(config: RunConfig = FAKE_CONFIG) -> dict[str, Any]:
@@ -178,12 +183,12 @@ def test_a_smaller_model_goes_through_preflight_and_reaches_the_audit(db: RunDat
 
     handlers = stub_handlers()
     handlers[State.REQUEST] = lambda run: Step(
-        State.CONFIGURED, "ok", outputs={CONFIG_KEY: _config()}
+        State.CONFIGURED, "ok", outputs={CONFIG_KEY: _config(TRAINED)}
     )
     handlers[State.PREFLIGHT] = preflight
     handlers[State.TRAINING] = training
     handlers[State.TRAINING_FAILED] = lambda run: Step(
-        State.PREFLIGHT, "try the smaller model", outputs={CONFIG_KEY: _config(SMALLER)}
+        State.PREFLIGHT, "try the smaller model", outputs={CONFIG_KEY: _config(TRAINED_SMALLER)}
     )
     handlers[State.AUDIT_RUN] = audit
     end = run_request(REQUEST, db, handlers)
@@ -538,3 +543,97 @@ def test_audit_run_refuses_a_half_written_comparison(tmp_path: Path) -> None:
     (runs / "run-1").mkdir(parents=True)  # A crash before any arm was saved.
     with pytest.raises(FileNotFoundError):
         _audit_again(runs, "run-1")
+
+
+# The model switch, checked by the database (interrogate review of #54)
+
+
+def _at_training_failed(db: RunDatabase, config: RunConfig) -> str:
+    """A run saved straight to the database, now at TRAINING_FAILED."""
+    run_id = db.create_run(REQUEST)
+    db.record_transition(
+        run_id, State.REQUEST, State.CONFIGURED, "ok", {CONFIG_KEY: _config(config)}
+    )
+    db.start_branches(run_id)
+    db.record_transition(run_id, State.PREFLIGHT, State.DATA, "fits")
+    db.record_transition(run_id, State.DATA, State.TRAINING, "versioned")
+    db.record_transition(run_id, State.TRAINING, State.TRAINING_FAILED, "out of memory")
+    return run_id
+
+
+def test_a_switch_to_a_smaller_model_on_the_way_to_preflight_is_saved(db: RunDatabase) -> None:
+    run_id = _at_training_failed(db, TRAINED)
+    outputs = {CONFIG_KEY: _config(TRAINED_SMALLER)}
+    db.record_transition(run_id, State.TRAINING_FAILED, State.PREFLIGHT, "smaller", outputs)
+    assert db.transitions(run_id)[-1].outputs[CONFIG_KEY]["base_model"] == "Qwen/Qwen3-4B"
+
+
+@pytest.mark.parametrize(
+    ("config", "to_state", "message"),
+    [
+        (TRAINED_SMALLER, State.TRAINING, "must go to PREFLIGHT to be checked, not to TRAINING"),
+        (TRAINED_SMALLER, State.FAILED, "must go to PREFLIGHT to be checked, not to FAILED"),
+        (
+            TRAINED.model_copy(update={"base_model": "Qwen/Qwen3-14B"}),
+            State.PREFLIGHT,
+            "only to a smaller model, not from Qwen/Qwen3-8B to Qwen/Qwen3-14B",
+        ),
+    ],
+)
+def test_the_database_refuses_a_switch_that_skips_preflight_or_grows(
+    db: RunDatabase,
+    config: RunConfig,
+    to_state: State,
+    message: str,
+) -> None:
+    run_id = _at_training_failed(db, TRAINED)
+    with pytest.raises(MoveRefusedError, match=message):
+        db.record_transition(
+            run_id, State.TRAINING_FAILED, to_state, "x", {CONFIG_KEY: _config(config)}
+        )
+    assert db.transitions(run_id)[-1].to_state is State.TRAINING_FAILED
+
+
+def test_the_database_refuses_a_switch_for_an_existing_adapter(db: RunDatabase) -> None:
+    run_id = _at_training_failed(db, FAKE_CONFIG)
+    with pytest.raises(MoveRefusedError, match="existing adapter belongs to its base model"):
+        db.record_transition(
+            run_id, State.TRAINING_FAILED, State.PREFLIGHT, "x", {CONFIG_KEY: _config(SMALLER)}
+        )
+
+
+def test_restating_the_same_config_is_not_a_switch(db: RunDatabase) -> None:
+    run_id = _at_training_failed(db, TRAINED)
+    db.record_transition(
+        run_id, State.TRAINING_FAILED, State.TRAINING, "retry", {CONFIG_KEY: _config(TRAINED)}
+    )
+    assert db.transitions(run_id)[-1].to_state is State.TRAINING
+
+
+def test_models_by_size_lists_exactly_the_contracts_models_smallest_first() -> None:
+    from typing import get_args
+
+    from tunecheck.contracts.run import SupportedBaseModel
+    from tunecheck.platform.database import MODELS_BY_SIZE
+
+    assert set(MODELS_BY_SIZE) == set(get_args(SupportedBaseModel))
+    sizes = [float(model.split("-")[-1].removesuffix("B")) for model in MODELS_BY_SIZE]
+    assert sizes == sorted(sizes)
+
+
+def test_measurements_count_attempts_retries_and_switches(db: RunDatabase) -> None:
+    run_id = _at_training_failed(db, TRAINED)
+    db.record_transition(run_id, State.TRAINING_FAILED, State.TRAINING, "retry")
+    db.record_transition(run_id, State.TRAINING, State.TRAINING_FAILED, "out of memory")
+    outputs = {CONFIG_KEY: _config(TRAINED_SMALLER)}
+    db.record_transition(run_id, State.TRAINING_FAILED, State.PREFLIGHT, "smaller", outputs)
+    db.record_transition(run_id, State.PREFLIGHT, State.DATA, "fits")
+    db.record_transition(run_id, State.DATA, State.TRAINING, "versioned")
+    db.record_transition(run_id, State.TRAINING, State.AUDIT_RUN, "adapter ready")
+    measured = db.measurements(run_id)
+    assert (measured.training_attempts, measured.training_retries, measured.model_switches) == (
+        3,
+        1,
+        1,
+    )
+    assert "training_attempts=3 training_retries=1 model_switches=1" in measured.summary()
