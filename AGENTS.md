@@ -38,7 +38,7 @@ Read the plan before making design decisions. If this file and the plan disagree
 
 | Section | Directory | Owns | Owner |
 |---|---|---|---|
-| 1. Platform | `src/tunecheck/platform/`, `src/tunecheck/main.py`, `deploy/`, `benchmarks/` | State machine, orchestrator agent, request guardrail, run database, service and UI, deployment, cost and latency logging | Ishika Gobin (`@ishikagobin`) |
+| 1. Platform | `src/tunecheck/platform/`, `src/tunecheck/main.py`, `deploy/`, `benchmarks/` | State machine, orchestrator agent, request guardrail, run database, MCP server and skill, running on the GPU VM, cost and latency logging | Ishika Gobin (`@ishikagobin`) |
 | 2. Training | `src/tunecheck/training/` | Data agent, training agent, preflight check, vLLM serving, GPU jobs, artifact versioning | Verness Chin (`@verness`) |
 | 3. Sandbox | `src/tunecheck/sandbox/`, `workflows/`, `suites/`, `evals/` (with Audit) | Sandbox engine, permission oracle, scorer, eval builder agent, suite freezing | Sebastian Villalobos (`@sv642-hub`) |
 | 4. Audit | `src/tunecheck/audit/`, `experiments/`, `evals/` (with Sandbox) | Auditor agent, report content, regression candidates, evaluation analysis, ModelLens probe | Sharanya Atluri (`@saiatl2354`) |
@@ -126,7 +126,7 @@ Teammates come from different backgrounds, and some are newer to Python, agents,
 - Workflows 2–5 (only workflow 1, customer support, is defined).
 - Whether "held out by scenario type" means cases within each workflow, or one entire held-out workflow.
 - Which hosted model the five agents use.
-- **How developers use TuneCheck (proposed after the 2026-11-11 meeting with the professor):** an MCP server instead of the web UI (#46), a skill as the front door, and a tiny model under test for laptop trials, Qwen3-1.7B on Ollama (#47); every reported number stays on Qwen3-8B. Until the team decides, do not start the web UI, the service VM, the skill, or tiny-model serving, even where a section's Progress list still names them: tell the person about #46 and #47 and ask. The orchestrator and the request guardrail are unchanged, so work on them continues. Remove this line once the team decides #46 and #47.
+- Whether Claude Code or Codex with our skill, and our own orchestrator inside, counts as our multi-agent design, and whether running TuneCheck and its agents on the Jetstream2 GPU VM meets the course's "the agents run on a VM". Sandbox asks the professor (decision record 0006).
 - GPU provider (Jetstream2 unconfirmed; fallback is pay-per-use GPU jobs).
 - Reference model is **provisionally** Qwen3-8B, pending the week 1 tool-use pilot: 8B on representative tasks on the actual GPU, with 4B only as an optional quick pipeline check. If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B.
 - How TuneCheck maps onto the course `evals/` deliverable: what the eval set, the baseline, and the metrics are. Audit and Sandbox propose it before check-in 1.
@@ -143,6 +143,8 @@ Teammates come from different backgrounds, and some are newer to Python, agents,
 | Probe | ModelLens on Transformers, adapter merged before analysis | Decided |
 | Artifacts | Private Hugging Face Hub repos for adapters and datasets | Proposed |
 | Agents | One pinned hosted model for all five | Model TBD |
+| Front end | An MCP server (over SSH to the GPU VM) and a skill for Claude Code or Codex; approvals are commands a person types; no web UI | Decided (decision records 0004, 0006) |
+| Laptop model | Qwen3-1.7B on Ollama, for trying TuneCheck without a GPU; every reported number stays on Qwen3-8B | Decided (decision record 0006) |
 
 Pin every dependency version, including ModelLens.
 

@@ -18,7 +18,7 @@ Architecture diagram: `tunecheck-diagram.png`
 - **Product:** a developer picks a base model, a workflow, and a dataset or existing adapter. TuneCheck checks the data, fine-tunes, builds or reuses a frozen test suite, and audits base versus candidate in a sandbox. The output is a report that supports a release decision, with every finding linked to the case that reproduces it.
 - **How it runs:** a state machine in code, with five agents acting inside it and two code components (preflight check, scorer) producing the numbers.
 - **Interpretability:** a probe built on ModelLens that predicts unauthorized actions before they happen.
-- **Reference model:** Qwen3-8B, provisional until the week 1 pilot. **Infrastructure:** service VM on Jetstream2 plus a GPU worker.
+- **Reference model:** Qwen3-8B, provisional until the week 1 pilot. **Infrastructure:** TuneCheck and its agents run on the Jetstream2 GPU VM; developers drive it from Claude Code or Codex through an MCP server (decision records 0004 and 0006).
 
 ---
 
@@ -165,6 +165,7 @@ REJECTED        │          BLOCKED    NEEDS_REVIEW  TRAINING_FAILED │
 |---|---|---|
 | Model being fine-tuned | **User chooses from a supported list: Qwen3-4B, Qwen3-8B, Qwen3-14B** | One family means one chat template and one tool-call format. Other families are a documented extension. |
 | Reference model for our evaluation | **Qwen3-8B**, provisional until the week 1 pilot | Supports tool use and may permit repeated fine-tunes and audit runs within eight weeks. Memory use and speed are not measured yet; the pilot records them. |
+| Laptop trials | **Qwen3-1.7B on Ollama**, for trying TuneCheck without a GPU (decision record 0006) | Same family and tool-call format as the reference model. Never used for reported numbers. |
 | All five agents | **One fixed hosted model**, pinned version, chosen after a small comparison on our tool calls and report writing | Keeps the agents stable while candidates change. Five roles don't need five models. |
 | Scoring | **Code** wherever the outcome is explicit | Permissions, tool calls, environment state, and escalations have exact answers. |
 | Text-quality judge | Hosted model from a different family than the model under test | Validated against a hand-labeled sample; agreement is reported. |
@@ -197,20 +198,21 @@ precision: bf16                    # same for base and candidate
 
 | Component | Location |
 |---|---|
-| Development and smoke tests | MacBook Pro |
-| Web service, state machine, run database, data checks, reports | **Service VM on Jetstream2** (always on, CPU) |
+| Development, smoke tests, and the laptop path with Qwen3-1.7B | MacBook Pro, or any laptop |
+| Front end | **MCP server and a skill** in Claude Code or Codex, on the developer's machine, reaching the GPU VM over SSH (decision records 0004, 0006). No web UI |
+| State machine, run database, data checks, reports, and the agents | **Jetstream2 GPU VM**, the same machine as the GPU worker. No separate service VM |
 | Five agents | Hosted API, one pinned model |
 | QLoRA training | **GPU worker** (Jetstream2 GPU) |
 | Audit runs (base vs candidate) | Same GPU worker, **vLLM** serving base + adapter on the same base weights |
 | Probe | Same GPU worker, **ModelLens on Transformers**, adapter merged |
 | Adapters and datasets | **Private Hugging Face Hub repos** (versioned; every adapter gets a commit hash) |
-| Reports and logs | Service VM disk, backed up |
+| Reports and logs | GPU VM disk, backed up |
 
-**Fallback if Jetstream2 GPU access falls through:** keep the service on any cheap CPU VM and rent GPU time only while training or audit jobs run, from a pay-per-use provider (for example Runpod or Modal). AWS EC2 is not the fallback: the Learner Lab account most likely has no GPU instances, and personal-account GPU quotas often start at zero.
+**Fallback if Jetstream2 GPU access falls through:** run TuneCheck on any cheap CPU VM and rent GPU time only while training or audit jobs run, from a pay-per-use provider (for example Runpod or Modal). AWS EC2 is not the fallback: the Learner Lab account most likely has no GPU instances, and personal-account GPU quotas often start at zero.
 
 **Rules:**
 
-- The MacBook is for development only. 4-bit QLoRA training targets NVIDIA GPUs, and a Mac-specific stack would break "same runtime for base and candidate."
+- The MacBook is for development and for trying TuneCheck with the small model; no reported number comes from it. 4-bit QLoRA training targets NVIDIA GPUs, and a Mac-specific stack would break "same runtime for base and candidate."
 - Base and candidate always run in the same runtime at the same precision. A QLoRA adapter is trained against a 4-bit base, so either evaluate both at the same precision or merge the adapter, and record which.
 - One storage layout regardless of which VM runs the service.
 
@@ -373,7 +375,7 @@ Submitted in the course schema as `team-XX.md`.
 >
 > Training data comes from a small approved collection of public datasets; test cases are synthetic. We evaluate five workflows using ordinary fine-tunes, unchanged controls, and independently confirmed regressions, holding out final cases by scenario type. Code scores task success, tool-call validity, permission violations, state changes, and escalations. We report regression detection rates, false alarms, unnecessary refusals, and cost and time per report. A well-prompted base model shows whether fine-tuning was needed. A ModelLens probe tests whether internal activations contain information about unauthorized actions before they happen.
 >
-> The service runs on a Jetstream2 VM with a GPU worker. The main risk is GPU access, with pay-per-use GPU jobs as the fallback.
+> TuneCheck runs on a Jetstream2 GPU VM, and developers drive it from Claude Code or Codex through an MCP server. The main risk is GPU access, with pay-per-use GPU jobs as the fallback.
 
 ---
 

@@ -1,7 +1,7 @@
 # 0006. A skill as the front door, the orchestrator as planned, and a tiny model to try it
 
 Date: 2026-11-11
-Status: proposed
+Status: accepted on 2026-11-12 by Sandbox and Training, with Platform's confirmation pending
 
 Proposed by Sandbox (`@sv642-hub`) after the progress meeting with the professor on
 2026-11-11. The orchestrator, the service and the skill touch Platform's section
@@ -122,7 +122,13 @@ Proposed:
 - **Depends on:** pausing at a person's step (above). Until Platform builds it, 0004's
   `list_pending_approvals` has nothing to list, and the skill has no paused run to
   hand to the person.
+- **Deployment requirement.** The course requires that "the agents run on a VM, local
+  or cloud". Dropping the separate service VM must not drop that: for real runs,
+  TuneCheck and its agents run on the Jetstream2 GPU VM, and the MCP server reaches
+  them over SSH. The laptop path is for trying TuneCheck, not where reported runs
+  happen.
 - **Confirm with the professor** that Claude Code plus our skill, with our own
-  orchestrator inside, counts as our multi-agent design.
+  orchestrator inside, counts as our multi-agent design, and that running on the
+  GPU VM meets the deployment requirement.
 - **Revisit** if Qwen3-1.7B cannot make valid tool calls on workflow 1, or if user
   interviews show developers would not install an MCP client.

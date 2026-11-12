@@ -78,14 +78,15 @@ groups:
           - {status: missing, text: "Turns a request into a run config"}
           - {status: missing, text: "On failure: retry, propose a smaller model, or stop"}
           - {status: missing, text: "Request guardrail, with refusal rates measured"}
-      - title: Service and UI
+      - title: MCP server and skill
         items:
-          - {status: missing, text: "Start a run, watch its state, approve a suite"}
-          - {status: missing, text: "View reports and run history; record a decision"}
+          - {status: missing, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
+          - {status: missing, text: "Approve and decide typed by a person; refused without a terminal"}
+          - {status: missing, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
       - title: Cost, latency and deployment
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
-          - {status: missing, text: "Service running on a VM"}
+          - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
 
   training:
@@ -107,6 +108,7 @@ groups:
           - {status: built, text: "Outage test stops reading Sandbox's file format"}
           - {status: missing, text: "Serving for audit runs, same weights and precision"}
           - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
+          - {status: missing, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck"}
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
@@ -149,6 +151,7 @@ groups:
           - {status: built, text: "Scripted agents and fake comparisons for other sections"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
+          - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
@@ -258,10 +261,10 @@ groups:
         items:
           - {status: built, text: "Private repo holds the smoke adapter"}
           - {status: missing, text: "Organization with dataset access limited to Audit and Training (#19)"}
-      - title: Service VM
+      - title: TuneCheck on the GPU VM
         owner: Ishika Gobin
         items:
-          - {status: missing, text: "VM running the service"}
+          - {status: missing, text: "TuneCheck and its agents on the Jetstream2 GPU VM; no separate service VM"}
       - title: CI and repo guards
         owner: Everyone
         items:
@@ -286,10 +289,10 @@ groups:
       - title: Forbidden family
         items:
           - {status: missing, text: "Wording-only family, or a second forbidden action"}
-      - title: How developers use TuneCheck
+      - title: For the professor to confirm
         items:
-          - {status: pr, pr: 47, text: "A skill as the front door; the orchestrator stays as planned"}
-          - {status: pr, pr: 47, text: "A tiny model (Qwen3-1.7B) to try it on a laptop"}
+          - {status: missing, text: "Claude Code with our skill, and our orchestrator inside, counts as our agents"}
+          - {status: missing, text: "Running on the GPU VM meets \"the agents run on a VM\""}
       - title: Sealed reports (hard rule 8)
         items:
           - {status: missing, text: "Eval reports hold back the dataset version until labels lock; Sandbox and Audit agree (#16)"}

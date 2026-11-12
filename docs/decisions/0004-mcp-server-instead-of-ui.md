@@ -2,7 +2,7 @@
 
 Date: 2026-11-11
 Revised: 2026-11-12, with Sandbox's review on #46 and the pause gap raised on #47
-Status: proposed
+Status: accepted on 2026-11-12 by Sandbox and Training, with Platform's confirmation pending
 
 Proposed by Training (`@verness`). The service and UI belong to Platform
 (`@ishikagobin`), so Platform and the team decide. Nothing in this record is built.
@@ -107,9 +107,11 @@ control to build. Platform confirms or overrides this.
     a resume when it is not waiting.
 - Tool docstrings become prompts the client model reads (root `AGENTS.md`), so they
   need the same care as agent prompts.
-- With stdio, the service VM drops out of the plan (`docs/tunecheck-project.md`
-  section 6). If the team later wants a shared server, MCP over HTTP needs access
-  control, and this record should be revisited.
+- With stdio, the separate service VM drops out of the plan (`docs/tunecheck-project.md`
+  section 6). The course still requires that "the agents run on a VM", so for real
+  runs TuneCheck and its agents run on the Jetstream2 GPU VM, and the MCP server
+  reaches them over SSH (decision record 0006). If the team later wants a shared
+  server, MCP over HTTP needs access control, and this record should be revisited.
 - `AWAITING_APPROVAL` has only one legal move besides `FAILED`: `SUITE_FROZEN`. A person
   who rejects a draft suite can only fail the run. A move back to `EVAL_DRAFT` is worth
   adding to the plan.

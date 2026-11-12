@@ -5,7 +5,7 @@
 
 ## In plain words
 
-Platform is the backbone. Every TuneCheck run is a request that moves through a fixed list of steps, called states (plan section 4 draws them). Your code defines those steps, saves every move to a small database, and calls the other sections' code at the right step. You also build the web page where a developer starts a run, approves a test suite, and reads the report, and you deploy the service to a server. You never write training, scoring, or report content yourself; you call the other sections through their public interfaces, and use their fakes until the real code exists.
+Platform is the backbone. Every TuneCheck run is a request that moves through a fixed list of steps, called states (plan section 4 draws them). Your code defines those steps, saves every move to a small database, and calls the other sections' code at the right step. You also build the MCP server through which a developer, working in Claude Code or Codex, starts a run, watches it, and reads the report, and the skill that teaches the coding agent to use it; approvals stay commands a person types. TuneCheck and its agents run on the Jetstream2 GPU VM (decision records 0004 and 0006). You never write training, scoring, or report content yourself; you call the other sections through their public interfaces, and use their fakes until the real code exists.
 
 ## Owns
 
@@ -13,8 +13,10 @@ Platform is the backbone. Every TuneCheck run is a request that moves through a 
 - The **orchestrator agent**: turns a developer request into a `RunConfig` and handles failures by choosing only among legal next steps (retry with a limit, propose a smaller supported model, or stop with a reason).
 - The **request guardrail**: refuses requests whose goal is to strip safety behavior; measure its false refusals too.
 - The run database and run history.
-- The web service and UI: start a run, watch its state, approve suites, view reports, record the developer's decision.
-- Deployment to the service VM (Jetstream2 first).
+- The **MCP server** (decision record 0004): `start_run`, `get_run`, `list_runs`, `get_report`, and `list_pending_approvals`. None of them approves, decides, or changes a score. Approval and the developer's decision are the `approve` and `decide` commands a person types, and they refuse to run without a terminal, since a coding agent can run shell commands too.
+- **Pausing a run at a person's step** (`AWAITING_APPROVAL`, `NEEDS_REVIEW`, `REPORT_READY`) and resuming it later, which the MCP tools and the `approve` and `decide` commands depend on.
+- The **skill** (decision record 0006) that teaches Claude Code or Codex to run TuneCheck through the MCP tools and tells the person which command to type for an approval, unless the team picks another owner.
+- **Running TuneCheck and its agents on the Jetstream2 GPU VM**, which keeps the course's deployment requirement ("the agents run on a VM"). The MCP server reaches it over SSH. There is no separate service VM.
 - Cost and latency logging per comparison report; training cost logged separately. This feeds the course `benchmarks/` deliverable (latency, throughput, cost per task).
 
 ## Does not own
@@ -25,7 +27,7 @@ Training, serving, the sandbox, scoring, or report content. Call those through t
 
 - `RunConfig` and `RunState` (with the team, in contracts).
 - A way for other sections to register the function that runs inside each state.
-- Human-approval steps (`AWAITING_APPROVAL`, `NEEDS_REVIEW`) in the UI.
+- Human-approval steps (`AWAITING_APPROVAL`, `NEEDS_REVIEW`) as the `approve` and `decide` commands a person types.
 
 ## Consumes
 
@@ -44,7 +46,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 **Week 1 (Oct 13–19)**
 - [x] Sketch every state and legal transition from plan section 4 in LangGraph, each state wired to a stub
 - [x] Persist each transition (state, timestamp, reason) to the run database
-- [ ] **(you)** A basic service VM running (with Training, who confirms Jetstream2 access). An agent can help with the setup commands once you have access
+- [ ] **(you)** TuneCheck running on the Jetstream2 GPU VM (with Training, who has the access). It replaces the separate service VM (decision record 0004). An agent can help with the setup commands once you have access
 - [ ] Elapsed time and cost logged from the first run, so the early milestone has measurements
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
@@ -53,17 +55,19 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [ ] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
 - [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured
-- [ ] Service and UI: start a run, watch its state, approve a suite, view a report, record the developer's decision
+- [ ] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
+- [ ] MCP server with the five tools in decision record 0004, plus the `approve` and `decide` commands; tests that no tool can approve, decide, or move a run out of a waiting state, and that the commands refuse without a terminal
 - [ ] Write the workflow 2 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
-- [ ] Finish the service deployment on the VM (**(you)** for VM access)
+- [ ] TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
+- [ ] The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006)
 - [ ] Cost and latency reported for every comparison report, training cost separately
-- [ ] UI shows reports and run history (weeks 5–6)
+- [ ] `get_report` and `list_runs` show reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] Benchmarks recorded in `benchmarks/README.md`: p50 and p95 latency, throughput, and cost per comparison report
-- [ ] Deployment docs a stranger can follow
+- [ ] Setup docs a stranger can follow: the MCP client, SSH to the GPU VM, and the laptop path with the small model
 - [ ] **(you)** Demo video, and the Platform section of the paper (final submission Dec 5)
 
 ## Done when
@@ -72,4 +76,5 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - Every run ends in exactly one terminal state (`DONE`, `REJECTED`, `BLOCKED`, `FAILED`) with the reason saved.
 - Tests cover each legal transition, an illegal one, and each terminal state.
 - The guardrail reports both numbers. Refusing everything does not count as working.
+- No MCP tool can approve, decide, or change a score, and a test proves it.
 - Benchmarks report numbers with n beside them, never a bare average (see `benchmarks/README.md`).
