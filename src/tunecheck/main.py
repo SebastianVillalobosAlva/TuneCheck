@@ -15,6 +15,7 @@ from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import Handler
 from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES
 from tunecheck.platform.states import State
 
 logging.basicConfig(
@@ -72,6 +73,13 @@ Until the other sections' code is plugged in, every state runs a stub. With
         help=f"SQLite file where runs and transitions are saved (default: {DB_PATH})",
     )
     parser.add_argument(
+        "--max-training-retries",
+        type=int,
+        default=MAX_TRAINING_RETRIES,
+        help="Most times a failed training job is retried on one model "
+        f"(default: {MAX_TRAINING_RETRIES}). Used with --fake-run",
+    )
+    parser.add_argument(
         "--fake-run",
         action="store_true",
         help="Run on workflow 1 with the other sections' fakes, saved beside the database",
@@ -117,7 +125,10 @@ def run(
 
 def main() -> None:
     """Parse arguments and run the system. Exits non-zero unless the run ended DONE."""
-    args = _build_parser().parse_args()
+    parser = _build_parser()
+    args = parser.parse_args()
+    if args.max_training_retries < 0:
+        parser.error(f"--max-training-retries must be 0 or more, got {args.max_training_retries}")
 
     if args.debug:
         logging.getLogger().setLevel(logging.DEBUG)
@@ -127,7 +138,10 @@ def main() -> None:
         return
 
     logger.info(f"task: {args.task!r}")
-    handlers = fake_run_handlers(args.db.parent) if args.fake_run else None
+    handlers = None
+    if args.fake_run:
+        retries = args.max_training_retries
+        handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
     end = run(args.task, args.max_iterations, args.max_budget_usd, args.db, handlers)
     print(f"run {end.run_id} ended in {end.to_state}: {end.reason}")
     if end.to_state != State.DONE:

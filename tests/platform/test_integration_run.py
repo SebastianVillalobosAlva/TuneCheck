@@ -323,7 +323,9 @@ def test_the_cli_runs_a_fake_run_beside_the_database(
     argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db"), "--fake-run"]
     monkeypatch.setattr("sys.argv", argv)
     monkeypatch.setattr(
-        cli, "fake_run_handlers", lambda path: fake_run_handlers(path, _save_a_report)
+        cli,
+        "fake_run_handlers",
+        lambda path, **kwargs: fake_run_handlers(path, _save_a_report, **kwargs),
     )
     cli.main()
     with sqlite3.connect(tmp_path / "runs.db") as conn:

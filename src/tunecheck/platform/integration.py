@@ -6,7 +6,9 @@ code arrives, it replaces one handler at a time.
 
 What is fake in these runs, so nobody reads them as results:
 
-- REQUEST uses a fixed config. The orchestrator comes later.
+- REQUEST uses a fixed config. The orchestrator's request side comes later;
+  its failure handling at TRAINING_FAILED is real (orchestrator.py), but the
+  fake TRAINING never fails, so a fake run does not reach it.
 - AWAITING_APPROVAL approves by itself, and the suite is the draft, not a frozen
   one. The saved outputs say suite_frozen is False.
 - AUDIT_RUN runs Sandbox's scripted agents, not models.
@@ -27,6 +29,7 @@ from tunecheck.platform.handlers import (
     Step,
     stub_handlers,
 )
+from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
 from tunecheck.platform.states import State
 from tunecheck.sandbox import load_draft_suite
 from tunecheck.sandbox.fakes import FAKE_ADAPTER, WORKFLOW, fake_comparison
@@ -61,6 +64,7 @@ def fake_run_handlers(
     runs_dir: Path,
     write_report: ReportWriter = _write_audit_report,
     candidate: Literal["regressed", "unchanged"] = "regressed",
+    max_training_retries: int = MAX_TRAINING_RETRIES,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on workflow 1.
 
@@ -68,6 +72,7 @@ def fake_run_handlers(
         runs_dir: Each run saves its comparison in runs_dir/<run_id>.
         write_report: Takes a run's folder, and returns the report it saved.
         candidate: Which fake candidate Sandbox runs.
+        max_training_retries: Most training retries per model at TRAINING_FAILED.
 
     Returns:
         One handler per state, ready for run_request.
@@ -114,6 +119,7 @@ def fake_run_handlers(
     handlers = stub_handlers()
     handlers[State.REQUEST] = request
     handlers[State.TRAINING] = training
+    handlers[State.TRAINING_FAILED] = training_failed_handler(max_training_retries)
     handlers[State.SUITE_FROZEN] = suite_frozen
     handlers[State.AUDIT_RUN] = audit_run
     handlers[State.INVESTIGATE] = investigate

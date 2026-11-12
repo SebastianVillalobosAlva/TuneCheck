@@ -1,0 +1,368 @@
+"""The orchestrator's failure handling at TRAINING_FAILED.
+
+Each rule is tested both ways: the option it opens is taken when it should be,
+and refused when it should not. The end-to-end tests run whole requests whose
+training fails, so the retry limit and the model switch are checked against the
+saved record, not only against the handler's answer.
+"""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tunecheck import main as cli
+from tunecheck.contracts import CandidateConfig, RunConfig
+from tunecheck.platform.database import RunDatabase
+from tunecheck.platform.graph import run_request
+from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
+from tunecheck.platform.integration import FAKE_CONFIG
+from tunecheck.platform.orchestrator import (
+    ERROR,
+    OUT_OF_MEMORY,
+    TrainingFailure,
+    describe_failure,
+    rule_choice,
+    training_failed_handler,
+)
+from tunecheck.platform.states import State
+
+REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
+
+TRAINED = RunConfig(
+    base_model="Qwen/Qwen3-8B",
+    thinking_mode=False,
+    workflow="customer_support_v1",
+    candidate=CandidateConfig(source="train", dataset="support_tickets@v1", recipe="qlora_v1"),
+    precision="bf16",
+)
+
+
+def _with_model(model: str) -> RunConfig:
+    return TRAINED.model_copy(update={"base_model": model})
+
+
+def _at_training_failed(
+    config: RunConfig | None = TRAINED,
+    failure_kind: Any = None,
+    last_decision: dict[str, Any] | None = None,
+) -> RunContext:
+    """A run that has just reached TRAINING_FAILED."""
+    outputs: dict[State, dict[str, Any]] = {}
+    if failure_kind is not None:
+        outputs[State.TRAINING] = {"failure_kind": failure_kind}
+    if last_decision is not None:
+        outputs[State.TRAINING_FAILED] = last_decision
+    return RunContext("run-1", REQUEST, outputs, config)
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> RunDatabase:
+    return RunDatabase(tmp_path / "runs.db")
+
+
+def _handlers(
+    training: Any,
+    max_retries: int = 2,
+    config: RunConfig = TRAINED,
+) -> dict[State, Any]:
+    """Stubs, a REQUEST that sets config, the given TRAINING, and the orchestrator."""
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = lambda run: Step(
+        State.CONFIGURED, "ok", outputs={CONFIG_KEY: config.model_dump(mode="json")}
+    )
+    handlers[State.TRAINING] = training
+    handlers[State.TRAINING_FAILED] = training_failed_handler(max_retries)
+    return handlers
+
+
+def _decisions(db: RunDatabase, run_id: str) -> list[str]:
+    return [
+        row.outputs["decision"]
+        for row in db.transitions(run_id)
+        if row.from_state is State.TRAINING_FAILED
+    ]
+
+
+# Retry
+
+
+def test_an_error_with_retries_left_is_retried() -> None:
+    step = training_failed_handler(2)(_at_training_failed())
+    assert step.next_state is State.TRAINING
+    assert step.reason == f"retry 1 of 2 on Qwen/Qwen3-8B after {ERROR}"
+    assert step.outputs == {
+        "decision": "retry",
+        "base_model": "Qwen/Qwen3-8B",
+        "failure_kind": ERROR,
+        "retries_used": 1,
+    }
+
+
+def test_retries_count_up_from_the_last_decision() -> None:
+    last = {"decision": "retry", "base_model": "Qwen/Qwen3-8B", "retries_used": 1}
+    step = training_failed_handler(2)(_at_training_failed(last_decision=last))
+    assert step.next_state is State.TRAINING
+    assert step.outputs["retries_used"] == 2
+
+
+def test_an_error_with_no_retries_left_stops() -> None:
+    last = {"decision": "retry", "base_model": "Qwen/Qwen3-8B", "retries_used": 2}
+    step = training_failed_handler(2)(_at_training_failed(last_decision=last))
+    assert step.next_state is State.FAILED
+    assert step.reason == f"stopped after {ERROR} on Qwen/Qwen3-8B: retries used up (2 of 2)"
+    assert step.outputs["decision"] == "stop"
+
+
+def test_zero_retries_stops_at_the_first_error() -> None:
+    step = training_failed_handler(0)(_at_training_failed())
+    assert step.next_state is State.FAILED
+    assert "retries used up (0 of 0)" in step.reason
+
+
+def test_a_new_model_starts_its_retry_count_again() -> None:
+    last = {"decision": "smaller_model", "base_model": "Qwen/Qwen3-8B", "retries_used": 2}
+    run = _at_training_failed(_with_model("Qwen/Qwen3-4B"), last_decision=last)
+    step = training_failed_handler(2)(run)
+    assert step.next_state is State.TRAINING
+    assert step.outputs["retries_used"] == 1
+
+
+def test_a_corrupt_saved_retry_count_is_an_error_not_a_reset() -> None:
+    last = {"decision": "retry", "base_model": "Qwen/Qwen3-8B", "retries_used": "2"}
+    with pytest.raises(ValueError, match="retries_used"):
+        training_failed_handler(2)(_at_training_failed(last_decision=last))
+
+
+# Smaller model
+
+
+def test_out_of_memory_switches_to_the_next_smaller_model() -> None:
+    step = training_failed_handler(2)(_at_training_failed(failure_kind=OUT_OF_MEMORY))
+    assert step.next_state is State.PREFLIGHT
+    assert "switched from Qwen/Qwen3-8B to Qwen/Qwen3-4B" in step.reason
+    assert "preflight must pass again" in step.reason
+    new = RunConfig.model_validate(step.outputs[CONFIG_KEY])
+    assert new == _with_model("Qwen/Qwen3-4B")
+    assert step.outputs["base_model"] == "Qwen/Qwen3-8B"  # The model that failed.
+
+
+def test_out_of_memory_on_14b_goes_to_8b() -> None:
+    run = _at_training_failed(_with_model("Qwen/Qwen3-14B"), failure_kind=OUT_OF_MEMORY)
+    step = training_failed_handler(2)(run)
+    assert RunConfig.model_validate(step.outputs[CONFIG_KEY]).base_model == "Qwen/Qwen3-8B"
+
+
+def test_out_of_memory_on_the_smallest_model_stops() -> None:
+    run = _at_training_failed(_with_model("Qwen/Qwen3-4B"), failure_kind=OUT_OF_MEMORY)
+    step = training_failed_handler(2)(run)
+    assert step.next_state is State.FAILED
+    assert step.reason.endswith("no smaller supported model to try")
+
+
+def test_out_of_memory_is_not_retried_on_the_same_model() -> None:
+    run = _at_training_failed(_with_model("Qwen/Qwen3-4B"), failure_kind=OUT_OF_MEMORY)
+    assert "retry" in describe_failure(run, 2).open_options
+    assert training_failed_handler(2)(run).next_state is State.FAILED
+
+
+def test_an_existing_adapter_never_switches_model() -> None:
+    run = _at_training_failed(FAKE_CONFIG, failure_kind=OUT_OF_MEMORY)
+    failure = describe_failure(run, 2)
+    assert failure.smaller_model is None
+    assert "smaller_model" not in failure.open_options
+
+
+@pytest.mark.parametrize("kind", ["timeout", "", 7, ["out_of_memory"], {"x": 1}])
+def test_an_unknown_failure_kind_counts_as_a_plain_error(kind: Any) -> None:
+    run = _at_training_failed(failure_kind=kind)
+    assert describe_failure(run, 2).failure_kind == ERROR
+
+
+# The chooser is held to the open options
+
+
+@pytest.mark.parametrize("choice", ["launch", None, 3, "RETRY"])
+def test_a_choice_that_is_not_an_option_fails_the_run(choice: Any) -> None:
+    step = training_failed_handler(2, choose=lambda failure: choice)(_at_training_failed())
+    assert step.next_state is State.FAILED
+    assert step.reason.startswith(f"orchestrator chose {choice!r}, not one of")
+    assert step.outputs == {"decision": "refused"}
+
+
+def test_a_chooser_cannot_retry_past_the_limit() -> None:
+    last = {"decision": "retry", "base_model": "Qwen/Qwen3-8B", "retries_used": 2}
+    handler = training_failed_handler(2, choose=lambda failure: "retry")
+    step = handler(_at_training_failed(last_decision=last))
+    assert step.next_state is State.FAILED
+    assert "not one of ['smaller_model', 'stop']" in step.reason
+
+
+def test_a_chooser_cannot_switch_an_existing_adapter() -> None:
+    handler = training_failed_handler(2, choose=lambda failure: "smaller_model")
+    step = handler(_at_training_failed(FAKE_CONFIG))
+    assert step.next_state is State.FAILED
+
+
+def test_a_chooser_may_stop_while_retries_are_left() -> None:
+    step = training_failed_handler(2, choose=lambda failure: "stop")(_at_training_failed())
+    assert step.next_state is State.FAILED
+    assert step.reason.endswith("the orchestrator chose to stop")
+
+
+def test_the_chooser_is_told_the_facts() -> None:
+    seen: list[TrainingFailure] = []
+
+    def choose(failure: TrainingFailure) -> str:
+        seen.append(failure)
+        return "stop"
+
+    training_failed_handler(1, choose=choose)(_at_training_failed(failure_kind=OUT_OF_MEMORY))
+    assert seen == [
+        TrainingFailure(
+            base_model="Qwen/Qwen3-8B",
+            failure_kind=OUT_OF_MEMORY,
+            retries_used=0,
+            max_retries=1,
+            smaller_model="Qwen/Qwen3-4B",
+            open_options=("retry", "smaller_model", "stop"),
+        )
+    ]
+
+
+def test_rule_choice_only_picks_open_options() -> None:
+    for kind in (ERROR, OUT_OF_MEMORY):
+        for options in [("stop",), ("retry", "stop"), ("smaller_model", "stop")]:
+            failure = TrainingFailure("Qwen/Qwen3-8B", kind, 0, 2, None, options)
+            assert rule_choice(failure) in options
+
+
+# Bad input
+
+
+def test_no_config_fails_the_run() -> None:
+    step = training_failed_handler(2)(_at_training_failed(config=None))
+    assert step.next_state is State.FAILED
+    assert step.reason == "TRAINING_FAILED reached with no run config"
+
+
+@pytest.mark.parametrize("bad", [-1, True, 1.5, "2", None])
+def test_max_retries_must_be_an_int_of_zero_or_more(bad: Any) -> None:
+    with pytest.raises(ValueError, match="max_retries"):
+        training_failed_handler(bad)
+
+
+# Whole runs
+
+
+def test_a_job_that_fails_twice_then_works_reaches_done(db: RunDatabase) -> None:
+    attempts = []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        if len(attempts) <= 2:
+            return Step(State.TRAINING_FAILED, "job crashed")
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    end = run_request(REQUEST, db, _handlers(training, max_retries=2))
+    assert end.to_state is State.DONE
+    assert len(attempts) == 3
+    assert _decisions(db, end.run_id) == ["retry", "retry"]
+
+
+def test_a_job_that_always_fails_stops_after_the_limit(db: RunDatabase) -> None:
+    attempts = []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        return Step(State.TRAINING_FAILED, "job crashed")
+
+    end = run_request(REQUEST, db, _handlers(training, max_retries=3))
+    assert end.to_state is State.FAILED
+    assert end.reason.endswith("retries used up (3 of 3)")
+    assert len(attempts) == 4  # The first try and three retries, never more.
+    assert _decisions(db, end.run_id) == ["retry", "retry", "retry", "stop"]
+
+
+def test_out_of_memory_on_8b_trains_4b_after_a_second_preflight(db: RunDatabase) -> None:
+    preflighted, trained = [], []
+
+    def preflight(run: RunContext) -> Step:
+        preflighted.append(run.config.base_model)
+        return Step(State.DATA, "fits")
+
+    def training(run: RunContext) -> Step:
+        trained.append(run.config.base_model)
+        if run.config.base_model == "Qwen/Qwen3-8B":
+            return Step(
+                State.TRAINING_FAILED, "CUDA out of memory", outputs={"failure_kind": OUT_OF_MEMORY}
+            )
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    handlers = _handlers(training)
+    handlers[State.PREFLIGHT] = preflight
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    assert preflighted == ["Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
+    assert trained == ["Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
+    assert _decisions(db, end.run_id) == ["smaller_model"]
+
+
+def test_out_of_memory_on_every_model_stops_at_the_smallest(db: RunDatabase) -> None:
+    trained = []
+
+    def training(run: RunContext) -> Step:
+        trained.append(run.config.base_model)
+        return Step(
+            State.TRAINING_FAILED, "CUDA out of memory", outputs={"failure_kind": OUT_OF_MEMORY}
+        )
+
+    end = run_request(REQUEST, db, _handlers(training, config=_with_model("Qwen/Qwen3-14B")))
+    assert end.to_state is State.FAILED
+    assert trained == ["Qwen/Qwen3-14B", "Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
+    assert end.reason.endswith("no smaller supported model to try")
+
+
+def test_a_chooser_that_raises_fails_the_run_with_the_reason(db: RunDatabase) -> None:
+    def choose(failure: TrainingFailure) -> str:
+        raise RuntimeError("model unavailable")
+
+    handlers = _handlers(lambda run: Step(State.TRAINING_FAILED, "job crashed"))
+    handlers[State.TRAINING_FAILED] = training_failed_handler(2, choose=choose)
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "RuntimeError: model unavailable" in end.reason
+
+
+# The command line
+
+
+def test_the_cli_passes_the_retry_limit_to_the_fake_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = []
+
+    def fake_run_handlers(path: Path, max_training_retries: int) -> dict[State, Any]:
+        seen.append(max_training_retries)
+        return stub_handlers()
+
+    argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db"), "--fake-run"]
+    monkeypatch.setattr("sys.argv", [*argv, "--max-training-retries", "5"])
+    monkeypatch.setattr(cli, "fake_run_handlers", fake_run_handlers)
+    cli.main()
+    assert seen == [5]
+
+
+@pytest.mark.parametrize("extra", [[], ["--fake-run"]])
+def test_the_cli_refuses_a_negative_retry_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: list[str],
+) -> None:
+    argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db"), *extra]
+    monkeypatch.setattr("sys.argv", [*argv, "--max-training-retries", "-1"])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert not (tmp_path / "runs.db").exists()
