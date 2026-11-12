@@ -20,6 +20,7 @@ from tunecheck.platform.database import (
     MoveRefusedError,
     RunDatabase,
     RunFinishedError,
+    RunNotFoundError,
     RunVersionError,
     SchemaVersionError,
 )
@@ -297,7 +298,7 @@ def test_each_run_saves_the_real_state_machine_version_and_real_times(
     assert times[-1] > times[0]
 
 
-@pytest.mark.parametrize("method", ["record", "start", "fail"])
+@pytest.mark.parametrize("method", ["record", "start"])
 def test_a_run_from_another_state_machine_version_cannot_move(
     db: RunDatabase,
     method: str,
@@ -309,11 +310,26 @@ def test_a_run_from_another_state_machine_version_cannot_move(
     with pytest.raises(RunVersionError, match="old"):
         if method == "record":
             db.record_transition(run_id, State.CONFIGURED, State.PREFLIGHT, "go")
-        elif method == "start":
-            db.start_branches(run_id)
         else:
-            db.fail_run(run_id, "gone")
+            db.start_branches(run_id)
     assert db.transitions(run_id) == before
+
+
+def test_a_run_from_another_state_machine_version_can_still_be_failed(db: RunDatabase) -> None:
+    # FAILED is legal from every state in every version, so an unfinished run an
+    # older version left behind can still end in exactly one terminal state.
+    run_id = _at_configured(db)
+    with sqlite3.connect(db.path) as conn:
+        conn.execute("UPDATE runs SET state_machine_version = 'old'")
+    end = db.fail_run(run_id, "superseded by state machine 2")
+    assert (end.from_state, end.to_state) == (State.CONFIGURED, State.FAILED)
+    assert db.terminal_state(run_id) == end
+    assert db.fail_run(run_id, "again") is None  # Ends once only.
+
+
+def test_failing_a_run_that_does_not_exist_is_refused(db: RunDatabase) -> None:
+    with pytest.raises(RunNotFoundError):
+        db.fail_run("no-such-run", "gone")
 
 
 def test_a_new_file_is_at_the_latest_schema(db: RunDatabase) -> None:

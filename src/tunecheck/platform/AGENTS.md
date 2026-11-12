@@ -48,7 +48,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] Elapsed time and cost logged from the first run, so the early milestone has measurements
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
-- [ ] One request on workflow 1 goes through every state and produces a saved before/after report, using other sections' fakes where the real code is not ready
+- [x] One request on workflow 1 goes through every state and produces a saved before/after report, using other sections' fakes where the real code is not ready
 
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [ ] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason

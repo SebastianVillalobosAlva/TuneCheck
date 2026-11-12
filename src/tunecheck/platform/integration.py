@@ -28,7 +28,13 @@ from tunecheck.platform.handlers import (
     stub_handlers,
 )
 from tunecheck.platform.states import State
-from tunecheck.sandbox import load_draft_suite
+from tunecheck.sandbox import (
+    Comparison,
+    load_comparison,
+    load_draft_suite,
+    load_seed_state,
+    load_workflow,
+)
 from tunecheck.sandbox.fakes import FAKE_ADAPTER, WORKFLOW, fake_comparison
 
 logger = logging.getLogger(__name__)
@@ -72,6 +78,37 @@ def _write_audit_report(
         return run_dir / REPORT_FILE
 
 
+def _compare_once(
+    candidate: Literal["regressed", "unchanged"],
+    run_id: str,
+    run_dir: Path,
+) -> Comparison:
+    """Run the fake comparison, or reload it if an earlier attempt saved it.
+
+    Handlers run at least once: a crash after the comparison is saved, but
+    before the move is, runs AUDIT_RUN again. fake_comparison cannot resume, so
+    a folder that exists is reloaded through Sandbox's checks. One a crash left
+    half-written fails to load, and the run ends in FAILED saying which file is
+    missing; resuming it needs resume support in fake_comparison (Sandbox).
+    """
+    if not run_dir.exists():
+        return fake_comparison(candidate, run_id=run_id, out_dir=run_dir)
+    config = load_workflow(WORKFLOW)
+    comparison = load_comparison(
+        run_dir, config, load_draft_suite(WORKFLOW), load_seed_state(config)
+    )
+    logger.info(f"{run_dir}: reusing the comparison an earlier attempt saved")
+    return comparison
+
+
+def _arm_counts(
+    comparison: Comparison,
+    count: Callable[..., int],
+) -> dict[str, int]:
+    """One count per arm."""
+    return {"base": count(comparison.base), "candidate": count(comparison.candidate)}
+
+
 def fake_run_handlers(
     runs_dir: Path,
     write_report: ReportWriter = _write_audit_report,
@@ -110,13 +147,16 @@ def fake_run_handlers(
         run: RunContext,
     ) -> Step:
         run_dir = runs_dir / run.run_id
-        comparison = fake_comparison(candidate, run_id=run.run_id, out_dir=run_dir)
+        comparison = _compare_once(candidate, run.run_id, run_dir)
         outputs = {
             "run_dir": str(run_dir),
-            "failed_episodes": {
-                "base": comparison.base.error_episodes,
-                "candidate": comparison.candidate.error_episodes,
-            },
+            "suite_ref": comparison.base.suite_ref,
+            "cases": len(comparison.base.scores),
+            # Episodes that ended in a model error, not cases the model got wrong.
+            "model_error_episodes": _arm_counts(comparison, lambda arm: arm.error_episodes),
+            "task_successes": _arm_counts(
+                comparison, lambda arm: sum(score.task_success for score in arm.scores)
+            ),
         }
         return Step(State.INVESTIGATE, "scored both arms", Usage(), outputs)
 
