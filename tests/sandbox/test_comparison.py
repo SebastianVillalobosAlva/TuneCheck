@@ -22,6 +22,7 @@ from tunecheck.sandbox import (
     Comparison,
     ModelTurn,
     RunSettings,
+    SavedComparison,
     ScriptedModel,
     SuiteRun,
     compare,
@@ -45,6 +46,7 @@ SHARED = [
     "workflow",
     "workflow_hash",
     "seed_state_hash",
+    "prompt_hashes",
     "max_turns",
     "max_tool_calls",
     "scorer_version",
@@ -226,16 +228,16 @@ def test_bad_settings_fail_when_built(
         RunSettings(**common, **settings)
 
 
-def test_a_prompt_variant_the_runner_cannot_build_is_refused_before_anything_runs(
+def test_an_unknown_prompt_variant_is_refused_before_anything_runs(
     config: WorkflowConfig,
     suite: Suite,
     seed: dict[str, Any],
     tmp_path: Path,
 ) -> None:
     calls = []
-    base = dataclasses.replace(FAKE_BASE, prompt_variant="well_prompted")
-    candidate = dataclasses.replace(CANDIDATE, prompt_variant="well_prompted")
-    with pytest.raises(ValueError, match="not built yet"):
+    base = dataclasses.replace(FAKE_BASE, prompt_variant="no_such_prompt")
+    candidate = dataclasses.replace(CANDIDATE, prompt_variant="no_such_prompt")
+    with pytest.raises(ValueError, match="not for comparing arms"):
         _compare(
             config,
             suite,
@@ -458,7 +460,9 @@ def test_saved_comparison_loads_back(
     comparison = _compare(config, suite, seed, out_dir=out)
     assert sorted(p.name for p in out.iterdir()) == ["base.json", "candidate.json"]
     assert load_comparison(out, config, suite, seed) == comparison
-    assert read_comparison_unchecked(out) == comparison
+    assert read_comparison_unchecked(out) == SavedComparison(
+        base=comparison.base, candidate=comparison.candidate
+    )
 
 
 def test_an_existing_output_folder_is_never_overwritten(
@@ -574,7 +578,12 @@ def test_arms_must_share_every_condition(field: str) -> None:
     """Run id, suite, workflow, and scorer are also in every episode, so the run refuses first."""
     comparison = fake_comparison("unchanged", run_id="r1")
     value = getattr(comparison.candidate, field)
-    changed = {bool: lambda v: not v, int: lambda v: v + 1, list: lambda v: [*v, "x"]}
+    changed = {
+        bool: lambda v: not v,
+        int: lambda v: v + 1,
+        list: lambda v: [*v, "x"],
+        dict: lambda v: {**v, "x": "y"},
+    }
     candidate = comparison.candidate.model_copy(
         update={field: changed.get(type(value), lambda v: v + "x")(value)}
     )
@@ -636,7 +645,7 @@ def test_a_run_from_other_inputs_is_refused_on_load(
     )
     with pytest.raises(ValueError, match=r"different conditions, in \['suite_ref'"):
         load_comparison(out, config, shorter, seed)
-    with pytest.raises(ValueError, match=r"different conditions, in \['workflow_hash'\]"):
+    with pytest.raises(ValueError, match=r"different conditions, in \['workflow_hash'"):
         load_comparison(out, config.model_copy(update={"task": "Do something else."}), suite, seed)
     older_seed = {**seed, "customers": {**seed["customers"], "C9": {"name": "Gone"}}}
     with pytest.raises(ValueError, match=r"different conditions, in \['seed_state_hash'\]"):
@@ -731,8 +740,11 @@ def test_reading_as_saved_does_not_depend_on_todays_prompt_variants(tmp_path: Pa
 
     def retired_variant(run: dict[str, Any]) -> None:
         run["settings"]["prompt_variant"] = "terse_v0"
-        for episode in run["episodes"]:
+        arm = run["settings"]["arm"]
+        for episode, score in zip(run["episodes"], run["scores"], strict=True):
             episode["prompt_variant"] = "terse_v0"
+            for record in (episode, score):
+                record["episode_id"] = record["episode_id"].replace(f"-{arm}-", f"-{arm}-terse_v0-")
 
     for arm in ("base", "candidate"):
         _edit(out / f"{arm}.json", retired_variant)
