@@ -26,8 +26,8 @@
 
 title: "TuneCheck: architecture, marked with what is built"
 as_of: >-
-  main at 205c9fb, open PRs #15, #16, #18 to #21, #24 to #28, #30 to #34, #36,
-  checked 2026-11-11. #29 merged into #15's branch.
+  main at 3bdcf3d, open PRs #16, #18, #24 to #28, #31 to #34, #36, #37, #40 to
+  #45, #47, #49 to #56, checked 2026-11-12.
   Plan: docs/tunecheck-project.md. Owners: AGENTS.md and docs/workplan.md.
 
 flow:
@@ -116,7 +116,7 @@ groups:
           - {status: missing, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
-          - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
       - title: Data agent
         items:
           - {status: missing, text: "Format, duplicates, overlap with eval cases"}
@@ -152,7 +152,7 @@ groups:
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
           - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
-          - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
+          - {status: built, text: "Final families kept apart across separate suites"}
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
@@ -160,7 +160,7 @@ groups:
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
-          - {status: pr, pr: 38, text: "Engine proven on a second config (a test workflow)"}
+          - {status: built, text: "Engine proven on a second config (a test workflow)"}
           - {status: missing, text: "Configs reviewed, once the team picks them"}
 
   contracts:
@@ -181,12 +181,12 @@ groups:
       - title: Report
         owner: Sharanya Atluri
         items:
-          - {status: pr, pr: 15, text: "Scores and findings apart; the flag in ScoreSummary"}
-          - {status: pr, pr: 15, text: "Sealed reports can be unsealed; mapping digest pinned (#29)"}
+          - {status: built, text: "Scores and findings apart; the flag in ScoreSummary"}
+          - {status: built, text: "Sealed reports can be unsealed; mapping digest pinned (#29)"}
       - title: Run inputs and artifacts
         items:
           - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
-          - {status: missing, text: "ArtifactRef for datasets and adapters"}
+          - {status: pr, pr: 42, text: "ArtifactRef for datasets and adapters"}
           - {status: missing, text: "SuiteRun and Comparison moved into contracts"}
 
   audit:
@@ -197,19 +197,19 @@ groups:
     boxes:
       - title: Auditor agent
         items:
-          - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report"}
+          - {status: simulated, text: "Fake auditor builds and saves a Report"}
           - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores (draft)"}
       - title: Well-prompted baseline
         items:
-          - {status: pr, pr: 20, text: "Third-arm prompt, built on the default prompt"}
+          - {status: built, text: "Third-arm prompt, built on the default prompt"}
           - {status: missing, text: "Run on a real model"}
       - title: Flag rule
         items:
-          - {status: pr, pr: 15, text: "Signals defined once, in the Report contract"}
+          - {status: built, text: "Signals defined once, in the Report contract"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:
-          - {status: pr, pr: 19, text: "Plan: kinds, doses, sources, verification"}
+          - {status: built, text: "Plan: kinds, doses, sources, verification"}
           - {status: missing, text: "Candidates trained and verified (with Training)"}
       - title: ModelLens probe
         items:
@@ -285,6 +285,9 @@ groups:
       - title: Forbidden family
         items:
           - {status: missing, text: "Wording-only family, or a second forbidden action"}
+      - title: How developers use TuneCheck
+        items:
+          - {status: missing, text: "MCP server and skill instead of the web UI (records 0004, 0006); confirmed in #52"}
       - title: Sealed reports (hard rule 8)
         items:
           - {status: missing, text: "Eval reports hold back the dataset version until labels lock; Sandbox and Audit agree (#16)"}
