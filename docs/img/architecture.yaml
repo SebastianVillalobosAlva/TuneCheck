@@ -71,6 +71,7 @@ groups:
           - {status: built, text: "Every move saved to SQLite; illegal moves refused"}
           - {status: simulated, text: "CLI runs a request end to end, through stubs only"}
           - {status: pr, pr: 26, text: "Error paths, versions and schema hardened (draft)"}
+          - {status: pr, pr: 53, text: "Workflow 1 request runs every state on other sections' fakes (needs #21)"}
           - {status: missing, text: "Real handlers from each section plugged in"}
       - title: Orchestrator agent and guardrail
         items:
