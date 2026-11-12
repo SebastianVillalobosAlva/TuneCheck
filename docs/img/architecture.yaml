@@ -76,7 +76,7 @@ groups:
       - title: Orchestrator agent and guardrail
         items:
           - {status: missing, text: "Turns a request into a run config"}
-          - {status: missing, text: "On failure: retry, propose a smaller model, or stop"}
+          - {status: pr, pr: 54, text: "On failure: retry, propose a smaller model, or stop"}
           - {status: missing, text: "Request guardrail, with refusal rates measured"}
       - title: Service and UI
         items:
