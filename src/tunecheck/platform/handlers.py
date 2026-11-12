@@ -4,6 +4,11 @@ A handler is the function that does a state's work. It returns a Step: the
 state to go to next and why. The graph checks the Step against the state
 machine and saves it, so a handler can only choose among legal next states.
 
+A handler reads what earlier states produced from RunContext, and hands results
+on through Step.outputs. Outputs are saved with the move, so a run's record
+shows which adapter and suite it used (hard rule 8). A state that writes
+outputs under CONFIG_KEY sets the run's config: the latest one is the one used.
+
 Other sections plug in their code by replacing a stub:
 
     handlers = stub_handlers()
@@ -20,27 +25,38 @@ zero should be Usage().
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
+from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import Usage
 from tunecheck.platform.states import TERMINAL_STATES, State
+
+CONFIG_KEY: str = "run_config"
 
 
 @dataclass(frozen=True)
 class RunContext:
-    """What a handler is told about the run it is working on."""
+    """What a handler is told about the run it is working on.
+
+    outputs holds the latest outputs of each state that has finished. config is
+    None until a state has set it, which REQUEST does.
+    """
 
     run_id: str
     request: str
+    outputs: dict[State, dict[str, Any]] = field(default_factory=dict)
+    config: RunConfig | None = None
 
 
 @dataclass(frozen=True)
 class Step:
-    """A handler's answer: the next state, the reason saved with the move, and its spend."""
+    """A handler's answer: the next state, the reason, its spend, and what it produced."""
 
     next_state: State
     reason: str
     usage: Usage | None = None
+    outputs: dict[str, Any] = field(default_factory=dict)
 
 
 Handler = Callable[[RunContext], Step]
@@ -57,7 +73,7 @@ _STUB_NEXT: dict[State, State] = {
     State.REQUEST: State.CONFIGURED,
     State.PREFLIGHT: State.DATA,
     State.DATA: State.TRAINING,
-    State.NEEDS_REVIEW: State.TRAINING,
+    State.NEEDS_REVIEW: State.DATA,
     State.TRAINING: State.AUDIT_RUN,
     State.TRAINING_FAILED: State.FAILED,
     State.SUITE_CHECK: State.EVAL_DRAFT,

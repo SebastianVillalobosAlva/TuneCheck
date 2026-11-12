@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 # Bump when a state or a legal transition changes, so runs saved under the old
 # rules can be told apart from runs saved under the new ones.
-STATE_MACHINE_VERSION: str = "1"
+STATE_MACHINE_VERSION: str = "2"
 
 
 class State(StrEnum):
@@ -49,14 +49,17 @@ _PLAN_TRANSITIONS: dict[State, frozenset[State]] = {
     State.CONFIGURED: frozenset({State.PREFLIGHT, State.SUITE_CHECK}),
     State.PREFLIGHT: frozenset({State.DATA, State.BLOCKED}),
     State.DATA: frozenset({State.TRAINING, State.NEEDS_REVIEW}),
-    # The plan does not draw where NEEDS_REVIEW leads. Proposed: a human either
-    # clears the dataset (TRAINING) or stops the run with a reason (BLOCKED).
-    State.NEEDS_REVIEW: frozenset({State.TRAINING, State.BLOCKED}),
+    # Agreed in the review of #14. The plan does not draw where NEEDS_REVIEW
+    # leads: a human clears the dataset and DATA versions it, or stops the run.
+    State.NEEDS_REVIEW: frozenset({State.DATA, State.BLOCKED}),
     State.TRAINING: frozenset({State.AUDIT_RUN, State.TRAINING_FAILED}),
-    State.TRAINING_FAILED: frozenset({State.TRAINING, State.FAILED}),
+    # PREFLIGHT is for trying a smaller model: it must pass again (hard rule 1).
+    # The eval branch stays as it is, since a suite belongs to a workflow.
+    State.TRAINING_FAILED: frozenset({State.TRAINING, State.PREFLIGHT, State.FAILED}),
     State.SUITE_CHECK: frozenset({State.EVAL_DRAFT, State.SUITE_FROZEN}),
     State.EVAL_DRAFT: frozenset({State.AWAITING_APPROVAL}),
-    State.AWAITING_APPROVAL: frozenset({State.SUITE_FROZEN}),
+    # A human who rejects the suite stops the run, as at NEEDS_REVIEW.
+    State.AWAITING_APPROVAL: frozenset({State.SUITE_FROZEN, State.BLOCKED}),
     State.SUITE_FROZEN: frozenset({State.AUDIT_RUN}),
     State.AUDIT_RUN: frozenset({State.INVESTIGATE}),
     State.INVESTIGATE: frozenset({State.REPORT_READY}),

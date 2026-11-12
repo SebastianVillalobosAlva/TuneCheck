@@ -17,6 +17,7 @@ transition timestamp therefore does not show how long it took. Each handler's
 own elapsed time is measured here and saved in handler_runs instead.
 """
 
+import json
 import logging
 import math
 import operator
@@ -25,7 +26,9 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
+from pydantic import ValidationError
 
+from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import (
     MoveRefusedError,
     RunDatabase,
@@ -34,6 +37,7 @@ from tunecheck.platform.database import (
     Usage,
 )
 from tunecheck.platform.handlers import (
+    CONFIG_KEY,
     STATES_WITH_HANDLERS,
     Handler,
     RunContext,
@@ -66,6 +70,37 @@ class _GraphState(TypedDict):
     next: Annotated[dict[str, str], operator.or_]
 
 
+def _outputs_problem(
+    outputs: object,
+) -> str | None:
+    """Why a handler's outputs cannot be saved, or None if they can."""
+    if not isinstance(outputs, dict):
+        return f"a {type(outputs).__name__}, not a dict"
+    try:
+        json.dumps(outputs, allow_nan=False)
+        if CONFIG_KEY in outputs:
+            RunConfig.model_validate(outputs[CONFIG_KEY])
+    except (TypeError, ValueError, ValidationError) as exc:
+        return str(exc)
+    return None
+
+
+def _context(
+    db: RunDatabase,
+    run_id: str,
+    request: str,
+) -> RunContext:
+    """Build what a handler is told, from the saved moves. Latest outputs win."""
+    outputs: dict[State, dict[str, Any]] = {}
+    config = None
+    for row in db.transitions(run_id):
+        if row.outputs:
+            outputs[row.from_state] = row.outputs
+        if CONFIG_KEY in row.outputs:
+            config = RunConfig.model_validate(row.outputs[CONFIG_KEY])
+    return RunContext(run_id, request, outputs, config)
+
+
 def _run_handler(
     state: State,
     handler: Handler,
@@ -82,6 +117,9 @@ def _run_handler(
     if not isinstance(step.next_state, str):
         kind = type(step.next_state).__name__
         return Step(State.FAILED, f"{state} handler chose a {kind}, not a State")
+    problem = _outputs_problem(step.outputs)
+    if problem:
+        return Step(State.FAILED, f"{state} handler returned bad outputs: {problem}", step.usage)
     if step.usage is None:
         return step
     if not isinstance(step.usage, Usage):
@@ -107,7 +145,7 @@ def _save(
     error is a platform problem and is raised.
     """
     try:
-        db.record_transition(run_id, state, step.next_state, step.reason)
+        db.record_transition(run_id, state, step.next_state, step.reason, step.outputs)
     except RunFinishedError:
         return END
     except (IllegalTransitionError, MoveRefusedError) as exc:
@@ -172,8 +210,8 @@ def _make_node(
         run_id = graph_state["run_id"]
         if db.terminal_state(run_id) is not None:
             return {"next": {state.value: END}}
-        run = RunContext(run_id, graph_state["request"])
         try:
+            run = _context(db, run_id, graph_state["request"])
             return {"next": {state.value: _advance(state, db, handler, run, max_budget_usd)}}
         except Exception as exc:
             _record_platform_error(db, run_id, exc, from_state=state)

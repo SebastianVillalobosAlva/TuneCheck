@@ -55,11 +55,25 @@ PLAN_EDGES: set[tuple[State, State]] = {
     (State.REPORT_READY, State.DONE),
 }
 
-# Not drawn in the plan; proposed in PR #14 for the team to confirm.
+# Not drawn in the plan; agreed in the review of PR #14.
 PROPOSED_EDGES: set[tuple[State, State]] = {
-    (State.NEEDS_REVIEW, State.TRAINING),
+    (State.NEEDS_REVIEW, State.DATA),
     (State.NEEDS_REVIEW, State.BLOCKED),
+    (State.TRAINING_FAILED, State.PREFLIGHT),
+    (State.AWAITING_APPROVAL, State.BLOCKED),
 }
+
+
+def _flag_until_cleared(run: RunContext) -> Step:
+    """A DATA handler that stops for a human, and goes on once one cleared the dataset."""
+    if State.NEEDS_REVIEW in run.outputs:
+        return Step(State.TRAINING, "cleared by a human")
+    return Step(State.NEEDS_REVIEW, "license unclear")
+
+
+def _human_clears(run: RunContext) -> Step:
+    """A NEEDS_REVIEW handler where the human clears the dataset."""
+    return Step(State.DATA, "license confirmed", outputs={"cleared": True})
 
 
 def _always(
@@ -389,10 +403,13 @@ def test_each_terminal_state_is_reached_once_with_its_reason(
 
 def test_needs_review_then_human_clears_dataset(db: RunDatabase) -> None:
     handlers = stub_handlers()
-    handlers[State.DATA] = _always(State.NEEDS_REVIEW, "license unclear")
+    handlers[State.DATA] = _flag_until_cleared
+    handlers[State.NEEDS_REVIEW] = _human_clears
     end = run_request(REQUEST, db, handlers)
     assert end.to_state is State.DONE
-    assert (State.NEEDS_REVIEW, State.TRAINING) in _moves(db, end.run_id)
+    moves = _moves(db, end.run_id)
+    assert (State.NEEDS_REVIEW, State.DATA) in moves
+    assert moves.count((State.DATA, State.NEEDS_REVIEW)) == 1
 
 
 def test_handler_that_crashes_ends_run_failed_with_reason(db: RunDatabase) -> None:
@@ -445,7 +462,8 @@ def test_frozen_suite_arrives_first_and_audit_waits_for_retried_training(
 
     handlers = stub_handlers()
     handlers[State.SUITE_CHECK] = _always(State.SUITE_FROZEN, "frozen suite exists")
-    handlers[State.DATA] = _always(State.NEEDS_REVIEW, "license unclear")
+    handlers[State.DATA] = _flag_until_cleared
+    handlers[State.NEEDS_REVIEW] = _human_clears
     handlers[State.TRAINING] = flaky_training
     handlers[State.TRAINING_FAILED] = _always(State.TRAINING, "retry 1 of 1")
     end = run_request(REQUEST, db, handlers)
@@ -556,6 +574,7 @@ def test_a_database_error_in_one_branch_still_ends_the_run(db: RunDatabase) -> N
         from_state: State,
         to_state: State,
         reason: str,
+        outputs: dict | None = None,
     ) -> None:
         if from_state is State.PREFLIGHT:
             raise sqlite3.OperationalError("database is locked")

@@ -279,6 +279,7 @@ def test_a_schema_1_file_gets_the_new_table_and_keeps_its_runs(tmp_path: Path) -
     run_id = RunDatabase(path).create_run(REQUEST)
     with sqlite3.connect(path) as conn:
         conn.execute("DROP TABLE handler_runs")
+        conn.execute("ALTER TABLE transitions DROP COLUMN outputs")
         conn.execute("PRAGMA user_version = 1")
     reopened = RunDatabase(path)
     assert reopened.measurements(run_id).handler_runs == 0

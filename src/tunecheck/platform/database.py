@@ -21,6 +21,7 @@ Measured time comes from these rows, not from transition timestamps, because
 the two branches advance in lock-step (see graph.py).
 """
 
+import json
 import logging
 import math
 import sqlite3
@@ -28,9 +29,10 @@ import uuid
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from tunecheck.platform.states import (
     BILLED_AS_TRAINING,
@@ -85,6 +87,10 @@ _MIGRATIONS: list[list[str]] = [
             created_at TEXT NOT NULL
         )""",
         "CREATE INDEX handler_runs_by_run ON handler_runs(run_id)",
+    ],
+    [
+        # What a handler produced, as JSON, saved with the move it led to.
+        "ALTER TABLE transitions ADD COLUMN outputs TEXT NOT NULL DEFAULT '{}'",
     ],
 ]
 
@@ -218,6 +224,7 @@ class Transition:
     to_state: State
     reason: str
     created_at: str
+    outputs: dict[str, Any] = field(default_factory=dict)
 
 
 def _active(
@@ -271,12 +278,13 @@ def _insert(
     from_state: State,
     to_state: State,
     reason: str,
+    outputs: dict[str, Any] | None = None,
 ) -> None:
     """Save one move on an open transaction."""
     conn.execute(
-        "INSERT INTO transitions (run_id, from_state, to_state, reason, created_at)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (run_id, from_state, to_state, reason, _now()),
+        "INSERT INTO transitions (run_id, from_state, to_state, reason, created_at, outputs)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (run_id, from_state, to_state, reason, _now(), json.dumps(outputs or {})),
     )
 
 
@@ -385,14 +393,17 @@ class RunDatabase:
         from_state: State,
         to_state: State,
         reason: str,
+        outputs: dict[str, Any] | None = None,
     ) -> None:
-        """Save one move, after checking that it is allowed.
+        """Save one move and what its state produced, after checking the move is allowed.
 
         Args:
             run_id: The run that is moving.
             from_state: The state it is leaving. The run must be in it now.
             to_state: The state it is entering.
             reason: Why it moved. Must not be empty.
+            outputs: What the state produced, as JSON-ready data. Saved in the same
+                transaction, so a run's record shows what each move was based on.
 
         Raises:
             RunNotFoundError: If the run does not exist.
@@ -407,7 +418,7 @@ class RunDatabase:
         check_transition(from_state, to_state)
         with self._connect(write=True) as conn:
             self._check_move(conn, run_id, from_state, to_state)
-            _insert(conn, run_id, from_state, to_state, reason)
+            _insert(conn, run_id, from_state, to_state, reason, outputs)
         logger.info(f"run {run_id}: {from_state} -> {to_state} ({reason!r})")
 
     def start_branches(
@@ -663,7 +674,7 @@ class RunDatabase:
         if conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone() is None:
             raise RunNotFoundError(run_id)
         cursor = conn.execute(
-            "SELECT run_id, from_state, to_state, reason, created_at FROM transitions"
+            "SELECT run_id, from_state, to_state, reason, created_at, outputs FROM transitions"
             " WHERE run_id = ? ORDER BY id",
             (run_id,),
         )
@@ -674,6 +685,7 @@ class RunDatabase:
                 to_state=State(row[2]),
                 reason=row[3],
                 created_at=row[4],
+                outputs=json.loads(row[5]),
             )
             for row in cursor
         ]

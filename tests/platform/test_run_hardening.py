@@ -77,10 +77,11 @@ def test_a_platform_error_is_blamed_on_the_branch_it_happened_in(
         from_state: State,
         to_state: State,
         reason: str,
+        outputs: dict | None = None,
     ) -> None:
         if from_state == failing_state:
             raise sqlite3.OperationalError("database is locked")
-        real(run_id, from_state, to_state, reason)
+        real(run_id, from_state, to_state, reason, outputs)
 
     db.record_transition = locked
     with pytest.raises(sqlite3.OperationalError, match="database is locked"):
@@ -99,10 +100,11 @@ def test_a_platform_error_is_not_called_a_refused_move(db: RunDatabase) -> None:
         from_state: State,
         to_state: State,
         reason: str,
+        outputs: dict | None = None,
     ) -> None:
         if from_state == State.DATA:
             raise sqlite3.OperationalError("database or disk is full")
-        real(run_id, from_state, to_state, reason)
+        real(run_id, from_state, to_state, reason, outputs)
 
     db.record_transition = full
     with pytest.raises(sqlite3.OperationalError):

@@ -1,0 +1,343 @@
+"""Outputs passed between states, the moves agreed in #14, and a whole fake run.
+
+Each test plays something a real run depends on: AUDIT_RUN seeing what both
+branches produced, a smaller model reaching the base arm, a human saying no, and
+one request going all the way to a saved report.
+"""
+
+import json
+import math
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import tunecheck.audit
+from tunecheck import main as cli
+from tunecheck.contracts import RunConfig
+from tunecheck.platform.database import RunDatabase, Usage
+from tunecheck.platform.graph import run_request
+from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
+from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.states import STATE_MACHINE_VERSION, State
+
+REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
+SMALLER = FAKE_CONFIG.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
+
+
+def _config(config: RunConfig = FAKE_CONFIG) -> dict[str, Any]:
+    return config.model_dump(mode="json")
+
+
+def _save_a_report(run_dir: Path) -> Path:
+    """Stands in for Audit's write_report in these tests."""
+    path = run_dir / "report.json"
+    path.write_text(json.dumps({"run": run_dir.name}))
+    return path
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> RunDatabase:
+    return RunDatabase(tmp_path / "runs.db")
+
+
+# Outputs
+
+
+def test_audit_sees_what_both_branches_produced(db: RunDatabase) -> None:
+    seen = {}
+
+    def audit(run: RunContext) -> Step:
+        seen.update(run.outputs)
+        return Step(State.INVESTIGATE, "scored")
+
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", outputs={"adapter": "a1"})
+    handlers[State.SUITE_FROZEN] = lambda run: Step(State.AUDIT_RUN, "ok", outputs={"suite": "s1"})
+    handlers[State.AUDIT_RUN] = audit
+    run_request(REQUEST, db, handlers)
+    assert seen[State.TRAINING] == {"adapter": "a1"}
+    assert seen[State.SUITE_FROZEN] == {"suite": "s1"}
+
+
+def test_outputs_are_saved_with_their_move_and_survive_reopening(tmp_path: Path) -> None:
+    path = tmp_path / "runs.db"
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", outputs={"adapter": "a1"})
+    end = run_request(REQUEST, RunDatabase(path), handlers)
+    rows = RunDatabase(path).transitions(end.run_id)
+    [row] = [row for row in rows if row.from_state is State.TRAINING]
+    assert row.outputs == {"adapter": "a1"}
+    assert all(not r.outputs for r in rows if r.from_state is not State.TRAINING)
+
+
+def test_a_retry_replaces_the_outputs_a_later_state_sees(db: RunDatabase) -> None:
+    attempts, seen = [], []
+
+    def preflight(run: RunContext) -> Step:
+        attempts.append(1)
+        return Step(State.DATA, "ok", outputs={"attempt": len(attempts)})
+
+    def training(run: RunContext) -> Step:
+        seen.append(run.outputs[State.PREFLIGHT]["attempt"])
+        if len(seen) == 1:
+            return Step(State.TRAINING_FAILED, "out of memory")
+        return Step(State.AUDIT_RUN, "ok")
+
+    handlers = stub_handlers()
+    handlers[State.PREFLIGHT] = preflight
+    handlers[State.TRAINING] = training
+    handlers[State.TRAINING_FAILED] = lambda run: Step(State.PREFLIGHT, "try again")
+    run_request(REQUEST, db, handlers)
+    assert seen == [1, 2]
+
+
+def test_config_is_none_until_a_state_sets_it(db: RunDatabase) -> None:
+    seen = {}
+
+    def note(state: State, next_state: State) -> object:
+        def handler(run: RunContext) -> Step:
+            seen[state] = run.config
+            outputs = {CONFIG_KEY: _config()} if state is State.REQUEST else {}
+            return Step(next_state, "ok", outputs=outputs)
+
+        return handler
+
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = note(State.REQUEST, State.CONFIGURED)
+    handlers[State.PREFLIGHT] = note(State.PREFLIGHT, State.DATA)
+    run_request(REQUEST, db, handlers)
+    assert seen[State.REQUEST] is None
+    assert seen[State.PREFLIGHT] == FAKE_CONFIG
+
+
+@pytest.mark.parametrize(
+    "outputs",
+    [
+        "adapter",
+        ["adapter"],
+        None,
+        {"adapter": {1, 2}},
+        {"adapter": object()},
+        {"score": math.nan},
+        {"score": math.inf},
+        {CONFIG_KEY: {"base_model": "not supported"}},
+        {CONFIG_KEY: "Qwen/Qwen3-8B"},
+    ],
+)
+def test_bad_outputs_end_the_run_and_save_nothing(
+    db: RunDatabase,
+    outputs: Any,
+) -> None:
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", Usage(gpu_usd=0.2), outputs)
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert end.from_state is State.TRAINING
+    assert "bad outputs" in end.reason
+    assert end.outputs == {}
+    assert db.measurements(end.run_id).training.gpu_usd == 0.2  # The money was still spent.
+
+
+def test_outputs_of_a_refused_move_are_not_saved(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.PREFLIGHT] = lambda run: Step(State.TRAINING, "skip", outputs={"passed": True})
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert all(not row.outputs for row in db.transitions(end.run_id))
+
+
+# The moves agreed in #14
+
+
+def test_runs_record_state_machine_version_2() -> None:
+    assert STATE_MACHINE_VERSION == "2"
+
+
+def test_a_smaller_model_goes_through_preflight_and_reaches_the_audit(db: RunDatabase) -> None:
+    checked, audited, trained = [], [], []
+
+    def preflight(run: RunContext) -> Step:
+        checked.append(run.config.base_model)
+        return Step(State.DATA, "fits")
+
+    def training(run: RunContext) -> Step:
+        trained.append(run.config.base_model)
+        if len(trained) == 1:
+            return Step(State.TRAINING_FAILED, "out of memory")
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    def audit(run: RunContext) -> Step:
+        audited.append(run.config.base_model)
+        return Step(State.INVESTIGATE, "scored")
+
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = lambda run: Step(
+        State.CONFIGURED, "ok", outputs={CONFIG_KEY: _config()}
+    )
+    handlers[State.PREFLIGHT] = preflight
+    handlers[State.TRAINING] = training
+    handlers[State.TRAINING_FAILED] = lambda run: Step(
+        State.PREFLIGHT, "try the smaller model", outputs={CONFIG_KEY: _config(SMALLER)}
+    )
+    handlers[State.AUDIT_RUN] = audit
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    assert checked == ["Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
+    assert audited == ["Qwen/Qwen3-4B"]
+    suite_starts = [row for row in db.transitions(end.run_id) if row.to_state is State.SUITE_CHECK]
+    assert len(suite_starts) == 1
+
+
+def test_a_smaller_model_that_fails_preflight_is_blocked(db: RunDatabase) -> None:
+    attempts = []
+
+    def preflight(run: RunContext) -> Step:
+        attempts.append(1)
+        return Step(State.DATA if len(attempts) == 1 else State.BLOCKED, "checked")
+
+    handlers = stub_handlers()
+    handlers[State.PREFLIGHT] = preflight
+    handlers[State.TRAINING] = lambda run: Step(State.TRAINING_FAILED, "out of memory")
+    handlers[State.TRAINING_FAILED] = lambda run: Step(State.PREFLIGHT, "smaller model")
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.BLOCKED
+
+
+def test_training_failed_cannot_skip_to_data(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.TRAINING_FAILED, "out of memory")
+    handlers[State.TRAINING_FAILED] = lambda run: Step(State.DATA, "skip preflight")
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "refused move" in end.reason
+
+
+def test_a_human_rejecting_the_dataset_blocks_the_run(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.DATA] = lambda run: Step(State.NEEDS_REVIEW, "license unclear")
+    handlers[State.NEEDS_REVIEW] = lambda run: Step(State.BLOCKED, "license not allowed")
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.BLOCKED
+    assert end.reason == "license not allowed"
+
+
+def test_needs_review_can_no_longer_skip_data(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.DATA] = lambda run: Step(State.NEEDS_REVIEW, "license unclear")
+    handlers[State.NEEDS_REVIEW] = lambda run: Step(State.TRAINING, "skip versioning")
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+
+
+def test_a_human_rejecting_the_suite_blocks_the_run_before_any_audit(db: RunDatabase) -> None:
+    audited = []
+
+    def audit(run: RunContext) -> Step:
+        audited.append(run.run_id)
+        return Step(State.INVESTIGATE, "scored")
+
+    handlers = stub_handlers()
+    handlers[State.AWAITING_APPROVAL] = lambda run: Step(State.BLOCKED, "suite rejected")
+    handlers[State.AUDIT_RUN] = audit
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.BLOCKED
+    assert end.from_state is State.AWAITING_APPROVAL
+    assert audited == []
+
+
+def test_a_run_saved_under_version_1_cannot_move_now(db: RunDatabase) -> None:
+    run_id = db.create_run(REQUEST)
+    with sqlite3.connect(db.path) as conn:
+        conn.execute("UPDATE runs SET state_machine_version = '1'")
+    with pytest.raises(RuntimeError, match="state machine 1"):
+        db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "go")
+
+
+def test_a_schema_2_file_gets_the_outputs_column_and_keeps_its_moves(tmp_path: Path) -> None:
+    path = tmp_path / "runs.db"
+    run_id = RunDatabase(path).create_run(REQUEST)
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE transitions DROP COLUMN outputs")
+        conn.execute("PRAGMA user_version = 2")
+    [row] = RunDatabase(path).transitions(run_id)
+    assert row.outputs == {}
+
+
+# One whole request
+
+
+def test_a_fake_run_reaches_done_with_its_report_saved(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    handlers = fake_run_handlers(tmp_path / "runs", _save_a_report)
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+
+    rows = {row.from_state: row for row in db.transitions(end.run_id)}
+    run_dir = tmp_path / "runs" / end.run_id
+    assert (run_dir / "base.json").exists()
+    assert (run_dir / "candidate.json").exists()
+    assert Path(rows[State.INVESTIGATE].outputs["report_path"]).exists()
+    assert RunConfig.model_validate(rows[State.REQUEST].outputs[CONFIG_KEY]) == FAKE_CONFIG
+    assert rows[State.TRAINING].outputs["adapter"]
+    assert rows[State.AUDIT_RUN].outputs["failed_episodes"] == {"base": 0, "candidate": 0}
+
+
+def test_a_fake_run_says_its_suite_was_not_frozen(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    end = run_request(REQUEST, db, fake_run_handlers(tmp_path / "runs", _save_a_report))
+    [row] = [r for r in db.transitions(end.run_id) if r.from_state is State.SUITE_FROZEN]
+    assert row.outputs["suite_frozen"] is False
+    assert row.outputs["suite_ref"].startswith("customer_support_v1@")
+
+
+def test_two_fake_runs_do_not_share_a_folder(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    handlers = fake_run_handlers(tmp_path / "runs", _save_a_report)
+    first = run_request(REQUEST, db, handlers)
+    second = run_request(REQUEST, db, handlers)
+    assert first.to_state is State.DONE and second.to_state is State.DONE
+    assert (tmp_path / "runs" / first.run_id).is_dir()
+    assert (tmp_path / "runs" / second.run_id).is_dir()
+
+
+def test_a_report_that_cannot_be_written_fails_the_run_and_keeps_the_scores(
+    tmp_path: Path,
+) -> None:
+    def refuse(run_dir: Path) -> Path:
+        raise ValueError("Sandbox refused the runs")
+
+    db = RunDatabase(tmp_path / "runs.db")
+    end = run_request(REQUEST, db, fake_run_handlers(tmp_path / "runs", refuse))
+    assert end.to_state is State.FAILED
+    assert end.from_state is State.INVESTIGATE
+    assert "Sandbox refused the runs" in end.reason
+    assert (tmp_path / "runs" / end.run_id / "base.json").exists()
+
+
+def test_the_cli_runs_a_fake_run_beside_the_database(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db"), "--fake-run"]
+    monkeypatch.setattr("sys.argv", argv)
+    monkeypatch.setattr(
+        cli, "fake_run_handlers", lambda path: fake_run_handlers(path, _save_a_report)
+    )
+    cli.main()
+    with sqlite3.connect(tmp_path / "runs.db") as conn:
+        [(run_id,)] = conn.execute("SELECT run_id FROM runs").fetchall()
+    assert (tmp_path / run_id / "report.json").exists()
+
+
+@pytest.mark.skipif(
+    not hasattr(tunecheck.audit, "write_report"),
+    reason="Audit's write_report is not on this branch yet (#21)",
+)
+def test_a_fake_run_with_audits_real_report_writer(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    end = run_request(REQUEST, db, fake_run_handlers(tmp_path / "runs"))
+    assert end.to_state is State.DONE
+    report = tunecheck.audit.load_report(tmp_path / "runs" / end.run_id)
+    assert report.scores

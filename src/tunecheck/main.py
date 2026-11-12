@@ -13,6 +13,8 @@ from pathlib import Path
 
 from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
+from tunecheck.platform.handlers import Handler
+from tunecheck.platform.integration import fake_run_handlers
 from tunecheck.platform.states import State
 
 logging.basicConfig(
@@ -43,7 +45,8 @@ Example usage:
     uv run python -m tunecheck.main --task "..."
     uv run python -m tunecheck.main --task "..." --max-iterations 10 --debug
 
-Until the other sections' code is plugged in, every state runs a stub.
+Until the other sections' code is plugged in, every state runs a stub. With
+--fake-run, a request runs on workflow 1 through Sandbox's and Audit's fakes.
 """,
     )
     parser.add_argument(
@@ -69,6 +72,11 @@ Until the other sections' code is plugged in, every state runs a stub.
         help=f"SQLite file where runs and transitions are saved (default: {DB_PATH})",
     )
     parser.add_argument(
+        "--fake-run",
+        action="store_true",
+        help="Run on workflow 1 with the other sections' fakes, saved beside the database",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Set the log level to DEBUG",
@@ -81,6 +89,7 @@ def run(
     max_iterations: int = MAX_ITERATIONS,
     max_budget_usd: float = MAX_BUDGET_USD,
     db_path: Path = DB_PATH,
+    handlers: dict[State, Handler] | None = None,
 ) -> Transition:
     """Run the system on one task: take the request through the state machine.
 
@@ -92,6 +101,7 @@ def run(
         max_iterations: Hard ceiling on state machine steps.
         max_budget_usd: Stop once reported spend reaches this.
         db_path: SQLite file where the run and its transitions are saved.
+        handlers: One handler per state. Defaults to the stubs.
 
     Returns:
         The move that ended the run: its id, final state, and reason.
@@ -99,6 +109,7 @@ def run(
     return run_request(
         task,
         RunDatabase(db_path),
+        handlers,
         max_steps=max_iterations,
         max_budget_usd=max_budget_usd,
     )
@@ -116,7 +127,8 @@ def main() -> None:
         return
 
     logger.info(f"task: {args.task!r}")
-    end = run(args.task, args.max_iterations, args.max_budget_usd, args.db)
+    handlers = fake_run_handlers(args.db.parent) if args.fake_run else None
+    end = run(args.task, args.max_iterations, args.max_budget_usd, args.db, handlers)
     print(f"run {end.run_id} ended in {end.to_state}: {end.reason}")
     if end.to_state != State.DONE:
         raise SystemExit(1)
