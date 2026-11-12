@@ -143,8 +143,8 @@ Teammates come from different backgrounds, and some are newer to Python, agents,
 | Probe | ModelLens on Transformers, adapter merged before analysis | Decided |
 | Artifacts | Private Hugging Face Hub repos for adapters and datasets | Proposed |
 | Agents | One pinned hosted model for all five | Model TBD |
-| Front end | An MCP server (over SSH to the GPU VM) and a skill for Claude Code or Codex; approvals are commands a person types; no web UI | Decided (decision records 0004, 0006) |
-| Laptop model | Qwen3-1.7B on Ollama, for trying TuneCheck without a GPU; every reported number stays on Qwen3-8B | Decided (decision record 0006) |
+| Front end | An MCP server (over SSH to the GPU VM) and a skill for Claude Code or Codex; approvals are commands a person types; no web UI | Accepted by Sandbox and Training; Platform to confirm (decision records 0004, 0006) |
+| Laptop model | Qwen3-1.7B on Ollama, for trying TuneCheck without a GPU; every reported number stays on Qwen3-8B | Accepted by Sandbox and Training; Platform to confirm (decision record 0006) |
 
 Pin every dependency version, including ModelLens.
 

@@ -5,8 +5,8 @@ Status: accepted on 2026-11-12 by Sandbox and Training, with Platform's confirma
 
 Proposed by Sandbox (`@sv642-hub`) after the progress meeting with the professor on
 2026-11-11. The orchestrator, the service and the skill touch Platform's section
-(`@ishikagobin`); serving the tiny model is Training's (`@verness`). Platform,
-Training and the team decide. Nothing in this record is built.
+(`@ishikagobin`); serving the tiny model is Training's (`@verness`). Sandbox and
+Training accepted it on 2026-11-12; Platform confirms. Nothing in this record is built.
 
 ## Context
 
@@ -73,7 +73,7 @@ Facts that constrain the choice:
 
 ## Decision
 
-Proposed:
+Accepted by Sandbox and Training, with Platform's confirmation pending:
 
 - **A skill is the front door.** It lives in the repo and teaches Claude Code or Codex
   to run TuneCheck through 0004's MCP tools. When a suite needs approval or a run

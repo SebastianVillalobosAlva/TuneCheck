@@ -55,11 +55,11 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [ ] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
 - [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured
-- [ ] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
-- [ ] MCP server with the five tools in decision record 0004, plus the `approve` and `decide` commands; tests that no tool can approve, decide, or move a run out of a waiting state, and that the commands refuse without a terminal
 - [ ] Write the workflow 2 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
+- [ ] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
+- [ ] MCP server with the five tools in decision record 0004, plus the `approve` and `decide` commands; tests that no tool can approve, decide, or move a run out of a waiting state, and that the commands refuse without a terminal
 - [ ] TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
 - [ ] The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006)
 - [ ] Cost and latency reported for every comparison report, training cost separately

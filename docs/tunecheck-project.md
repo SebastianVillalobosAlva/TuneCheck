@@ -214,7 +214,7 @@ precision: bf16                    # same for base and candidate
 
 - The MacBook is for development and for trying TuneCheck with the small model; no reported number comes from it. 4-bit QLoRA training targets NVIDIA GPUs, and a Mac-specific stack would break "same runtime for base and candidate."
 - Base and candidate always run in the same runtime at the same precision. A QLoRA adapter is trained against a 4-bit base, so either evaluate both at the same precision or merge the adapter, and record which.
-- One storage layout regardless of which VM runs the service.
+- One storage layout regardless of which machine runs TuneCheck.
 
 **Open checks:** whether the deployment course's Jetstream2 allocation can be used for this course, and the exact GPU memory (some Jetstream2 GPU sizes are fractions of an A100).
 
@@ -323,7 +323,7 @@ Training time and cost are always reported **separately**. A report that imports
 
 | Week | Goal |
 |---|---|
-| 1 | Confirm GPU access and memory; stand up service VM; 8B tool-use pilot on the actual GPU (optional 4B pipeline check first); pin thinking mode and agent model; one QLoRA job end to end; add Qwen3 support to ModelLens; first user interviews |
+| 1 | Confirm GPU access and memory; set up TuneCheck on the GPU VM; 8B tool-use pilot on the actual GPU (optional 4B pipeline check first); pin thinking mode and agent model; one QLoRA job end to end; add Qwen3 support to ModelLens; first user interviews |
 | 2 | **State machine skeleton; one request on workflow 1 reaches a saved before/after report**, however crude. If not, cut scope immediately. |
 | 3–4 | Sandbox engine generalized to configs; scorer; eval builder with human approval; candidate variants verified on workflow 1; define workflows 2–5 |
 | 5 | Workflows 2–5 as configs; freeze final suites; full behavioral comparisons; practitioner review |
@@ -382,7 +382,7 @@ Submitted in the course schema as `team-XX.md`.
 ## 14. Week 1 checklist
 
 - [ ] Confirm Jetstream2 GPU access and exact GPU memory (or choose the fallback provider)
-- [ ] Stand up the service VM; save one sample response and action log on workflow 1
+- [ ] Set up TuneCheck on the GPU VM; save one sample response and action log on workflow 1
 - [ ] Run the tool-use pilot: 8B on representative tasks on the actual GPU (4B only as an optional quick pipeline check). If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B
 - [ ] Pin the thinking-mode setting and the agent model version
 - [ ] Run one QLoRA job end to end and push the adapter to a private Hub repo
