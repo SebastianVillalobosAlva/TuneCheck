@@ -140,10 +140,17 @@ Example usage:
     uv run python -m evals.judge --check-agreement
 """,
     )
-    parser.add_argument("--check-agreement", action="store_true",
-                        help="Compare the judge against your hand-scored sample")
-    parser.add_argument("--human-scores", type=Path, default=HUMAN_SCORES_PATH,
-                        help=f"Hand-scored sample (default: {HUMAN_SCORES_PATH})")
+    parser.add_argument(
+        "--check-agreement",
+        action="store_true",
+        help="Compare the judge against your hand-scored sample",
+    )
+    parser.add_argument(
+        "--human-scores",
+        type=Path,
+        default=HUMAN_SCORES_PATH,
+        help=f"Hand-scored sample (default: {HUMAN_SCORES_PATH})",
+    )
     args = parser.parse_args()
 
     if not args.check_agreement:

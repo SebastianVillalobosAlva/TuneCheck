@@ -21,6 +21,12 @@ from tunecheck.audit.auditor import (
     llm_auditor,
     pipeline_check_auditor,
 )
+from tunecheck.audit.baseline_prompt import (
+    WRITTEN_FOR_EXPECTED_VERSIONS,
+    WRITTEN_FOR_SCORER_VERSION,
+    check_written_for,
+    well_prompted_system_prompt,
+)
 from tunecheck.audit.fake_auditor import (
     REPORT_FILE,
     FindingsBuilder,
@@ -42,9 +48,13 @@ __all__ = [
     "ScriptedAuditorModel",
     "llm_auditor",
     "pipeline_check_auditor",
+    "WRITTEN_FOR_EXPECTED_VERSIONS",
+    "WRITTEN_FOR_SCORER_VERSION",
     "build_report",
+    "check_written_for",
     "fake_findings",
     "load_report",
     "save_report",
+    "well_prompted_system_prompt",
     "write_report",
 ]

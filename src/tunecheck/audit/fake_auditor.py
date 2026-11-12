@@ -274,14 +274,30 @@ def write_report(
 
     Args:
         run_dir: The folder compare(out_dir=...) wrote.
-        candidate_source: "trained", "imported", or "sealed".
-        dataset_revision: The training data revision for a trained candidate, else None.
-        sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed candidate,
-            else None.
+        candidate_source: "trained", "imported", "sealed", or "unsealed". A run
+            passes one of the first three; Audit makes unsealed reports after
+            final labels lock.
+        dataset_revision: The training data revision for a trained or unsealed
+            candidate, else None.
+        sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed or
+            unsealed candidate, else None.
         auditor: Writes the findings: the fake by default, or llm_auditor(...).
 
     Returns:
         The path of the saved report.
+
+    Raises:
+        FileNotFoundError: If the folder lacks base.json or candidate.json.
+        ValueError: If Sandbox refuses the runs, a file changed while loading, or
+            the arguments do not fit candidate_source (a pydantic ValidationError).
+        FileExistsError: If the folder already has a report; reports are not
+            overwritten.
+        OSError: If the folder's filesystem cannot hard-link files.
+
+    With llm_auditor(...), anything the AuditorModel raises (a model server
+    failure) also propagates, and no report is saved. A cap below 1 is a
+    ValueError. An audit that stops on a cap still saves a report, with the
+    reason in `untested`.
     """
     report = build_report(
         run_dir,
