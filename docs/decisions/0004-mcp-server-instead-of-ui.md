@@ -1,10 +1,12 @@
 # 0004. An MCP server in place of the web UI
 
 Date: 2026-11-11
+Revised: 2026-11-12, with Sandbox's review on #46 and the pause gap raised on #47
 Status: proposed
 
 Proposed by Training (`@verness`). The service and UI belong to Platform
 (`@ishikagobin`), so Platform and the team decide. Nothing in this record is built.
+Sandbox (`@sv642-hub`) agreed to option C on 2026-11-11; record 0006 (#47) builds on it.
 
 ## Context
 
@@ -26,6 +28,13 @@ Two hard rules constrain the swap:
   person in the loop, and the record would still say "approved".
 - The request guardrail and the orchestrator agent must still run. If the client model
   writes the `RunConfig` itself, it skips both.
+
+One fact about the code constrains any front end, this one or the web UI: the state
+machine cannot pause for a person yet. `run_request` (`src/tunecheck/platform/graph.py`)
+calls `graph.invoke` once and returns only at a terminal state. Nothing on main sets a
+LangGraph interrupt or checkpointer, and the stubs for `AWAITING_APPROVAL`,
+`NEEDS_REVIEW` and `REPORT_READY` move on by themselves. So no run ever waits for
+`approve` or `decide`.
 
 ## Options considered
 
@@ -56,20 +65,59 @@ uv run python -m tunecheck.main decide <run_id> --accept   # or --reject
 
 Each command records who ran it and when, next to the transition.
 
+Keeping these commands out of MCP is not enough on its own. Claude Code and Codex run
+shell commands, so the client model could type `approve` itself, and the record would
+still say a person approved (the same hole as option B). So:
+
+- **Runs during development:** `approve` and `decide` refuse to run unless stdin is a
+  terminal (`sys.stdin.isatty()`). Agents' shell tools usually are not terminals. This
+  is cheap but not airtight, so the record must not claim more than "typed in a
+  terminal".
+- **Final suites the paper reports on:** a suite is frozen through a pull request that
+  a teammate approves on GitHub. The frozen suite is committed, and the review is the
+  approval. That matches hard rule 3 exactly and uses the repo's existing review
+  process. The `Suite` contract already has `frozen`, `approved_by` and `approved_at`;
+  the freeze function does not exist yet (Sandbox).
+
+**Transport, proposed: stdio on the developer's machine.** The run database stays
+local, and the model under test is reached by its server URL wherever the GPU is
+(a laptop, or Jetstream2 through an SSH tunnel). There is no VM to run and no access
+control to build. Platform confirms or overrides this.
+
+**Two things must exist before the tools work end to end:**
+
+1. **Pause and resume.** `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW`
+   and `REPORT_READY`, saves the state, and returns the run ID. A `resume_run(run_id,
+   ...)` entry point, called by `approve` and `decide`, continues from the saved state.
+   Without this, `list_pending_approvals` has nothing to list and `get_run` only shows
+   finished runs. #26 (draft) adds resume after a crash; one LangGraph checkpointer may
+   serve both.
+2. **The agents' hosted model.** `start_run` hands the request to the orchestrator,
+   which needs the pinned hosted model, still an open team decision. Until then
+   `start_run` cannot work end to end, and the demo path waits on that decision.
+
 ## Consequences
 
 - The MCP tools read and start runs; none of them changes a score, a suite, or a
-  decision. The server code should have a test that lists its tools and fails if one
-  of them can move a run out of `AWAITING_APPROVAL` or `NEEDS_REVIEW`.
+  decision. Tests the server code needs:
+  - one that lists the tools and fails if any of them can move a run out of
+    `AWAITING_APPROVAL` or `NEEDS_REVIEW`;
+  - one that `approve` and `decide` refuse to run without a terminal;
+  - one that a run stops at each human state, resumes after an approval, and refuses
+    a resume when it is not waiting.
 - Tool docstrings become prompts the client model reads (root `AGENTS.md`), so they
   need the same care as agent prompts.
-- Transport is open. Over stdio the server runs on the developer's machine and needs
-  the run database there. On the service VM it needs MCP over HTTP plus some form of
-  access control. Platform picks.
+- With stdio, the service VM drops out of the plan (`docs/tunecheck-project.md`
+  section 6). If the team later wants a shared server, MCP over HTTP needs access
+  control, and this record should be revisited.
+- `AWAITING_APPROVAL` has only one legal move besides `FAILED`: `SUITE_FROZEN`. A person
+  who rejects a draft suite can only fail the run. A move back to `EVAL_DRAFT` is worth
+  adding to the plan.
 - Graders and interviewees need an MCP client to try the system. The demo video
   covers graders; the README would need setup steps for Claude Desktop or Claude Code.
 - If the team accepts, Platform adds the `mcp` Python SDK with `uv add`, pinned, and
   rewrites the two UI items in `src/tunecheck/platform/AGENTS.md` and
-  `docs/img/architecture.yaml`. The plan (`docs/tunecheck-project.md`) says "web
+  `docs/img/architecture.yaml`, adding "Pause at a human state and resume later" to
+  the state machine box. The plan (`docs/tunecheck-project.md`) says "web
   service", so its owner should update that line too.
 - Revisit if user interviews show developers will not install an MCP client.
