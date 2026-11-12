@@ -77,7 +77,7 @@ groups:
         items:
           - {status: missing, text: "Turns a request into a run config"}
           - {status: pr, pr: 54, text: "On failure: retry, propose a smaller model, or stop"}
-          - {status: missing, text: "Request guardrail, with refusal rates measured"}
+          - {status: pr, pr: 55, text: "Request guardrail, with refusal rates measured"}
       - title: Service and UI
         items:
           - {status: missing, text: "Start a run, watch its state, approve a suite"}
