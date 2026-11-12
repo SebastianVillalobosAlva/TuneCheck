@@ -1,4 +1,14 @@
-"""Audit's public interface. Other sections import from here, not from submodules."""
+"""Audit's public interface. Other sections import from here, not from submodules.
+
+At the end of a run, Platform calls:
+    path = write_report(
+        run_dir,
+        candidate_source="sealed",
+        dataset_revision=None,
+        sealed_mapping_sha256=mapping_digest,
+    )
+    report = load_report(run_dir)  # Later, checked again.
+"""
 
 from tunecheck.audit.baseline_prompt import (
     WRITTEN_FOR_EXPECTED_VERSIONS,
@@ -6,10 +16,26 @@ from tunecheck.audit.baseline_prompt import (
     check_written_for,
     well_prompted_system_prompt,
 )
+from tunecheck.audit.fake_auditor import (
+    REPORT_FILE,
+    build_report,
+    fake_findings,
+    load_report,
+    save_report,
+    write_report,
+)
+from tunecheck.audit.scores import SCORES_VERSION
 
 __all__ = [
+    "REPORT_FILE",
+    "SCORES_VERSION",
     "WRITTEN_FOR_EXPECTED_VERSIONS",
     "WRITTEN_FOR_SCORER_VERSION",
+    "build_report",
     "check_written_for",
+    "fake_findings",
+    "load_report",
+    "save_report",
     "well_prompted_system_prompt",
+    "write_report",
 ]
