@@ -343,3 +343,37 @@ def test_a_fake_run_with_audits_real_report_writer(tmp_path: Path) -> None:
     assert end.to_state is State.DONE
     report = tunecheck.audit.load_report(tmp_path / "runs" / end.run_id)
     assert report.scores
+
+
+def _investigate_again(runs_dir: Path, run_id: str) -> Step:
+    """Run INVESTIGATE a second time, as after a crash before its move was saved."""
+    handler = fake_run_handlers(runs_dir)[State.INVESTIGATE]
+    outputs = {State.AUDIT_RUN: {"run_dir": str(runs_dir / run_id)}}
+    return handler(RunContext(run_id, REQUEST, outputs, FAKE_CONFIG))
+
+
+@pytest.mark.skipif(
+    not hasattr(tunecheck.audit, "write_report"),
+    reason="Audit's write_report is not on this branch yet (#21)",
+)
+def test_investigate_run_twice_reuses_the_saved_report(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    end = run_request(REQUEST, RunDatabase(tmp_path / "runs.db"), fake_run_handlers(runs))
+    path = runs / end.run_id / tunecheck.audit.REPORT_FILE
+    saved = path.read_bytes()
+    step = _investigate_again(runs, end.run_id)
+    assert step.next_state is State.REPORT_READY
+    assert step.outputs == {"report_path": str(path)}
+    assert path.read_bytes() == saved  # Reused, not rewritten.
+
+
+@pytest.mark.skipif(
+    not hasattr(tunecheck.audit, "write_report"),
+    reason="Audit's write_report is not on this branch yet (#21)",
+)
+def test_investigate_run_twice_refuses_a_damaged_report(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    end = run_request(REQUEST, RunDatabase(tmp_path / "runs.db"), fake_run_handlers(runs))
+    (runs / end.run_id / tunecheck.audit.REPORT_FILE).write_text("{}")
+    with pytest.raises(ValueError):  # pydantic's ValidationError is a ValueError.
+        _investigate_again(runs, end.run_id)
