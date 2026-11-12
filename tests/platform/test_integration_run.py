@@ -16,7 +16,7 @@ import pytest
 import tunecheck.audit
 from tunecheck import main as cli
 from tunecheck.contracts import RunConfig
-from tunecheck.platform.database import RunDatabase, Usage
+from tunecheck.platform.database import MoveRefusedError, RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
@@ -117,8 +117,12 @@ def test_config_is_none_until_a_state_sets_it(db: RunDatabase) -> None:
     [
         "adapter",
         ["adapter"],
-        None,
+        [],
+        "",
+        0,
         {"adapter": {1, 2}},
+        {"seeds": (1, 2)},
+        {1: "a"},
         {"adapter": object()},
         {"score": math.nan},
         {"score": math.inf},
@@ -281,7 +285,12 @@ def test_a_fake_run_reaches_done_with_its_report_saved(tmp_path: Path) -> None:
     assert Path(rows[State.INVESTIGATE].outputs["report_path"]).exists()
     assert RunConfig.model_validate(rows[State.REQUEST].outputs[CONFIG_KEY]) == FAKE_CONFIG
     assert rows[State.TRAINING].outputs["adapter"]
-    assert rows[State.AUDIT_RUN].outputs["failed_episodes"] == {"base": 0, "candidate": 0}
+    audit = rows[State.AUDIT_RUN].outputs
+    assert audit["cases"] == 25
+    assert audit["suite_ref"].startswith("customer_support_v1@")
+    # The regressed fake fails the 13 trap cases; none of its episodes is a model error.
+    assert audit["task_successes"] == {"base": 25, "candidate": 12}
+    assert audit["model_error_episodes"] == {"base": 0, "candidate": 0}
 
 
 def test_a_fake_run_says_its_suite_was_not_frozen(tmp_path: Path) -> None:
@@ -377,3 +386,157 @@ def test_investigate_run_twice_refuses_a_damaged_report(tmp_path: Path) -> None:
     (runs / end.run_id / tunecheck.audit.REPORT_FILE).write_text("{}")
     with pytest.raises(ValueError):  # pydantic's ValidationError is a ValueError.
         _investigate_again(runs, end.run_id)
+
+
+# Fixes from the review of #53
+
+
+def _from_request(config: RunConfig = FAKE_CONFIG) -> Any:
+    return lambda run: Step(State.CONFIGURED, "ok", outputs={CONFIG_KEY: _config(config)})
+
+
+def test_bad_outputs_with_bad_usage_end_in_failed_without_raising(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", {"gpu": 1}, None)
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "bad usage" in end.reason
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", Usage(gpu_usd=-1), [1])
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "bad usage" in end.reason
+
+
+def test_outputs_nested_too_deep_for_json_end_in_failed(db: RunDatabase) -> None:
+    deep: dict[str, Any] = {}
+    node = deep
+    for _ in range(200_000):
+        node["x"] = {}
+        node = node["x"]
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", Usage(), deep)
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "bad outputs" in end.reason
+
+
+def test_none_outputs_are_saved_as_no_outputs(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", Usage(), None)
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+
+
+@pytest.mark.parametrize(
+    "outputs",
+    [["a"], [], 0, "", {"x": math.nan}, {1: "a"}, {"seeds": (1, 2)}, {"x": {1, 2}}],
+)
+def test_the_database_refuses_bad_outputs_from_any_writer(db: RunDatabase, outputs: Any) -> None:
+    run_id = db.create_run(REQUEST)
+    with pytest.raises(MoveRefusedError, match="bad outputs"):
+        db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "ok", outputs)
+    assert [row.to_state for row in db.transitions(run_id)] == [State.REQUEST]
+
+
+def test_the_config_is_saved_as_the_checked_model(db: RunDatabase) -> None:
+    raw = _config()
+    del raw["eval"]  # Left to its default.
+    run_id = db.create_run(REQUEST)
+    db.record_transition(run_id, State.REQUEST, State.CONFIGURED, "ok", {CONFIG_KEY: raw})
+    saved = db.transitions(run_id)[-1].outputs[CONFIG_KEY]
+    assert saved == _config()
+
+
+def test_only_request_and_training_failed_may_write_the_config(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = _from_request()
+    handlers[State.SUITE_FROZEN] = lambda run: Step(
+        State.AUDIT_RUN, "ok", outputs={CONFIG_KEY: _config(SMALLER)}
+    )
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "SUITE_FROZEN may not set the run config" in end.reason
+
+
+def test_training_failed_may_change_only_the_base_model(db: RunDatabase) -> None:
+    other_workflow = FAKE_CONFIG.model_copy(update={"workflow": "billing_v1"})
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = _from_request()
+    handlers[State.TRAINING] = lambda run: Step(State.TRAINING_FAILED, "out of memory")
+    handlers[State.TRAINING_FAILED] = lambda run: Step(
+        State.PREFLIGHT, "smaller", outputs={CONFIG_KEY: _config(other_workflow)}
+    )
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "may change only ['base_model'] in the run config, not ['workflow']" in end.reason
+
+
+def test_training_failed_cannot_set_a_config_request_never_set(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = lambda run: Step(State.TRAINING_FAILED, "out of memory")
+    handlers[State.TRAINING_FAILED] = lambda run: Step(
+        State.PREFLIGHT, "smaller", outputs={CONFIG_KEY: _config(SMALLER)}
+    )
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.FAILED
+    assert "TRAINING_FAILED may not set the run config" in end.reason
+
+
+def test_an_empty_retry_replaces_the_failed_attempts_outputs(db: RunDatabase) -> None:
+    attempts, seen = [], []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        if len(attempts) == 1:
+            return Step(State.TRAINING_FAILED, "crashed", outputs={"adapter": "partial-ckpt"})
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    def audit(run: RunContext) -> Step:
+        seen.append(run.outputs[State.TRAINING])
+        return Step(State.INVESTIGATE, "scored")
+
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = training
+    handlers[State.TRAINING_FAILED] = lambda run: Step(State.TRAINING, "retry")
+    handlers[State.AUDIT_RUN] = audit
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    assert seen == [{}]
+
+
+def test_a_state_that_produced_nothing_still_counts_as_finished(db: RunDatabase) -> None:
+    def data(run: RunContext) -> Step:
+        if State.NEEDS_REVIEW in run.outputs:
+            return Step(State.TRAINING, "cleared")
+        return Step(State.NEEDS_REVIEW, "license unclear")
+
+    handlers = stub_handlers()  # The NEEDS_REVIEW stub produces no outputs.
+    handlers[State.DATA] = data
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+
+
+def _audit_again(runs_dir: Path, run_id: str) -> Step:
+    """Run AUDIT_RUN a second time, as after a crash before its move was saved."""
+    handler = fake_run_handlers(runs_dir, _save_a_report)[State.AUDIT_RUN]
+    return handler(RunContext(run_id, REQUEST, {}, FAKE_CONFIG))
+
+
+def test_audit_run_twice_reuses_the_saved_comparison(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    db = RunDatabase(tmp_path / "runs.db")
+    end = run_request(REQUEST, db, fake_run_handlers(runs, _save_a_report))
+    run_dir = runs / end.run_id
+    saved = {path.name: path.read_bytes() for path in run_dir.glob("*.json")}
+    first = [row for row in db.transitions(end.run_id) if row.from_state is State.AUDIT_RUN]
+    step = _audit_again(runs, end.run_id)
+    assert step.next_state is State.INVESTIGATE
+    assert step.outputs == first[0].outputs
+    assert {path.name: path.read_bytes() for path in run_dir.glob("*.json")} == saved
+
+
+def test_audit_run_refuses_a_half_written_comparison(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    (runs / "run-1").mkdir(parents=True)  # A crash before any arm was saved.
+    with pytest.raises(FileNotFoundError):
+        _audit_again(runs, "run-1")

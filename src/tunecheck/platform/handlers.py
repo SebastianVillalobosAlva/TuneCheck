@@ -6,8 +6,9 @@ machine and saves it, so a handler can only choose among legal next states.
 
 A handler reads what earlier states produced from RunContext, and hands results
 on through Step.outputs. Outputs are saved with the move, so a run's record
-shows which adapter and suite it used (hard rule 8). A state that writes
-outputs under CONFIG_KEY sets the run's config: the latest one is the one used.
+shows which adapter and suite it used (hard rule 8). REQUEST sets the run's
+config by writing it under CONFIG_KEY; TRAINING_FAILED may change only its
+base_model. The database refuses any other state writing it.
 
 Other sections plug in their code by replacing a stub:
 
@@ -29,18 +30,19 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from tunecheck.contracts import RunConfig
+from tunecheck.platform.database import CONFIG_KEY as CONFIG_KEY  # Handlers write it.
 from tunecheck.platform.database import Usage
 from tunecheck.platform.states import TERMINAL_STATES, State
-
-CONFIG_KEY: str = "run_config"
 
 
 @dataclass(frozen=True)
 class RunContext:
     """What a handler is told about the run it is working on.
 
-    outputs holds the latest outputs of each state that has finished. config is
-    None until a state has set it, which REQUEST does.
+    outputs holds, for each state that has finished at least once, what its
+    latest move produced ({} if nothing). The database checks outputs when the
+    move is saved: bad ones end the run in FAILED. config is None until REQUEST
+    sets it; TRAINING_FAILED may change its base_model.
     """
 
     run_id: str

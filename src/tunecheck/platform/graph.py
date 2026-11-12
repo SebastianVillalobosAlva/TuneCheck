@@ -17,7 +17,6 @@ transition timestamp therefore does not show how long it took. Each handler's
 own elapsed time is measured here and saved in handler_runs instead.
 """
 
-import json
 import logging
 import math
 import operator
@@ -26,7 +25,6 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
-from pydantic import ValidationError
 
 from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import (
@@ -70,31 +68,20 @@ class _GraphState(TypedDict):
     next: Annotated[dict[str, str], operator.or_]
 
 
-def _outputs_problem(
-    outputs: object,
-) -> str | None:
-    """Why a handler's outputs cannot be saved, or None if they can."""
-    if not isinstance(outputs, dict):
-        return f"a {type(outputs).__name__}, not a dict"
-    try:
-        json.dumps(outputs, allow_nan=False)
-        if CONFIG_KEY in outputs:
-            RunConfig.model_validate(outputs[CONFIG_KEY])
-    except (TypeError, ValueError, ValidationError) as exc:
-        return str(exc)
-    return None
-
-
 def _context(
     db: RunDatabase,
     run_id: str,
     request: str,
 ) -> RunContext:
-    """Build what a handler is told, from the saved moves. Latest outputs win."""
+    """Build what a handler is told, from the saved moves.
+
+    Every move out of a state replaces that state's outputs, even with {}, so a
+    retry that produces nothing does not leave the failed attempt's outputs.
+    """
     outputs: dict[State, dict[str, Any]] = {}
     config = None
     for row in db.transitions(run_id):
-        if row.outputs:
+        if row.from_state is not None:
             outputs[row.from_state] = row.outputs
         if CONFIG_KEY in row.outputs:
             config = RunConfig.model_validate(row.outputs[CONFIG_KEY])
@@ -117,9 +104,6 @@ def _run_handler(
     if not isinstance(step.next_state, str):
         kind = type(step.next_state).__name__
         return Step(State.FAILED, f"{state} handler chose a {kind}, not a State")
-    problem = _outputs_problem(step.outputs)
-    if problem:
-        return Step(State.FAILED, f"{state} handler returned bad outputs: {problem}", step.usage)
     if step.usage is None:
         return step
     if not isinstance(step.usage, Usage):
