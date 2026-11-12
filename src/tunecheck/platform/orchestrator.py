@@ -3,83 +3,101 @@
 When a training job fails, the orchestrator picks one legal next step:
 
 - retry: train again on the same model, at most max_retries times per model.
+  Never after out_of_memory: the same model would run out again.
 - smaller_model: switch to the next smaller supported model and go back to
   PREFLIGHT, which must pass again (hard rule 1). Only for a candidate trained
   in this run, since an existing adapter belongs to its own base model.
 - stop: end the run in FAILED, with the reason saved.
 
-Code works out which options are open, and a chooser picks one of them. The
-default chooser, rule_choice, is a fixed rule. The orchestrator agent's model
-plugs in as another chooser once the team picks the hosted model (an open
-decision in AGENTS.md). A choice that is not one of the open options ends the
-run in FAILED, so no chooser can go past the retry limit or pick a move the
-state machine does not allow.
+Code works out which options are open, and why each closed one is closed; a
+chooser picks one of the open ones. The default chooser, rule_choice, is a
+fixed rule. The orchestrator agent's model plugs in as another chooser once the
+team picks the hosted model (an open decision in AGENTS.md). A choice that is
+not one of the open options ends the run in FAILED, so no chooser can go past
+the retry limit or pick a move the state machine does not allow. The database
+checks the switch again: smaller, trained candidate, on the way to PREFLIGHT.
+
+Training attempts are bounded: at most max_retries + 1 per model, on at most
+len(MODELS_BY_SIZE) models. The run's step limit (max_steps) also applies.
 
 TRAINING says what went wrong through its outputs on the move to
-TRAINING_FAILED, for example {"failure_kind": "out_of_memory"}. Any other kind,
-or none, counts as a plain error.
+TRAINING_FAILED: {"failure_kind": "out_of_memory"}. Any other value, or none,
+counts as a plain error; an unknown value is logged and saved as reported.
+A TRAINING handler that raises instead ends the run in FAILED without reaching
+this handler, so a recoverable failure must be returned, not raised.
 
-What each decision was based on is saved in TRAINING_FAILED's outputs:
-the decision, the model that failed, the failure kind, and the retries used on
-that model. The next TRAINING_FAILED reads the retry count back from there.
+Each decision is saved in TRAINING_FAILED's outputs with what it was based on:
+the model that failed, the failure kind, and the retries used on that model.
+The next TRAINING_FAILED reads the retry count back from there.
 """
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any, Literal, get_args
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 from tunecheck.contracts import RunConfig
-from tunecheck.contracts.run import SupportedBaseModel
-from tunecheck.platform.database import Usage
+from tunecheck.platform.database import MODELS_BY_SIZE, Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step
 from tunecheck.platform.states import State
 
 logger = logging.getLogger(__name__)
 
 Option = Literal["retry", "smaller_model", "stop"]
+FailureKind = Literal["out_of_memory", "error"]
 
-OUT_OF_MEMORY: str = "out_of_memory"
-ERROR: str = "error"
+OUT_OF_MEMORY: FailureKind = "out_of_memory"
+ERROR: FailureKind = "error"
 MAX_TRAINING_RETRIES: int = 2
 
-_NEXT_STATE: dict[str, State] = {
+_NEXT_STATE: dict[Option, State] = {
     "retry": State.TRAINING,
     "smaller_model": State.PREFLIGHT,
     "stop": State.FAILED,
 }
 
-# The supported list in RunConfig, smallest first.
-_MODELS_BY_SIZE: tuple[str, ...] = get_args(SupportedBaseModel)
-
 
 def _smaller_model(
     config: RunConfig,
 ) -> str | None:
-    """The next smaller supported model, or None if there is none or it cannot be used."""
-    if config.candidate.source != "train":
-        return None
-    index = _MODELS_BY_SIZE.index(config.base_model)
-    return _MODELS_BY_SIZE[index - 1] if index > 0 else None
+    """The next smaller supported model, or None if there is none."""
+    index = MODELS_BY_SIZE.index(config.base_model)
+    return MODELS_BY_SIZE[index - 1] if index > 0 else None
+
+
+def _reported_kind(
+    run: RunContext,
+) -> Any:
+    """The failure_kind TRAINING reported, as it reported it (None if it did not)."""
+    return run.outputs.get(State.TRAINING, {}).get("failure_kind")
 
 
 def _failure_kind(
-    run: RunContext,
-) -> str:
-    """What TRAINING said went wrong. Anything but a known kind is a plain error."""
-    kind = run.outputs.get(State.TRAINING, {}).get("failure_kind")
-    return OUT_OF_MEMORY if kind == OUT_OF_MEMORY else ERROR
+    reported: Any,
+) -> FailureKind:
+    """OUT_OF_MEMORY, or ERROR for anything else. An unknown value is logged."""
+    if reported == OUT_OF_MEMORY:
+        return OUT_OF_MEMORY
+    if reported not in (None, ERROR):
+        logger.warning(f"unknown failure_kind {reported!r} from TRAINING; counted as {ERROR}")
+    return ERROR
 
 
 def _retries_used(
     run: RunContext,
     base_model: str,
 ) -> int:
-    """Retries already spent on this model. Switching model starts the count again."""
+    """Retries already spent on this model. Switching model starts the count again.
+
+    Raises:
+        ValueError: If the last decision was on this model but its count is
+            missing or not an int of 0 or more. That is an error, not a reset,
+            so the retry limit cannot be lost.
+    """
     last = run.outputs.get(State.TRAINING_FAILED, {})
     if last.get("base_model") != base_model:
         return 0
-    used = last.get("retries_used", 0)
+    used = last.get("retries_used")
     if type(used) is not int or used < 0:
         raise ValueError(f"TRAINING_FAILED saved retries_used={used!r}, not an int of 0 or more")
     return used
@@ -94,19 +112,42 @@ class TrainingFailure:
         failure_kind: OUT_OF_MEMORY or ERROR.
         retries_used: Retries already spent on base_model.
         max_retries: Most retries allowed per model.
-        smaller_model: The model smaller_model would switch to, or None.
+        smaller_model: The model a switch would go to, if that option is open.
         open_options: The options a chooser may pick. "stop" is always one.
+        closed: Why each other option is closed, in words saved with a stop.
+        reported_kind: failure_kind exactly as TRAINING reported it.
     """
 
     base_model: str
-    failure_kind: str
+    failure_kind: FailureKind
     retries_used: int
     max_retries: int
     smaller_model: str | None
     open_options: tuple[Option, ...]
+    closed: dict[Option, str] = field(default_factory=dict)
+    reported_kind: Any = None
 
 
 Chooser = Callable[[TrainingFailure], Option]
+
+
+def _closed_options(
+    config: RunConfig,
+    kind: FailureKind,
+    used: int,
+    max_retries: int,
+) -> dict[Option, str]:
+    """Why retry and smaller_model are closed, for those that are."""
+    closed: dict[Option, str] = {}
+    if kind == OUT_OF_MEMORY:
+        closed["retry"] = "the same model would run out of memory again"
+    elif used >= max_retries:
+        closed["retry"] = f"retries used up ({used} of {max_retries})"
+    if config.candidate.source != "train":
+        closed["smaller_model"] = "an existing adapter belongs to its base model"
+    elif _smaller_model(config) is None:
+        closed["smaller_model"] = "no smaller supported model to try"
+    return closed
 
 
 def describe_failure(
@@ -122,17 +163,15 @@ def describe_failure(
     Returns:
         The facts a chooser picks from.
     """
-    base_model = run.config.base_model
-    used = _retries_used(run, base_model)
-    smaller = _smaller_model(run.config)
-    options: list[Option] = []
-    if used < max_retries:
-        options.append("retry")
-    if smaller is not None:
-        options.append("smaller_model")
-    options.append("stop")
+    config = run.config
+    reported = _reported_kind(run)
+    kind = _failure_kind(reported)
+    used = _retries_used(run, config.base_model)
+    closed = _closed_options(config, kind, used, max_retries)
+    options = tuple(o for o in ("retry", "smaller_model") if o not in closed) + ("stop",)
+    smaller = _smaller_model(config) if "smaller_model" in options else None
     return TrainingFailure(
-        base_model, _failure_kind(run), used, max_retries, smaller, tuple(options)
+        config.base_model, kind, used, max_retries, smaller, options, closed, reported
     )
 
 
@@ -141,26 +180,39 @@ def rule_choice(
 ) -> Option:
     """The default chooser: a fixed rule, used until the agent's model is picked.
 
-    Out of memory: the same model would run out again, so switch to a smaller
-    one, or stop if there is none. Any other error: retry while retries are
-    left, then stop.
+    Retry while retries are open. After out of memory, where retry is never
+    open, switch to a smaller model if there is one. Otherwise stop.
     """
-    if failure.failure_kind == OUT_OF_MEMORY:
-        return "smaller_model" if "smaller_model" in failure.open_options else "stop"
-    return "retry" if "retry" in failure.open_options else "stop"
+    if "retry" in failure.open_options:
+        return "retry"
+    if failure.failure_kind == OUT_OF_MEMORY and "smaller_model" in failure.open_options:
+        return "smaller_model"
+    return "stop"
 
 
 def _stop_reason(
     failure: TrainingFailure,
 ) -> str:
-    """Why the run stopped, for the saved move."""
-    if failure.failure_kind == OUT_OF_MEMORY and failure.smaller_model is None:
-        why = "no smaller supported model to try"
-    elif failure.retries_used >= failure.max_retries:
-        why = f"retries used up ({failure.retries_used} of {failure.max_retries})"
-    else:
-        why = "the orchestrator chose to stop"
-    return f"stopped after {failure.failure_kind} on {failure.base_model}: {why}"
+    """Why the run stopped: every closed option's reason, and any option passed over."""
+    why = [failure.closed[o] for o in ("retry", "smaller_model") if o in failure.closed]
+    passed_over = [o for o in failure.open_options if o != "stop"]
+    if passed_over:
+        why.append(f"chose to stop rather than {', '.join(passed_over)}")
+    return f"stopped after {failure.failure_kind} on {failure.base_model}: {'; '.join(why)}"
+
+
+def _facts(
+    failure: TrainingFailure,
+) -> dict[str, Any]:
+    """What a decision was based on, saved with it."""
+    facts: dict[str, Any] = {
+        "base_model": failure.base_model,
+        "failure_kind": failure.failure_kind,
+        "retries_used": failure.retries_used,
+    }
+    if failure.reported_kind not in (None, failure.failure_kind):
+        facts["reported_failure_kind"] = repr(failure.reported_kind)[:200]
+    return facts
 
 
 def _step_for(
@@ -169,16 +221,11 @@ def _step_for(
     choice: Option,
 ) -> Step:
     """Turn an allowed choice into the move and the outputs saved with it."""
-    used = failure.retries_used + (1 if choice == "retry" else 0)
-    outputs: dict[str, Any] = {
-        "decision": choice,
-        "base_model": failure.base_model,
-        "failure_kind": failure.failure_kind,
-        "retries_used": used,
-    }
+    outputs = {"decision": choice, **_facts(failure)}
     if choice == "retry":
-        reason = f"retry {used} of {failure.max_retries} on {failure.base_model}"
-        reason += f" after {failure.failure_kind}"
+        outputs["retries_used"] = failure.retries_used + 1
+        reason = f"retry {outputs['retries_used']} of {failure.max_retries} on "
+        reason += f"{failure.base_model} after {failure.failure_kind}"
     elif choice == "smaller_model":
         smaller = config.model_dump(mode="json") | {"base_model": failure.smaller_model}
         outputs[CONFIG_KEY] = RunConfig.model_validate(smaller).model_dump(mode="json")
@@ -218,8 +265,11 @@ def training_failed_handler(
         failure = describe_failure(run, max_retries)
         choice = choose(failure)
         if choice not in failure.open_options:
-            reason = f"orchestrator chose {choice!r}, not one of {list(failure.open_options)}"
-            return Step(State.FAILED, reason, Usage(), {"decision": "refused"})
+            chosen = repr(choice)[:200]
+            reason = f"orchestrator chose {chosen}, not one of {list(failure.open_options)}"
+            logger.warning(f"run {run.run_id}: {reason}")
+            outputs = {"decision": "refused", "chosen": chosen, **_facts(failure)}
+            return Step(State.FAILED, reason, Usage(), outputs)
         logger.info(f"run {run.run_id}: TRAINING_FAILED chose {choice}")
         return _step_for(run.config, failure, choice)
 

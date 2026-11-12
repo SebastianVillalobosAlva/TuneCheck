@@ -69,8 +69,8 @@ STATES_WITH_HANDLERS: frozenset[State] = frozenset(
     state for state in State if state not in TERMINAL_STATES and state is not State.CONFIGURED
 )
 
-# The happy path for each stub. TRAINING_FAILED stops, because retrying is the
-# orchestrator's choice (weeks 3-4) and a stub that retried would loop forever.
+# The happy path for each stub. The TRAINING_FAILED stub stops: the real choice
+# is orchestrator.training_failed_handler, and a stub that retried would loop.
 _STUB_NEXT: dict[State, State] = {
     State.REQUEST: State.CONFIGURED,
     State.PREFLIGHT: State.DATA,
