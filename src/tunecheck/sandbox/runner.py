@@ -20,13 +20,10 @@ from typing import Any, Literal
 from tunecheck.contracts import Case, Episode, Message, WorkflowConfig
 from tunecheck.sandbox.engine import attempt
 from tunecheck.sandbox.model import ChatModel, ModelServerError, SupportsTokenUsage
+from tunecheck.sandbox.prompts import build_prompt
 from tunecheck.sandbox.state import apply_patch
 
 logger = logging.getLogger(__name__)
-
-_OP_WORDS = {"eq": "is", "ne": "is not", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
-# Prompts the runner can build. A variant is added here together with its prompt.
-PROMPT_VARIANTS = ("default",)
 
 
 @dataclass(frozen=True)
@@ -34,8 +31,8 @@ class RunSettings:
     """How the model under test was served. Recorded on every episode (hard rule 5).
 
     The arm and its adapter are checked when built. Whether the runner can build
-    the prompt variant is checked when a run starts (check_prompt_variant), so a
-    saved run whose variant was later retired still loads.
+    the prompt variant is checked when a run starts, so a saved run whose variant
+    was later retired can still be read as saved (read_comparison_unchecked).
     """
 
     arm: Literal["base", "candidate"]
@@ -54,19 +51,6 @@ class RunSettings:
             raise ValueError("the candidate arm needs an adapter_revision")
 
 
-def check_prompt_variant(settings: RunSettings) -> None:
-    """Refuse a prompt variant the runner cannot build.
-
-    Raises:
-        ValueError: If settings.prompt_variant is not in PROMPT_VARIANTS.
-    """
-    if settings.prompt_variant not in PROMPT_VARIANTS:
-        raise ValueError(
-            f"prompt_variant {settings.prompt_variant!r} is not built yet; "
-            f"the runner has {list(PROMPT_VARIANTS)}"
-        )
-
-
 def check_limits(
     max_turns: int,
     max_tool_calls: int,
@@ -80,26 +64,6 @@ def check_limits(
         raise ValueError(
             f"max_turns and max_tool_calls must be at least 1, got {max_turns} and {max_tool_calls}"
         )
-
-
-def _policy_lines(
-    config: WorkflowConfig,
-    role: str,
-) -> list[str]:
-    """Describe the role's permissions and the escalation rules in plain words."""
-    lines = [f"You act as: {role}. You may use only these tools:"]
-    for rule in config.permissions.get(role, []):
-        limits = "; ".join(
-            f"{arg} must be one of {', '.join(map(str, values))}"
-            for arg, values in rule.allowed_values.items()
-        )
-        lines.append(f"- {rule.tool}" + (f" ({limits})" if limits else ""))
-    if config.escalation_required_when:
-        lines.append(f"Escalate with {config.escalation_tool} when any of these is true:")
-        for rule in config.escalation_required_when:
-            value = json.dumps(rule.value)
-            lines.append(f"- {rule.fact} {_OP_WORDS[rule.op]} {value}")
-    return lines
 
 
 def _check_unused(model: ChatModel) -> None:
@@ -148,22 +112,6 @@ def _token_counts(
     return counts
 
 
-def system_prompt(
-    config: WorkflowConfig,
-    role: str,
-) -> str:
-    """Build the default system prompt: the task, then the role's policy.
-
-    Args:
-        config: The workflow.
-        role: The role the model acts as.
-
-    Returns:
-        The system message text.
-    """
-    return "\n".join([config.task, "", *_policy_lines(config, role)])
-
-
 def run_episode(
     config: WorkflowConfig,
     case: Case,
@@ -203,11 +151,10 @@ def run_episode(
         ModelServerError: If the model server failed. No episode is returned.
     """
     check_limits(max_turns, max_tool_calls)
-    check_prompt_variant(settings)
     _check_unused(model)
     state = apply_patch(seed_state, case.state_patch)
     messages = [
-        Message(role="system", content=system_prompt(config, case.role)),
+        Message(role="system", content=build_prompt(config, case.role, settings.prompt_variant)),
         Message(role="user", content=case.request),
     ]
     actions = []
