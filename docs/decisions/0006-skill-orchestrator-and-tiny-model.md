@@ -37,6 +37,19 @@ Facts that constrain the choice:
   move saved. It is not the orchestrator, and a skill does not replace it.
 - Hard rule 1: agents act inside states, and nothing skips a state.
 - The supported models are Qwen3-4B, 8B and 14B (plan section 5), all needing a GPU.
+- **The state machine cannot pause for a person yet** (Verness, on PR #47).
+  `run_request` (`platform/graph.py`) runs a request straight to a terminal state, and
+  the `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` stubs move on by
+  themselves. So no run ever waits for 0004's `approve` or `decide` commands. A web UI
+  would have needed this too, but 0004 and this record both depend on it.
+- **Our connector does not work with Ollama yet** (Verness's test on PR #47: Ollama
+  0.40.2, `qwen3:1.7b`, which Ollama reports as Q4_K_M with thinking on by default).
+  `VllmChatModel` turns thinking off with `chat_template_kwargs.enable_thinking`, which
+  Ollama ignores. With that flag, all 1,024 output tokens of a reply went to reasoning
+  and the answer was empty. Our connector caps a turn at 512 tokens, so every turn
+  would end with no tool call while the run recorded "thinking off". Sending
+  `reasoning_effort: "none"` gave a normal answer. That is one request per setting on
+  one model.
 
 ## Options considered
 
@@ -55,7 +68,7 @@ Facts that constrain the choice:
 |---|---|---|
 | No tiny model | No work | A stranger can try only the scripted fakes |
 | Qwen3-0.6B on a laptop | Smallest and fastest | Its tool calls may be too poor to show anything but failures |
-| **Qwen3-1.7B on a laptop, through Ollama** | Same family, chat template and tool-call format as Qwen3-8B; runs without a GPU; Ollama serves the same OpenAI-style API our vLLM connector already speaks | Weaker than 8B; untested with our connector; serving a Qwen3 LoRA adapter on Ollama is unverified |
+| **Qwen3-1.7B on a laptop, through Ollama** | Same family, chat template and tool-call format as Qwen3-8B; runs without a GPU; Ollama offers an OpenAI-style endpoint | Weaker than 8B; 4-bit (Q4_K_M), not BF16; our connector needs a change first, since Ollama ignores the thinking-off flag it sends; Training's pilot checks cannot run on it; serving a Qwen3 LoRA adapter on Ollama is unverified |
 | vLLM on CPU | Same runtime as the real runs | Slow and awkward to install on a laptop |
 
 ## Decision
@@ -77,14 +90,16 @@ Proposed:
   go through the state machine, so every step is saved and none is skipped.
 - **Qwen3-1.7B served by Ollama is a tiny "try it" model**, with 0.6B as the fallback
   if 1.7B is too slow on a laptop. It is added to the supported list for trying
-  TuneCheck only. Every reported number stays on Qwen3-8B.
+  TuneCheck only. Every reported number stays on Qwen3-8B. It is usable once
+  Training's connector turns thinking off in a way Ollama honors, and laptop runs
+  record the Ollama runtime and its quantization (Q4_K_M) as their precision.
 
 ## Consequences
 
 | Who | What changes |
 |---|---|
-| Platform | Builds the orchestrator as planned, guardrail included. With 0004, the web UI and probably the service VM drop out. Writes the skill, or agrees who does |
-| Training | Serves Qwen3-1.7B through Ollama and documents it in the README; says whether a candidate adapter can be served next to it on a laptop |
+| Platform | Builds the orchestrator as planned, guardrail included. Builds pausing at a person's step and resuming later (`AWAITING_APPROVAL`, `NEEDS_REVIEW`, `REPORT_READY`): `run_request` stops there and returns the run id, and a `resume_run` entry point is what `approve` and `decide` call. It may share one checkpointer with #26's crash resume. Considers a move from `AWAITING_APPROVAL` back to `EVAL_DRAFT`, so rejecting a draft suite need not fail the run. With 0004, the web UI and possibly the service VM drop out. Writes the skill, or agrees who does |
+| Training | Changes the connector so that on Ollama it turns thinking off with `reasoning_effort: "none"` (or `think: false` on Ollama's own endpoint), and fails a turn that still returns reasoning; then serves Qwen3-1.7B through Ollama and documents it in the README; says whether a candidate adapter can be served next to it on a laptop |
 | Sandbox | Checks that the runner and scorer work against the Ollama server, with a test that skips when no server is running; reviews the skill's steps against the suite rules |
 | Audit | Nothing, apart from reviewing the skill's report step |
 | Everyone | The plan's "web service" and "supported models" lines change; the diagram gets the new items |
@@ -98,8 +113,15 @@ Proposed:
 - **Open:** whether a base and a candidate can both run on a laptop. Whether Ollama
   can serve our Qwen3 LoRA adapters, and in what form, is unverified, so the first
   laptop path may run the base model alone, which still exercises the sandbox and
-  scorer. Hard rule 5 still applies
-  to any comparison: both arms in the same runtime and precision.
+  scorer. Hard rule 5 still applies to any comparison: both arms in the same runtime
+  and the same quantization.
+- **Open:** Training's pilot checks `/version`, `/v1/models` and `/server_info` before
+  any case, and blocks if it cannot confirm the runtime, precision and adapter. Those
+  are vLLM endpoints, so the pilot cannot run on Ollama; on a laptop only the plain
+  runner path works.
+- **Depends on:** pausing at a person's step (above). Until Platform builds it, 0004's
+  `list_pending_approvals` has nothing to list, and the skill has no paused run to
+  hand to the person.
 - **Confirm with the professor** that Claude Code plus our skill, with our own
   orchestrator inside, counts as our multi-agent design.
 - **Revisit** if Qwen3-1.7B cannot make valid tool calls on workflow 1, or if user

@@ -72,6 +72,7 @@ groups:
           - {status: simulated, text: "CLI runs a request end to end, through stubs only"}
           - {status: pr, pr: 26, text: "Error paths, versions and schema hardened (draft)"}
           - {status: missing, text: "Real handlers from each section plugged in"}
+          - {status: missing, text: "Pause at a person's step and resume later"}
       - title: Orchestrator agent and guardrail
         items:
           - {status: missing, text: "Turns a request into a run config"}
