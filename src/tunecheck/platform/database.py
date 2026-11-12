@@ -12,6 +12,13 @@ writers (threads, or the CLI and the web service) cannot both end a run.
 
 Each run keeps the state machine version it started under. Saving a move for a
 run from another version is refused, because the moves legal for it may differ.
+Failing it is not: FAILED is legal from every state in every version, so a run
+left unfinished by an older version can still be ended.
+
+Each move saves what its handler produced (outputs). They are checked here, so
+every writer gets the same checks: a dict that reads back the same from JSON,
+and a run config only where the state machine expects one. REQUEST sets the
+config; TRAINING_FAILED may change only its base_model, to try a smaller model.
 The file's tables are versioned too: PRAGMA user_version counts the migrations
 applied, and opening a database applies the rest.
 
@@ -34,6 +41,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
+from tunecheck.contracts import RunConfig
 from tunecheck.platform.states import (
     BILLED_AS_TRAINING,
     BRANCHES_JOINED,
@@ -45,6 +55,16 @@ from tunecheck.platform.states import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The outputs key a state uses to set or change the run's config.
+CONFIG_KEY: str = "run_config"
+
+# Which states may write CONFIG_KEY. REQUEST sets the config once; the others
+# may change only the fields listed (hard rule 5: one config for both arms).
+_SETS_CONFIG: State = State.REQUEST
+_MAY_CHANGE_CONFIG: dict[State, frozenset[str]] = {
+    State.TRAINING_FAILED: frozenset({"base_model"}),
+}
 
 _TERMINAL_SQL = ", ".join(f"'{state}'" for state in sorted(TERMINAL_STATES))
 
@@ -272,6 +292,68 @@ def _check_reason(
         raise MoveRefusedError("a transition needs a reason")
 
 
+def _current_config(
+    rows: list["Transition"],
+) -> RunConfig | None:
+    """The run's config: the latest one a move saved, or None if none has."""
+    for row in reversed(rows):
+        if CONFIG_KEY in row.outputs:
+            return RunConfig.model_validate(row.outputs[CONFIG_KEY])
+    return None
+
+
+def _checked_config(
+    raw: Any,
+    from_state: State,
+    current: RunConfig | None,
+) -> RunConfig:
+    """The config a state wrote, if that state may write it and changes only what it may."""
+    try:
+        config = RunConfig.model_validate(raw)
+    except ValidationError as exc:
+        raise MoveRefusedError(f"bad outputs: {CONFIG_KEY} is not a RunConfig: {exc}") from None
+    if from_state is _SETS_CONFIG and current is None:
+        return config
+    allowed = _MAY_CHANGE_CONFIG.get(from_state)
+    if allowed is None or current is None:
+        raise MoveRefusedError(f"bad outputs: {from_state} may not set the run config")
+    fields = RunConfig.model_fields
+    changed = {name for name in fields if getattr(config, name) != getattr(current, name)}
+    if changed - allowed:
+        raise MoveRefusedError(
+            f"bad outputs: {from_state} may change only {sorted(allowed)} in the run "
+            f"config, not {sorted(changed - allowed)}"
+        )
+    return config
+
+
+def _checked_outputs(
+    outputs: Any,
+    from_state: State,
+    current: RunConfig | None,
+) -> dict[str, Any]:
+    """Outputs as they will be saved, or MoveRefusedError saying what is wrong.
+
+    They must be a dict that reads back unchanged from JSON, so the next state
+    sees exactly what this one produced: no NaN, int keys, tuples, or sets. A
+    config is saved as the checked RunConfig, not as the raw dict.
+    """
+    if not isinstance(outputs, dict):
+        raise MoveRefusedError(f"bad outputs: a {type(outputs).__name__}, not a dict")
+    try:
+        same = json.loads(json.dumps(outputs, allow_nan=False)) == outputs
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise MoveRefusedError(f"bad outputs: not JSON ({type(exc).__name__}: {exc})") from None
+    if not same:
+        raise MoveRefusedError(
+            "bad outputs: they change when saved as JSON (a non-string key or a tuple)"
+        )
+    if CONFIG_KEY not in outputs:
+        return outputs
+    config = _checked_config(outputs[CONFIG_KEY], from_state, current)
+    return {**outputs, CONFIG_KEY: config.model_dump(mode="json")}
+
+
 def _insert(
     conn: sqlite3.Connection,
     run_id: str,
@@ -280,7 +362,7 @@ def _insert(
     reason: str,
     outputs: dict[str, Any] | None = None,
 ) -> None:
-    """Save one move on an open transaction."""
+    """Save one move on an open transaction. Outputs must already be checked."""
     conn.execute(
         "INSERT INTO transitions (run_id, from_state, to_state, reason, created_at, outputs)"
         " VALUES (?, ?, ?, ?, ?, ?)",
@@ -402,7 +484,9 @@ class RunDatabase:
             from_state: The state it is leaving. The run must be in it now.
             to_state: The state it is entering.
             reason: Why it moved. Must not be empty.
-            outputs: What the state produced, as JSON-ready data. Saved in the same
+            outputs: What the state produced: a dict that reads back unchanged
+                from JSON. A run config under CONFIG_KEY only from REQUEST, or
+                from TRAINING_FAILED changing only base_model. Saved in the same
                 transaction, so a run's record shows what each move was based on.
 
         Raises:
@@ -411,14 +495,17 @@ class RunDatabase:
             RunFinishedError: If the run already reached a terminal state.
             IllegalTransitionError: If the move is not legal.
             MoveRefusedError: If the reason is empty, the run is not in from_state
-                now, a join is left before every branch arrived, or a branch is
-                started twice.
+                now, a join is left before every branch arrived, a branch is
+                started twice, or the outputs are bad (the message starts with
+                "bad outputs").
         """
         _check_reason(reason)
         check_transition(from_state, to_state)
         with self._connect(write=True) as conn:
             self._check_move(conn, run_id, from_state, to_state)
-            _insert(conn, run_id, from_state, to_state, reason, outputs)
+            current = _current_config(self._rows(conn, run_id))
+            saved = _checked_outputs({} if outputs is None else outputs, from_state, current)
+            _insert(conn, run_id, from_state, to_state, reason, saved)
         logger.info(f"run {run_id}: {from_state} -> {to_state} ({reason!r})")
 
     def start_branches(
@@ -465,12 +552,12 @@ class RunDatabase:
 
         Raises:
             RunNotFoundError: If the run does not exist.
-            RunVersionError: If the run started under another state machine version.
             MoveRefusedError: If the reason is empty.
         """
         _check_reason(reason)
         with self._connect(write=True) as conn:
-            self._check_version(conn, run_id)
+            # No version check: FAILED is legal from every state in every version,
+            # so a run an older version left unfinished can still end.
             rows = self._rows(conn, run_id)
             active = _newest_active(rows)
             if not active:
