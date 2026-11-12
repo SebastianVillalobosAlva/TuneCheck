@@ -54,15 +54,25 @@ def _write_audit_report(
 
     Imported here because write_report is not on main until #21 merges. Until
     then, a fake run with this writer ends in FAILED and says why.
-    """
-    from tunecheck.audit import write_report
 
-    return write_report(
-        run_dir,
-        candidate_source="imported",  # The fake adapter is brought in, not trained here.
-        dataset_revision=None,  # Only for a trained candidate.
-        sealed_mapping_sha256=None,  # Only for a sealed candidate.
-    )
+    Handlers run at least once: a crash after the report is saved, but before
+    the move is, runs INVESTIGATE again. Audit never overwrites a report, so the
+    saved one is reused if load_report still accepts it. If it does not, the
+    error ends the run in FAILED with the reason.
+    """
+    from tunecheck.audit import REPORT_FILE, load_report, write_report
+
+    try:
+        return write_report(
+            run_dir,
+            candidate_source="imported",  # The fake adapter is brought in, not trained here.
+            dataset_revision=None,  # Only for a trained candidate.
+            sealed_mapping_sha256=None,  # Only for a sealed candidate.
+        )
+    except FileExistsError:
+        load_report(run_dir)
+        logger.info(f"{run_dir}: reusing the report an earlier attempt saved")
+        return run_dir / REPORT_FILE
 
 
 def fake_run_handlers(
