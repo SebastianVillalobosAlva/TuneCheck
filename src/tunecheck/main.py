@@ -13,7 +13,8 @@ from pathlib import Path
 
 from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
-from tunecheck.platform.handlers import Handler
+from tunecheck.platform.guardrail import guard_request
+from tunecheck.platform.handlers import Handler, stub_handlers
 from tunecheck.platform.integration import fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES
 from tunecheck.platform.states import State
@@ -46,8 +47,10 @@ Example usage:
     uv run python -m tunecheck.main --task "..."
     uv run python -m tunecheck.main --task "..." --max-iterations 10 --debug
 
-Until the other sections' code is plugged in, every state runs a stub. With
---fake-run, a request runs on workflow 1 through Sandbox's and Audit's fakes.
+Every request goes through the request guardrail first; a refused one ends
+in REJECTED. Until the other sections' code is plugged in, every other state
+runs a stub. With --fake-run, a request runs on workflow 1 through Sandbox's
+and Audit's fakes.
 """,
     )
     parser.add_argument(
@@ -138,10 +141,11 @@ def main() -> None:
         return
 
     logger.info(f"task: {args.task!r}")
-    handlers = None
+    handlers = stub_handlers()
     if args.fake_run:
         retries = args.max_training_retries
         handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
+    handlers[State.REQUEST] = guard_request(handlers[State.REQUEST])
     end = run(args.task, args.max_iterations, args.max_budget_usd, args.db, handlers)
     print(f"run {end.run_id} ended in {end.to_state}: {end.reason}")
     if end.to_state != State.DONE:
