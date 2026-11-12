@@ -16,7 +16,7 @@ from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.guardrail import guard_request
 from tunecheck.platform.handlers import Handler, stub_handlers
 from tunecheck.platform.integration import fake_run_handlers
-from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES
+from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
 from tunecheck.platform.states import State
 
 logging.basicConfig(
@@ -80,7 +80,7 @@ and Audit's fakes.
         type=int,
         default=MAX_TRAINING_RETRIES,
         help="Most times a failed training job is retried on one model "
-        f"(default: {MAX_TRAINING_RETRIES}). Used with --fake-run",
+        f"(default: {MAX_TRAINING_RETRIES}). --max-iterations also caps a run",
     )
     parser.add_argument(
         "--fake-run",
@@ -141,10 +141,12 @@ def main() -> None:
         return
 
     logger.info(f"task: {args.task!r}")
-    handlers = stub_handlers()
+    retries = args.max_training_retries
     if args.fake_run:
-        retries = args.max_training_retries
         handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
+    else:
+        handlers = stub_handlers()
+        handlers[State.TRAINING_FAILED] = training_failed_handler(retries)
     handlers[State.REQUEST] = guard_request(handlers[State.REQUEST])
     end = run(args.task, args.max_iterations, args.max_budget_usd, args.db, handlers)
     print(f"run {end.run_id} ended in {end.to_state}: {end.reason}")
