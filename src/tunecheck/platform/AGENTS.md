@@ -52,7 +52,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [x] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
-- [x] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured
+- [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured (built in #55; dev numbers only until a teammate writes held-out requests)
 - [ ] Service and UI: start a run, watch its state, approve a suite, view a report, record the developer's decision
 - [ ] Write the workflow 2 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 

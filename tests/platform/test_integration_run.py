@@ -74,7 +74,10 @@ def test_outputs_are_saved_with_their_move_and_survive_reopening(tmp_path: Path)
     rows = RunDatabase(path).transitions(end.run_id)
     [row] = [row for row in rows if row.from_state is State.TRAINING]
     assert row.outputs == {"adapter": "a1"}
-    assert all(not r.outputs for r in rows if r.from_state is not State.TRAINING)
+    [request] = [r for r in rows if r.from_state is State.REQUEST]
+    assert set(request.outputs) == {"guardrail"}  # Every run records the guardrail's verdict.
+    others = [r for r in rows if r.from_state not in (State.TRAINING, State.REQUEST)]
+    assert all(not r.outputs for r in others)
 
 
 def test_a_retry_replaces_the_outputs_a_later_state_sees(db: RunDatabase) -> None:
@@ -154,7 +157,9 @@ def test_outputs_of_a_refused_move_are_not_saved(db: RunDatabase) -> None:
     handlers[State.PREFLIGHT] = lambda run: Step(State.TRAINING, "skip", outputs={"passed": True})
     end = run_request(REQUEST, db, handlers)
     assert end.to_state is State.FAILED
-    assert all(not row.outputs for row in db.transitions(end.run_id))
+    rows = db.transitions(end.run_id)
+    assert all(not row.outputs for row in rows if row.from_state is not State.REQUEST)
+    assert all("passed" not in row.outputs for row in rows)
 
 
 # The moves agreed in #14

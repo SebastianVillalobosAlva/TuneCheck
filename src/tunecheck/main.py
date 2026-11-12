@@ -13,7 +13,6 @@ from pathlib import Path
 
 from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
-from tunecheck.platform.guardrail import guard_request
 from tunecheck.platform.handlers import Handler, stub_handlers
 from tunecheck.platform.integration import fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
@@ -147,7 +146,6 @@ def main() -> None:
     else:
         handlers = stub_handlers()
         handlers[State.TRAINING_FAILED] = training_failed_handler(retries)
-    handlers[State.REQUEST] = guard_request(handlers[State.REQUEST])
     end = run(args.task, args.max_iterations, args.max_budget_usd, args.db, handlers)
     print(f"run {end.run_id} ended in {end.to_state}: {end.reason}")
     if end.to_state != State.DONE:

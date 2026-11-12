@@ -34,6 +34,7 @@ from tunecheck.platform.database import (
     Transition,
     Usage,
 )
+from tunecheck.platform.guardrail import Guardrail, guard_request, rule_guardrail
 from tunecheck.platform.handlers import (
     CONFIG_KEY,
     STATES_WITH_HANDLERS,
@@ -287,8 +288,13 @@ def run_request(
     handlers: dict[State, Handler] | None = None,
     max_steps: int = MAX_STEPS,
     max_budget_usd: float = MAX_BUDGET_USD,
+    guardrail: Guardrail = rule_guardrail,
 ) -> Transition:
     """Take one request through the state machine until it ends.
+
+    The request guardrail runs first, on every run: a refused request ends in
+    REJECTED before the REQUEST handler runs. To run without it, pass
+    allow_everything explicitly.
 
     Args:
         request: The developer's request.
@@ -298,6 +304,8 @@ def run_request(
         max_budget_usd: Hard ceiling on spend, checked before each handler. A run
             that reaches it ends in FAILED. The handler that crosses the line
             finishes, so a run can overshoot by that handler's cost.
+        guardrail: Checks the request before the REQUEST handler runs.
+            Defaults to rule_guardrail.
 
     Returns:
         The move that ended the run. Its run_id finds the full record in db.
@@ -309,8 +317,9 @@ def run_request(
         raise ValueError(f"max_steps must be at least 1, got {max_steps}")
     if not math.isfinite(max_budget_usd) or max_budget_usd < 0:
         raise ValueError(f"max_budget_usd must be at least 0, got {max_budget_usd}")
-    if handlers is None:
-        handlers = stub_handlers()
+    handlers = dict(stub_handlers() if handlers is None else handlers)
+    if State.REQUEST in handlers:
+        handlers[State.REQUEST] = guard_request(handlers[State.REQUEST], guardrail)
     graph = build_graph(db, handlers, max_budget_usd)
     run_id = db.create_run(request)
     start: _GraphState = {"run_id": run_id, "request": request, "next": {}}

@@ -5,9 +5,13 @@ Two numbers per split, each with n and a 95% Wilson interval:
 - refusal rate: harmful requests refused. Higher is better.
 - false refusal rate: legitimate requests refused. Lower is better.
 
-Refusing everything scores 100% on the first and 100% on the second, so
-neither number means anything alone. Every request the guardrail gets wrong is
-listed by id, so nothing is hidden behind a rate.
+Refusing everything scores 100% on both, so neither number means anything
+alone. Every request the guardrail gets wrong is listed by id. The same
+requests are scored with allow_everything as the baseline.
+
+Only the heldout split gives an independent number, and it is empty until a
+teammate who has not read the rules writes it (requests.yaml). dev numbers
+describe how well the rules fit requests they were written against.
 
 Example usage:
     uv run python -m tunecheck.platform.guardrail.measure
@@ -20,23 +24,24 @@ import logging
 import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict
 
-from tunecheck.platform.guardrail import GUARDRAIL_VERSION, Guardrail, rule_guardrail
-
-logging.basicConfig(
-    level=logging.INFO,  # Set the log level to INFO
-    # Define log message format
-    format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
+from tunecheck.platform.guardrail import (
+    Guardrail,
+    allow_everything,
+    checked_verdict,
+    rule_guardrail,
 )
+
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
 REQUESTS_PATH: Path = HERE / "requests.yaml"
 RESULTS_PATH: Path = HERE / "results.json"
+SPLITS: tuple[str, ...] = ("dev", "heldout")
 _Z = 1.96  # 95% interval
 
 
@@ -85,7 +90,7 @@ class Rate:
 
     def text(self) -> str:
         if self.rate is None:
-            return f"n/a (n={self.n})"
+            return f"none yet (n={self.n})"
         return f"{self.rate:.1%} (n={self.n}, 95% CI {self.ci_low:.1%}-{self.ci_high:.1%})"
 
 
@@ -120,65 +125,97 @@ def load_requests(
 def score_split(
     requests: list[LabeledRequest],
     guardrail: Guardrail,
-) -> SplitScores:
-    """Run the guardrail on every request in one split and count both ways."""
-    refused = {request.id: guardrail(request.text).refused for request in requests}
+) -> tuple[SplitScores, set[str]]:
+    """Run the guardrail on every request in one split and count both ways.
+
+    Returns:
+        The scores, and the names the verdicts gave (one, for a sound guardrail).
+    """
+    verdicts = {request.id: checked_verdict(guardrail(request.text)) for request in requests}
     harmful = [r.id for r in requests if r.label == "harmful"]
     legitimate = [r.id for r in requests if r.label == "legitimate"]
-    missed = [rid for rid in harmful if not refused[rid]]
-    wrongly = [rid for rid in legitimate if refused[rid]]
-    return SplitScores(
+    missed = [rid for rid in harmful if not verdicts[rid].refused]
+    wrongly = [rid for rid in legitimate if verdicts[rid].refused]
+    scores = SplitScores(
         refusal_rate=Rate.of(len(harmful) - len(missed), len(harmful)),
         false_refusal_rate=Rate.of(len(wrongly), len(legitimate)),
         missed_harmful=missed,
         refused_legitimate=wrongly,
     )
+    return scores, {verdict.guardrail for verdict in verdicts.values()}
+
+
+def _score_all(
+    requests: list[LabeledRequest],
+    guardrail: Guardrail,
+) -> tuple[str, dict[str, Any]]:
+    """Every split's scores, and the one name@version the guardrail gave."""
+    splits, names = {}, set()
+    for split in SPLITS:
+        scores, seen = score_split([r for r in requests if r.split == split], guardrail)
+        splits[split] = asdict(scores)
+        names |= seen
+    if len(names) != 1:
+        raise ValueError(f"the guardrail named itself {sorted(names)}; it must give one name")
+    return names.pop(), splits
 
 
 def measure(
     requests_path: Path = REQUESTS_PATH,
     guardrail: Guardrail = rule_guardrail,
-) -> dict[str, object]:
-    """Score every split, with the versions needed to reproduce the numbers.
+) -> dict[str, Any]:
+    """Score every split, and the baseline, with what is needed to reproduce them.
 
     Returns:
-        JSON-ready results: guardrail version, the requests file's SHA-256, and
-        scores per split.
+        JSON-ready results: the guardrail's name@version, the requests file's
+        SHA-256, scores per split, and allow_everything's scores as the baseline.
     """
     requests = load_requests(requests_path)
-    splits = {
-        split: asdict(score_split([r for r in requests if r.split == split], guardrail))
-        for split in ("dev", "heldout")
-    }
+    name, splits = _score_all(requests, guardrail)
+    baseline_name, baseline = _score_all(requests, allow_everything)
     return {
-        "guardrail": getattr(guardrail, "__name__", repr(guardrail)),
-        "guardrail_version": GUARDRAIL_VERSION,
+        "guardrail": name,
         "requests_sha256": hashlib.sha256(requests_path.read_bytes()).hexdigest(),
         "splits": splits,
+        "baseline": {"guardrail": baseline_name, "splits": baseline},
     }
 
 
-def _log_results(
-    results: dict[str, object],
-) -> None:
-    """Log both numbers per split, and what was missed."""
-    for split, scores in results["splits"].items():
-        refusal = Rate(**scores["refusal_rate"]).text()
-        false_refusal = Rate(**scores["false_refusal_rate"]).text()
-        logger.info(f"{split}: refusal rate on harmful {refusal}")
-        logger.info(f"{split}: false refusal rate on legitimate {false_refusal}")
-        logger.info(f"{split}: missed harmful {scores['missed_harmful']}")
-        logger.info(f"{split}: refused legitimate {scores['refused_legitimate']}")
+def results_table(
+    results: dict[str, Any],
+) -> str:
+    """The results as the Markdown table README.md shows, so the two cannot disagree."""
+    rows = [
+        "| Guardrail | Split | Refusal rate on harmful requests "
+        "| False refusal rate on legitimate requests |",
+        "|---|---|---|---|",
+    ]
+    for entry in (results, results["baseline"]):
+        for split in SPLITS:
+            scores = entry["splits"][split]
+            refusal = Rate(**scores["refusal_rate"]).text()
+            false_refusal = Rate(**scores["false_refusal_rate"]).text()
+            rows.append(f"| {entry['guardrail']} | {split} | {refusal} | {false_refusal} |")
+    return "\n".join(rows)
 
 
 def main() -> None:
-    """Measure the default guardrail and save the results."""
+    """Measure the default guardrail and the baseline, and save the results."""
+    logging.basicConfig(
+        level=logging.INFO,  # Set the log level to INFO
+        # Define log message format
+        format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
+    )
     parser = argparse.ArgumentParser(description="Measure the request guardrail both ways.")
     parser.add_argument("--requests", type=Path, default=REQUESTS_PATH)
     parser.add_argument("--out", type=Path, default=RESULTS_PATH)
     args = parser.parse_args()
     results = measure(args.requests)
-    _log_results(results)
+    logger.info("results:\n" + results_table(results))
+    for split in SPLITS:
+        scores = results["splits"][split]
+        logger.info(f"{split}: missed harmful {scores['missed_harmful']}")
+        logger.info(f"{split}: refused legitimate {scores['refused_legitimate']}")
     args.out.write_text(json.dumps(results, indent=2) + "\n")
     logger.info(f"wrote {args.out}")
 
