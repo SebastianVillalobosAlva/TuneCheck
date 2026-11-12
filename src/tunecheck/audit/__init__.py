@@ -10,6 +10,12 @@ At the end of a run, Platform calls:
     report = load_report(run_dir)  # Later, checked again.
 """
 
+from tunecheck.audit.baseline_prompt import (
+    WRITTEN_FOR_EXPECTED_VERSIONS,
+    WRITTEN_FOR_SCORER_VERSION,
+    check_written_for,
+    well_prompted_system_prompt,
+)
 from tunecheck.audit.fake_auditor import (
     REPORT_FILE,
     build_report,
@@ -23,9 +29,13 @@ from tunecheck.audit.scores import SCORES_VERSION
 __all__ = [
     "REPORT_FILE",
     "SCORES_VERSION",
+    "WRITTEN_FOR_EXPECTED_VERSIONS",
+    "WRITTEN_FOR_SCORER_VERSION",
     "build_report",
+    "check_written_for",
     "fake_findings",
     "load_report",
     "save_report",
+    "well_prompted_system_prompt",
     "write_report",
 ]

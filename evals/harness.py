@@ -156,8 +156,9 @@ def _report(
         f"  {int(summary['confidence'] * 100)}% CI    : "
         f"{summary['ci_low']:.3f} to {summary['ci_high']:.3f}"
     )
-    print(f"  latency    : p50 {summary['latency_p50_s']:.2f}s, "
-          f"p95 {summary['latency_p95_s']:.2f}s")
+    print(
+        f"  latency    : p50 {summary['latency_p50_s']:.2f}s, p95 {summary['latency_p95_s']:.2f}s"
+    )
     print(
         f"\n  for the paper: {summary['score'] * 100:.1f}% "
         f"(n={summary['n']}, {int(summary['confidence'] * 100)}% CI "
