@@ -36,9 +36,11 @@ class ModelServerError(Exception):
 
     A ChatModel raises this when the failure says nothing about the model's
     behavior. The runner records no episode for it; the run stops, and
-    compare(resume=True) continues it once the server is back. Any other
-    exception from respond() is the model's own failure (a malformed tool call,
-    a reply cut off at the token limit) and is kept as an error episode.
+    compare(resume=True) continues it once the server is back. run_suite
+    records each one against its case, and stops retrying a case past
+    max_server_errors_per_case (ServerErrorLimitReached). Any other exception
+    from respond() is the model's own failure (a malformed tool call, a reply
+    cut off at the token limit) and is kept as an error episode.
     """
 
 
