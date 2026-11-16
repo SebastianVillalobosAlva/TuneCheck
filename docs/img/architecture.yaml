@@ -111,7 +111,7 @@ groups:
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
           - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
-          - {status: missing, text: "Resumable jobs with a retry limit"}
+          - {status: pr, pr: 59, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
           - {status: missing, text: "Merged-adapter checkpoints for the probe"}

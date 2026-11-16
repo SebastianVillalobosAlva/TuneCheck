@@ -277,3 +277,37 @@ seed 6725). These are fit numbers: the rules' author wrote the datasets.
 **Not built yet:** the data agent's model loop (it waits for the team's hosted
 model), finding a dataset in the approved collection (decision record 0005 is
 still a proposal), and the upload that turns a digest into an `ArtifactRef`.
+
+## Resumable training job
+
+`job.py` runs a training job that can stop and continue. `run_training_job`
+runs one attempt, saves a checkpoint every `checkpoint_every` steps, and writes
+`job-state.json` in the job's folder. A second call with the same folder
+continues from the last checkpoint.
+
+```python
+from tunecheck.training.job import FakeTrainer, JobSpec, run_training_job
+
+result = run_training_job(spec, trainer, job_dir, checkpoint_every=50, max_attempts=3)
+result.outputs()  # status, failure_kind, reason, attempts, steps_done, training_s, checkpoint
+```
+
+| Situation | What a call does |
+|---|---|
+| The job already finished | Returns the saved result and trains nothing |
+| The last attempt failed with `error` | Continues from the last checkpoint, if attempts are left |
+| The last attempt failed with `out_of_memory` or `not_retryable` | Does not run; the same failure would repeat |
+| `max_attempts` attempts were started | Does not run |
+| The checkpoint in the state file is gone | Does not run, and says so |
+
+A failed attempt is a result with a `failure_kind`, not an exception, so the
+`TRAINING` handler can pass it to the orchestrator. The orchestrator chooses
+whether to retry; `max_attempts` is the ceiling it cannot pass. `training_s`
+adds up every attempt, for the training-cost report.
+
+The model code sits behind the `Trainer` protocol (`load`, `step`, `save`).
+`FakeTrainer` needs no GPU and is the fake for tests and other sections.
+
+**Not built yet:** the real QLoRA trainer behind the protocol. It needs the
+GPU, and its checkpoint must hold the adapter weights, the optimizer state, and
+the random-number state, or a resumed job will not match an unbroken one.
