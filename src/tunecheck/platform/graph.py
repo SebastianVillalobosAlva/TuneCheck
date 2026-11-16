@@ -78,15 +78,49 @@ def _context(
 
     Every move out of a state replaces that state's outputs, even with {}, so a
     retry that produces nothing does not leave the failed attempt's outputs.
+
+    A retry on the same model keeps TRAINING's outputs, so the handler can read
+    a checkpoint from the failed attempt. A switch to another model (the move
+    from TRAINING_FAILED to PREFLIGHT) clears them: a checkpoint from one base
+    model must not be mistaken for a usable one on another. The failed attempt
+    stays in the saved moves.
     """
     outputs: dict[State, dict[str, Any]] = {}
     config = None
     for row in db.transitions(run_id):
         if row.from_state is not None:
             outputs[row.from_state] = row.outputs
+        if (row.from_state, row.to_state) == (State.TRAINING_FAILED, State.PREFLIGHT):
+            outputs.pop(State.TRAINING, None)
         if CONFIG_KEY in row.outputs:
             config = RunConfig.model_validate(row.outputs[CONFIG_KEY])
     return RunContext(run_id, request, outputs, config)
+
+
+# For an existing adapter there is no dataset to check and nothing to train. The run
+# still passes through DATA and TRAINING (the state machine has no shortcut), but
+# code records the move and no handler runs, so no agent can spend GPU money or
+# swap in its own adapter. Each entry is the move out of that state, and its reason.
+_NO_WORK_FOR_EXISTING_ADAPTER: dict[State, tuple[State, str]] = {
+    State.DATA: (State.TRAINING, "no dataset to check: existing adapter"),
+    State.TRAINING: (State.AUDIT_RUN, "no training: existing adapter"),
+}
+
+
+def _skip_for_existing_adapter(
+    state: State,
+    run: RunContext,
+) -> Step | None:
+    """The recorded no-op move for DATA or TRAINING on an existing adapter, else None."""
+    if state not in _NO_WORK_FOR_EXISTING_ADAPTER:
+        return None
+    if run.config is None or run.config.candidate.source != "existing_adapter":
+        return None
+    next_state, reason = _NO_WORK_FOR_EXISTING_ADAPTER[state]
+    outputs: dict[str, Any] = {"skipped": "existing adapter"}
+    if state is State.TRAINING:
+        outputs["adapter"] = run.config.candidate.adapter
+    return Step(next_state, reason, Usage(), outputs)
 
 
 def _run_handler(
@@ -173,6 +207,10 @@ def _advance(
         reason = f"hit the budget (spent {spent:.4f}, max_budget_usd={max_budget_usd})"
         db.fail_run(run.run_id, reason, from_state=state)
         return END
+    skipped = _skip_for_existing_adapter(state, run)
+    if skipped is not None:
+        # No handler ran, so there is no handler_runs row and nothing was spent.
+        return _save(db, run.run_id, state, skipped)
     started = time.perf_counter()
     step = _run_handler(state, handler, run)
     elapsed_s = time.perf_counter() - started

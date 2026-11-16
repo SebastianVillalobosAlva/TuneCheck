@@ -3,10 +3,12 @@
 When a training job fails, the orchestrator picks one legal next step:
 
 - retry: train again on the same model, at most max_retries times per model.
-  Never after out_of_memory: the same model would run out again.
+  Never after out_of_memory (the same model would run out again) or
+  not_retryable (it would fail the same way).
 - smaller_model: switch to the next smaller supported model and go back to
   PREFLIGHT, which must pass again (hard rule 1). Only for a candidate trained
-  in this run, since an existing adapter belongs to its own base model.
+  in this run, since an existing adapter belongs to its own base model. Never
+  after not_retryable: a smaller model does not fix the input.
 - stop: end the run in FAILED, with the reason saved.
 
 Code works out which options are open, and why each closed one is closed; a
@@ -21,8 +23,11 @@ Training attempts are bounded: at most max_retries + 1 per model, on at most
 len(MODELS_BY_SIZE) models. The run's step limit (max_steps) also applies.
 
 TRAINING says what went wrong through its outputs on the move to
-TRAINING_FAILED: {"failure_kind": "out_of_memory"}. Any other value, or none,
-counts as a plain error; an unknown value is logged and saved as reported.
+TRAINING_FAILED: {"failure_kind": "out_of_memory"} or "not_retryable". Use
+not_retryable for errors that depend on the input, not on the attempt: an
+example over the token limit, no BF16 on the GPU, a dataset revision that does
+not exist. Only stop is open then. Any other value, or none, counts as a plain
+error; an unknown value is logged and saved as reported.
 A TRAINING handler that raises instead ends the run in FAILED without reaching
 this handler, so a recoverable failure must be returned, not raised.
 
@@ -44,9 +49,10 @@ from tunecheck.platform.states import State
 logger = logging.getLogger(__name__)
 
 Option = Literal["retry", "smaller_model", "stop"]
-FailureKind = Literal["out_of_memory", "error"]
+FailureKind = Literal["out_of_memory", "not_retryable", "error"]
 
 OUT_OF_MEMORY: FailureKind = "out_of_memory"
+NOT_RETRYABLE: FailureKind = "not_retryable"
 ERROR: FailureKind = "error"
 MAX_TRAINING_RETRIES: int = 2
 
@@ -75,9 +81,9 @@ def _reported_kind(
 def _failure_kind(
     reported: Any,
 ) -> FailureKind:
-    """OUT_OF_MEMORY, or ERROR for anything else. An unknown value is logged."""
-    if reported == OUT_OF_MEMORY:
-        return OUT_OF_MEMORY
+    """OUT_OF_MEMORY or NOT_RETRYABLE, or ERROR for anything else. An unknown value is logged."""
+    if reported in (OUT_OF_MEMORY, NOT_RETRYABLE):
+        return reported
     if reported not in (None, ERROR):
         logger.warning(f"unknown failure_kind {reported!r} from TRAINING; counted as {ERROR}")
     return ERROR
@@ -109,7 +115,7 @@ class TrainingFailure:
 
     Attributes:
         base_model: The model the job failed on.
-        failure_kind: OUT_OF_MEMORY or ERROR.
+        failure_kind: OUT_OF_MEMORY, NOT_RETRYABLE, or ERROR.
         retries_used: Retries already spent on base_model.
         max_retries: Most retries allowed per model.
         smaller_model: The model a switch would go to, if that option is open.
@@ -139,6 +145,10 @@ def _closed_options(
 ) -> dict[Option, str]:
     """Why retry and smaller_model are closed, for those that are."""
     closed: dict[Option, str] = {}
+    if kind == NOT_RETRYABLE:
+        closed["retry"] = "the failure depends on the input, so a retry would fail the same way"
+        closed["smaller_model"] = "the failure depends on the input, not on the model size"
+        return closed
     if kind == OUT_OF_MEMORY:
         closed["retry"] = "the same model would run out of memory again"
     elif used >= max_retries:

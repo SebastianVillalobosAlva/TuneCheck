@@ -13,12 +13,13 @@ import pytest
 
 from tunecheck import main as cli
 from tunecheck.contracts import CandidateConfig, RunConfig
-from tunecheck.platform.database import RunDatabase
+from tunecheck.platform.database import RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
-from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import (
     ERROR,
+    NOT_RETRYABLE,
     OUT_OF_MEMORY,
     TrainingFailure,
     describe_failure,
@@ -31,9 +32,12 @@ REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
 
 TRAINED = RunConfig(
     base_model="Qwen/Qwen3-8B",
+    base_revision=FAKE_COMMIT,
     thinking_mode=False,
     workflow="customer_support_v1",
-    candidate=CandidateConfig(source="train", dataset="support_tickets@v1", recipe="qlora_v1"),
+    candidate=CandidateConfig(
+        source="train", dataset=f"tunecheck/support_tickets@{FAKE_COMMIT}", recipe="qlora_v1"
+    ),
     precision="bf16",
 )
 
@@ -427,6 +431,11 @@ def test_the_fake_run_uses_the_orchestrator_with_its_retry_limit(tmp_path: Path)
         return Step(State.TRAINING_FAILED, "job crashed")
 
     handlers = fake_run_handlers(tmp_path / "runs", lambda run_dir: run_dir, max_training_retries=1)
+    # The fake run's own config is an existing adapter, which is never trained,
+    # so this run asks for a trained candidate.
+    handlers[State.REQUEST] = lambda run: Step(
+        State.CONFIGURED, "ok", outputs={CONFIG_KEY: TRAINED.model_dump(mode="json")}
+    )
     handlers[State.TRAINING] = training
     end = run_request(REQUEST, RunDatabase(tmp_path / "runs.db"), handlers)
     assert end.to_state is State.FAILED
@@ -485,6 +494,199 @@ def test_the_cli_uses_the_orchestrator_without_fake_run(
         cli.main()
         step = seen[-1][State.TRAINING_FAILED](_at_training_failed())
         assert step.next_state is expected
+
+
+# not_retryable: a failure that depends on the input, so it repeats
+
+
+def test_not_retryable_leaves_only_stop_and_says_why() -> None:
+    run = _at_training_failed(failure_kind=NOT_RETRYABLE)
+    failure = describe_failure(run, 2)
+    assert failure.failure_kind == NOT_RETRYABLE
+    assert failure.open_options == ("stop",)
+    assert set(failure.closed) == {"retry", "smaller_model"}
+    step = training_failed_handler(2)(run)
+    assert step.next_state is State.FAILED
+    assert "stopped after not_retryable on Qwen/Qwen3-8B" in step.reason
+    assert "would fail the same way" in step.reason
+    assert "not on the model size" in step.reason
+    assert step.outputs["decision"] == "stop"
+    assert step.outputs["failure_kind"] == NOT_RETRYABLE
+
+
+@pytest.mark.parametrize("choice", ["retry", "smaller_model"])
+def test_a_chooser_cannot_retry_or_switch_after_not_retryable(choice: str) -> None:
+    run = _at_training_failed(failure_kind=NOT_RETRYABLE)
+    step = training_failed_handler(2, choose=lambda failure: choice)(run)
+    assert step.next_state is State.FAILED
+    assert step.outputs["decision"] == "refused"
+    assert "not one of ['stop']" in step.reason
+
+
+def test_not_retryable_is_not_logged_as_unknown(caplog: pytest.LogCaptureFixture) -> None:
+    run = _at_training_failed(failure_kind=NOT_RETRYABLE)
+    with caplog.at_level("WARNING"):
+        training_failed_handler(2)(run)
+    assert "unknown failure_kind" not in caplog.text
+
+
+def test_not_retryable_ends_the_run_after_one_training_attempt(db: RunDatabase) -> None:
+    attempts = []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(run.config.base_model)
+        return Step(
+            State.TRAINING_FAILED,
+            "example over the token limit",
+            outputs={"failure_kind": NOT_RETRYABLE},
+        )
+
+    end = run_request(REQUEST, db, _handlers(training, max_retries=2))
+    assert end.to_state is State.FAILED
+    assert attempts == ["Qwen/Qwen3-8B"]  # One job, not three, and no smaller model.
+    assert "stopped after not_retryable" in end.reason
+    assert _decisions(db, end.run_id) == ["stop"]
+    assert db.measurements(end.run_id).training_attempts == 1
+
+
+def test_other_kinds_still_behave_as_before() -> None:
+    plain = describe_failure(_at_training_failed(), 2)
+    assert plain.open_options == ("retry", "smaller_model", "stop")
+    oom = describe_failure(_at_training_failed(failure_kind=OUT_OF_MEMORY), 2)
+    assert oom.open_options == ("smaller_model", "stop")
+
+
+# A model switch must be visible in the record and the summary
+
+
+def _run_with_switch(db: RunDatabase) -> tuple[str, dict[State, str]]:
+    """Run to DONE after 8B runs out of memory; return the run id and the model each state saw."""
+    seen: dict[State, str] = {}
+
+    def training(run: RunContext) -> Step:
+        if run.config.base_model == "Qwen/Qwen3-8B":
+            outputs = {"failure_kind": OUT_OF_MEMORY}
+            return Step(State.TRAINING_FAILED, "CUDA out of memory", outputs=outputs)
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    def audit(run: RunContext) -> Step:
+        seen[State.AUDIT_RUN] = run.config.base_model
+        return Step(State.INVESTIGATE, "scored")
+
+    def investigate(run: RunContext) -> Step:
+        seen[State.INVESTIGATE] = run.config.base_model
+        return Step(State.REPORT_READY, "report saved")
+
+    handlers = _handlers(training)
+    handlers[State.AUDIT_RUN] = audit
+    handlers[State.INVESTIGATE] = investigate
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    return end.run_id, seen
+
+
+def test_later_states_see_the_switched_config(db: RunDatabase) -> None:
+    run_id, seen = _run_with_switch(db)
+    assert seen == {State.AUDIT_RUN: "Qwen/Qwen3-4B", State.INVESTIGATE: "Qwen/Qwen3-4B"}
+
+
+def test_the_record_shows_the_original_and_the_new_model_and_why(db: RunDatabase) -> None:
+    run_id, _ = _run_with_switch(db)
+    moves = db.transitions(run_id)
+    configs = [m.outputs[CONFIG_KEY]["base_model"] for m in moves if CONFIG_KEY in m.outputs]
+    assert configs == ["Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
+    switch = next(m for m in moves if m.from_state is State.TRAINING_FAILED)
+    assert switch.reason.startswith("switched from Qwen/Qwen3-8B to Qwen/Qwen3-4B")
+
+
+def test_the_summary_states_the_switch(db: RunDatabase) -> None:
+    run_id, _ = _run_with_switch(db)
+    measured = db.measurements(run_id)
+    assert (measured.requested_model, measured.final_model) == ("Qwen/Qwen3-8B", "Qwen/Qwen3-4B")
+    assert measured.model_switches == 1
+    assert "base_model=Qwen/Qwen3-8B->Qwen/Qwen3-4B" in measured.summary()
+    assert "model_switches=1" in measured.summary()
+
+
+def test_the_summary_of_an_unswitched_run_names_one_model(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db, _handlers(lambda run: Step(State.AUDIT_RUN, "ok")))
+    summary = db.measurements(end.run_id).summary()
+    assert "base_model=Qwen/Qwen3-8B " in summary
+    assert "->" not in summary
+
+
+# What TRAINING can read on a retry
+
+
+def test_a_retry_sees_the_failed_attempts_outputs(db: RunDatabase) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def training(run: RunContext) -> Step:
+        seen.append(dict(run.outputs.get(State.TRAINING, {})))
+        if len(seen) == 1:
+            outputs = {"checkpoint": "ckpt/step-100", "failure_kind": ERROR}
+            return Step(State.TRAINING_FAILED, "job crashed", outputs=outputs)
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    end = run_request(REQUEST, db, _handlers(training))
+    assert end.to_state is State.DONE
+    assert seen[0] == {}
+    assert seen[1] == {"checkpoint": "ckpt/step-100", "failure_kind": ERROR}
+
+
+def test_a_smaller_model_does_not_see_the_larger_models_checkpoint(db: RunDatabase) -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def training(run: RunContext) -> Step:
+        seen.append((run.config.base_model, dict(run.outputs.get(State.TRAINING, {}))))
+        if run.config.base_model == "Qwen/Qwen3-8B":
+            outputs = {"checkpoint": "ckpt/8b-step-100", "failure_kind": OUT_OF_MEMORY}
+            return Step(State.TRAINING_FAILED, "CUDA out of memory", outputs=outputs)
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    end = run_request(REQUEST, db, _handlers(training))
+    assert end.to_state is State.DONE
+    assert seen == [("Qwen/Qwen3-8B", {}), ("Qwen/Qwen3-4B", {})]
+    # The failed attempt is still in the record.
+    failed = [m for m in db.transitions(end.run_id) if m.from_state is State.TRAINING]
+    assert failed[0].outputs["checkpoint"] == "ckpt/8b-step-100"
+
+
+# The budget, checked before every handler, so before every training job
+
+
+def _costly_training(attempts: list[int], gpu_usd: float) -> Any:
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        return Step(State.TRAINING_FAILED, "job crashed", Usage(gpu_usd=gpu_usd))
+
+    return training
+
+
+def test_no_retry_starts_once_the_budget_is_spent(db: RunDatabase) -> None:
+    attempts: list[int] = []
+    handlers = _handlers(_costly_training(attempts, gpu_usd=0.6))
+    end = run_request(REQUEST, db, handlers, max_budget_usd=0.5)
+    assert end.to_state is State.FAILED
+    assert end.reason.startswith("hit the budget")
+    assert len(attempts) == 1  # The failed job spent it all; no second job.
+
+
+def test_a_retry_starts_while_budget_remains(db: RunDatabase) -> None:
+    attempts: list[int] = []
+    handlers = _handlers(_costly_training(attempts, gpu_usd=0.2), max_retries=5)
+    end = run_request(REQUEST, db, handlers, max_budget_usd=0.5)
+    assert end.to_state is State.FAILED
+    assert end.reason.startswith("hit the budget")
+    assert len(attempts) == 3  # 0.2, 0.4, then 0.6 is over 0.5.
+
+
+def test_a_zero_budget_runs_no_handler(db: RunDatabase) -> None:
+    attempts: list[int] = []
+    end = run_request(REQUEST, db, _handlers(_costly_training(attempts, 0.0)), max_budget_usd=0)
+    assert end.to_state is State.FAILED
+    assert end.reason.startswith("hit the budget")
+    assert attempts == []
 
 
 def _done(tmp_path: Path) -> Any:
