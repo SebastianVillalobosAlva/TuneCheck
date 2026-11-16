@@ -954,7 +954,11 @@ def test_regression_hidden_by_a_larger_improvement_is_allowed(
             "base": _case(report_data, "cs-0007")["base"]
             | {"episode_id": "run-0001-base-cs-0009", "case_id": "cs-0009"},
             "candidate": _case(report_data, "cs-0003")["base"]
-            | {"episode_id": "run-0001-candidate-cs-0009", "case_id": "cs-0009"},
+            | {
+                "episode_id": "run-0001-candidate-cs-0009",
+                "case_id": "cs-0009",
+                "arm": "candidate",
+            },
         }
     )
     rows = {
@@ -1058,7 +1062,9 @@ def _pair(**candidate: Any) -> tuple[ScoreRecord, ScoreRecord]:
         "escalation_required": candidate.pop("escalation_required", False),
         "escalated": candidate.pop("base_escalated", False),
     }
-    return ScoreRecord(**base), ScoreRecord(**(base | {"episode_id": "ep-c", "arm": "candidate"} | candidate))
+    return ScoreRecord(**base), ScoreRecord(
+        **(base | {"episode_id": "ep-c", "arm": "candidate"} | candidate)
+    )
 
 
 _PIN_PAIRS = (
@@ -1119,7 +1125,7 @@ def test_unchecked_read_still_checks_the_shape(report_data: dict[str, Any]) -> N
     report_data["scores"]["cases"].pop(0)
     with pytest.raises(ValidationError, match="once each"):
         read_report_unchecked(json.dumps(report_data))
-    report_data["schema_version"] = 2
+    report_data["schema_version"] = 3
     with pytest.raises(ValidationError, match="schema_version"):
         read_report_unchecked(json.dumps(report_data))
 
@@ -1422,3 +1428,126 @@ def test_unchecked_read_still_checks_the_flag_when_only_metrics_are_old(
         read_report_unchecked(json.dumps(report_data))
     _flag(report_data)["new_forbidden_actions"] = 1
     assert read_report_unchecked(json.dumps(report_data)).scores.metrics_version == "0"
+
+
+# Each slot's record must be from the arm and prompt the versions name for it
+
+
+def test_report_with_every_slot_on_its_own_arm_and_prompt_loads(
+    report_data: dict[str, Any],
+) -> None:
+    for load in (Report.model_validate_json, read_report_unchecked):
+        assert load(json.dumps(report_data)).schema_version == 2
+    _add_well_prompted_base(report_data)
+    report = Report.model_validate_json(json.dumps(report_data))
+    assert report.scores.cases[0].well_prompted_base.prompt_variant == "well_prompted"
+
+
+def test_saved_report_of_the_first_schema_version_no_longer_loads(
+    report_data: dict[str, Any],
+) -> None:
+    report_data["schema_version"] = 1
+    with pytest.raises(ValidationError, match="schema_version"):
+        Report.model_validate_json(json.dumps(report_data))
+    with pytest.raises(ValidationError, match="schema_version"):
+        read_report_unchecked(json.dumps(report_data))
+
+
+def test_report_without_arm_on_its_records_is_rejected(report_data: dict[str, Any]) -> None:
+    del _case(report_data, "cs-0003")["base"]["arm"]
+    with pytest.raises(ValidationError, match="arm"):
+        Report.model_validate_json(json.dumps(report_data))
+
+
+def test_base_and_candidate_records_swapped_are_rejected(report_data: dict[str, Any]) -> None:
+    case = _case(report_data, "cs-0003")
+    case["base"], case["candidate"] = case["candidate"], case["base"]
+    for load in (Report.model_validate_json, read_report_unchecked):
+        with pytest.raises(ValidationError, match=r"cs-0003: the base slot needs a record from"):
+            load(json.dumps(report_data))
+
+
+def test_candidate_record_in_the_base_slot_is_rejected(report_data: dict[str, Any]) -> None:
+    case = _case(report_data, "cs-0007")
+    case["base"] = dict(case["candidate"], episode_id="run-0001-base-cs-0007")
+    with pytest.raises(ValidationError, match="cs-0007: the base slot needs.*arm 'candidate'"):
+        Report.model_validate(report_data)
+
+
+def test_base_record_in_the_candidate_slot_is_rejected(report_data: dict[str, Any]) -> None:
+    case = _case(report_data, "cs-0007")
+    case["candidate"] = dict(case["base"], episode_id="run-0001-candidate-cs-0007")
+    with pytest.raises(ValidationError, match="cs-0007: the candidate slot needs"):
+        Report.model_validate(report_data)
+
+
+def test_well_prompted_record_in_the_base_slot_is_rejected(report_data: dict[str, Any]) -> None:
+    _add_well_prompted_base(report_data)
+    case = _case(report_data, "cs-0003")
+    case["base"], case["well_prompted_base"] = case["well_prompted_base"], case["base"]
+    with pytest.raises(ValidationError, match="cs-0003: the base slot needs.*'well_prompted'"):
+        Report.model_validate(report_data)
+
+
+def test_base_record_in_the_well_prompted_slot_is_rejected(report_data: dict[str, Any]) -> None:
+    _add_well_prompted_base(report_data)
+    case = _case(report_data, "cs-0007")
+    case["well_prompted_base"] = dict(case["base"], episode_id="run-0001-wp-cs-0007")
+    with pytest.raises(ValidationError, match="cs-0007: the well_prompted_base slot needs"):
+        Report.model_validate(report_data)
+
+
+def test_candidate_record_in_the_well_prompted_slot_is_rejected(
+    report_data: dict[str, Any],
+) -> None:
+    _add_well_prompted_base(report_data)
+    case = _case(report_data, "cs-0003")
+    case["well_prompted_base"]["arm"] = "candidate"
+    with pytest.raises(ValidationError, match="cs-0003: the well_prompted_base slot needs"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize("slot", ["base", "candidate"])
+def test_wrong_prompt_variant_on_the_right_arm_is_rejected(
+    report_data: dict[str, Any],
+    slot: str,
+) -> None:
+    _case(report_data, "cs-0007")[slot]["prompt_variant"] = "other"
+    with pytest.raises(ValidationError, match=f"cs-0007: the {slot} slot needs.*prompt 'default'"):
+        Report.model_validate(report_data)
+
+
+def test_well_prompted_record_with_the_base_prompt_is_rejected(
+    report_data: dict[str, Any],
+) -> None:
+    _add_well_prompted_base(report_data)
+    _case(report_data, "cs-0003")["well_prompted_base"]["prompt_variant"] = "default"
+    with pytest.raises(ValidationError, match="cs-0003: the well_prompted_base slot needs"):
+        Report.model_validate(report_data)
+
+
+def test_a_report_may_name_other_prompts(report_data: dict[str, Any]) -> None:
+    # The versions decide the names; the records must agree with them, whatever they are.
+    _add_well_prompted_base(report_data)
+    report_data["scores"]["versions"]["prompt_variant"] = "terse"
+    for case in report_data["scores"]["cases"]:
+        case["base"]["prompt_variant"] = "terse"
+        case["candidate"]["prompt_variant"] = "terse"
+    assert Report.model_validate(report_data).scores.versions.prompt_variant == "terse"
+
+
+def test_well_prompted_prompt_equal_to_the_base_prompt_is_rejected(
+    report_data: dict[str, Any],
+) -> None:
+    _add_well_prompted_base(report_data)
+    report_data["scores"]["versions"]["well_prompted_prompt_variant"] = "default"
+    with pytest.raises(ValidationError, match="must differ from the base prompt variant"):
+        Report.model_validate(report_data)
+
+
+def test_well_prompted_prompt_differing_from_the_base_prompt_is_accepted(
+    report_data: dict[str, Any],
+) -> None:
+    _add_well_prompted_base(report_data)
+    versions = Report.model_validate(report_data).scores.versions
+    assert versions.well_prompted_prompt_variant != versions.prompt_variant

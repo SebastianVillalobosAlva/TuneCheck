@@ -7,7 +7,10 @@ score (hard rule 4):
   every arm's ScoreRecord, metric rows, and the flag rule's result. The rows
   must equal what the fixed `METRICS` table computes from the records, and the
   flag's lost cases and signal counts must equal what `case_signals` finds in
-  them, so the flag cannot disagree with the records.
+  them, so the flag cannot disagree with the records. Each record must also
+  name the arm and prompt its slot stands for: base and candidate carry the
+  versions' prompt_variant, the well-prompted base carries
+  well_prompted_prompt_variant on the base arm, which must differ from it.
 - `AuditorFindings` is the only thing the auditor produces: an overview,
   findings, what remains untested, and which model wrote them. It has no field
   that can hold a score.
@@ -278,6 +281,12 @@ class ReportVersions(ContractModel):
             raise ValueError(
                 "the well-prompted prompt variant and its prompt hashes are both set, or neither"
             )
+        if self.well_prompted_prompt_variant == self.prompt_variant:
+            raise ValueError(
+                f"the well-prompted prompt variant must differ from the base prompt variant, "
+                f"both are {self.prompt_variant!r}: with both on the base arm, the prompt "
+                f"variant is all that tells their records apart"
+            )
         repeated = _duplicates(self.case_ids)
         if repeated:
             raise ValueError(f"case ids must be unique, repeated: {repeated}")
@@ -540,6 +549,26 @@ class ScoreSummary(ContractModel):
             if record.episode_status != "completed"
         )
 
+    def _check_arms(
+        self,
+        case: CaseResult,
+    ) -> None:
+        """Each slot's record ran on the arm and prompt the versions name for that slot."""
+        versions = self.versions
+        expected = {
+            "base": ("base", versions.prompt_variant),
+            "candidate": ("candidate", versions.prompt_variant),
+            "well_prompted_base": ("base", versions.well_prompted_prompt_variant),
+        }
+        for slot, record in case.records().items():
+            arm, prompt_variant = expected[slot]
+            if (record.arm, record.prompt_variant) != (arm, prompt_variant):
+                raise ValueError(
+                    f"{case.case_id}: the {slot} slot needs a record from arm {arm!r} with "
+                    f"prompt {prompt_variant!r}, got arm {record.arm!r} with prompt "
+                    f"{record.prompt_variant!r} (episode {record.episode_id})"
+                )
+
     def _check_cases(self) -> None:
         if tuple(case.case_id for case in self.cases) != self.versions.case_ids:
             raise ValueError("cases must be the suite's cases, once each, in suite order")
@@ -549,6 +578,8 @@ class ScoreSummary(ContractModel):
             raise ValueError("a well-prompted base arm needs its run digest, and only then")
         if self.has_well_prompted_base != (self.versions.well_prompted_prompt_variant is not None):
             raise ValueError("a well-prompted base arm needs its prompt variant, and only then")
+        for case in self.cases:
+            self._check_arms(case)
         records = [record for case in self.cases for record in case.records().values()]
         repeated = _duplicates(tuple(record.episode_id for record in records))
         if repeated:
@@ -714,7 +745,7 @@ class AuditorFindings(ContractModel):
 class Report(ContractModel):
     """One comparison report: base vs. candidate on one workflow's suite."""
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     report_id: NonEmptyStr
     run_id: NonEmptyStr
     workflow: Identifier
