@@ -8,6 +8,7 @@ that is paid for twice, and a run that must stop at its budget.
 import logging
 import math
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -15,7 +16,7 @@ import pytest
 
 from tunecheck import main as cli
 from tunecheck.platform.database import RunDatabase, RunNotFoundError, Usage
-from tunecheck.platform.graph import run_request
+from tunecheck.platform.graph import build_graph, run_request
 from tunecheck.platform.handlers import RunContext, Step, stub_handlers
 from tunecheck.platform.states import State
 
@@ -112,17 +113,100 @@ def test_spend_on_a_refused_move_still_counts(db: RunDatabase) -> None:
     assert db.measurements(end.run_id).comparison.gpu_usd == 0.3
 
 
-def test_spend_after_the_other_branch_ended_the_run_still_counts(db: RunDatabase) -> None:
-    def slow_and_paid(run: RunContext) -> Step:
-        time.sleep(0.15)
+def _watch_db(
+    db: RunDatabase,
+    run_ended: threading.Event,
+    spend_saved: threading.Event,
+) -> None:
+    """Make db set run_ended once SUITE_CHECK's move to FAILED is saved, and
+    spend_saved once PREFLIGHT's handler run is saved. Lets a test force the order."""
+    real_move = db.record_transition
+    real_spend = db.record_handler_run
+
+    def record_transition(
+        run_id: str,
+        from_state: State,
+        to_state: State,
+        reason: str,
+    ) -> None:
+        real_move(run_id, from_state, to_state, reason)
+        if from_state is State.SUITE_CHECK and to_state is State.FAILED:
+            run_ended.set()
+
+    def record_handler_run(
+        run_id: str,
+        state: State,
+        elapsed_s: float,
+        usage: Usage | None,
+    ) -> None:
+        real_spend(run_id, state, elapsed_s, usage)
+        if state is State.PREFLIGHT:
+            spend_saved.set()
+
+    db.record_transition = record_transition  # type: ignore[method-assign]
+    db.record_handler_run = record_handler_run  # type: ignore[method-assign]
+
+
+def test_spend_saved_after_the_other_branch_ended_the_run_still_counts(db: RunDatabase) -> None:
+    # Order forced: PREFLIGHT's handler is running when SUITE_CHECK ends the run,
+    # and it only returns once the run has ended.
+    preflight_running = threading.Event()
+    run_ended = threading.Event()
+    _watch_db(db, run_ended, threading.Event())
+
+    def preflight(run: RunContext) -> Step:
+        preflight_running.set()
+        assert run_ended.wait(timeout=10)
         return Step(State.DATA, "checked", Usage(gpu_usd=0.4))
 
+    def suite_check(run: RunContext) -> Step:
+        assert preflight_running.wait(timeout=10)
+        return Step(State.FAILED, "no workflow", Usage())
+
     handlers = stub_handlers()
-    handlers[State.PREFLIGHT] = slow_and_paid
-    handlers[State.SUITE_CHECK] = lambda run: Step(State.FAILED, "no workflow", Usage())
+    handlers[State.PREFLIGHT] = preflight
+    handlers[State.SUITE_CHECK] = suite_check
     end = run_request(REQUEST, db, handlers)
     assert end.from_state is State.SUITE_CHECK
     assert db.measurements(end.run_id).comparison.gpu_usd == 0.4
+    assert len(_handler_elapsed(db, State.PREFLIGHT)) == 1
+
+
+def test_spend_saved_before_the_other_branch_ended_the_run_counts_once(db: RunDatabase) -> None:
+    # Order forced: SUITE_CHECK ends the run only after PREFLIGHT's spend is saved.
+    spend_saved = threading.Event()
+    _watch_db(db, threading.Event(), spend_saved)
+
+    def suite_check(run: RunContext) -> Step:
+        assert spend_saved.wait(timeout=10)
+        return Step(State.FAILED, "no workflow", Usage())
+
+    handlers = stub_handlers()
+    handlers[State.PREFLIGHT] = lambda run: Step(State.DATA, "checked", Usage(gpu_usd=0.4))
+    handlers[State.SUITE_CHECK] = suite_check
+    end = run_request(REQUEST, db, handlers)
+    assert end.from_state is State.SUITE_CHECK
+    assert db.measurements(end.run_id).comparison.gpu_usd == 0.4
+    assert len(_handler_elapsed(db, State.PREFLIGHT)) == 1
+
+
+def test_a_handler_that_never_ran_adds_no_spend(db: RunDatabase) -> None:
+    # The third order, which a loaded machine can produce: the run ended before
+    # PREFLIGHT's node started. Its handler must not run, so nothing is recorded.
+    calls = []
+
+    def preflight(run: RunContext) -> Step:
+        calls.append(run.run_id)
+        return Step(State.DATA, "checked", Usage(gpu_usd=0.4))
+
+    handlers = stub_handlers()
+    handlers[State.PREFLIGHT] = preflight
+    run_id = db.create_run(REQUEST)
+    db.fail_run(run_id, "cancelled")
+    graph = build_graph(db, handlers)
+    graph.invoke({"run_id": run_id, "request": REQUEST, "next": {}})
+    assert calls == []
+    assert db.measurements(run_id).comparison.gpu_usd == 0
 
 
 # Unknown spend is never a zero
