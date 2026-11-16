@@ -144,7 +144,7 @@ def test_an_unrelated_candidate_is_still_refused_without_the_flag(
         ),
         ({"run_id": "base-run"}, "the base run's"),
         ({"max_error_episodes": -1}, "max_error_episodes"),
-        ({"max_base_error_episodes": -1}, "max_base_error_episodes"),
+        ({"max_base_error_episodes": -1}, "max_base_error_episodes must be 0 or more"),
     ],
 )
 def test_bad_arguments_are_refused_before_anything_runs(
