@@ -23,8 +23,8 @@ from tunecheck.sandbox import (
     run_suite,
     save_run,
 )
-from tunecheck.sandbox.rescore import ABSENT
 from tunecheck.sandbox.fakes import FAKE_BASE, fake_comparison, ideal_calls, scripted_agent
+from tunecheck.sandbox.rescore import ABSENT
 
 
 @pytest.fixture
