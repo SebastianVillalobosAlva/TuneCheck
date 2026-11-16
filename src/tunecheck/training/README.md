@@ -234,3 +234,46 @@ with `name` plus `arguments` or `parameters`. It does not recognize arbitrary
 programming-language calls or every possible envelope. Counts on legacy marker
 paths can differ from bare JSON. This is a development diagnostic, not a general
 parser or a guarantee that all malformed tool use is detected.
+
+## Data check
+
+`data_check.py` is the code behind the `DATA` step. It reads a training dataset
+(one chat conversation per record) and returns a `DataReport` with a status:
+
+| Status | Meaning | Caused by |
+|---|---|---|
+| `pass` | Ready to train on | No findings |
+| `needs_review` | A person decides | License not stated or not approved; text that looks like a real email, phone number, SSN, or card |
+| `fail` | Do not train on it | Malformed records, repeated conversations, or overlap with evaluation cases |
+
+```python
+from tunecheck.sandbox import load_draft_suite
+from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
+
+evals = fingerprint_evals([load_draft_suite("customer_support_v1")])
+report = check_dataset(load_jsonl(path), evals, license="cc0-1.0")
+```
+
+The overlap rule is the one in `experiments/regression-candidates-plan.md`: a
+conversation fails if it shares a ticket id, customer id, email, name, address,
+or amount with a suite, or an 8-word run with a suite's ticket text. The system
+prompt is not compared, because training data uses the audit's prompt on purpose.
+
+`dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
+holds out a share of it by template. `fake_data_report` is the fake for other
+sections.
+
+**Measured** (`validation/data_check_trial.py`, results in
+`validation/data-check-results.json`; synthetic datasets of 100 conversations,
+seed 6725). These are fit numbers: the rules' author wrote the datasets.
+
+- Planted faults found: 200 of 200 datasets for each of 10 kinds (95% CI 98.1%-100%).
+- Clean records flagged: 0.6% (123 of 20,000, 95% CI 0.5%-0.7%). Every one is a
+  16-digit order number that starts like a card and passes the card checksum.
+- Clean datasets sent to review because of those records: 44.0% (88 of 200,
+  95% CI 37.3%-50.9%). A quarter of the clean conversations hold such an order
+  number, so this is the rate for a dataset full of them.
+
+**Not built yet:** the data agent's model loop (it waits for the team's hosted
+model), finding a dataset in the approved collection (decision record 0005 is
+still a proposal), and the upload that turns a digest into an `ArtifactRef`.

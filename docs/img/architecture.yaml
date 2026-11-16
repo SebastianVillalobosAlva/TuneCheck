@@ -120,9 +120,9 @@ groups:
           - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
       - title: Data agent
         items:
-          - {status: missing, text: "Format, duplicates, overlap with eval cases"}
-          - {status: missing, text: "Versioning, held-out split, license and privacy flags"}
-          - {status: missing, text: "Catches planted bad datasets; false positives measured"}
+          - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases"}
+          - {status: pr, pr: 58, text: "Versioning, held-out split, license and privacy flags"}
+          - {status: pr, pr: 58, text: "Catches planted bad datasets; false positives measured"}
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
