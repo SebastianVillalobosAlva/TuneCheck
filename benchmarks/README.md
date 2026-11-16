@@ -21,7 +21,9 @@ State it here: one comparison report: base vs candidate on one workflow's frozen
 
 Every run saves `cost_and_latency.json` in its run folder, beside the report, with
 elapsed time, hosted API and GPU cost, and tokens. Training is reported on its own
-and never added to the comparison. Print one with
+and never added to the comparison. Each `elapsed_s` is handler seconds added up
+across both parallel branches (training and eval), so a sum can exceed
+`end_to_end_s`. `end_to_end_s` is the latency number. Print one with
 `uv run python -m tunecheck.main --cost-report RUN_ID`. No latency, throughput or
 cost numbers are recorded here yet: none have been measured on real models.
 

@@ -4,6 +4,10 @@ The unit of work is one comparison report. build_cost_report reads everything
 from the run database, which is the source of truth, and write_cost_report saves
 it as cost_and_latency.json in the run's folder.
 
+Version 2 changed the record: includes_training says what ran, not what was
+configured; state_machine_version is the run's own; every bucket reports its
+unreported handler runs; suite_frozen is new; handler_runs moved to the top level.
+
 Fields of the record (all JSON-safe; seconds and dollars are plain floats,
 tokens are ints):
 
@@ -11,21 +15,38 @@ tokens are ints):
 - ended_in, end_reason: the terminal state and why, or None while the run goes on
 - report_path: the report INVESTIGATE saved. None means the run made no report
 - requested_model, final_model, base_revision, config_revision, suite_ref,
-  state_machine_version: the versions the numbers belong to (hard rule 8). A
-  value is None when the run never saved it
-- candidate_source, includes_training, comparability: a report that imports an
-  adapter is never compared with one that includes training
-- end_to_end_s: the whole run, training included
+  suite_frozen, state_machine_version: the versions the numbers belong to (hard
+  rule 8). A value is None when the run never saved it. state_machine_version is
+  the one stored on the run, not the current code's. suite_frozen is False for a
+  draft suite
+- candidate_source: what the config asked for (train or existing_adapter)
+- includes_training: True only if a TRAINING handler actually ran. A run that
+  was configured to train but was stopped before TRAINING is False
+- comparability: plain words on what the run can be compared with
+- end_to_end_s: the latency number. The whole run, training included, from the
+  first move to the later of the last move and the last handler run saved
+- handler_runs: how many handler runs the run made
 - comparison: every state except TRAINING
 - training: TRAINING only, kept apart, with training_attempts, training_retries
   and model_switches
-- by_state: each state that had a handler run, with its handler_runs
+- by_state: each state that had a handler run, alphabetical by state name, with
+  its handler_runs
+- every bucket (comparison, training, each by_state entry) also has
+  unreported_handler_runs and spend_is_complete. Unreported spend is unknown,
+  not zero, so an incomplete bucket is a lower bound
 - failed_cases_and_retries: model_error_episodes per arm (None if AUDIT_RUN did
-  not save them), training_retries, and handler_runs
-- unreported_usage, spend_is_complete: states whose handler reported no usage.
-  Their spend is unknown, not zero, so the totals are then a lower bound
+  not save them) and training_retries
+- unreported_usage, spend_is_complete: each state whose handler reported no
+  usage, once, in the order first seen, and whether the whole run is complete
 - setup_and_model_loading_s: None. Not measured until real model serving is
   wired in. None means "not measured", never 0
+
+Each elapsed_s is handler seconds added up. The eval branch and the training
+branch run in parallel, so those sums can be larger than end_to_end_s. Quote
+end_to_end_s as the latency, not the sum of the elapsed_s fields.
+
+by_state adds up to comparison plus training up to floating point rounding: the
+same amounts are added in a different order, so the last digit can differ.
 """
 
 import json
@@ -39,31 +60,51 @@ from tunecheck.platform.database import (
     RunDatabase,
     RunMeasurements,
     SpendTotals,
+    Transition,
 )
-from tunecheck.platform.states import STATE_MACHINE_VERSION, State
+from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 1
+COST_REPORT_VERSION: int = 2
 COST_REPORT_FILE: str = "cost_and_latency.json"
 
 _SETUP_NOTE = (
     "Not measured yet: no real model serving is wired in. Training's serving will report it later."
 )
-_COMPARABILITY = {
-    "train": "Includes training. Compare only with other runs that include training.",
-    "existing_adapter": (
-        "Imports an existing adapter, so no training cost. "
-        "Never compare with a run that includes training."
-    ),
-}
-_COMPARABILITY_UNKNOWN = "The run saved no config, so its candidate source is unknown."
+_TRAINED = "Includes training. Compare only with other runs that include training."
+_IMPORTED = (
+    "Imports an existing adapter, so no training cost. "
+    "Never compare with a run that includes training."
+)
+_NOT_STARTED = (
+    "Configured to train, but training never started, so this run has no training cost. "
+    "Compare it with neither a run that trained nor one that imported an adapter."
+)
+_TRAINED_NO_CONFIG = (
+    "The run saved no config, so its candidate source is unknown, but training ran. "
+    "Compare only with other runs that include training."
+)
+_UNKNOWN = "The run saved no config and no training ran, so its candidate source is unknown."
+
+
+def _comparability(
+    measured: RunMeasurements,
+) -> str:
+    """What this run can be compared with, from what ran and what was configured."""
+    source = measured.candidate_source
+    if source == "existing_adapter":
+        return _IMPORTED
+    if measured.training_attempts > 0:
+        return _TRAINED if source == "train" else _TRAINED_NO_CONFIG
+    return _NOT_STARTED if source == "train" else _UNKNOWN
 
 
 def _spend(
     totals: SpendTotals,
+    unreported: int = 0,
 ) -> dict[str, Any]:
-    """The cost fields for a group of handler runs."""
+    """The cost fields for a group of handler runs, and how many reported no usage."""
     return {
         "elapsed_s": totals.elapsed_s,
         "hosted_api_usd": totals.hosted_api_usd,
@@ -71,69 +112,92 @@ def _spend(
         "total_usd": totals.total_usd,
         "input_tokens": totals.input_tokens,
         "output_tokens": totals.output_tokens,
+        "unreported_handler_runs": unreported,
+        "spend_is_complete": unreported == 0,
     }
 
 
+def _unreported_in(
+    measured: RunMeasurements,
+    training: bool,
+) -> int:
+    """Handler runs with no usage, in the training states or in all the others."""
+    return sum(
+        spend.unreported_handler_runs
+        for state, spend in measured.by_state.items()
+        if (state in BILLED_AS_TRAINING) == training
+    )
+
+
 def _last_outputs(
-    db: RunDatabase,
-    run_id: str,
+    transitions: list[Transition],
     state: State,
 ) -> dict[str, Any]:
     """The outputs of the latest move out of a state, or {} if it never moved."""
     found: dict[str, Any] = {}
-    for move in db.transitions(run_id):
+    for move in transitions:
         if move.from_state is state:
             found = move.outputs
     return found
 
 
 def _latest_config(
-    db: RunDatabase,
-    run_id: str,
+    transitions: list[Transition],
 ) -> RunConfig | None:
     """The latest config the run saved, or None."""
     config = None
-    for move in db.transitions(run_id):
+    for move in transitions:
         if CONFIG_KEY in move.outputs:
             config = RunConfig.model_validate(move.outputs[CONFIG_KEY])
     return config
 
 
-def _suite_ref(
-    db: RunDatabase,
-    run_id: str,
-) -> str | None:
-    """The suite the comparison used, if a state saved it."""
-    for state in (State.AUDIT_RUN, State.SUITE_FROZEN):
-        ref = _last_outputs(db, run_id, state).get("suite_ref")
-        if ref is not None:
-            return ref
-    return None
+def _suite(
+    transitions: list[Transition],
+) -> tuple[str | None, bool | None]:
+    """The suite the comparison used and whether it was frozen, if a state saved them.
+
+    The flag comes from the outputs that name the same suite_ref. None means no
+    state saved it, which is not the same as False (a draft suite).
+    """
+    saved = [_last_outputs(transitions, state) for state in (State.AUDIT_RUN, State.SUITE_FROZEN)]
+    refs = [outputs["suite_ref"] for outputs in saved if outputs.get("suite_ref") is not None]
+    if not refs:
+        return None, None
+    for outputs in saved:
+        frozen = outputs.get("suite_frozen")
+        if outputs.get("suite_ref") == refs[0] and isinstance(frozen, bool):
+            return refs[0], frozen
+    return refs[0], None
 
 
 def _versions(
-    db: RunDatabase,
-    run_id: str,
+    transitions: list[Transition],
     measured: RunMeasurements,
 ) -> dict[str, Any]:
     """The versions the numbers belong to."""
-    config = _latest_config(db, run_id)
+    config = _latest_config(transitions)
+    suite_ref, suite_frozen = _suite(transitions)
     return {
         "requested_model": measured.requested_model,
         "final_model": measured.final_model,
         "base_revision": None if config is None else config.base_revision,
         "config_revision": None if config is None else config.revision(),
-        "suite_ref": _suite_ref(db, run_id),
-        "state_machine_version": STATE_MACHINE_VERSION,
+        "suite_ref": suite_ref,
+        "suite_frozen": suite_frozen,
+        "state_machine_version": measured.state_machine_version,
     }
 
 
 def _by_state(
     measured: RunMeasurements,
 ) -> dict[str, Any]:
-    """Each state's spend and handler runs, in a stable order."""
+    """Each state's spend and handler runs, alphabetical by state name."""
     return {
-        str(state): {**_spend(spend.totals), "handler_runs": spend.handler_runs}
+        str(state): {
+            **_spend(spend.totals, spend.unreported_handler_runs),
+            "handler_runs": spend.handler_runs,
+        }
         for state, spend in sorted(measured.by_state.items())
     }
 
@@ -143,6 +207,9 @@ def build_cost_report(
     run_id: str,
 ) -> dict[str, Any]:
     """Build the cost and latency record for one run, from the run database.
+
+    The run's moves are read once, so the versions, report path and end all come
+    from the same moment even if the run is still going.
 
     Args:
         db: The run database.
@@ -154,26 +221,26 @@ def build_cost_report(
     Raises:
         RunNotFoundError: If the run does not exist.
     """
+    transitions = db.transitions(run_id)
     measured = db.measurements(run_id)
-    ended = db.terminal_state(run_id)
-    report_path = _last_outputs(db, run_id, State.INVESTIGATE).get("report_path")
-    errors = _last_outputs(db, run_id, State.AUDIT_RUN).get("model_error_episodes")
-    trained = measured.candidate_source == "train"
+    ended = next((move for move in transitions if move.to_state in TERMINAL_STATES), None)
+    errors = _last_outputs(transitions, State.AUDIT_RUN).get("model_error_episodes")
     return {
         "cost_report_version": COST_REPORT_VERSION,
         "run_id": run_id,
         "unit_of_work": "one comparison report",
         "ended_in": None if ended is None else str(ended.to_state),
         "end_reason": None if ended is None else ended.reason,
-        "report_path": report_path,
-        **_versions(db, run_id, measured),
+        "report_path": _last_outputs(transitions, State.INVESTIGATE).get("report_path"),
+        **_versions(transitions, measured),
         "candidate_source": measured.candidate_source,
-        "includes_training": trained,
-        "comparability": _COMPARABILITY.get(measured.candidate_source, _COMPARABILITY_UNKNOWN),
+        "includes_training": measured.training_attempts > 0,
+        "comparability": _comparability(measured),
         "end_to_end_s": measured.end_to_end_s,
-        "comparison": _spend(measured.comparison),
+        "handler_runs": measured.handler_runs,
+        "comparison": _spend(measured.comparison, _unreported_in(measured, training=False)),
         "training": {
-            **_spend(measured.training),
+            **_spend(measured.training, _unreported_in(measured, training=True)),
             "training_attempts": measured.training_attempts,
             "training_retries": measured.training_retries,
             "model_switches": measured.model_switches,
@@ -182,9 +249,8 @@ def build_cost_report(
         "failed_cases_and_retries": {
             "model_error_episodes": errors,
             "training_retries": measured.training_retries,
-            "handler_runs": measured.handler_runs,
         },
-        "unreported_usage": [str(state) for state in measured.unreported_usage],
+        "unreported_usage": list(dict.fromkeys(str(s) for s in measured.unreported_usage)),
         "spend_is_complete": not measured.unreported_usage,
         "setup_and_model_loading_s": None,
         "setup_and_model_loading_note": _SETUP_NOTE,
@@ -225,12 +291,48 @@ def _spend_line(
     label: str,
     spend: dict[str, Any],
 ) -> str:
-    """One terminal line for a group of spend fields."""
-    return (
+    """One terminal line for a group of spend fields. Marks an incomplete group."""
+    line = (
         f"{label}: {spend['elapsed_s']:.3f} s, hosted ${spend['hosted_api_usd']:.4f}, "
         f"gpu ${spend['gpu_usd']:.4f}, total ${spend['total_usd']:.4f}, "
         f"tokens in {spend['input_tokens']} out {spend['output_tokens']}"
     )
+    if spend["spend_is_complete"]:
+        return line
+    missing = spend["unreported_handler_runs"]
+    return f"{line} (INCOMPLETE: {missing} handler runs reported no usage; lower bound)"
+
+
+def _version_lines(
+    report: dict[str, Any],
+) -> list[str]:
+    """The lines that say which versions the numbers belong to."""
+    suite = report["suite_ref"]
+    if report["suite_frozen"] is False:
+        suite = f"{suite} (DRAFT SUITE, not frozen)"
+    elif report["suite_frozen"] is True:
+        suite = f"{suite} (frozen)"
+    lines = [
+        f"versions: base_revision {report['base_revision']}, "
+        f"config_revision {report['config_revision']}",
+        f"suite: {suite}, state machine {report['state_machine_version']}",
+    ]
+    if report["report_path"] is not None:
+        lines.append(f"report: {report['report_path']}")
+    return lines
+
+
+def _state_table(
+    report: dict[str, Any],
+) -> list[str]:
+    """A compact table: one row per state that had a handler run."""
+    lines = ["by state (state, handler runs, seconds, total usd):"]
+    for state, spend in report["by_state"].items():
+        lines.append(
+            f"  {state:<18} {spend['handler_runs']:>3}  {spend['elapsed_s']:>8.3f}  "
+            f"${spend['total_usd']:.4f}"
+        )
+    return lines
 
 
 def format_cost_report(
@@ -242,8 +344,8 @@ def format_cost_report(
         report: What build_cost_report returned.
 
     Returns:
-        Several lines. Training is on its own line. A run with incomplete spend or
-        without a report says so.
+        Several lines. Training is on its own line. A run with incomplete spend, a
+        draft suite, or no report says so.
     """
     training = report["training"]
     ended = report["ended_in"] or "still running"
@@ -252,11 +354,13 @@ def format_cost_report(
         f"run {report['run_id']} ({report['unit_of_work']})",
         f"ended in: {ended} ({reason})",
         f"models: requested {report['requested_model']}, final {report['final_model']}",
-        f"end to end: {report['end_to_end_s']:.3f} s",
+        *_version_lines(report),
+        f"end to end: {report['end_to_end_s']:.3f} s (the latency number)",
         _spend_line("comparison", report["comparison"]),
         _spend_line("training (separate)", training),
         f"training attempts {training['training_attempts']}, retries "
         f"{training['training_retries']}, model switches {training['model_switches']}",
+        *_state_table(report),
         f"comparability: {report['comparability']}",
         "setup and model loading: not measured",
     ]

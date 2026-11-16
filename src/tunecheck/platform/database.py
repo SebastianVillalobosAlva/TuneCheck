@@ -210,6 +210,7 @@ class StateSpend:
 
     totals: SpendTotals
     handler_runs: int
+    unreported_handler_runs: int = 0
 
 
 @dataclass(frozen=True)
@@ -218,7 +219,10 @@ class RunMeasurements:
 
     end_to_end_s covers the whole run, training included, so never compare a run
     that trained with one that imported an adapter on this number. comparison
-    covers every state except TRAINING, whose work is in training.
+    covers every state except TRAINING, whose work is in training. It runs from
+    the first move to the later of the last move and the last saved handler run:
+    when one branch ends the run, the other branch's handler may still be running,
+    and it saves its row after the run's last move.
 
     candidate_source is "train", "existing_adapter", or "unknown" if the run never
     saved a config. An existing adapter is never trained, so its training_attempts
@@ -232,7 +236,12 @@ class RunMeasurements:
     are None before the run has a config.
 
     by_state splits the same handler runs by state, for states that had at least
-    one. Adding up its totals gives comparison plus training, nothing more or less.
+    one, and counts how many of each state's handler runs reported no usage. Adding
+    up its totals gives comparison plus training, nothing more or less (equal up to
+    floating point rounding, since the amounts are added in a different order).
+
+    state_machine_version is the version stored on the run when it was created,
+    not the version of this code.
     """
 
     run_id: str
@@ -248,6 +257,7 @@ class RunMeasurements:
     requested_model: str | None = None
     final_model: str | None = None
     by_state: dict[State, StateSpend] = field(default_factory=dict)
+    state_machine_version: str | None = None
 
     @property
     def total_usd(self) -> float:
@@ -722,15 +732,23 @@ class RunDatabase:
             moves = self._rows(conn, run_id)
             rows = conn.execute(
                 "SELECT state, elapsed_s, usage_reported, hosted_api_usd, gpu_usd,"
-                " input_tokens, output_tokens FROM handler_runs WHERE run_id = ? ORDER BY id",
+                " input_tokens, output_tokens, created_at"
+                " FROM handler_runs WHERE run_id = ? ORDER BY id",
                 (run_id,),
             ).fetchall()
+            stored_version = conn.execute(
+                "SELECT state_machine_version FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone()[0]
         comparison, training = SpendTotals(), SpendTotals()
         by_state: dict[State, StateSpend] = {}
         for row in rows:
             state = State(row[0])
             before = by_state.get(state, StateSpend(SpendTotals(), 0))
-            by_state[state] = StateSpend(_add(before.totals, row), before.handler_runs + 1)
+            by_state[state] = StateSpend(
+                _add(before.totals, row),
+                before.handler_runs + 1,
+                before.unreported_handler_runs + (not row[2]),
+            )
             if State(row[0]) in BILLED_AS_TRAINING:
                 training = _add(training, row)
             else:
@@ -742,7 +760,11 @@ class RunDatabase:
         ]
         source = _candidate_source(moves)
         first = datetime.fromisoformat(moves[0].created_at)
-        last = datetime.fromisoformat(moves[-1].created_at)
+        # Both columns are written by _now(), so they are comparable.
+        last = max(
+            [datetime.fromisoformat(moves[-1].created_at)]
+            + [datetime.fromisoformat(row[7]) for row in rows]
+        )
         return RunMeasurements(
             run_id=run_id,
             end_to_end_s=(last - first).total_seconds(),
@@ -765,6 +787,7 @@ class RunDatabase:
             requested_model=models[0] if models else None,
             final_model=models[-1] if models else None,
             by_state=by_state,
+            state_machine_version=stored_version,
         )
 
     def transitions(

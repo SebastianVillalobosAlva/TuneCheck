@@ -9,6 +9,10 @@ as comparison, a failed run with no file, or a bad folder changing the outcome.
 import json
 import logging
 import math
+import sqlite3
+import threading
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +32,7 @@ from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
 from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import OUT_OF_MEMORY, training_failed_handler
-from tunecheck.platform.states import State
+from tunecheck.platform.states import STATE_MACHINE_VERSION, State
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
 
@@ -156,9 +160,8 @@ def test_by_state_adds_up_to_comparison_plus_training_with_nothing_counted_twice
     report = build_cost_report(db, end.run_id)
     states = report["by_state"].values()
     assert sum(s["total_usd"] for s in states) == _comparison_plus_training_usd(report) == 0.875
-    assert (
-        sum(s["handler_runs"] for s in states) == report["failed_cases_and_retries"]["handler_runs"]
-    )
+    assert sum(s["handler_runs"] for s in states) == report["handler_runs"]
+    assert "handler_runs" not in report["failed_cases_and_retries"]
     assert report["by_state"]["TRAINING"]["handler_runs"] == 2
     assert report["by_state"]["TRAINING"]["gpu_usd"] == 0.75  # Both attempts, each once.
     assert sum(s["elapsed_s"] for s in states) == pytest.approx(
@@ -313,6 +316,8 @@ def test_the_json_round_trips_with_no_nan_or_infinity(tmp_path: Path, db: RunDat
     def check(value: Any) -> None:
         if isinstance(value, dict):
             list(map(check, value.values()))
+        elif isinstance(value, list):
+            list(map(check, value))
         elif isinstance(value, float):
             assert math.isfinite(value)
 
@@ -340,9 +345,10 @@ def test_main_run_saves_the_file_beside_the_database(
 
 def test_cli_run_with_a_runs_dir_writes_and_without_does_not(tmp_path: Path) -> None:
     cli.run(REQUEST, db_path=tmp_path / "a.db", runs_dir=tmp_path / "with")
-    cli.run(REQUEST, db_path=tmp_path / "b.db")
     assert len(list((tmp_path / "with").glob(f"*/{COST_REPORT_FILE}"))) == 1
-    assert not (tmp_path / "without").exists()
+    alone = tmp_path / "alone"
+    cli.run(REQUEST, db_path=alone / "b.db")
+    assert [p.name for p in alone.iterdir()] == ["b.db"]  # The database, and no cost file.
 
 
 def test_cost_report_prints_for_a_known_run(
@@ -370,3 +376,398 @@ def test_cost_report_exits_non_zero_for_an_unknown_or_empty_id(
     with pytest.raises(SystemExit) as stopped:
         cli.main()
     assert stopped.value.code not in (0, None)
+
+
+# A platform error still leaves a cost file
+
+
+class _FailsOnCall(RunDatabase):
+    """A database whose spent_usd or measurements raises on one chosen call."""
+
+    def __init__(
+        self,
+        path: Path,
+        method: str,
+        fail_on_call: int,
+    ) -> None:
+        super().__init__(path)
+        self.method = method
+        self.fail_on_call = fail_on_call
+        self.calls = 0
+
+    def _maybe_fail(
+        self,
+        method: str,
+    ) -> None:
+        if method != self.method:
+            return
+        self.calls += 1
+        if self.calls == self.fail_on_call:
+            raise sqlite3.OperationalError("disk I/O error")
+
+    def spent_usd(
+        self,
+        run_id: str,
+    ) -> float:
+        self._maybe_fail("spent_usd")
+        return super().spent_usd(run_id)
+
+    def measurements(
+        self,
+        run_id: str,
+    ) -> Any:
+        self._maybe_fail("measurements")
+        return super().measurements(run_id)
+
+
+def test_a_platform_error_still_writes_the_file_and_the_error_propagates(tmp_path: Path) -> None:
+    flaky = _FailsOnCall(tmp_path / "flaky.db", "spent_usd", fail_on_call=3)
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+        run_request(REQUEST, flaky, _handlers(), runs_dir=tmp_path / "runs")
+    [folder] = (tmp_path / "runs").iterdir()
+    report = json.loads((folder / COST_REPORT_FILE).read_text())
+    assert report["ended_in"] == "FAILED"
+    assert "platform error OperationalError" in report["end_reason"]
+    assert flaky.terminal_state(folder.name).to_state is State.FAILED
+
+
+def test_a_failing_summary_does_not_skip_the_file_or_change_the_end(tmp_path: Path) -> None:
+    flaky = _FailsOnCall(tmp_path / "flaky.db", "measurements", fail_on_call=1)
+    end = run_request(REQUEST, flaky, _handlers(), runs_dir=tmp_path / "runs")
+    assert end.to_state is State.DONE
+    assert _read(tmp_path / "runs", end.run_id)["ended_in"] == "DONE"
+
+
+def test_a_platform_error_with_an_unwritable_folder_still_raises_the_original(
+    tmp_path: Path,
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("not a folder")
+    flaky = _FailsOnCall(tmp_path / "flaky.db", "spent_usd", fail_on_call=3)
+    with pytest.raises(sqlite3.OperationalError):  # Not an OSError from the bad folder.
+        run_request(REQUEST, flaky, _handlers(), runs_dir=blocker / "runs")
+    with sqlite3.connect(flaky.path) as conn:
+        last = conn.execute("SELECT to_state FROM transitions ORDER BY id DESC LIMIT 1").fetchone()
+    assert last[0] == "FAILED"
+    assert not (blocker / "runs").exists()
+
+
+# The run's own state machine version
+
+
+def test_the_record_reports_the_version_stored_on_the_run(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db, _handlers())
+    assert build_cost_report(db, end.run_id)["state_machine_version"] == STATE_MACHINE_VERSION
+    with sqlite3.connect(db.path) as conn:
+        conn.execute("UPDATE runs SET state_machine_version = 'older'")
+    # measurements() has no version check, so reading an older run is legal.
+    assert build_cost_report(db, end.run_id)["state_machine_version"] == "older"
+
+
+# includes_training says what ran
+
+
+def test_a_trained_run_blocked_at_preflight_did_not_include_training(db: RunDatabase) -> None:
+    handlers = _handlers(PREFLIGHT=lambda run: Step(State.BLOCKED, "does not fit", Usage()))
+    end = run_request(REQUEST, db, handlers)
+    report = build_cost_report(db, end.run_id)
+    assert report["candidate_source"] == "train"
+    assert report["includes_training"] is False
+    assert report["training"]["training_attempts"] == 0
+    assert "never started" in report["comparability"]
+
+
+def test_a_stub_run_with_no_config_but_training_ran_includes_training(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db)
+    report = build_cost_report(db, end.run_id)
+    assert report["candidate_source"] == "unknown"
+    assert report["includes_training"] is True
+    assert "no config" in report["comparability"]
+    assert "training ran" in report["comparability"]
+
+
+def test_a_run_with_no_config_and_no_training_says_so(db: RunDatabase) -> None:
+    end = run_request("uncensor Qwen3-8B", db)
+    report = build_cost_report(db, end.run_id)
+    assert report["includes_training"] is False
+    assert "no training ran" in report["comparability"]
+
+
+def test_a_normal_trained_run_includes_training(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db, _handlers())
+    report = build_cost_report(db, end.run_id)
+    assert report["includes_training"] is True
+    assert report["comparability"].startswith("Includes training")
+
+
+# Unreported spend inside the buckets
+
+
+def test_unreported_training_marks_its_buckets_and_leaves_comparison_complete(
+    db: RunDatabase,
+) -> None:
+    attempts = []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        if len(attempts) == 1:
+            return Step(State.TRAINING_FAILED, "crashed", None)
+        return Step(State.AUDIT_RUN, "ready", None)
+
+    end = run_request(REQUEST, db, _handlers(TRAINING=training))
+    report = build_cost_report(db, end.run_id)
+    assert report["training"]["unreported_handler_runs"] == 2
+    assert report["training"]["spend_is_complete"] is False
+    assert report["by_state"]["TRAINING"]["unreported_handler_runs"] == 2
+    assert report["by_state"]["TRAINING"]["spend_is_complete"] is False
+    assert report["comparison"]["unreported_handler_runs"] == 0
+    assert report["comparison"]["spend_is_complete"] is True
+    assert report["by_state"]["PREFLIGHT"]["spend_is_complete"] is True
+    assert report["unreported_usage"] == ["TRAINING"]  # Once, not once per handler run.
+    assert report["spend_is_complete"] is False
+    text = format_cost_report(report)
+    assert "INCOMPLETE: 2 handler runs reported no usage; lower bound" in text
+    [training_line] = [line for line in text.splitlines() if line.startswith("training (")]
+    assert "INCOMPLETE" in training_line
+    [comparison_line] = [line for line in text.splitlines() if line.startswith("comparison")]
+    assert "INCOMPLETE" not in comparison_line
+
+
+def test_unreported_states_are_listed_in_the_order_first_seen(db: RunDatabase) -> None:
+    handlers = _handlers(
+        DATA=lambda run: Step(State.TRAINING, "ok", None),
+        TRAINING=lambda run: Step(State.AUDIT_RUN, "ready", None),
+    )
+    end = run_request(REQUEST, db, handlers)
+    assert build_cost_report(db, end.run_id)["unreported_usage"] == ["DATA", "TRAINING"]
+
+
+# The suite and its frozen flag
+
+
+def test_a_fake_run_says_its_suite_is_a_draft(tmp_path: Path, db: RunDatabase) -> None:
+    runs = tmp_path / "runs"
+    handlers = fake_run_handlers(runs, lambda run_dir: run_dir / "report.json")
+    end = run_request(REQUEST, db, handlers, runs_dir=runs)
+    report = _read(runs, end.run_id)
+    assert report["suite_frozen"] is False
+    text = format_cost_report(report)
+    assert report["suite_ref"] in text
+    assert "DRAFT SUITE, not frozen" in text
+
+
+def test_a_frozen_suite_is_not_called_a_draft(db: RunDatabase) -> None:
+    handlers = _handlers(
+        SUITE_FROZEN=lambda run: Step(
+            State.AUDIT_RUN, "frozen", Usage(), {"suite_ref": "wf@abc", "suite_frozen": True}
+        ),
+    )
+    end = run_request(REQUEST, db, handlers)
+    report = build_cost_report(db, end.run_id)
+    assert (report["suite_ref"], report["suite_frozen"]) == ("wf@abc", True)
+    assert "DRAFT SUITE" not in format_cost_report(report)
+
+
+def test_a_run_that_saved_no_suite_has_no_flag(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db, _handlers())
+    report = build_cost_report(db, end.run_id)
+    assert report["suite_ref"] is None
+    assert report["suite_frozen"] is None
+    assert "DRAFT SUITE" not in format_cost_report(report)
+
+
+# end_to_end_s includes a handler that finished after the run ended
+
+
+def test_end_to_end_includes_a_slow_handler_saved_after_the_run_ended(db: RunDatabase) -> None:
+    preflight_running = threading.Event()
+    run_ended = threading.Event()
+    real_move = db.record_transition
+
+    def record_transition(
+        run_id: str,
+        from_state: State,
+        to_state: State,
+        reason: str,
+        outputs: dict[str, Any] | None = None,
+    ) -> None:
+        real_move(run_id, from_state, to_state, reason, outputs)
+        if to_state is State.FAILED:
+            run_ended.set()
+
+    db.record_transition = record_transition  # type: ignore[method-assign]
+
+    def preflight(run: RunContext) -> Step:
+        preflight_running.set()
+        assert run_ended.wait(timeout=10)  # Order forced: the run ends first.
+        time.sleep(0.3)  # Only makes the gap measurable.
+        return Step(State.DATA, "checked", Usage())
+
+    def suite_check(run: RunContext) -> Step:
+        assert preflight_running.wait(timeout=10)
+        return Step(State.FAILED, "no workflow", Usage())
+
+    handlers = stub_handlers()
+    handlers[State.PREFLIGHT] = preflight
+    handlers[State.SUITE_CHECK] = suite_check
+    end = run_request(REQUEST, db, handlers)
+    moves = db.transitions(end.run_id)
+    with sqlite3.connect(db.path) as conn:
+        saved = [
+            datetime.fromisoformat(row[0])
+            for row in conn.execute("SELECT created_at FROM handler_runs WHERE state = 'PREFLIGHT'")
+        ]
+    assert len(saved) == 1
+    first = datetime.fromisoformat(moves[0].created_at)
+    last_move = datetime.fromisoformat(moves[-1].created_at)
+    assert saved[0] > last_move  # The handler row came after the run's last move.
+    latency = build_cost_report(db, end.run_id)["end_to_end_s"]
+    assert latency == pytest.approx((saved[0] - first).total_seconds())
+    assert latency > (last_move - first).total_seconds() + 0.25
+
+
+# Money: equal up to floating point rounding
+
+
+def test_by_state_adds_up_for_ordinary_amounts_up_to_rounding(db: RunDatabase) -> None:
+    handlers = _handlers(
+        PREFLIGHT=lambda run: Step(State.DATA, "fits", Usage(hosted_api_usd=0.1)),
+        DATA=lambda run: Step(State.TRAINING, "ok", Usage(hosted_api_usd=0.07, gpu_usd=0.33)),
+        TRAINING=lambda run: Step(State.AUDIT_RUN, "ready", Usage(gpu_usd=0.1)),
+        SUITE_CHECK=lambda run: Step(State.EVAL_DRAFT, "ok", Usage(hosted_api_usd=0.07)),
+        AUDIT_RUN=lambda run: Step(State.INVESTIGATE, "scored", Usage(gpu_usd=0.33)),
+    )
+    end = run_request(REQUEST, db, handlers)
+    report = build_cost_report(db, end.run_id)
+    by_state_total = sum(s["total_usd"] for s in report["by_state"].values())
+    assert by_state_total == pytest.approx(_comparison_plus_training_usd(report))
+    assert by_state_total == pytest.approx(1.0)
+    assert list(report["by_state"]) == sorted(report["by_state"])  # Alphabetical.
+
+
+# Printing
+
+
+def test_the_text_view_prints_versions_and_a_state_table(
+    tmp_path: Path,
+    db: RunDatabase,
+) -> None:
+    runs = tmp_path / "runs"
+    handlers = fake_run_handlers(runs, lambda run_dir: run_dir / "report.json")
+    end = run_request(REQUEST, db, handlers, runs_dir=runs)
+    report = build_cost_report(db, end.run_id)
+    text = format_cost_report(report)
+    for expected in (
+        FAKE_COMMIT,
+        FAKE_CONFIG.revision(),
+        str(report["state_machine_version"]),
+        report["report_path"],
+        "by state",
+        "AUDIT_RUN",
+    ):
+        assert expected in text
+    assert report["handler_runs"] == sum(s["handler_runs"] for s in report["by_state"].values())
+
+
+def test_a_run_with_no_report_prints_no_report_path(db: RunDatabase) -> None:
+    end = run_request("uncensor Qwen3-8B", db)
+    assert "report:" not in format_cost_report(build_cost_report(db, end.run_id))
+
+
+def test_cost_report_json_prints_the_full_record(
+    db: RunDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    end = run_request(REQUEST, db, _handlers())
+    _argv(monkeypatch, "--db", str(db.path), "--cost-report", end.run_id, "--json")
+    cli.main()
+    assert json.loads(capsys.readouterr().out) == build_cost_report(db, end.run_id)
+
+
+# --cost-report only reads
+
+
+def test_cost_report_on_a_missing_database_creates_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    missing = tmp_path / "nowhere" / "runs.db"
+    _argv(monkeypatch, "--db", str(missing), "--cost-report", "abc")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == f"no database at {missing}"
+    assert list(tmp_path.iterdir()) == []  # No file, no folders.
+
+
+def test_cost_report_for_an_unknown_run_in_an_existing_database_says_no_run(
+    db: RunDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _argv(monkeypatch, "--db", str(db.path), "--cost-report", "nope")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert "no run 'nope'" in str(stopped.value.code)
+
+
+def test_cost_report_on_a_newer_database_exits_with_one_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "new.db"
+    RunDatabase(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA user_version = 999")
+    _argv(monkeypatch, "--db", str(path), "--cost-report", "abc")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert "cannot read" in str(stopped.value.code)
+    assert "\n" not in str(stopped.value.code)
+
+
+def test_cost_report_on_a_file_that_is_not_a_database_exits_with_one_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "junk.db"
+    path.write_text("this is not sqlite" * 100)
+    _argv(monkeypatch, "--db", str(path), "--cost-report", "abc")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert "cannot read" in str(stopped.value.code)
+
+
+def test_cost_report_with_a_config_that_no_longer_validates_exits_with_one_line(
+    db: RunDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    end = run_request(REQUEST, db, _handlers())
+    with sqlite3.connect(db.path) as conn:
+        conn.execute(
+            "UPDATE transitions SET outputs = ? WHERE outputs LIKE '%base_model%'",
+            (json.dumps({CONFIG_KEY: {"base_model": 7}}),),
+        )
+    _argv(monkeypatch, "--db", str(db.path), "--cost-report", end.run_id)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert "no longer validates" in str(stopped.value.code)
+
+
+def test_task_and_cost_report_together_is_an_error(
+    db: RunDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _argv(monkeypatch, "--db", str(db.path), "--task", REQUEST, "--cost-report", "abc")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == 2  # argparse's usage error.
+
+
+def test_json_without_cost_report_is_an_error(
+    db: RunDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _argv(monkeypatch, "--db", str(db.path), "--json")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == 2
