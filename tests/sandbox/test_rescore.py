@@ -23,6 +23,7 @@ from tunecheck.sandbox import (
     run_suite,
     save_run,
 )
+from tunecheck.sandbox.rescore import ABSENT
 from tunecheck.sandbox.fakes import FAKE_BASE, fake_comparison, ideal_calls, scripted_agent
 
 
@@ -84,7 +85,7 @@ def test_an_older_scorers_run_gets_todays_scores_and_lists_each_change(
     assert load_run(tmp_path / "rescored.json", config, suite, seed) == run
 
 
-def test_score_records_of_an_older_shape_are_still_rescored(
+def test_score_records_of_an_older_shape_are_rescored_and_the_field_changes_listed(
     config: WorkflowConfig, suite: Suite, seed: dict[str, Any], tmp_path: Path
 ) -> None:
     """Old scores are set aside, not loaded, so a field added or dropped since does not block it."""
@@ -97,8 +98,82 @@ def test_score_records_of_an_older_shape_are_still_rescored(
 
     _as_older_scorer(path, older_shape)
     run, changes = rescore_run(path, config, suite, seed)
-    assert changes == []  # Only fields both shapes have are compared.
     assert all(score.invalid_tool_calls == 0 for score in run.scores)
+    first = run.scores[0].episode_id
+    assert (
+        ScoreChange(first, "invalid_tool_calls", ABSENT, 0) in changes
+    )  # Added by the new scorer.
+    assert ScoreChange(first, "legacy_field", 1, ABSENT) in changes  # Removed by it.
+    assert {c.field for c in changes} == {"invalid_tool_calls", "legacy_field"}
+    assert (
+        str(ScoreChange(first, "legacy_field", 1, ABSENT)) == f"{first}: legacy_field 1 -> <absent>"
+    )
+
+
+def _edit_cs010_to_pass(out_dir: Path) -> None:
+    """Replace a failed candidate episode with the base's passing one, keeping id, arm, adapter."""
+    base = json.loads((out_dir / "base.json").read_text())
+    path = out_dir / "candidate.json"
+    cand = json.loads(path.read_text())
+    index = next(i for i, e in enumerate(cand["episodes"]) if e["case_id"] == "cs-010")
+    assert not cand["scores"][index]["task_success"]
+    keep = {k: cand["episodes"][index][k] for k in ("episode_id", "arm", "adapter_revision")}
+    cand["episodes"][index] = base["episodes"][index] | {
+        k: v for k, v in keep.items() if k in base["episodes"][index]
+    }
+    path.write_text(json.dumps(cand))
+
+
+def test_an_edited_episode_is_refused_when_every_version_is_today_s(
+    config: WorkflowConfig, suite: Suite, seed: dict[str, Any], tmp_path: Path
+) -> None:
+    old_dir, new_dir = tmp_path / "old", tmp_path / "new"
+    fake_comparison("regressed", run_id="r", out_dir=old_dir)
+    _edit_cs010_to_pass(old_dir)
+    with pytest.raises(ValueError, match="not what the scorer gives"):
+        load_comparison(old_dir, config, suite, seed)  # The loader refuses it too.
+    with pytest.raises(ValueError, match=r"candidate\.json.*edited since.*cs-010"):
+        rescore_comparison(old_dir, new_dir, config, suite, seed)
+    assert not new_dir.exists()
+
+
+def test_an_untouched_run_with_today_s_versions_rescores_to_zero_changes(
+    config: WorkflowConfig, suite: Suite, seed: dict[str, Any], tmp_path: Path
+) -> None:
+    old_dir, new_dir = tmp_path / "old", tmp_path / "new"
+    fake_comparison("regressed", run_id="r", out_dir=old_dir)
+    _, changes = rescore_comparison(old_dir, new_dir, config, suite, seed)
+    assert changes == {"base": [], "candidate": []}
+    load_comparison(new_dir, config, suite, seed)
+
+
+def test_a_real_version_difference_still_rescores_and_lists_changes(
+    config: WorkflowConfig, suite: Suite, seed: dict[str, Any], tmp_path: Path
+) -> None:
+    old_dir, new_dir = tmp_path / "old", tmp_path / "new"
+    fake_comparison("regressed", run_id="r", out_dir=old_dir)
+    _edit_cs010_to_pass(old_dir)
+    # Same edit, but the run now says an older scorer wrote it: the limit in the docstring.
+    path = old_dir / "candidate.json"
+    data = json.loads(path.read_text())
+    data["scorer_version"] = "3"
+    for score in data["scores"]:
+        score["scorer_version"] = "3"
+    path.write_text(json.dumps(data))
+    _, changes = rescore_comparison(old_dir, new_dir, config, suite, seed)
+    assert {c.episode_id for c in changes["candidate"]} == {"r-candidate-cs-010"}
+    assert changes["base"] == []
+
+
+def test_a_saved_base_folder_is_refused_before_anything_is_written(
+    config: WorkflowConfig, suite: Suite, seed: dict[str, Any], tmp_path: Path
+) -> None:
+    old_dir, new_dir = tmp_path / "old", tmp_path / "new"
+    fake_comparison("regressed", run_id="r", out_dir=old_dir)
+    (old_dir / "pairing.json").write_text("{}")
+    with pytest.raises(ValueError, match="saved-base comparison is not supported yet"):
+        rescore_comparison(old_dir, new_dir, config, suite, seed)
+    assert not new_dir.exists()
 
 
 def test_recorded_prompt_hashes_are_kept(

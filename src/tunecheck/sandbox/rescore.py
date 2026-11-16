@@ -15,6 +15,13 @@ kept as they were, since they say what the model was shown.
 
 A saved run is read from its JSON with its old scores set aside, so a run whose
 score records have an older shape can still be re-scored.
+
+Limit: a re-score cannot tell an edited episode from a scoring change when the
+scorer version changed. Nothing pins the episodes in the saved file yet (a digest
+written by save_run would, but it changes the saved format, so it is a follow-up).
+What it does catch: when every version the run records (scorer, expected-outcome
+rules, suite revision) equals today's, a re-score must change no score, and if it
+would, the run is refused as edited since it was saved.
 """
 
 import json
@@ -26,6 +33,16 @@ from tunecheck.contracts import Episode, Suite, WorkflowConfig
 from tunecheck.sandbox.comparison import SavedComparison, SuiteRun, save_run
 from tunecheck.sandbox.conditions import differences, run_conditions
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
+
+
+class _Absent:
+    """Marks a score field that one of the two records does not have."""
+
+    def __repr__(self) -> str:
+        return "<absent>"
+
+
+ABSENT = _Absent()
 
 # What a re-score may change. Prompt hashes stay as recorded: they say what was shown.
 _MAY_DIFFER = frozenset({"scorer_version", "prompt_hashes"})
@@ -49,13 +66,29 @@ def _changes(
     old: dict[str, Any],
     new: dict[str, Any],
 ) -> list[ScoreChange]:
-    """Fields both records have, whose value changed. Fields only one record has are left out."""
-    shared = sorted((old.keys() & new.keys()) - _NOT_A_SCORE)
+    """Every score field whose value changed, added, or removed. A missing side is ABSENT."""
+    names = sorted((old.keys() | new.keys()) - _NOT_A_SCORE)
     return [
-        ScoreChange(new["episode_id"], name, old[name], new[name])
-        for name in shared
-        if old[name] != new[name]
+        ScoreChange(new["episode_id"], name, old.get(name, ABSENT), new.get(name, ABSENT))
+        for name in names
+        if old.get(name, ABSENT) != new.get(name, ABSENT)
     ]
+
+
+def _refuse_edited(
+    path: Path,
+    saved_versions: set[str | None],
+    changes: list[ScoreChange],
+) -> None:
+    """Refuse a re-score that changes scores when no recorded version differs from today's."""
+    if saved_versions != {SCORER_VERSION} or not changes:
+        return
+    ids = sorted({change.episode_id for change in changes})
+    raise ValueError(
+        f"{path} records the same versions as this code, so a re-score must change nothing, "
+        f"but it would change episodes {ids}: the episodes or scores were edited since "
+        "the run was saved"
+    )
 
 
 def rescore_run(
@@ -65,6 +98,12 @@ def rescore_run(
     seed_state: dict,
 ) -> tuple[SuiteRun, list[ScoreChange]]:
     """Re-score one saved arm with today's scorer. The file is not changed.
+
+    Limit: after a real scorer or expected-outcome bump, a re-score cannot tell
+    an edited episode from a scoring change, because nothing pins the episodes
+    in the saved file yet (a digest written by save_run is a follow-up that
+    changes the saved format). With every recorded version equal to today's,
+    any change at all is refused.
 
     Args:
         path: A run written by save_run or compare.
@@ -80,7 +119,9 @@ def rescore_run(
         ValueError: If the run is not a whole, consistent run of this suite, or
             it differs from what this code would run in anything but the scorer
             version and prompt hashes: another suite revision, workflow config,
-            seed state, rule version, or limits.
+            seed state, rule version, or limits. Also if the run records the
+            same scorer version as today's and a re-score would still change a
+            score: the episodes or scores were edited since it was saved.
     """
     suite.verify()
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -110,6 +151,10 @@ def rescore_run(
         for old, new in zip(old_scores, scores, strict=True)
         for change in _changes(old, new.model_dump(mode="json"))
     ]
+    saved_versions = {data["scorer_version"]} | {
+        score.get("scorer_version") for score in old_scores
+    }
+    _refuse_edited(path, saved_versions, changes)
     return run, changes
 
 
@@ -121,6 +166,11 @@ def rescore_comparison(
     seed_state: dict,
 ) -> tuple[SavedComparison, dict[str, list[ScoreChange]]]:
     """Re-score both arms of a saved comparison into a new folder. The old one is not changed.
+
+    Limit: as in rescore_run, after a real scorer or expected-outcome bump this
+    cannot tell an edited episode from a scoring change. A folder that holds
+    pairing.json (a saved-base comparison) is refused, because the new folder
+    would not load without it.
 
     Args:
         out_dir: The folder compare wrote, with base.json and candidate.json.
@@ -134,9 +184,14 @@ def rescore_comparison(
         against this code, prompts included), and the changes for each arm.
 
     Raises:
-        ValueError: As in rescore_run, for either arm, before anything is written.
+        ValueError: As in rescore_run, for either arm, before anything is written;
+            also if out_dir holds pairing.json.
         FileExistsError: If new_out_dir exists. Nothing is overwritten.
     """
+    if (out_dir / "pairing.json").exists():
+        raise ValueError(
+            f"{out_dir} holds pairing.json: re-scoring a saved-base comparison is not supported yet"
+        )
     rescored = {
         arm: rescore_run(out_dir / f"{arm}.json", config, suite, seed_state)
         for arm in ("base", "candidate")
