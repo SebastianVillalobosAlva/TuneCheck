@@ -316,8 +316,7 @@ def _default_prefix(
 ) -> str:
     """Case id prefix from a workflow id: the first letter of each word, version dropped.
 
-    customer_support_v1 gives cs, it_access_v1 gives ia, and a one-word name gives
-    its first three letters.
+    customer_support_v1 gives cs, and a one-word name gives its first three letters.
     """
     words = [w for w in workflow.split("_") if w]
     if len(words) > 1 and words[-1][0] == "v" and words[-1][1:].isdigit():
