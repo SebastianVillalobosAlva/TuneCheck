@@ -19,14 +19,18 @@ from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.database import MoveRefusedError, RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
-from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.states import STATE_MACHINE_VERSION, State
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
 SMALLER = FAKE_CONFIG.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
 # Only a candidate trained in the run may switch model (an adapter belongs to its base).
 TRAINED = FAKE_CONFIG.model_copy(
-    update={"candidate": CandidateConfig(source="train", dataset="tickets@v1", recipe="qlora_v1")}
+    update={
+        "candidate": CandidateConfig(
+            source="train", dataset=f"tunecheck/tickets@{FAKE_COMMIT}", recipe="qlora_v1"
+        )
+    }
 )
 TRAINED_SMALLER = TRAINED.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
 
@@ -464,9 +468,9 @@ def test_only_request_and_training_failed_may_write_the_config(db: RunDatabase) 
 
 
 def test_training_failed_may_change_only_the_base_model(db: RunDatabase) -> None:
-    other_workflow = FAKE_CONFIG.model_copy(update={"workflow": "billing_v1"})
+    other_workflow = TRAINED.model_copy(update={"workflow": "billing_v1"})
     handlers = stub_handlers()
-    handlers[State.REQUEST] = _from_request()
+    handlers[State.REQUEST] = _from_request(TRAINED)
     handlers[State.TRAINING] = lambda run: Step(State.TRAINING_FAILED, "out of memory")
     handlers[State.TRAINING_FAILED] = lambda run: Step(
         State.PREFLIGHT, "smaller", outputs={CONFIG_KEY: _config(other_workflow)}
@@ -639,3 +643,112 @@ def test_measurements_count_attempts_retries_and_switches(db: RunDatabase) -> No
         1,
     )
     assert "training_attempts=3 training_retries=1 model_switches=1" in measured.summary()
+
+
+# An existing adapter is imported, never trained (plan sections 4 and 9)
+
+
+def _rows(db: RunDatabase, run_id: str) -> dict[State, Any]:
+    return {row.from_state: row for row in db.transitions(run_id)}
+
+
+def test_an_existing_adapter_passes_data_and_training_without_work(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    end = run_request(REQUEST, db, fake_run_handlers(tmp_path / "runs", _save_a_report))
+    assert end.to_state is State.DONE
+    rows = _rows(db, end.run_id)
+    assert rows[State.DATA].reason == "no dataset to check: existing adapter"
+    assert rows[State.TRAINING].reason == "no training: existing adapter"
+    assert rows[State.TRAINING].outputs["adapter"] == FAKE_CONFIG.candidate.adapter
+    measured = db.measurements(end.run_id)
+    assert measured.training_attempts == 0
+    assert measured.candidate_source == "existing_adapter"
+    assert measured.training.total_usd == 0
+    assert measured.training.elapsed_s == 0
+    assert "candidate_source=existing_adapter training_attempts=0" in measured.summary()
+
+
+def test_an_existing_adapter_never_calls_the_data_or_training_handlers(db: RunDatabase) -> None:
+    called = []
+
+    def greedy_training(run: RunContext) -> Step:
+        called.append(State.TRAINING)
+        return Step(
+            State.AUDIT_RUN,
+            "trained anyway",
+            Usage(gpu_usd=0.5),
+            {"adapter": "my-own-adapter"},
+        )
+
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = _from_request(FAKE_CONFIG)
+    handlers[State.DATA] = lambda run: called.append(State.DATA) or Step(State.TRAINING, "x")
+    handlers[State.TRAINING] = greedy_training
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    assert called == []
+    row = _rows(db, end.run_id)[State.TRAINING]
+    assert row.outputs["adapter"] == FAKE_CONFIG.candidate.adapter
+    assert db.measurements(end.run_id).training.gpu_usd == 0
+    assert db.spent_usd(end.run_id) == 0
+
+
+def test_a_trained_candidate_still_runs_the_data_check_and_counts_one_attempt(
+    db: RunDatabase,
+) -> None:
+    called = []
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = _from_request(TRAINED)
+    handlers[State.DATA] = lambda run: called.append(State.DATA) or Step(State.TRAINING, "ok")
+    handlers[State.TRAINING] = lambda run: Step(
+        State.AUDIT_RUN, "adapter ready", Usage(gpu_usd=0.25), {"adapter": "a1"}
+    )
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    assert called == [State.DATA]
+    measured = db.measurements(end.run_id)
+    assert measured.training_attempts == 1
+    assert measured.candidate_source == "train"
+    assert measured.training.gpu_usd == 0.25
+    assert "candidate_source=train training_attempts=1" in measured.summary()
+
+
+def test_a_retry_after_training_failed_counts_both_attempts(db: RunDatabase) -> None:
+    attempts = []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        if len(attempts) == 1:
+            return Step(State.TRAINING_FAILED, "out of memory")
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    handlers = stub_handlers()
+    handlers[State.REQUEST] = _from_request(TRAINED)
+    handlers[State.TRAINING] = training
+    handlers[State.TRAINING_FAILED] = lambda run: Step(State.TRAINING, "retry")
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    assert db.measurements(end.run_id).training_attempts == 2
+
+
+def test_a_run_with_no_config_counts_training_as_before(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db)
+    measured = db.measurements(end.run_id)
+    assert (measured.candidate_source, measured.training_attempts) == ("unknown", 1)
+
+
+def test_the_cli_fake_run_reports_zero_training_attempts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db"), "--fake-run"]
+    monkeypatch.setattr("sys.argv", argv)
+    monkeypatch.setattr(
+        cli,
+        "fake_run_handlers",
+        lambda path, **options: fake_run_handlers(path, _save_a_report, **options),
+    )
+    with caplog.at_level("INFO"):
+        cli.main()
+    assert "candidate_source=existing_adapter training_attempts=0" in caplog.text

@@ -44,11 +44,17 @@ logger = logging.getLogger(__name__)
 
 ReportWriter = Callable[[Path], Path]
 
+# A made-up Hub commit. Fake runs load nothing from the Hub, but RunConfig only
+# accepts a full 40-hex commit for the base model, a dataset and an adapter.
+FAKE_COMMIT = "0" * 40
+FAKE_ADAPTER_REF = f"tunecheck/{FAKE_ADAPTER}@{FAKE_COMMIT}"
+
 FAKE_CONFIG = RunConfig(
     base_model="Qwen/Qwen3-8B",
+    base_revision=FAKE_COMMIT,
     thinking_mode=False,
     workflow=WORKFLOW,
-    candidate=CandidateConfig(source="existing_adapter", adapter=FAKE_ADAPTER),
+    candidate=CandidateConfig(source="existing_adapter", adapter=FAKE_ADAPTER_REF),
     precision="n/a",
 )
 

@@ -16,7 +16,7 @@ from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.database import RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
-from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import (
     ERROR,
     NOT_RETRYABLE,
@@ -32,9 +32,12 @@ REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
 
 TRAINED = RunConfig(
     base_model="Qwen/Qwen3-8B",
+    base_revision=FAKE_COMMIT,
     thinking_mode=False,
     workflow="customer_support_v1",
-    candidate=CandidateConfig(source="train", dataset="support_tickets@v1", recipe="qlora_v1"),
+    candidate=CandidateConfig(
+        source="train", dataset=f"tunecheck/support_tickets@{FAKE_COMMIT}", recipe="qlora_v1"
+    ),
     precision="bf16",
 )
 
@@ -428,6 +431,11 @@ def test_the_fake_run_uses_the_orchestrator_with_its_retry_limit(tmp_path: Path)
         return Step(State.TRAINING_FAILED, "job crashed")
 
     handlers = fake_run_handlers(tmp_path / "runs", lambda run_dir: run_dir, max_training_retries=1)
+    # The fake run's own config is an existing adapter, which is never trained,
+    # so this run asks for a trained candidate.
+    handlers[State.REQUEST] = lambda run: Step(
+        State.CONFIGURED, "ok", outputs={CONFIG_KEY: TRAINED.model_dump(mode="json")}
+    )
     handlers[State.TRAINING] = training
     end = run_request(REQUEST, RunDatabase(tmp_path / "runs.db"), handlers)
     assert end.to_state is State.FAILED
