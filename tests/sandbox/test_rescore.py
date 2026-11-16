@@ -132,7 +132,7 @@ def test_an_edited_episode_is_refused_when_every_version_is_today_s(
     _edit_cs010_to_pass(old_dir)
     with pytest.raises(ValueError, match="not what the scorer gives"):
         load_comparison(old_dir, config, suite, seed)  # The loader refuses it too.
-    with pytest.raises(ValueError, match=r"candidate\.json.*edited since.*cs-010"):
+    with pytest.raises(ValueError, match=r"candidate\.json.*cs-010.*edited since"):
         rescore_comparison(old_dir, new_dir, config, suite, seed)
     assert not new_dir.exists()
 
