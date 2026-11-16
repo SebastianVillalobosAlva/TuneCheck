@@ -58,7 +58,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Finish the service deployment on the VM (**(you)** for VM access)
-- [ ] Cost and latency reported for every comparison report, training cost separately
+- [x] Cost and latency reported for every comparison report, training cost separately (saved as `cost_and_latency.json` beside each report; setup and model-loading time not measured until real serving is wired in)
 - [ ] UI shows reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**

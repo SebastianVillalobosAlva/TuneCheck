@@ -17,7 +17,13 @@ Cost per token cannot be compared across systems, so report cost per task instea
 Define your unit and use it everywhere: one report generated, one question answered,
 one document processed.
 
-State it here: <!-- our unit of work is ... -->
+State it here: one comparison report: base vs candidate on one workflow's frozen suite.
+
+Every run saves `cost_and_latency.json` in its run folder, beside the report, with
+elapsed time, hosted API and GPU cost, and tokens. Training is reported on its own
+and never added to the comparison. Print one with
+`uv run python -m tunecheck.main --cost-report RUN_ID`. No latency, throughput or
+cost numbers are recorded here yet: none have been measured on real models.
 
 ## Why percentiles
 
