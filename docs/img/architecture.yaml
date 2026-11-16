@@ -153,6 +153,7 @@ groups:
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
           - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
+          - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
@@ -160,7 +161,7 @@ groups:
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
-          - {status: missing, text: "Engine proven on a second config"}
+          - {status: pr, pr: 38, text: "Engine proven on a second config (a test workflow)"}
           - {status: missing, text: "Configs reviewed, once the team picks them"}
 
   contracts:
@@ -197,7 +198,7 @@ groups:
     boxes:
       - title: Auditor agent
         items:
-          - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report (draft)"}
+          - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report"}
           - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores (draft)"}
       - title: Well-prompted baseline
         items:

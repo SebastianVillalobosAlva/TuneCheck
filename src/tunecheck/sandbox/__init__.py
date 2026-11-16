@@ -75,6 +75,7 @@ from tunecheck.sandbox.comparison import (
     save_run,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
+from tunecheck.sandbox.families import check_final_families, check_suites_dir
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.model import (
     ChatModel,
@@ -113,8 +114,10 @@ __all__ = [
     "ToolCall",
     "build_case",
     "build_prompt",
+    "check_final_families",
     "check_parity",
     "check_same_conditions",
+    "check_suites_dir",
     "compare",
     "compare_with_saved_base",
     "compute_expected",
