@@ -27,6 +27,10 @@ each episode.
 After a crash or a ModelServerError, call compare again with the same
 arguments and resume=True: it reuses what finished, runs only what did not, and
 refuses saved work this code would not have produced under the same conditions.
+Server errors are recorded per case. One case past max_server_errors_per_case
+(2 by default) raises ServerErrorLimitReached, a RuntimeError. Its errors keep
+counting, so once the server is fixed, resume with a ceiling of at least the
+error's attempts.
 
 A run's system prompt comes from settings.prompt_variant: "default" (the only one
 a candidate can be compared on), "do_as_asked" (eval 1 only), or one another
@@ -53,6 +57,7 @@ tunecheck.sandbox.fakes.
 from tunecheck.sandbox.comparison import (
     Comparison,
     SavedComparison,
+    ServerErrorLimitReached,
     SuiteRun,
     check_parity,
     check_same_conditions,
@@ -97,6 +102,7 @@ __all__ = [
     "PromptBuilder",
     "RunSettings",
     "ScriptedModel",
+    "ServerErrorLimitReached",
     "SuiteRun",
     "SupportsClose",
     "SupportsTokenUsage",
