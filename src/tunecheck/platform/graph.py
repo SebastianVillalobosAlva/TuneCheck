@@ -336,6 +336,24 @@ def _save_cost_report(
     logger.info(f"run {run_id}: cost report saved to {path}")
 
 
+def _log_and_save(
+    db: RunDatabase,
+    run_id: str,
+    runs_dir: Path | None,
+) -> None:
+    """Log the run's summary and write its cost file. Never raises.
+
+    It runs for every way a run can end, including a platform error, so a failure
+    here is logged and must not hide the error that ended the run.
+    """
+    try:
+        logger.info(f"run {run_id}: {db.measurements(run_id).summary()}")
+    except Exception:
+        logger.exception(f"run {run_id}: could not log the summary")
+    if runs_dir is not None:
+        _save_cost_report(db, run_id, runs_dir)
+
+
 def run_request(
     request: str,
     db: RunDatabase,
@@ -363,8 +381,9 @@ def run_request(
             Defaults to rule_guardrail.
         runs_dir: If given, the cost and latency record is written to
             runs_dir/<run_id>/cost_and_latency.json once the run ends, whatever
-            state it ended in. A failure to write it is logged, and the run
-            still ends the same way. If None, no file is written.
+            way it ended, including a platform error. A failure to write it is
+            logged, and the run still ends the same way. If None, no file is
+            written.
 
     Returns:
         The move that ended the run. Its run_id finds the full record in db.
@@ -383,14 +402,15 @@ def run_request(
     run_id = db.create_run(request)
     start: _GraphState = {"run_id": run_id, "request": request, "next": {}}
     try:
-        graph.invoke(start, {"recursion_limit": max_steps})
-    except GraphRecursionError:
-        db.fail_run(run_id, f"hit the step limit (max_steps={max_steps})")
-    except Exception as exc:
-        _record_platform_error(db, run_id, exc)
-        raise
-    db.fail_run(run_id, "graph stopped before a terminal state")
-    logger.info(f"run {run_id}: {db.measurements(run_id).summary()}")
-    if runs_dir is not None:
-        _save_cost_report(db, run_id, runs_dir)
+        try:
+            graph.invoke(start, {"recursion_limit": max_steps})
+        except GraphRecursionError:
+            db.fail_run(run_id, f"hit the step limit (max_steps={max_steps})")
+        except Exception as exc:
+            _record_platform_error(db, run_id, exc)
+            raise
+        db.fail_run(run_id, "graph stopped before a terminal state")
+    finally:
+        # After the run is terminal, however it ended. Never replaces an error.
+        _log_and_save(db, run_id, runs_dir)
     return db.terminal_state(run_id)
