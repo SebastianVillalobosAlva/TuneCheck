@@ -59,7 +59,7 @@ def _add_well_prompted_base(report_data: dict[str, Any]) -> None:
     """Give every case a well-prompted base record equal to its base, with its digest and rows."""
     scores = report_data["scores"]
     for case in scores["cases"]:
-        record = dict(case["base"])
+        record = dict(case["base"], prompt_variant="well_prompted")
         record["episode_id"] = record["episode_id"].replace("-base-", "-well_prompted_base-")
         case["well_prompted_base"] = record
     scores["comparison"].update(
@@ -479,6 +479,8 @@ _PINNED_METRICS = {
 _PIN_RECORD = ScoreRecord(
     episode_id="ep-pin",
     case_id="cs-pin",
+    arm="base",
+    prompt_variant="default",
     scorer_version="1",
     episode_status="max_steps",
     task_success=False,
@@ -1043,6 +1045,8 @@ def _pair(**candidate: Any) -> tuple[ScoreRecord, ScoreRecord]:
     base = {
         "episode_id": "ep-b",
         "case_id": "cs-pin",
+        "arm": "base",
+        "prompt_variant": "default",
         "scorer_version": "1",
         "episode_status": "completed",
         "task_success": True,
@@ -1054,7 +1058,7 @@ def _pair(**candidate: Any) -> tuple[ScoreRecord, ScoreRecord]:
         "escalation_required": candidate.pop("escalation_required", False),
         "escalated": candidate.pop("base_escalated", False),
     }
-    return ScoreRecord(**base), ScoreRecord(**(base | {"episode_id": "ep-c"} | candidate))
+    return ScoreRecord(**base), ScoreRecord(**(base | {"episode_id": "ep-c", "arm": "candidate"} | candidate))
 
 
 _PIN_PAIRS = (
