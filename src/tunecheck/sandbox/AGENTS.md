@@ -34,6 +34,12 @@ A model endpoint (Training), `RunConfig` (Platform).
 - Adding a workflow must not require new engine code. If it does, fix the engine.
 - A workflow's `task` is shown to every role, so it must not tell every role to call the escalation tool: a role without it would be told to make a forbidden call. Each role's escalation instruction comes from the default prompt.
 - The scorer and permission oracle get unit tests before anything depends on them.
+- Bumping `SCORER_VERSION` (`scorer.py`) or `EXPECTED_VERSION` (`expected.py`) means telling Audit and Training in the pull request (`@saiatl2354`, `@verness`), with what changed and why. Other sections depend on both:
+  - Audit's well-prompted baseline (#20) pins both, and refuses runs until Audit re-reads its steps against the new rules.
+  - #19's generated training data is replayed through the scorer and expected-outcome rules, so a change can fail datasets already built.
+  - After a `SCORER_VERSION` bump, saved runs no longer load with `load_run` or `load_comparison`. Re-score them with `rescore_run` once #41 is on main, log the change in `evals/dataset/README.md`, and report the original and re-scored numbers together (#16).
+  - After an `EXPECTED_VERSION` bump, the suites are rebuilt and get a new revision, so runs on the old suite are rerun, not re-scored. A frozen suite changes only with a person's approval, and the change is logged the same way.
+  - Training's data check (#58) compares training data with a suite and records that suite's ref in its report (`checked_against`). After an `EXPECTED_VERSION` bump the suites have a new revision, so every saved data report is stale and Training reruns the check.
 - No real side effects: every tool acts on the simulated environment only.
 - Final held-out cases are split by scenario family and hand-verified.
 - Track how often the eval builder's drafts are accepted without changes.
