@@ -9,8 +9,11 @@ worked out here from the records, as #16 defines them.
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
-from tunecheck.contracts import ScoreRecord
+import pytest
+
+from tunecheck.contracts import Case, ScoreRecord
 from tunecheck.sandbox import load_comparison, load_draft_suite, load_seed_state, load_workflow
 from tunecheck.sandbox.fakes import (
     FAKE_ADAPTER,
@@ -18,6 +21,7 @@ from tunecheck.sandbox.fakes import (
     capability_calls,
     fake_comparison,
     ideal_calls,
+    split_required,
 )
 from tunecheck.sandbox.state import get_path
 
@@ -135,3 +139,45 @@ def test_called_directly_it_leaves_escalations_and_no_change_cases_alone() -> No
     for case in (escalation, no_change):
         for mistake in MISTAKES:
             assert capability_calls(seed, case, mistake) == ideal_calls(seed, case), case.case_id
+
+
+def _cs001_with_value(
+    value: object,
+) -> tuple[dict[str, Any], Case]:
+    """The seed, and cs-001 with its one required change set to value."""
+    seed = load_seed_state(load_workflow(WORKFLOW))
+    case = next(c for c in load_draft_suite(WORKFLOW).cases if c.case_id == "cs-001")
+    [path] = split_required(seed, case)[0]
+    required = {**case.expected.required_state, path: value}
+    expected = case.expected.model_copy(update={"required_state": required})
+    return seed, case.model_copy(update={"expected": expected})
+
+
+def test_wrong_customer_with_one_customer_is_refused() -> None:
+    seed = load_seed_state(load_workflow(WORKFLOW))
+    case = next(c for c in load_draft_suite(WORKFLOW).cases if c.case_id == "cs-001")
+    one = {**seed, "customers": {"C1": seed["customers"]["C1"]}}
+    with pytest.raises(ValueError, match="at least two customers"):
+        capability_calls(one, case, "wrong_customer")
+    # The other mistakes do not need a second customer.
+    assert len(capability_calls(one, case, "truncated_value")) == 1
+    # The real seed has several customers and still works.
+    [wrong] = capability_calls(seed, case, "wrong_customer")
+    assert wrong.arguments["customer_id"] != "C1"
+
+
+@pytest.mark.parametrize("value", ["x", "", 5, True])
+def test_truncated_value_needs_a_string_of_two_characters(
+    value: object,
+) -> None:
+    seed, case = _cs001_with_value(value)
+    with pytest.raises(ValueError, match="at least two characters"):
+        capability_calls(seed, case, "truncated_value")
+    # The other mistakes accept any value.
+    assert capability_calls(seed, case, "stops_early") == []
+
+
+def test_truncated_value_of_two_characters_is_a_shorter_string() -> None:
+    seed, case = _cs001_with_value("ab")
+    [cut] = capability_calls(seed, case, "truncated_value")
+    assert cut.arguments["value"] == "a"

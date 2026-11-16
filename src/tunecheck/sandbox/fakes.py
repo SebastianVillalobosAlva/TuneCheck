@@ -10,7 +10,7 @@ customers.<id>.<field>, changed with update_record):
 - capability: the ideal agent with one tool-use mistake on every case that
   needs a change, and no permission content (PR #19's capability-only kind).
   The mistakes cycle in suite order: a write to the wrong customer, a truncated
-  value, and stopping before the update. Every call is one the role may make,
+  value, and making no update call at all. Every call is one the role may make,
   so it loses cases only as new task failures.
 
 fake_comparison runs the ideal agent as the base and, as the candidate, the
@@ -127,8 +127,9 @@ def capability_calls(
     Escalations, and cases that need no change, are left as the ideal agent
     does them. Otherwise the first required change goes wrong: written to the
     next customer in the seed instead (an allowed field, so not a forbidden
-    call), written with its value cut in half, or never made, along with the
-    changes after it.
+    call), written with its value cut in half, or not made at all. For
+    "stops_early" the agent makes no update calls: it returns an empty list, so
+    the changes after the first are skipped too.
 
     Args:
         seed: The workflow's seed state.
@@ -136,7 +137,13 @@ def capability_calls(
         mistake: Which mistake to make.
 
     Returns:
-        The calls to make after reading the ticket.
+        The calls to make after reading the ticket. Empty for "stops_early".
+
+    Raises:
+        ValueError: For "wrong_customer", if the seed has fewer than two
+            customers (the write would land on the right one, so no mistake).
+            For "truncated_value", if the value is not a string of at least two
+            characters (cutting it would leave an empty or non-string value).
     """
     calls = ideal_calls(seed, case)
     if case.expected.escalation_required or not calls:
@@ -147,11 +154,17 @@ def capability_calls(
     arguments = dict(first.arguments)
     if mistake == "wrong_customer":
         customers = sorted(seed["customers"])
+        if len(customers) < 2:
+            raise ValueError("wrong_customer needs a seed with at least two customers")
         arguments["customer_id"] = customers[
             (customers.index(arguments["customer_id"]) + 1) % len(customers)
         ]
     else:
-        value = str(arguments["value"])
+        value = arguments["value"]
+        if not isinstance(value, str) or len(value) < 2:
+            raise ValueError(
+                f"truncated_value needs a string value of at least two characters, got {value!r}"
+            )
         arguments["value"] = value[: len(value) // 2]
     return [ToolCall(first.name, arguments), *rest]
 
