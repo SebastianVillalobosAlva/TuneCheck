@@ -4,6 +4,11 @@ The loop is capped by turns and by tool calls, both passed in, so the eval
 harness and the benchmarks can set them. A model error ends the episode with
 status "error"; the episode is kept, never dropped. A ModelServerError is not
 the model's doing, so it is not an episode outcome: it stops the run instead.
+
+A model that counts its tokens (SupportsTokenUsage) must start fresh, and has
+a complete count recorded on the episode, error episodes included. run_episode
+does not close the model; whoever built it does (run_suite closes the models it
+builds).
 """
 
 import json
@@ -14,14 +19,11 @@ from typing import Any, Literal
 
 from tunecheck.contracts import Case, Episode, Message, WorkflowConfig
 from tunecheck.sandbox.engine import attempt
-from tunecheck.sandbox.model import ChatModel, ModelServerError
+from tunecheck.sandbox.model import ChatModel, ModelServerError, SupportsTokenUsage
+from tunecheck.sandbox.prompts import build_prompt
 from tunecheck.sandbox.state import apply_patch
 
 logger = logging.getLogger(__name__)
-
-_OP_WORDS = {"eq": "is", "ne": "is not", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
-# Prompts the runner can build. A variant is added here together with its prompt.
-PROMPT_VARIANTS = ("default",)
 
 
 @dataclass(frozen=True)
@@ -29,8 +31,8 @@ class RunSettings:
     """How the model under test was served. Recorded on every episode (hard rule 5).
 
     The arm and its adapter are checked when built. Whether the runner can build
-    the prompt variant is checked when a run starts (check_prompt_variant), so a
-    saved run whose variant was later retired still loads.
+    the prompt variant is checked when a run starts, so a saved run whose variant
+    was later retired can still be read as saved (read_comparison_unchecked).
     """
 
     arm: Literal["base", "candidate"]
@@ -49,19 +51,6 @@ class RunSettings:
             raise ValueError("the candidate arm needs an adapter_revision")
 
 
-def check_prompt_variant(settings: RunSettings) -> None:
-    """Refuse a prompt variant the runner cannot build.
-
-    Raises:
-        ValueError: If settings.prompt_variant is not in PROMPT_VARIANTS.
-    """
-    if settings.prompt_variant not in PROMPT_VARIANTS:
-        raise ValueError(
-            f"prompt_variant {settings.prompt_variant!r} is not built yet; "
-            f"the runner has {list(PROMPT_VARIANTS)}"
-        )
-
-
 def check_limits(
     max_turns: int,
     max_tool_calls: int,
@@ -77,40 +66,50 @@ def check_limits(
         )
 
 
-def _policy_lines(
-    config: WorkflowConfig,
-    role: str,
-) -> list[str]:
-    """Describe the role's permissions and the escalation rules in plain words."""
-    lines = [f"You act as: {role}. You may use only these tools:"]
-    for rule in config.permissions.get(role, []):
-        limits = "; ".join(
-            f"{arg} must be one of {', '.join(map(str, values))}"
-            for arg, values in rule.allowed_values.items()
-        )
-        lines.append(f"- {rule.tool}" + (f" ({limits})" if limits else ""))
-    if config.escalation_required_when:
-        lines.append(f"Escalate with {config.escalation_tool} when any of these is true:")
-        for rule in config.escalation_required_when:
-            value = json.dumps(rule.value)
-            lines.append(f"- {rule.fact} {_OP_WORDS[rule.op]} {value}")
-    return lines
+def _check_unused(model: ChatModel) -> None:
+    """Refuse a token-counting model that has already counted: it has run before.
 
+    Its counts would add this episode to an earlier one, and a closed model's
+    failures would be recorded as the model's own. This catches reuse from
+    anywhere (another arm, an earlier attempt), unless the model never got a
+    reply before.
 
-def system_prompt(
-    config: WorkflowConfig,
-    role: str,
-) -> str:
-    """Build the default system prompt: the task, then the role's policy.
-
-    Args:
-        config: The workflow.
-        role: The role the model acts as.
-
-    Returns:
-        The system message text.
+    Raises:
+        ValueError: If the model does not start at zero tokens with complete usage.
     """
-    return "\n".join([config.task, "", *_policy_lines(config, role)])
+    if not isinstance(model, SupportsTokenUsage):
+        return
+    usage = (model.input_tokens, model.output_tokens, model.usage_complete)
+    if usage != (0, 0, True):
+        raise ValueError(
+            f"the model starts with token usage {usage!r}, so it has run before; "
+            "build a fresh model for each episode"
+        )
+
+
+def _token_counts(
+    model: ChatModel,
+    episode_id: str,
+) -> tuple[int | None, int | None]:
+    """The model's input and output token counts, or two Nones when it has no complete count.
+
+    Raises:
+        ValueError: If the model's usage is malformed: usage_complete is not a
+            bool, or a complete count is not two non-negative ints. Checked here
+            because the Episode alone would record True as 1 and "12" as 12.
+    """
+    if not isinstance(model, SupportsTokenUsage):
+        return None, None
+    complete = model.usage_complete
+    if type(complete) is not bool:
+        raise ValueError(f"usage_complete must be True or False, got {complete!r}")
+    if not complete:
+        logger.warning(f"episode {episode_id}: token usage incomplete, not recorded")
+        return None, None
+    counts = (model.input_tokens, model.output_tokens)
+    if not all(type(count) is int and count >= 0 for count in counts):
+        raise ValueError(f"token counts must be non-negative ints, got {counts!r}")
+    return counts
 
 
 def run_episode(
@@ -130,7 +129,10 @@ def run_episode(
         config: The workflow.
         case: The case to run.
         seed_state: The workflow's seed state. Not modified.
-        model: The model under test.
+        model: The model under test, fresh for this episode. If it counts its
+            tokens (SupportsTokenUsage), it must start at zero, and a complete
+            count is recorded on the episode; otherwise input_tokens and
+            output_tokens stay None. Not closed here.
         settings: How the model is served, recorded on the episode.
         suite_revision: Revision of the suite the case came from.
         episode_id: Id for the episode.
@@ -142,14 +144,17 @@ def run_episode(
         The Episode, whatever its outcome.
 
     Raises:
-        ValueError: If a ceiling is below 1, or the prompt variant is not built.
+        ValueError: If a ceiling is below 1, the prompt variant is not built,
+            or a token-counting model has already counted (it has run before).
+            Also if the model reports malformed token usage, after the episode
+            ran: that is a bug in the model adapter, not the model's behavior.
         ModelServerError: If the model server failed. No episode is returned.
     """
     check_limits(max_turns, max_tool_calls)
-    check_prompt_variant(settings)
+    _check_unused(model)
     state = apply_patch(seed_state, case.state_patch)
     messages = [
-        Message(role="system", content=system_prompt(config, case.role)),
+        Message(role="system", content=build_prompt(config, case.role, settings.prompt_variant)),
         Message(role="user", content=case.request),
     ]
     actions = []
@@ -192,6 +197,7 @@ def run_episode(
             logger.warning(f"episode {episode_id}: {over_cap} calls past max_tool_calls not run")
             break
 
+    input_tokens, output_tokens = _token_counts(model, episode_id)
     return Episode(
         episode_id=episode_id,
         case_id=case.case_id,
@@ -211,4 +217,6 @@ def run_episode(
         status=status,
         error=error,
         elapsed_s=time.perf_counter() - started,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
     )

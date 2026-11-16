@@ -9,6 +9,10 @@ logic belongs in the section packages under src/tunecheck/ (see each AGENTS.md).
 
 import argparse
 import logging
+from pathlib import Path
+
+from tunecheck.platform.database import RunDatabase
+from tunecheck.platform.graph import run_request
 
 logging.basicConfig(
     level=logging.INFO,  # Set the log level to INFO
@@ -19,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: int = 20
 MAX_BUDGET_USD: float = 1.00
+DB_PATH: Path = Path("runs/tunecheck.db")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -36,6 +41,8 @@ def _build_parser() -> argparse.ArgumentParser:
 Example usage:
     uv run python -m tunecheck.main --task "..."
     uv run python -m tunecheck.main --task "..." --max-iterations 10 --debug
+
+Until the other sections' code is plugged in, every state runs a stub.
 """,
     )
     parser.add_argument(
@@ -55,6 +62,12 @@ Example usage:
         help=f"Stop once estimated spend reaches this (default: {MAX_BUDGET_USD})",
     )
     parser.add_argument(
+        "--db",
+        type=Path,
+        default=DB_PATH,
+        help=f"SQLite file where runs and transitions are saved (default: {DB_PATH})",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Set the log level to DEBUG",
@@ -66,23 +79,25 @@ def run(
     task: str,
     max_iterations: int = MAX_ITERATIONS,
     max_budget_usd: float = MAX_BUDGET_USD,
+    db_path: Path = DB_PATH,
 ) -> str:
-    """Run the system on one task.
-
-    TODO: this is yours. Call your agents from here.
+    """Run the system on one task: take the request through the state machine.
 
     Both limits are arguments rather than constants buried in the loop because
     the eval harness and the benchmarks need to set them.
 
     Args:
-        task: What to do.
-        max_iterations: Hard ceiling on loop passes.
-        max_budget_usd: Stop once estimated spend reaches this.
+        task: The developer's request.
+        max_iterations: Hard ceiling on state machine steps.
+        max_budget_usd: Stop once estimated spend reaches this. Not enforced yet:
+            the stubs spend nothing. Cost logging is the next Platform item.
+        db_path: SQLite file where the run and its transitions are saved.
 
     Returns:
-        The system's answer.
+        The run id, the state it ended in, and the reason.
     """
-    raise NotImplementedError("Implement run(): call your agents")
+    end = run_request(task, RunDatabase(db_path), max_steps=max_iterations)
+    return f"run {end.run_id} ended in {end.to_state}: {end.reason}"
 
 
 def main() -> None:
@@ -97,7 +112,7 @@ def main() -> None:
         return
 
     logger.info(f"task: {args.task!r}")
-    print(run(args.task, args.max_iterations, args.max_budget_usd))
+    print(run(args.task, args.max_iterations, args.max_budget_usd, args.db))
 
 
 if __name__ == "__main__":

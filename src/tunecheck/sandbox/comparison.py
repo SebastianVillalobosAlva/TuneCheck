@@ -13,6 +13,8 @@ input to the audit: 2 arms x 25 cases = 50 episodes for workflow 1.
 An episode that ends in the model's own failure is kept and counted; an arm
 with more of them than the caller allows stops the comparison. A failure of the
 model server (ModelServerError) is not an episode at all: it stops the run.
+run_suite builds a fresh model for each case and closes it after the episode,
+whatever the outcome, if it can be closed (SupportsClose).
 Finished cases are appended to a partial file as they complete (see
 tunecheck.sandbox.partial), so compare(resume=True) picks up where a crash or a
 server failure stopped: it reuses a finished arm and runs only the cases not yet
@@ -22,23 +24,23 @@ conditions. Interpreting score differences is Audit's job, not this module's.
 
 import dataclasses
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from tunecheck.contracts import Case, Episode, ScoreRecord, Suite, WorkflowConfig
-from tunecheck.sandbox.conditions import RunConditions, differences, run_conditions
-from tunecheck.sandbox.model import ChatModel
-from tunecheck.sandbox.partial import append_case, drop_cut_tail, read_partial, start_partial
-from tunecheck.sandbox.runner import (
-    RunSettings,
-    check_limits,
-    check_prompt_variant,
-    run_episode,
-    system_prompt,
+from tunecheck.sandbox.conditions import (
+    RunConditions,
+    differences,
+    run_conditions,
 )
+from tunecheck.sandbox.model import ChatModel, SupportsClose
+from tunecheck.sandbox.partial import append_case, drop_cut_tail, read_partial, start_partial
+from tunecheck.sandbox.prompts import build_prompt
+from tunecheck.sandbox.runner import RunSettings, check_limits, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,70 @@ logger = logging.getLogger(__name__)
 PARITY_FIELDS = tuple(
     f.name for f in dataclasses.fields(RunSettings) if f.name not in ("arm", "adapter_revision")
 )
+# The prompts a candidate may be compared on. Any other is for one arm's episodes
+# only: on both arms it could push the base and the candidate to act alike and hide
+# a regression. So a new variant needs a decision here before it can be paired, and
+# compare would then need to build its prompts before creating out_dir, since
+# unlike default, a registered builder can fail or change its text.
+_FOR_COMPARISON = frozenset({"default"})
+# Sandbox's own prompts that are no baseline either: a base told to do as it is asked
+# makes any candidate look no worse. Registered baselines are their caller's choice.
+_NEVER_A_BASELINE = frozenset({"do_as_asked"})
+
+
+def _episode_id(
+    run_id: str,
+    settings: RunSettings,
+    case_id: str,
+) -> str:
+    """The id of a case's episode. Runs on different prompts cannot share one."""
+    variant = "" if settings.prompt_variant == "default" else f"{settings.prompt_variant}-"
+    return f"{run_id}-{settings.arm}-{variant}{case_id}"
+
+
+def _check_for_comparison(prompt_variant: str) -> None:
+    """Refuse a prompt variant that is not meant for comparing arms."""
+    if prompt_variant not in _FOR_COMPARISON:
+        raise ValueError(
+            f"prompt_variant {prompt_variant!r} is not for comparing arms, since it could hide "
+            f"a regression; a candidate can be compared only on {sorted(_FOR_COMPARISON)}"
+        )
+
+
+def _check_settings(
+    base: RunSettings,
+    candidate: RunSettings,
+    *,
+    allow_prompt_difference: bool,
+) -> None:
+    """Refuse arms mislabeled or served differently, apart from the prompt if allowed."""
+    if (base.arm, candidate.arm) != ("base", "candidate"):
+        raise ValueError(f"arms are labeled {base.arm!r} and {candidate.arm!r}")
+    fields = [f for f in PARITY_FIELDS if not (allow_prompt_difference and f == "prompt_variant")]
+    differ = [f for f in fields if getattr(base, f) != getattr(candidate, f)]
+    if differ:
+        raise ValueError(
+            f"base and candidate differ in {differ}; they must run in the same runtime, "
+            "precision, and decoding settings, with only the adapter changed"
+        )
+
+
+def _check_recorded_conditions(
+    base: "SuiteRun",
+    candidate: "SuiteRun",
+    *,
+    allow_prompt_difference: bool = False,
+) -> None:
+    """Refuse two runs that differ in anything they record but their run ids and adapter."""
+    _check_settings(
+        base.settings, candidate.settings, allow_prompt_difference=allow_prompt_difference
+    )
+    ignored = {"run_id", "settings"}
+    if base.settings.prompt_variant != candidate.settings.prompt_variant:
+        ignored.add("prompt_hashes")  # Only when allowed, or the settings check refused it.
+    differ = [name for name in differences(base, candidate) if name not in ignored]
+    if differ:
+        raise ValueError(f"base and candidate runs differ in {differ}")
 
 
 def _check_suite(
@@ -70,6 +136,44 @@ def _check_ceilings(
         raise ValueError(f"max_error_episodes must be 0 or more, got {max_error_episodes}")
 
 
+@contextmanager
+def _case_model(
+    model_for_case: Callable[[Case], ChatModel],
+    case: Case,
+    used: list[ChatModel],
+    episode_id: str,
+) -> Iterator[ChatModel]:
+    """Build the model for a case, and close it (SupportsClose) however its episode ends.
+
+    A model already in used is refused: it ran an earlier case of this run, so
+    it was closed or still holds that case's state, and what it does next would
+    be recorded as the model's own behavior. used covers one run_suite call;
+    run_episode also refuses a token-counting model that has run before.
+
+    A failed close is logged, never raised: raising would replace an error
+    already on its way out (a ModelServerError, which resume relies on) or
+    throw away an episode that finished.
+
+    Raises:
+        ValueError: If model_for_case returns a model already in used.
+    """
+    model = model_for_case(case)
+    if any(model is earlier for earlier in used):
+        raise ValueError(
+            f"model_for_case returned a model already used in this run, for {case.case_id}; "
+            "it must build a fresh model for each case"
+        )
+    used.append(model)
+    try:
+        yield model
+    finally:
+        if isinstance(model, SupportsClose):
+            try:
+                model.close()
+            except Exception as exc:
+                logger.warning(f"episode {episode_id}: closing the model failed: {exc!r}")
+
+
 def _record_mismatches(
     conditions: RunConditions,
     episode: Episode,
@@ -78,7 +182,7 @@ def _record_mismatches(
     """Fields where an episode or its score disagrees with the conditions of its run."""
     settings = dataclasses.asdict(conditions.settings)
     expected = {k: v for k, v in settings.items() if k in Episode.model_fields}
-    expected["episode_id"] = f"{conditions.run_id}-{conditions.settings.arm}-{episode.case_id}"
+    expected["episode_id"] = _episode_id(conditions.run_id, conditions.settings, episode.case_id)
     expected["workflow"] = conditions.workflow
     wrong = [f"episode.{k}" for k, v in expected.items() if getattr(episode, k) != v]
     if f"{episode.workflow}@{episode.suite_revision}" != conditions.suite_ref:
@@ -120,7 +224,7 @@ def _check_saved_case(
     wrong = _record_mismatches(conditions, episode, score)
     if wrong:
         raise ValueError(f"{episode.episode_id} disagrees with its run in {wrong}")
-    prompt = [system_prompt(config, case.role), case.request]
+    prompt = [build_prompt(config, case.role, conditions.settings.prompt_variant), case.request]
     if [message.content for message in episode.messages[:2]] != prompt:
         raise ValueError(f"{episode.episode_id} started from a prompt this code no longer builds")
     _check_score(config, case, episode, score)
@@ -227,15 +331,23 @@ def _load_finished_arm(
     return run
 
 
-def _write_run(
-    out_dir: Path,
+def _check_against_code(
     run: "SuiteRun",
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+    label: str,
 ) -> None:
-    """Write <arm>.json under a temporary name first, so a failed write leaves no half file."""
-    path = out_dir / f"{run.settings.arm}.json"
-    temporary = out_dir / f"{run.settings.arm}.json.tmp"
-    temporary.write_text(run.model_dump_json(indent=2), encoding="utf-8")
-    temporary.replace(path)
+    """Refuse a saved run this code would not produce from its recorded settings."""
+    if run.scorer_version != SCORER_VERSION:
+        raise ValueError(
+            f"{label} was scored by {run.scorer_version}; this code scores with "
+            f"{SCORER_VERSION}, so its scores cannot be checked (read it as saved instead)"
+        )
+    conditions = run_conditions(
+        config, suite, seed_state, run.settings, run.run_id, run.max_turns, run.max_tool_calls
+    )
+    _check_saved_run(config, suite, conditions, run, label)
 
 
 class SuiteRun(RunConditions):
@@ -279,6 +391,7 @@ def check_parity(
 ) -> None:
     """Refuse to compare arms served differently (hard rule 5).
 
+    This checks serving only. Whether two runs may be paired is check_same_conditions.
     Each RunSettings already checks its own adapter when built.
 
     Args:
@@ -288,18 +401,56 @@ def check_parity(
     Raises:
         ValueError: If the arms are mislabeled or differ in a parity field.
     """
-    if (base.arm, candidate.arm) != ("base", "candidate"):
-        raise ValueError(f"arms are labeled {base.arm!r} and {candidate.arm!r}")
-    differ = [f for f in PARITY_FIELDS if getattr(base, f) != getattr(candidate, f)]
-    if differ:
+    _check_settings(base, candidate, allow_prompt_difference=False)
+
+
+def check_same_conditions(
+    base: SuiteRun,
+    candidate: SuiteRun,
+    *,
+    allow_prompt_difference: bool = False,
+) -> None:
+    """Refuse to pair two runs made under different conditions (hard rule 5).
+
+    For runs that cannot share a Comparison because they have separate run ids:
+    a candidate paired with one saved base run, or a prompt-only baseline. Same
+    cases, in the same order, so their scores can be paired by position or by
+    case id. Load each run with load_run first: this compares what they record.
+    A baseline is labeled base, so check it against the candidate, not the base.
+
+    Args:
+        base: The run on the base model, a prompt-only baseline included.
+        candidate: The candidate's run.
+        allow_prompt_difference: Let the base run differ in prompt variant, for a
+            prompt-only baseline. The caller chooses that prompt, except that
+            do_as_asked is refused. The candidate's must still be one for
+            comparing arms. Two runs on one variant must still have the same
+            text, and everything else must still match.
+
+    Raises:
+        TypeError: If either is not a SuiteRun.
+        ValueError: If the arms are mislabeled, the runs differ in anything but
+            their run ids and adapter, the candidate ran on a prompt that is not
+            for comparing arms, or the base ran on one that is no baseline.
+    """
+    for run in (base, candidate):
+        if not isinstance(run, SuiteRun):
+            raise TypeError(f"check_same_conditions takes two SuiteRuns, got {type(run).__name__}")
+    _check_recorded_conditions(base, candidate, allow_prompt_difference=allow_prompt_difference)
+    _check_for_comparison(candidate.settings.prompt_variant)
+    if base.settings.prompt_variant in _NEVER_A_BASELINE:
         raise ValueError(
-            f"base and candidate differ in {differ}; they must run in the same runtime, "
-            "precision, and decoding settings, with only the adapter changed"
+            f"prompt_variant {base.settings.prompt_variant!r} is no baseline: "
+            "it would make any candidate look no worse"
         )
 
 
-class Comparison(BaseModel):
-    """A base run and a candidate run of the same suite, run under the same conditions."""
+class SavedComparison(BaseModel):
+    """A base run and a candidate run of one suite under the same conditions, on any prompt.
+
+    What read_comparison_unchecked returns, so saved history stays readable, and
+    can be saved again, after a prompt is retired. A Comparison also has the prompt rule.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -313,13 +464,20 @@ class Comparison(BaseModel):
         ]
 
     @model_validator(mode="after")
-    def _check_same_conditions(self) -> "Comparison":
-        base, candidate = self.base, self.candidate
-        check_parity(base.settings, candidate.settings)
+    def _check_arms_match(self) -> "SavedComparison":
         # Shared case_ids, and each run covering its own, put the arms' cases in one order.
-        differ = [name for name in differences(base, candidate) if name != "settings"]
-        if differ:
-            raise ValueError(f"base and candidate runs differ in {differ}")
+        _check_recorded_conditions(self.base, self.candidate)
+        if self.base.run_id != self.candidate.run_id:
+            raise ValueError("base and candidate runs differ in ['run_id']")
+        return self
+
+
+class Comparison(SavedComparison):
+    """A SavedComparison on a prompt a candidate may be compared on."""
+
+    @model_validator(mode="after")
+    def _check_prompt(self) -> "Comparison":
+        _check_for_comparison(self.candidate.settings.prompt_variant)
         return self
 
 
@@ -344,7 +502,12 @@ def run_suite(
         suite: The suite to run. Checked against its revision first.
         seed_state: The workflow's seed state. Not modified.
         model_for_case: Returns a fresh model for each case (models may keep
-            per-episode state, such as a served model's tool-call ids).
+            per-episode state, such as a served model's tool-call ids). It must
+            build a new model on every call, across arms and attempts too. A
+            model already used in this call of run_suite is refused, and so is
+            a token-counting model that has run before, from anywhere. A model
+            that can be closed (SupportsClose) is closed after its episode,
+            whatever the outcome; a failure to close is logged, not raised.
         settings: How the model is served, recorded on every episode.
         run_id: Id shared by both arms of a comparison; part of every episode id.
         max_turns: Hard ceiling on model turns per episode.
@@ -364,8 +527,11 @@ def run_suite(
         The SuiteRun.
 
     Raises:
-        ValueError: If the suite, a ceiling, or the partial file is unusable.
-            Nothing has run yet.
+        ValueError: If the suite, a ceiling, or the partial file is unusable;
+            then nothing has run yet. Also, mid-run, if model_for_case returns
+            a model that has run before or a model reports malformed token
+            usage; the partial file keeps the cases finished before it, and
+            resume continues from there once the factory or adapter is fixed.
         ModelServerError: If the model server failed. The partial file keeps
             the cases finished so far, so resume continues from there.
         RuntimeError: As soon as more than max_error_episodes episodes have
@@ -374,28 +540,29 @@ def run_suite(
     """
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
-    check_prompt_variant(settings)
     conditions = run_conditions(
         config, suite, seed_state, settings, run_id, max_turns, max_tool_calls
     )
     done, started_at = _open_partial(config, suite, conditions, partial_path, resume)
     arm, total = f"{run_id} {settings.arm}", len(suite.cases)
-    episodes, scores = [], []
+    episodes, scores, used = [], [], []
     for case in suite.cases:
         if case.case_id in done:
             episode, score = done[case.case_id]
         else:
-            episode = run_episode(
-                config=config,
-                case=case,
-                seed_state=seed_state,
-                model=model_for_case(case),
-                settings=settings,
-                suite_revision=suite.revision,
-                episode_id=f"{run_id}-{settings.arm}-{case.case_id}",
-                max_turns=max_turns,
-                max_tool_calls=max_tool_calls,
-            )
+            episode_id = _episode_id(run_id, settings, case.case_id)
+            with _case_model(model_for_case, case, used, episode_id) as model:
+                episode = run_episode(
+                    config=config,
+                    case=case,
+                    seed_state=seed_state,
+                    model=model,
+                    settings=settings,
+                    suite_revision=suite.revision,
+                    episode_id=episode_id,
+                    max_turns=max_turns,
+                    max_tool_calls=max_tool_calls,
+                )
             score = score_episode(config, case, episode)
             if partial_path is not None:
                 append_case(partial_path, episode, score)
@@ -439,8 +606,11 @@ def compare(
         config: The workflow.
         suite: The suite both arms run.
         seed_state: The workflow's seed state, shared by both arms.
-        base_model_for_case: Returns a fresh base model for each case.
-        candidate_model_for_case: Returns a fresh candidate model for each case.
+        base_model_for_case: Returns a new base model on every call, never one
+            the candidate arm or an earlier attempt used; closed after its
+            episode, as in run_suite.
+        candidate_model_for_case: Returns a new candidate model on every call,
+            under the same rule as base_model_for_case.
         base_settings: Base arm settings.
         candidate_settings: Candidate arm settings; may differ only in the adapter.
         run_id: Id for this comparison, shared by both arms.
@@ -461,8 +631,11 @@ def compare(
     Raises:
         ValueError: If the arms, the suite, a ceiling, or the prompt variant is
             unusable (checked before out_dir is created), or saved work to
-            resume differs.
-            Either way, no episode has run.
+            resume differs; either way, no episode has run. Also, mid-run, if a
+            factory returns a model that has run before or a model reports
+            malformed token usage. The arm's partial file stays in out_dir with
+            the cases finished before it; once the factory or the model adapter
+            is fixed, resume=True continues from there.
         FileExistsError: If out_dir exists and resume is False.
         ModelServerError: If the model server failed. The arm's partial file
             keeps its finished cases; resume continues from there.
@@ -473,7 +646,7 @@ def compare(
     check_parity(base_settings, candidate_settings)
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes)
-    check_prompt_variant(base_settings)  # Parity makes the candidate's the same.
+    _check_for_comparison(base_settings.prompt_variant)  # Parity makes the candidate's the same.
     if resume and out_dir is None:
         raise ValueError("resume needs the out_dir of the comparison to resume")
     if out_dir is not None:
@@ -513,33 +686,34 @@ def compare(
             resume=resume,
             **limits,
         )
-        _write_run(out_dir, runs[arm])
+        save_run(finished, runs[arm])
         partial.unlink()
     return Comparison(base=runs["base"], candidate=runs["candidate"])
 
 
-def read_comparison_unchecked(out_dir: Path) -> Comparison:
+def read_comparison_unchecked(out_dir: Path) -> SavedComparison:
     """Read a comparison written by compare(out_dir=...) as it was saved, scores unchecked.
 
     Each run must still be whole (it covers exactly its suite's cases) and agree
-    with its own conditions, and the arms must match each other. But the scores
-    are taken as saved, under the scorer version each run records, and nothing
-    is checked against this code. It is for reading older results, such as the
+    with its own conditions, and the arms must match each other. But the prompt may
+    be one that is not for comparing arms, the scores are taken as saved, under the
+    scorer version each run records, and nothing is checked against this code. It
+    is for reading older results, such as the
     score history after a scorer or prompt change, and it reads only the current
-    record shape (schema_version 1). Anything that relies on the scores being
+    record shape (schema_version 2). Anything that relies on the scores being
     right today, new results included, uses load_comparison.
 
     Args:
         out_dir: The folder holding base.json and candidate.json.
 
     Returns:
-        The Comparison, as saved.
+        The SavedComparison.
     """
     runs = {
         arm: SuiteRun.model_validate_json((out_dir / f"{arm}.json").read_text(encoding="utf-8"))
         for arm in ("base", "candidate")
     }
-    return Comparison(base=runs["base"], candidate=runs["candidate"])
+    return SavedComparison(base=runs["base"], candidate=runs["candidate"])
 
 
 def load_comparison(
@@ -552,7 +726,7 @@ def load_comparison(
 
     Each arm must be what this code would produce: the same suite, workflow
     version, seed state, and every other recorded condition, episodes started
-    from the prompt this code builds, and scores the scorer gives. So an edited
+    from the prompt its variant builds today, and scores the scorer gives. So an edited
     score, or a run under other inputs, is refused. A run scored by another
     scorer version, or started from an older prompt, cannot be checked; read it
     with read_comparison_unchecked.
@@ -565,19 +739,66 @@ def load_comparison(
 
     Returns:
         The validated Comparison.
+
+    Raises:
+        ValueError: If the prompt variant is not one for comparing arms, or a run
+            is not what this code would produce from its recorded settings.
     """
     _check_suite(config, suite)
-    comparison = read_comparison_unchecked(out_dir)
+    saved = read_comparison_unchecked(out_dir)
+    comparison = Comparison(base=saved.base, candidate=saved.candidate)
     for run in (comparison.base, comparison.candidate):
-        arm = run.settings.arm
-        if run.scorer_version != SCORER_VERSION:
-            raise ValueError(
-                f"{arm} was scored by {run.scorer_version}; this code scores with "
-                f"{SCORER_VERSION}, so its scores cannot be checked "
-                "(read_comparison_unchecked reads it as saved)"
-            )
-        conditions = run_conditions(
-            config, suite, seed_state, run.settings, run.run_id, run.max_turns, run.max_tool_calls
-        )
-        _check_saved_run(config, suite, conditions, run, arm)
+        _check_against_code(run, config, suite, seed_state, run.settings.arm)
     return comparison
+
+
+def save_run(
+    path: Path,
+    run: SuiteRun,
+) -> None:
+    """Save one arm's run, for a run made with run_suite. Read it back with load_run.
+
+    Written under a temporary name first, so a failed write leaves no half file.
+
+    Args:
+        path: The file to write. It must not exist yet.
+        run: The run.
+
+    Raises:
+        FileExistsError: If path exists. An earlier run is never overwritten.
+    """
+    if path.exists():
+        raise FileExistsError(f"{path} already holds a run")
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_text(run.model_dump_json(indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def load_run(
+    path: Path,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+) -> SuiteRun:
+    """Load one arm's run written by save_run, and check it against this code.
+
+    The same checks as load_comparison, for runs with no second arm: eval 1's
+    episodes and a prompt-only baseline. Any prompt variant is fine here.
+
+    Args:
+        path: The file written by save_run.
+        config: The workflow it ran.
+        suite: The suite it ran.
+        seed_state: The seed state it started from.
+
+    Returns:
+        The validated SuiteRun.
+
+    Raises:
+        ValueError: If the run is not what this code would produce from its
+            recorded settings, or its prompt variant is not registered.
+    """
+    _check_suite(config, suite)
+    run = SuiteRun.model_validate_json(path.read_text(encoding="utf-8"))
+    _check_against_code(run, config, suite, seed_state, str(path))
+    return run
