@@ -234,3 +234,53 @@ with `name` plus `arguments` or `parameters`. It does not recognize arbitrary
 programming-language calls or every possible envelope. Counts on legacy marker
 paths can differ from bare JSON. This is a development diagnostic, not a general
 parser or a guarantee that all malformed tool use is detected.
+
+## Serving for audit runs
+
+`audit_serving.py` prepares the two arms of an audit: the base model, and the
+same base model with a candidate's adapter loaded on top, in one vLLM server.
+
+```python
+from tunecheck.sandbox import compare
+from tunecheck.training.audit_serving import prepare_audit_arms, serve_command
+
+serve_command("Qwen/Qwen3-8B", base_revision, {"candidate": adapter_dir})  # the server to start
+arms = prepare_audit_arms(
+    base_url,
+    "Qwen/Qwen3-8B",
+    "candidate",
+    adapter_dir,
+    adapter_revision,
+    runtime="vllm-0.32.0",
+    precision="bf16",
+    thinking_mode=False,
+)
+comparison = compare(
+    config,
+    suite,
+    seed,
+    base_model_for_case=arms.base_model_for_case,
+    candidate_model_for_case=arms.candidate_model_for_case,
+    base_settings=arms.base_settings,
+    candidate_settings=arms.candidate_settings,
+    run_id=run_id,
+)
+arms.verify_unchanged()  # the server is still the one that was checked
+```
+
+- `prepare_audit_arms` reads the live server first (`collect_provenance`). If
+  the server cannot prove the base model, its revision, the runtime, the
+  precision, or the adapter's bytes, it raises `ServingNotVerifiedError` and no
+  episode runs.
+- The two model factories differ in the served model id and in nothing else. A
+  test runs both arms through `compare` and checks that, with the model id
+  removed, the requests are identical.
+- The candidate's `adapter_revision` is the adapter's content digest
+  (`sha256:...`), as read from the files, and `adapter_merged` is recorded as
+  false.
+- `verify_unchanged` repeats the check after the audit, so a server restarted
+  on other weights during the run is caught.
+
+**Not done yet:** all of this is tested against a scripted HTTP server. It has
+not run against a real vLLM server with a trained adapter since these functions
+were written; that needs the GPU worker.
