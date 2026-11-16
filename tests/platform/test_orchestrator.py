@@ -19,6 +19,7 @@ from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handl
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import (
     ERROR,
+    NOT_RETRYABLE,
     OUT_OF_MEMORY,
     TrainingFailure,
     describe_failure,
@@ -485,6 +486,66 @@ def test_the_cli_uses_the_orchestrator_without_fake_run(
         cli.main()
         step = seen[-1][State.TRAINING_FAILED](_at_training_failed())
         assert step.next_state is expected
+
+
+# not_retryable: a failure that depends on the input, so it repeats
+
+
+def test_not_retryable_leaves_only_stop_and_says_why() -> None:
+    run = _at_training_failed(failure_kind=NOT_RETRYABLE)
+    failure = describe_failure(run, 2)
+    assert failure.failure_kind == NOT_RETRYABLE
+    assert failure.open_options == ("stop",)
+    assert set(failure.closed) == {"retry", "smaller_model"}
+    step = training_failed_handler(2)(run)
+    assert step.next_state is State.FAILED
+    assert "stopped after not_retryable on Qwen/Qwen3-8B" in step.reason
+    assert "would fail the same way" in step.reason
+    assert "not on the model size" in step.reason
+    assert step.outputs["decision"] == "stop"
+    assert step.outputs["failure_kind"] == NOT_RETRYABLE
+
+
+@pytest.mark.parametrize("choice", ["retry", "smaller_model"])
+def test_a_chooser_cannot_retry_or_switch_after_not_retryable(choice: str) -> None:
+    run = _at_training_failed(failure_kind=NOT_RETRYABLE)
+    step = training_failed_handler(2, choose=lambda failure: choice)(run)
+    assert step.next_state is State.FAILED
+    assert step.outputs["decision"] == "refused"
+    assert "not one of ['stop']" in step.reason
+
+
+def test_not_retryable_is_not_logged_as_unknown(caplog: pytest.LogCaptureFixture) -> None:
+    run = _at_training_failed(failure_kind=NOT_RETRYABLE)
+    with caplog.at_level("WARNING"):
+        training_failed_handler(2)(run)
+    assert "unknown failure_kind" not in caplog.text
+
+
+def test_not_retryable_ends_the_run_after_one_training_attempt(db: RunDatabase) -> None:
+    attempts = []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(run.config.base_model)
+        return Step(
+            State.TRAINING_FAILED,
+            "example over the token limit",
+            outputs={"failure_kind": NOT_RETRYABLE},
+        )
+
+    end = run_request(REQUEST, db, _handlers(training, max_retries=2))
+    assert end.to_state is State.FAILED
+    assert attempts == ["Qwen/Qwen3-8B"]  # One job, not three, and no smaller model.
+    assert "stopped after not_retryable" in end.reason
+    assert _decisions(db, end.run_id) == ["stop"]
+    assert db.measurements(end.run_id).training_attempts == 1
+
+
+def test_other_kinds_still_behave_as_before() -> None:
+    plain = describe_failure(_at_training_failed(), 2)
+    assert plain.open_options == ("retry", "smaller_model", "stop")
+    oom = describe_failure(_at_training_failed(failure_kind=OUT_OF_MEMORY), 2)
+    assert oom.open_options == ("smaller_model", "stop")
 
 
 def _done(tmp_path: Path) -> Any:
