@@ -77,12 +77,20 @@ def _context(
 
     Every move out of a state replaces that state's outputs, even with {}, so a
     retry that produces nothing does not leave the failed attempt's outputs.
+
+    A retry on the same model keeps TRAINING's outputs, so the handler can read
+    a checkpoint from the failed attempt. A switch to another model (the move
+    from TRAINING_FAILED to PREFLIGHT) clears them: a checkpoint from one base
+    model must not be mistaken for a usable one on another. The failed attempt
+    stays in the saved moves.
     """
     outputs: dict[State, dict[str, Any]] = {}
     config = None
     for row in db.transitions(run_id):
         if row.from_state is not None:
             outputs[row.from_state] = row.outputs
+        if (row.from_state, row.to_state) == (State.TRAINING_FAILED, State.PREFLIGHT):
+            outputs.pop(State.TRAINING, None)
         if CONFIG_KEY in row.outputs:
             config = RunConfig.model_validate(row.outputs[CONFIG_KEY])
     return RunContext(run_id, request, outputs, config)

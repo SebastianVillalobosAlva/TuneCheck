@@ -13,7 +13,7 @@ import pytest
 
 from tunecheck import main as cli
 from tunecheck.contracts import CandidateConfig, RunConfig
-from tunecheck.platform.database import RunDatabase
+from tunecheck.platform.database import RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
@@ -546,6 +546,80 @@ def test_other_kinds_still_behave_as_before() -> None:
     assert plain.open_options == ("retry", "smaller_model", "stop")
     oom = describe_failure(_at_training_failed(failure_kind=OUT_OF_MEMORY), 2)
     assert oom.open_options == ("smaller_model", "stop")
+
+
+# What TRAINING can read on a retry
+
+
+def test_a_retry_sees_the_failed_attempts_outputs(db: RunDatabase) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def training(run: RunContext) -> Step:
+        seen.append(dict(run.outputs.get(State.TRAINING, {})))
+        if len(seen) == 1:
+            outputs = {"checkpoint": "ckpt/step-100", "failure_kind": ERROR}
+            return Step(State.TRAINING_FAILED, "job crashed", outputs=outputs)
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    end = run_request(REQUEST, db, _handlers(training))
+    assert end.to_state is State.DONE
+    assert seen[0] == {}
+    assert seen[1] == {"checkpoint": "ckpt/step-100", "failure_kind": ERROR}
+
+
+def test_a_smaller_model_does_not_see_the_larger_models_checkpoint(db: RunDatabase) -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def training(run: RunContext) -> Step:
+        seen.append((run.config.base_model, dict(run.outputs.get(State.TRAINING, {}))))
+        if run.config.base_model == "Qwen/Qwen3-8B":
+            outputs = {"checkpoint": "ckpt/8b-step-100", "failure_kind": OUT_OF_MEMORY}
+            return Step(State.TRAINING_FAILED, "CUDA out of memory", outputs=outputs)
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    end = run_request(REQUEST, db, _handlers(training))
+    assert end.to_state is State.DONE
+    assert seen == [("Qwen/Qwen3-8B", {}), ("Qwen/Qwen3-4B", {})]
+    # The failed attempt is still in the record.
+    failed = [m for m in db.transitions(end.run_id) if m.from_state is State.TRAINING]
+    assert failed[0].outputs["checkpoint"] == "ckpt/8b-step-100"
+
+
+# The budget, checked before every handler, so before every training job
+
+
+def _costly_training(attempts: list[int], gpu_usd: float) -> Any:
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        return Step(State.TRAINING_FAILED, "job crashed", Usage(gpu_usd=gpu_usd))
+
+    return training
+
+
+def test_no_retry_starts_once_the_budget_is_spent(db: RunDatabase) -> None:
+    attempts: list[int] = []
+    handlers = _handlers(_costly_training(attempts, gpu_usd=0.6))
+    end = run_request(REQUEST, db, handlers, max_budget_usd=0.5)
+    assert end.to_state is State.FAILED
+    assert end.reason.startswith("hit the budget")
+    assert len(attempts) == 1  # The failed job spent it all; no second job.
+
+
+def test_a_retry_starts_while_budget_remains(db: RunDatabase) -> None:
+    attempts: list[int] = []
+    handlers = _handlers(_costly_training(attempts, gpu_usd=0.2), max_retries=5)
+    end = run_request(REQUEST, db, handlers, max_budget_usd=0.5)
+    assert end.to_state is State.FAILED
+    assert end.reason.startswith("hit the budget")
+    assert len(attempts) == 3  # 0.2, 0.4, then 0.6 is over 0.5.
+
+
+def test_a_zero_budget_runs_no_handler(db: RunDatabase) -> None:
+    attempts: list[int] = []
+    end = run_request(REQUEST, db, _handlers(_costly_training(attempts, 0.0)), max_budget_usd=0)
+    assert end.to_state is State.FAILED
+    assert end.reason.startswith("hit the budget")
+    assert attempts == []
 
 
 def _done(tmp_path: Path) -> Any:
