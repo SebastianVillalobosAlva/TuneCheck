@@ -942,7 +942,8 @@ def _next_turn(
     except Exception as exc:  # noqa: BLE001 - any failure of the model stops the run
         logger.exception("eval builder model failed")
         return f"the model raised {type(exc).__name__}: {exc}"
-    if not isinstance(turn.input_tokens, int) or not isinstance(turn.output_tokens, int):
+    counts = (turn.input_tokens, turn.output_tokens)
+    if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts):
         return "the model did not report its token use, so the budget could not be enforced"
     run.input_tokens += turn.input_tokens
     run.output_tokens += turn.output_tokens

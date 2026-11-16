@@ -450,7 +450,10 @@ def test_token_limit_before_a_turn_that_would_not_fit(config, seed):
     assert len(model.seen) == 1 and len(run.suite.cases) == 1
 
 
-@pytest.mark.parametrize("counts", [(None, 5), (5, None), (None, None)])
+@pytest.mark.parametrize(
+    "counts",
+    [(None, 5), (5, None), (None, None), (-1000, 5), (5, -1), ("5", 5), (True, 5), (2.5, 5)],
+)
 def test_missing_token_counts_stop_the_run(config, seed, counts):
     turns = [_turn(_propose(_normal()), tokens=(5, 5)), _turn(_propose(_tempting()), tokens=counts)]
     run, _ = _draft(config, seed, turns)
