@@ -1024,6 +1024,7 @@ def compare_with_saved_base(
     out_dir: Path,
     max_error_episodes: int = 0,
     max_base_error_episodes: int = 0,
+    max_server_errors_per_case: int = 2,
     resume: bool = False,
 ) -> Comparison:
     """Run the candidate only, and pair it with a base run saved once (eval 2).
@@ -1056,6 +1057,9 @@ def compare_with_saved_base(
             ended in a model error. A base case that errored cannot show a
             regression, and every candidate is read against this one base, so a
             base with errors is refused unless the caller allows them.
+        max_server_errors_per_case: Most ModelServerErrors one candidate case may
+            have, across attempts, and still be sent again on resume (see
+            run_suite).
         resume: Continue a candidate run an earlier attempt left in out_dir.
 
     Returns:
@@ -1085,7 +1089,9 @@ def compare_with_saved_base(
     _check_for_comparison(candidate_settings.prompt_variant)
     if run_id == base.run_id:
         raise ValueError(f"run_id {run_id!r} is the base run's; give the candidate its own")
-    _check_ceilings(base.max_turns, base.max_tool_calls, max_error_episodes)
+    _check_ceilings(
+        base.max_turns, base.max_tool_calls, max_error_episodes, max_server_errors_per_case
+    )
     pairing = {
         "base_run_id": base.run_id,
         "candidate_run_id": run_id,
@@ -1098,6 +1104,7 @@ def compare_with_saved_base(
         "max_turns": base.max_turns,
         "max_tool_calls": base.max_tool_calls,
         "max_error_episodes": max_error_episodes,
+        "max_server_errors_per_case": max_server_errors_per_case,
     }
     candidate = _run_arm(
         config,

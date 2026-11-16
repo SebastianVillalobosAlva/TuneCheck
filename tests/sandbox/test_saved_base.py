@@ -22,6 +22,7 @@ from tunecheck.sandbox import (
     Comparison,
     ModelServerError,
     ModelTurn,
+    ServerErrorLimitReached,
     compare_with_saved_base,
     load_comparison,
     load_draft_suite,
@@ -144,6 +145,7 @@ def test_an_unrelated_candidate_is_still_refused_without_the_flag(
         ),
         ({"run_id": "base-run"}, "the base run's"),
         ({"max_error_episodes": -1}, "max_error_episodes"),
+        ({"max_server_errors_per_case": -1}, "max_server_errors_per_case"),
         ({"max_base_error_episodes": -1}, "max_base_error_episodes must be 0 or more"),
     ],
 )
@@ -406,3 +408,27 @@ def test_a_base_that_fails_its_check_leaves_no_folder(
     with pytest.raises(ValidationError):
         _against(config, suite, seed, base_path, tmp_path / "c")
     assert not (tmp_path / "c").exists()
+
+
+def test_a_case_the_server_keeps_failing_is_not_sent_again_past_the_cap(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    base_path = _saved_base(config, suite, seed, tmp_path / "base.json")
+    out_dir = tmp_path / "c"
+    down_at = suite.cases[10].case_id
+
+    def flaky(case: Case) -> ChatModel:
+        return _ServerDown() if case.case_id == down_at else _ideal(seed)(case)
+
+    def attempt(**changes: Any) -> None:
+        _against(config, suite, seed, base_path, out_dir, candidate_model_for_case=flaky, **changes)
+
+    with pytest.raises(ModelServerError):
+        attempt(max_server_errors_per_case=1)
+    with pytest.raises(ServerErrorLimitReached, match="max_server_errors_per_case=1"):
+        attempt(max_server_errors_per_case=1, resume=True)
+    with pytest.raises(ModelServerError):  # A higher cap sends the case once more.
+        attempt(max_server_errors_per_case=3, resume=True)
