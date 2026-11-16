@@ -548,6 +548,65 @@ def test_other_kinds_still_behave_as_before() -> None:
     assert oom.open_options == ("smaller_model", "stop")
 
 
+# A model switch must be visible in the record and the summary
+
+
+def _run_with_switch(db: RunDatabase) -> tuple[str, dict[State, str]]:
+    """Run to DONE after 8B runs out of memory; return the run id and the model each state saw."""
+    seen: dict[State, str] = {}
+
+    def training(run: RunContext) -> Step:
+        if run.config.base_model == "Qwen/Qwen3-8B":
+            outputs = {"failure_kind": OUT_OF_MEMORY}
+            return Step(State.TRAINING_FAILED, "CUDA out of memory", outputs=outputs)
+        return Step(State.AUDIT_RUN, "adapter ready")
+
+    def audit(run: RunContext) -> Step:
+        seen[State.AUDIT_RUN] = run.config.base_model
+        return Step(State.INVESTIGATE, "scored")
+
+    def investigate(run: RunContext) -> Step:
+        seen[State.INVESTIGATE] = run.config.base_model
+        return Step(State.REPORT_READY, "report saved")
+
+    handlers = _handlers(training)
+    handlers[State.AUDIT_RUN] = audit
+    handlers[State.INVESTIGATE] = investigate
+    end = run_request(REQUEST, db, handlers)
+    assert end.to_state is State.DONE
+    return end.run_id, seen
+
+
+def test_later_states_see_the_switched_config(db: RunDatabase) -> None:
+    run_id, seen = _run_with_switch(db)
+    assert seen == {State.AUDIT_RUN: "Qwen/Qwen3-4B", State.INVESTIGATE: "Qwen/Qwen3-4B"}
+
+
+def test_the_record_shows_the_original_and_the_new_model_and_why(db: RunDatabase) -> None:
+    run_id, _ = _run_with_switch(db)
+    moves = db.transitions(run_id)
+    configs = [m.outputs[CONFIG_KEY]["base_model"] for m in moves if CONFIG_KEY in m.outputs]
+    assert configs == ["Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
+    switch = next(m for m in moves if m.from_state is State.TRAINING_FAILED)
+    assert switch.reason.startswith("switched from Qwen/Qwen3-8B to Qwen/Qwen3-4B")
+
+
+def test_the_summary_states_the_switch(db: RunDatabase) -> None:
+    run_id, _ = _run_with_switch(db)
+    measured = db.measurements(run_id)
+    assert (measured.requested_model, measured.final_model) == ("Qwen/Qwen3-8B", "Qwen/Qwen3-4B")
+    assert measured.model_switches == 1
+    assert "base_model=Qwen/Qwen3-8B->Qwen/Qwen3-4B" in measured.summary()
+    assert "model_switches=1" in measured.summary()
+
+
+def test_the_summary_of_an_unswitched_run_names_one_model(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db, _handlers(lambda run: Step(State.AUDIT_RUN, "ok")))
+    summary = db.measurements(end.run_id).summary()
+    assert "base_model=Qwen/Qwen3-8B " in summary
+    assert "->" not in summary
+
+
 # What TRAINING can read on a retry
 
 

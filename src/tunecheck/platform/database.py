@@ -214,7 +214,10 @@ class RunMeasurements:
 
     training_attempts counts every move out of TRAINING. Of the failed ones,
     training_retries counts those retried on the same model and model_switches
-    those that moved to a smaller model.
+    those that moved to a smaller model. requested_model is the model the run
+    was asked to use and final_model the one it ended on; they differ after a
+    switch, and the summary shows both, so a report cannot hide a switch. Both
+    are None before the run has a config.
     """
 
     run_id: str
@@ -226,6 +229,8 @@ class RunMeasurements:
     training_retries: int
     model_switches: int
     unreported_usage: list[State]
+    requested_model: str | None = None
+    final_model: str | None = None
 
     @property
     def total_usd(self) -> float:
@@ -235,7 +240,11 @@ class RunMeasurements:
     def summary(self) -> str:
         """One line for the logs. Says when the spend is incomplete."""
         unreported = ", ".join(self.unreported_usage) or "none"
+        model = self.final_model
+        if self.requested_model != self.final_model:
+            model = f"{self.requested_model}->{self.final_model}"
         return (
+            f"base_model={model} "
             f"end_to_end_s={self.end_to_end_s:.3f} "
             f"comparison_usd={self.comparison.total_usd:.4f} "
             f"training_usd={self.training.total_usd:.4f} "
@@ -696,6 +705,11 @@ class RunDatabase:
                 training = _add(training, row)
             else:
                 comparison = _add(comparison, row)
+        models = [
+            RunConfig.model_validate(move.outputs[CONFIG_KEY]).base_model
+            for move in moves
+            if CONFIG_KEY in move.outputs
+        ]
         first = datetime.fromisoformat(moves[0].created_at)
         last = datetime.fromisoformat(moves[-1].created_at)
         return RunMeasurements(
@@ -714,6 +728,8 @@ class RunDatabase:
                 for move in moves
             ),
             unreported_usage=[State(row[0]) for row in rows if not row[2]],
+            requested_model=models[0] if models else None,
+            final_model=models[-1] if models else None,
         )
 
     def transitions(
