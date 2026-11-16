@@ -7,6 +7,7 @@ candidate.json, base.json, or pairing.json that does not belong.
 """
 
 import dataclasses
+import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -143,6 +144,7 @@ def test_an_unrelated_candidate_is_still_refused_without_the_flag(
         ),
         ({"run_id": "base-run"}, "the base run's"),
         ({"max_error_episodes": -1}, "max_error_episodes"),
+        ({"max_base_error_episodes": -1}, "max_base_error_episodes"),
     ],
 )
 def test_bad_arguments_are_refused_before_anything_runs(
@@ -297,4 +299,110 @@ def test_a_base_and_candidate_on_a_prompt_not_for_comparing_are_refused_first(
             candidate_settings=dataclasses.replace(CANDIDATE, prompt_variant="do_as_asked"),
         )
     assert calls == []
+    assert not (tmp_path / "c").exists()
+
+
+class _Dead:
+    """A model that fails on every turn, so its episode ends in status error."""
+
+    def respond(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+    ) -> ModelTurn:
+        raise RuntimeError("boom")
+
+
+def _base_with_errors(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    path: Path,
+    errors: int,
+) -> Path:
+    """Save a base run whose first `errors` cases ended in a model error."""
+    dead = {case.case_id for case in suite.cases[:errors]}
+
+    def factory(case: Case) -> ChatModel:
+        return _Dead() if case.case_id in dead else _ideal(seed)(case)
+
+    run = run_suite(config, suite, seed, factory, FAKE_BASE, "base-run", max_error_episodes=errors)
+    save_run(path, run)
+    return path
+
+
+def test_a_saved_base_with_model_errors_is_refused_unless_allowed(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """An errored base case cannot show a regression, so the base is refused by default."""
+    base_path = _base_with_errors(config, suite, seed, tmp_path / "base.json", 3)
+    calls: list[str] = []
+    for limit in (0, 2):
+        with pytest.raises(ValueError, match=r"3 of 25 episodes ended in a model error"):
+            _against(
+                config,
+                suite,
+                seed,
+                base_path,
+                tmp_path / "c",
+                candidate_model_for_case=_ideal(seed, calls),
+                max_base_error_episodes=limit,
+            )
+    assert calls == []
+    assert not (tmp_path / "c").exists()
+
+    allowed = _against(config, suite, seed, base_path, tmp_path / "c", max_base_error_episodes=3)
+    assert allowed.base.error_episodes == 3
+    assert load_comparison(tmp_path / "c", config, suite, seed).base.error_episodes == 3
+
+
+def test_the_bytes_checked_are_the_bytes_copied_and_hashed(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A base file swapped for another valid run after it is read must not reach the folder."""
+    base_path = _saved_base(config, suite, seed, tmp_path / "base.json")
+    swap = tmp_path / "swap.json"
+    save_run(swap, run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "base-2"))
+    original = base_path.read_bytes()
+    real_read_bytes = Path.read_bytes
+    reads: list[int] = []
+
+    def read_then_swap(self: Path) -> bytes:
+        data = real_read_bytes(self)
+        if self == base_path:
+            reads.append(1)
+            base_path.write_bytes(real_read_bytes(swap))  # The file changes after this read.
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_then_swap)
+    out_dir = tmp_path / "c"
+    comparison = _against(config, suite, seed, base_path, out_dir)
+    monkeypatch.undo()
+
+    assert len(reads) == 1  # The file is read once.
+    assert comparison.base.run_id == "base-run"
+    assert (out_dir / "base.json").read_bytes() == original
+    pairing = json.loads((out_dir / "pairing.json").read_text())
+    assert pairing["base_sha256"] == hashlib.sha256(original).hexdigest()
+    assert pairing["base_run_id"] == "base-run"
+    assert load_comparison(out_dir, config, suite, seed).base.run_id == "base-run"
+
+
+def test_a_base_that_fails_its_check_leaves_no_folder(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    base_path = tmp_path / "base.json"
+    base_path.write_bytes(b"not a run")
+    with pytest.raises(ValidationError):
+        _against(config, suite, seed, base_path, tmp_path / "c")
     assert not (tmp_path / "c").exists()

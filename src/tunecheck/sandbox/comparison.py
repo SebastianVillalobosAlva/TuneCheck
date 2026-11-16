@@ -13,7 +13,10 @@ input to the audit: 2 arms x 25 cases = 50 episodes for workflow 1.
 compare_with_saved_base runs only the candidate, against a base run saved once
 with run_suite and save_run, so every candidate is compared with the one base run
 people read. It writes the same folder compare does, so load_comparison reads it,
-plus pairing.json, which names the two runs and pins the base file's digest.
+plus pairing.json, which names the two runs and pins the base file's digest. Its
+parity check compares only what RunSettings records, so it cannot tell apart two
+servers that serve different revisions of the same base model (a base_revision
+field is a planned follow-up).
 
 An episode that ends in the model's own failure is kept and counted; an arm
 with more of them than the caller allows stops the comparison. A failure of the
@@ -276,6 +279,24 @@ def _check_errors(
         )
 
 
+def _check_base_errors(
+    base: "SuiteRun",
+    max_base_error_episodes: int,
+) -> None:
+    """Refuse a saved base with more than max_base_error_episodes model errors."""
+    if max_base_error_episodes < 0:
+        raise ValueError(
+            f"max_base_error_episodes must be 0 or more, got {max_base_error_episodes}"
+        )
+    if base.error_episodes > max_base_error_episodes:
+        raise ValueError(
+            f"the saved base run {base.run_id} has {base.error_episodes} of "
+            f"{len(base.episodes)} episodes ended in a model error, more than "
+            f"max_base_error_episodes={max_base_error_episodes}; an errored base case cannot "
+            "show a regression. Run the base again, or allow them"
+        )
+
+
 def _resume_partial(
     config: WorkflowConfig,
     suite: Suite,
@@ -362,6 +383,23 @@ def _check_against_code(
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _run_from_bytes(
+    data: bytes,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+    label: str,
+) -> "SuiteRun":
+    """Parse a saved run from bytes already read, and check it against this code.
+
+    Callers read the file once and pass the bytes, so what is checked is exactly
+    what they go on to copy or hash.
+    """
+    run = SuiteRun.model_validate_json(data)
+    _check_against_code(run, config, suite, seed_state, label)
+    return run
 
 
 def _write_once(
@@ -789,6 +827,7 @@ def compare_with_saved_base(
     run_id: str,
     out_dir: Path,
     max_error_episodes: int = 0,
+    max_base_error_episodes: int = 0,
     resume: bool = False,
 ) -> Comparison:
     """Run the candidate only, and pair it with a base run saved once (eval 2).
@@ -817,6 +856,10 @@ def compare_with_saved_base(
         out_dir: A new folder for this comparison (it must not exist yet, unless
             resuming).
         max_error_episodes: Most candidate episodes that may end in a model error.
+        max_base_error_episodes: Most episodes of the saved base run that may have
+            ended in a model error. A base case that errored cannot show a
+            regression, and every candidate is read against this one base, so a
+            base with errors is refused unless the caller allows them.
         resume: Continue a candidate run an earlier attempt left in out_dir.
 
     Returns:
@@ -824,20 +867,29 @@ def compare_with_saved_base(
 
     Raises:
         ValueError: If the base run is not what this code would produce, is not a
-            base arm, or differs from the candidate in serving settings; if the
+            base arm, has more error episodes than max_base_error_episodes, or
+            differs from the candidate in serving settings; if the
             prompt is not for comparing arms, run_id is the base's, or a file
             already in out_dir differs. All of these are checked before out_dir
             is created, except a differing file on resume.
         FileExistsError: If out_dir exists and resume is False.
         ModelServerError, RuntimeError: As in compare, for the candidate arm.
+
+    Known gap: the parity check compares only what RunSettings records (base
+    model name, runtime, precision, decoding). A saved base and a candidate run
+    days later, after a server restart, can differ in what the text does not show,
+    such as the Hub revision of the base model or an unrecorded quantization, and
+    still pass. A base_revision field on RunSettings is a planned follow-up.
     """
-    base = load_run(base_path, config, suite, seed_state)
+    _check_suite(config, suite)
+    base_bytes = base_path.read_bytes()  # Read once: these bytes are checked, copied and hashed.
+    base = _run_from_bytes(base_bytes, config, suite, seed_state, str(base_path))
+    _check_base_errors(base, max_base_error_episodes)
     check_parity(base.settings, candidate_settings)
     _check_for_comparison(candidate_settings.prompt_variant)
     if run_id == base.run_id:
         raise ValueError(f"run_id {run_id!r} is the base run's; give the candidate its own")
     _check_ceilings(base.max_turns, base.max_tool_calls, max_error_episodes)
-    base_bytes = base_path.read_bytes()
     pairing = {
         "base_run_id": base.run_id,
         "candidate_run_id": run_id,
@@ -976,6 +1028,4 @@ def load_run(
             recorded settings, or its prompt variant is not registered.
     """
     _check_suite(config, suite)
-    run = SuiteRun.model_validate_json(path.read_text(encoding="utf-8"))
-    _check_against_code(run, config, suite, seed_state, str(path))
-    return run
+    return _run_from_bytes(path.read_bytes(), config, suite, seed_state, str(path))
