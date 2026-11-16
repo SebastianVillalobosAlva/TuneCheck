@@ -185,8 +185,8 @@ def load_draft_suite(
 ) -> Suite:
     """Load a workflow's built, unfrozen suite. Loading checks its revision against its cases.
 
-    Frozen suites get their own loader when freezing exists; runs record whether
-    their suite was frozen.
+    For a frozen suite, use `load_frozen_suite` (in `tunecheck.sandbox.freeze`);
+    runs record whether their suite was frozen.
 
     Args:
         workflow: Workflow id, e.g. customer_support_v1.

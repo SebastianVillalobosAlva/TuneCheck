@@ -63,7 +63,8 @@ def check_suites_dir(
     """Load every suite saved under suites_dir, subfolders included, and check their families.
 
     Frozen suites may get a folder of their own, so every JSON file below
-    suites_dir is read, not only those at its top.
+    suites_dir is read, not only those at its top. Files in a `reviews` folder
+    are review records, not suites, and are skipped.
 
     Args:
         suites_dir: The folder holding saved suites, one JSON file each.
@@ -77,6 +78,8 @@ def check_suites_dir(
     """
     suites = []
     for path in sorted(suites_dir.rglob("*.json")):
+        if "reviews" in path.relative_to(suites_dir).parts[:-1]:
+            continue  # Review records are not suites.
         try:
             suites.append(Suite.model_validate_json(path.read_text(encoding="utf-8")))
         except ValueError as exc:

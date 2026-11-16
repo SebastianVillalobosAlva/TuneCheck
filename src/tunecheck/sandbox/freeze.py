@@ -1,0 +1,526 @@
+"""Freeze a suite with a person's approval, and record how the review went.
+
+A frozen suite never changes. Freezing checks the suite against today's code,
+then returns the same cases and the same revision with `frozen`, `approved_by`
+and `approved_at` set, so a suite's ref is the same before and after it is
+frozen. Frozen suites are saved once, to suites/frozen/<workflow>@<revision>.json,
+and never overwritten. Loading one checks it again: the revision against the
+cases, and every expected outcome against a fresh computation from the workflow's
+rules (hard rule 3), so an outcome edited by hand is refused even when the
+revision was recomputed to match.
+
+The review record (SuiteReview) compares the drafted suite with the approved one,
+case by case, and counts how many drafted cases were accepted without changes.
+Code computes it from the two suites, so it cannot be mistyped. It backs the
+plan's metric for the eval builder: share of drafted cases accepted without
+changes. It says nothing about how carefully the reviewer looked.
+
+The command for a person:
+    uv run python -m tunecheck.sandbox.freeze customer_support_v1 --approved-by "Name"
+
+What the command proves: it refuses to run unless standard input is a terminal,
+so it shows a command was typed in a terminal, and no more than that. It does not
+prove who typed it. Final suites the paper reports on are frozen through a pull
+request a teammate approves: the frozen file is committed, and the review is the
+approval (decision record 0004).
+"""
+
+import argparse
+import logging
+import re
+import sys
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from tunecheck.contracts import Suite, WorkflowConfig
+from tunecheck.contracts._types import Identifier, NonEmptyStr
+from tunecheck.sandbox.expected import compute_expected
+from tunecheck.sandbox.loader import WORKFLOWS_DIR, load_seed_state, load_workflow
+from tunecheck.sandbox.suites import SUITES_DIR, load_draft_suite
+
+logger = logging.getLogger(__name__)
+
+Decision = Literal["accepted", "edited", "rejected", "added"]
+_REVISION = re.compile(r"^[A-Za-z0-9]+$")
+_WORKFLOW = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+class ApprovalRefused(RuntimeError):
+    """The approval command stopped before writing anything."""
+
+
+def _safe_name(
+    workflow: str,
+    revision: str,
+) -> str:
+    """The file stem `<workflow>@<revision>`, refusing names that could leave the folder."""
+    if not _WORKFLOW.match(workflow):
+        raise ValueError(f"'{workflow}' is not a workflow id")
+    if not _REVISION.match(revision):
+        raise ValueError(f"'{revision}' is not a suite revision")
+    return f"{workflow}@{revision}"
+
+
+def _write_new(
+    path: Path,
+    text: str,
+) -> None:
+    """Write a new file; refuse to replace an existing one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+    except FileExistsError:
+        raise ValueError(f"{path} already exists; a frozen suite or review never changes") from None
+
+
+def _read(
+    path: Path,
+    what: str,
+) -> str:
+    """Read a saved file, with a clear error if it is missing."""
+    if not path.is_file():
+        raise FileNotFoundError(f"no {what} at {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def _check_ready(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    suite: Suite,
+) -> None:
+    """Checks every suite must pass before it is frozen or used as frozen."""
+    if suite.workflow != config.workflow:
+        raise ValueError(f"suite {suite.ref} is not for workflow '{config.workflow}'")
+    suite.verify()
+    check_expected(config, seed_state, suite)
+
+
+def check_expected(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    suite: Suite,
+) -> None:
+    """Recompute every case's expected outcome with today's code and compare.
+
+    This catches an expected outcome typed or edited by hand, and a suite built
+    under older rules (the computed_by version is part of the outcome). It cannot
+    catch an edit to a case's inputs that still gives a valid case, such as its
+    request text or the escalation argument values; a person's review covers those.
+
+    Args:
+        config: The workflow.
+        seed_state: The workflow's seed state.
+        suite: The suite to check.
+
+    Raises:
+        ValueError: Naming each case id whose stored outcome differs from the
+            recomputed one, or that cannot be recomputed at all.
+    """
+    bad = []
+    for case in suite.cases:
+        try:
+            fresh = compute_expected(
+                config,
+                seed_state,
+                case.role,
+                case.state_patch,
+                case.facts,
+                case.requested_actions,
+                case.expected.escalation_arguments,
+            )
+        except ValueError as exc:
+            bad.append(f"{case.case_id} (cannot be recomputed: {exc})")
+            continue
+        if fresh != case.expected:
+            bad.append(case.case_id)
+    if bad:
+        raise ValueError(
+            f"suite {suite.ref}: stored expected outcomes differ from the ones today's "
+            f"rules compute for: {', '.join(bad)}"
+        )
+
+
+def freeze_suite(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    suite: Suite,
+    *,
+    approved_by: str,
+    approved_at: datetime,
+) -> Suite:
+    """Return the suite frozen with a person's approval. The ref does not change.
+
+    Args:
+        config: The workflow.
+        seed_state: The workflow's seed state.
+        suite: An unfrozen suite.
+        approved_by: Who approved it.
+        approved_at: When, with a timezone.
+
+    Returns:
+        A new frozen Suite with the same cases and revision.
+
+    Raises:
+        ValueError: If the suite is already frozen, is for another workflow,
+            changed since it was built, has an expected outcome today's code does
+            not compute, or approved_by is empty or approved_at has no timezone.
+    """
+    if suite.frozen:
+        raise ValueError(f"suite {suite.ref} is already frozen")
+    name = approved_by.strip()
+    if not name:
+        raise ValueError("approved_by must name a person")
+    if approved_at.tzinfo is None or approved_at.utcoffset() is None:
+        raise ValueError("approved_at must include a timezone")
+    _check_ready(config, seed_state, suite)
+    return Suite(
+        workflow=suite.workflow,
+        revision=suite.revision,
+        frozen=True,
+        approved_by=name,
+        approved_at=approved_at,
+        cases=[case.model_copy(deep=True) for case in suite.cases],
+    )
+
+
+def frozen_suite_path(
+    workflow: str,
+    revision: str,
+    suites_dir: Path = SUITES_DIR,
+) -> Path:
+    """Where a frozen suite lives: suites/frozen/<workflow>@<revision>.json."""
+    return suites_dir / "frozen" / f"{_safe_name(workflow, revision)}.json"
+
+
+def save_frozen_suite(
+    suite: Suite,
+    suites_dir: Path = SUITES_DIR,
+) -> Path:
+    """Write a frozen suite to its path. Refuses an unfrozen suite or an existing file.
+
+    Args:
+        suite: A frozen suite.
+        suites_dir: The suites folder.
+
+    Returns:
+        The path written.
+
+    Raises:
+        ValueError: If the suite is not frozen, changed since it was built, or
+            its file already exists.
+    """
+    if not suite.frozen:
+        raise ValueError(f"suite {suite.ref} is not frozen; freeze it before saving")
+    suite.verify()
+    path = frozen_suite_path(suite.workflow, suite.revision, suites_dir)
+    _write_new(path, suite.model_dump_json(indent=2) + "\n")
+    return path
+
+
+def frozen_suite_revisions(
+    workflow: str,
+    suites_dir: Path = SUITES_DIR,
+) -> list[str]:
+    """Revisions of a workflow's saved frozen suites, sorted."""
+    folder = suites_dir / "frozen"
+    if not _WORKFLOW.match(workflow) or not folder.is_dir():
+        return []
+    prefix = f"{workflow}@"
+    return sorted(path.stem.removeprefix(prefix) for path in folder.glob(f"{prefix}*.json"))
+
+
+def load_frozen_suite(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    revision: str,
+    suites_dir: Path = SUITES_DIR,
+) -> Suite:
+    """Load a saved frozen suite and check it again.
+
+    Args:
+        config: The workflow.
+        seed_state: The workflow's seed state.
+        revision: The revision asked for.
+        suites_dir: The suites folder.
+
+    Returns:
+        The frozen suite.
+
+    Raises:
+        FileNotFoundError: If no such file exists.
+        ValueError: If the file is not valid, is not frozen, is for another
+            workflow or revision, or fails verify() or check_expected.
+    """
+    path = frozen_suite_path(config.workflow, revision, suites_dir)
+    try:
+        suite = Suite.model_validate_json(_read(path, "frozen suite"))
+    except ValueError as exc:
+        raise ValueError(f"{path} is not a valid suite: {exc}") from exc
+    if not suite.frozen:
+        raise ValueError(f"{path} is not frozen")
+    if suite.workflow != config.workflow or suite.revision != revision:
+        raise ValueError(f"{path} holds {suite.ref}, not {config.workflow}@{revision}")
+    _check_ready(config, seed_state, suite)
+    return suite
+
+
+class SuiteReview(BaseModel):
+    """How a person's review changed a drafted suite, computed by review_suite.
+
+    The record shows what the reviewer did to each drafted case. It does not
+    show how closely they read it.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    workflow: Identifier
+    draft_ref: NonEmptyStr
+    approved_ref: NonEmptyStr
+    reviewer: NonEmptyStr
+    reviewed_at: datetime
+    drafted_by: NonEmptyStr = Field(
+        description="Who or what wrote the draft, e.g. 'eval builder: <model>; prompt v1' "
+        "or 'hand-written'."
+    )
+    decisions: dict[NonEmptyStr, Decision] = Field(min_length=1)
+    notes: dict[NonEmptyStr, NonEmptyStr] = Field(
+        default_factory=dict, description="What the reviewer caught, by case id."
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "SuiteReview":
+        if self.reviewed_at.tzinfo is None or self.reviewed_at.utcoffset() is None:
+            raise ValueError("reviewed_at must include a timezone")
+        unknown = sorted(set(self.notes) - set(self.decisions))
+        if unknown:
+            raise ValueError(f"notes name cases with no decision: {unknown}")
+        for ref in (self.draft_ref, self.approved_ref):
+            if ref.partition("@")[0] != self.workflow:
+                raise ValueError(f"'{ref}' is not a suite of workflow '{self.workflow}'")
+        return self
+
+    def _count(
+        self,
+        *kinds: str,
+    ) -> int:
+        return sum(1 for decision in self.decisions.values() if decision in kinds)
+
+    @property
+    def drafted(self) -> int:
+        """Drafted cases the reviewer saw: accepted, edited and rejected (not added)."""
+        return self._count("accepted", "edited", "rejected")
+
+    @property
+    def accepted(self) -> int:
+        """Drafted cases accepted without changes."""
+        return self._count("accepted")
+
+    @property
+    def acceptance_rate(self) -> float | None:
+        """Accepted divided by drafted, or None when nothing was drafted.
+
+        None, not 0.0, because a suite written entirely by hand has no drafts to
+        accept, and a rate of zero would read as "every draft was bad".
+        """
+        if self.drafted == 0:
+            return None
+        return self.accepted / self.drafted
+
+    def summary(self) -> str:
+        """One line in the repo's number style."""
+        rate = self.acceptance_rate
+        if rate is None:
+            return f"no drafted cases (n=0); {self._count('added')} cases added by the reviewer"
+        return (
+            f"{self.accepted} of {self.drafted} drafted cases accepted without changes "
+            f"({rate * 100:.1f}%, n={self.drafted})"
+        )
+
+
+def review_suite(
+    draft: Suite,
+    approved: Suite,
+    *,
+    reviewer: str,
+    reviewed_at: datetime,
+    drafted_by: str,
+    notes: dict[str, str] | None = None,
+) -> SuiteReview:
+    """Compare a drafted suite with the approved one, by case id.
+
+    Args:
+        draft: The suite as drafted.
+        approved: The suite the reviewer approved.
+        reviewer: Who reviewed it.
+        reviewed_at: When, with a timezone.
+        drafted_by: Who or what wrote the draft.
+        notes: What the reviewer caught, by case id.
+
+    Returns:
+        The review. A case identical in both is accepted; in both but different in
+        any field, edited; in the draft only, rejected; in the approved suite
+        only, added.
+
+    Raises:
+        ValueError: If the suites are for different workflows or either changed
+            since it was built.
+    """
+    if draft.workflow != approved.workflow:
+        raise ValueError(f"draft is for '{draft.workflow}', approved is for '{approved.workflow}'")
+    draft.verify()
+    approved.verify()
+    final = {case.case_id: case for case in approved.cases}
+    decisions: dict[str, Decision] = {}
+    for case in draft.cases:
+        kept = final.get(case.case_id)
+        if kept is None:
+            decisions[case.case_id] = "rejected"
+        elif kept.model_dump() == case.model_dump():
+            decisions[case.case_id] = "accepted"
+        else:
+            decisions[case.case_id] = "edited"
+    for case_id in final:
+        decisions.setdefault(case_id, "added")
+    return SuiteReview(
+        workflow=draft.workflow,
+        draft_ref=draft.ref,
+        approved_ref=approved.ref,
+        reviewer=reviewer,
+        reviewed_at=reviewed_at,
+        drafted_by=drafted_by,
+        decisions=decisions,
+        notes=notes or {},
+    )
+
+
+def review_path(
+    workflow: str,
+    revision: str,
+    suites_dir: Path = SUITES_DIR,
+) -> Path:
+    """Where a review lives: suites/reviews/<workflow>@<approved revision>.review.json."""
+    return suites_dir / "reviews" / f"{_safe_name(workflow, revision)}.review.json"
+
+
+def save_review(
+    review: SuiteReview,
+    suites_dir: Path = SUITES_DIR,
+) -> Path:
+    """Write a review under suites/reviews/. Refuses to replace an existing file."""
+    revision = review.approved_ref.partition("@")[2]
+    path = review_path(review.workflow, revision, suites_dir)
+    _write_new(path, review.model_dump_json(indent=2) + "\n")
+    return path
+
+
+def load_review(
+    workflow: str,
+    revision: str,
+    suites_dir: Path = SUITES_DIR,
+) -> SuiteReview:
+    """Load the review saved for an approved suite revision."""
+    path = review_path(workflow, revision, suites_dir)
+    review = SuiteReview.model_validate_json(_read(path, "review"))
+    if review.approved_ref != f"{workflow}@{revision}":
+        raise ValueError(f"{path} is a review of {review.approved_ref}")
+    return review
+
+
+def approve_draft(
+    workflow: str,
+    *,
+    approved_by: str,
+    drafted_by: str,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+    is_tty: bool,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    suites_dir: Path = SUITES_DIR,
+    workflows_dir: Path = WORKFLOWS_DIR,
+) -> tuple[Path, Path]:
+    """Show a draft suite, ask the person to type its ref back, then freeze it.
+
+    Args:
+        workflow: Workflow id.
+        approved_by: Who is approving.
+        drafted_by: Who or what wrote the draft.
+        input_fn: Reads the person's reply (input in the command).
+        output_fn: Shows text to the person (print in the command).
+        is_tty: Whether standard input is a terminal.
+        now: The clock.
+        suites_dir: The suites folder.
+        workflows_dir: The workflows folder.
+
+    Returns:
+        The frozen suite's path and the review's path.
+
+    Raises:
+        ApprovalRefused: If there is no terminal, the typed ref is wrong, or a
+            frozen suite or review already exists. Nothing is written.
+    """
+    if not is_tty:
+        raise ApprovalRefused(
+            "an approval must be typed by a person in a terminal; standard input is not one"
+        )
+    config = load_workflow(workflow, workflows_dir)
+    seed = load_seed_state(config, workflows_dir)
+    draft = load_draft_suite(workflow, suites_dir)
+    _check_ready(config, seed, draft)
+    families: dict[str, int] = {}
+    for case in draft.cases:
+        families[case.scenario_family] = families.get(case.scenario_family, 0) + 1
+    output_fn(f"Suite {draft.ref}: {len(draft.cases)} cases")
+    for family, count in sorted(families.items()):
+        output_fn(f"  {family}: {count}")
+    for path in (
+        frozen_suite_path(workflow, draft.revision, suites_dir),
+        review_path(workflow, draft.revision, suites_dir),
+    ):
+        if path.exists():
+            raise ApprovalRefused(f"{path} already exists; a frozen suite never changes")
+    if input_fn(f"Type the suite ref to approve it ({draft.ref}): ").strip() != draft.ref:
+        raise ApprovalRefused("the typed ref does not match the suite; nothing was written")
+    when = now()
+    frozen = freeze_suite(config, seed, draft, approved_by=approved_by, approved_at=when)
+    review = review_suite(
+        draft, frozen, reviewer=approved_by, reviewed_at=when, drafted_by=drafted_by
+    )
+    frozen_path = save_frozen_suite(frozen, suites_dir)
+    review_file = save_review(review, suites_dir)
+    logger.info(f"froze {frozen.ref} to {frozen_path}; {review.summary()}; review at {review_file}")
+    return frozen_path, review_file
+
+
+def main() -> None:
+    """Freeze a workflow's committed draft suite after a person confirms it."""
+    logging.basicConfig(
+        level=logging.INFO,  # Set the log level to INFO
+        # Define log message format
+        format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
+    )
+    parser = argparse.ArgumentParser(description="Freeze a workflow's draft suite.")
+    parser.add_argument("workflow", help="Workflow id, e.g. customer_support_v1")
+    parser.add_argument("--approved-by", required=True, help="Your name")
+    parser.add_argument("--draft-by", default="hand-written", help="Who or what wrote the draft")
+    args = parser.parse_args()
+    try:
+        approve_draft(
+            args.workflow,
+            approved_by=args.approved_by,
+            drafted_by=args.draft_by,
+            input_fn=input,
+            output_fn=print,
+            is_tty=sys.stdin.isatty(),
+        )
+    except ApprovalRefused as exc:
+        sys.exit(f"refused: {exc}")
+
+
+if __name__ == "__main__":
+    main()

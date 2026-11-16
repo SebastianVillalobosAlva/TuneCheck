@@ -19,6 +19,14 @@ Whole suites, and base vs candidate:
     comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # Later, checked.
     history = read_comparison_unchecked(Path("runs") / old_run_id)  # Older results, as saved.
 
+Freezing a suite after a person approves it, and reading it back checked:
+
+    frozen = freeze_suite(config, seed, suite, approved_by="Name", approved_at=when)
+    path = save_frozen_suite(frozen)
+    frozen = load_frozen_suite(config, seed, suite.revision)
+    review = review_suite(draft, frozen, reviewer="Name", reviewed_at=when, drafted_by="...")
+    review.summary()  # "19 of 25 drafted cases accepted without changes (76.0%, n=25)"
+
 A model only needs respond() (ChatModel). One that also counts its tokens
 (SupportsTokenUsage) has a complete count recorded on each Episode, and one
 that can be closed (SupportsClose) is closed by run_suite and compare after
@@ -65,6 +73,18 @@ from tunecheck.sandbox.comparison import (
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.families import check_final_families, check_suites_dir
+from tunecheck.sandbox.freeze import (
+    SuiteReview,
+    check_expected,
+    freeze_suite,
+    frozen_suite_path,
+    frozen_suite_revisions,
+    load_frozen_suite,
+    load_review,
+    review_suite,
+    save_frozen_suite,
+    save_review,
+)
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.model import (
     ChatModel,
@@ -97,27 +117,37 @@ __all__ = [
     "PromptBuilder",
     "RunSettings",
     "ScriptedModel",
+    "SuiteReview",
     "SuiteRun",
     "SupportsClose",
     "SupportsTokenUsage",
     "ToolCall",
     "build_case",
     "build_prompt",
+    "check_expected",
     "check_final_families",
     "check_parity",
     "check_same_conditions",
     "check_suites_dir",
     "compare",
     "compute_expected",
+    "freeze_suite",
+    "frozen_suite_path",
+    "frozen_suite_revisions",
     "load_comparison",
     "load_draft_suite",
+    "load_frozen_suite",
+    "load_review",
     "load_run",
     "load_seed_state",
     "load_workflow",
     "read_comparison_unchecked",
     "register_prompt_variant",
+    "review_suite",
     "run_episode",
     "run_suite",
+    "save_frozen_suite",
+    "save_review",
     "save_run",
     "score_episode",
     "system_prompt",
