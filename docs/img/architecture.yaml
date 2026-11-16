@@ -85,6 +85,7 @@ groups:
       - title: Cost, latency and deployment
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
+          - {status: pr, pr: 64, text: "Cost and latency saved with every report; training apart"}
           - {status: missing, text: "Service running on a VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
 
