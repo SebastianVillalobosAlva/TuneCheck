@@ -8,11 +8,20 @@ logic belongs in the section packages under src/tunecheck/ (see each AGENTS.md).
 """
 
 import argparse
+import json
 import logging
+import sqlite3
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from tunecheck.platform.cost_report import build_cost_report, format_cost_report
-from tunecheck.platform.database import RunDatabase, RunNotFoundError, Transition
+from tunecheck.platform.database import (
+    RunDatabase,
+    RunNotFoundError,
+    SchemaVersionError,
+    Transition,
+)
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import Handler, stub_handlers
 from tunecheck.platform.integration import fake_run_handlers
@@ -47,6 +56,7 @@ Example usage:
     uv run python -m tunecheck.main --task "..."
     uv run python -m tunecheck.main --task "..." --max-iterations 10 --debug
     uv run python -m tunecheck.main --cost-report RUN_ID
+    uv run python -m tunecheck.main --cost-report RUN_ID --json
 
 Every request goes through the request guardrail first; a refused one ends
 in REJECTED. Until the other sections' code is plugged in, every other state
@@ -94,6 +104,11 @@ and Audit's fakes.
         help="Print the cost and latency of a past run from --db, then exit",
     )
     parser.add_argument(
+        "--json",
+        action="store_true",
+        help="With --cost-report, print the full record as JSON instead of the text view",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Set the log level to DEBUG",
@@ -104,15 +119,27 @@ and Audit's fakes.
 def _print_cost_report(
     db_path: Path,
     run_id: str,
+    as_json: bool = False,
 ) -> None:
-    """Print a past run's cost report. Exits non-zero for an empty or unknown run id."""
+    """Print a past run's cost report. Only reads: it never creates the database.
+
+    Exits non-zero with a one-line message for an empty or unknown run id, a
+    missing database, a database this code cannot read, or a saved config that
+    no longer validates.
+    """
     if not run_id.strip():
         raise SystemExit("--cost-report needs a run id")
+    if not db_path.is_file():
+        raise SystemExit(f"no database at {db_path}")
     try:
         report = build_cost_report(RunDatabase(db_path), run_id)
     except RunNotFoundError:
         raise SystemExit(f"no run {run_id!r} in {db_path}") from None
-    print(format_cost_report(report))
+    except (SchemaVersionError, sqlite3.DatabaseError) as exc:
+        raise SystemExit(f"cannot read {db_path}: {exc}") from None
+    except ValidationError:
+        raise SystemExit(f"run {run_id!r} has a saved config that no longer validates") from None
+    print(json.dumps(report, indent=2) if as_json else format_cost_report(report))
 
 
 def run(
@@ -157,11 +184,16 @@ def main() -> None:
     if args.max_training_retries < 0:
         parser.error(f"--max-training-retries must be 0 or more, got {args.max_training_retries}")
 
+    if args.cost_report is not None and args.task:
+        parser.error("--task and --cost-report cannot be used together")
+    if args.json and args.cost_report is None:
+        parser.error("--json needs --cost-report")
+
     if args.debug:
         logging.getLogger().setLevel(logging.DEBUG)
 
     if args.cost_report is not None:
-        _print_cost_report(args.db, args.cost_report)
+        _print_cost_report(args.db, args.cost_report, args.json)
         return
 
     if not args.task:
