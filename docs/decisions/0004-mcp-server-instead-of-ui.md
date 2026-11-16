@@ -125,6 +125,12 @@ Platform confirms or overrides this.
   or synced to the developer's machine), and they stay readable while the VM is
   shelved. The GPU provider is still an open team decision (Jetstream2 or the
   pay-per-use fallback), so this record depends on it.
+- Evaluation runs (verification sets, calibration and final audits) are the exception:
+  their reports and run records stay with the key holder, sealed, until final labels
+  lock (`evals/DESIGN.md`, PR #16). Platform and Sandbox are final readers, so a
+  committed or synced report would show them a candidate's results early.
+- `get_report` reads a report with `tunecheck.audit.load_report`, so a report is checked
+  again on every read and is never opened as raw JSON.
 - `AWAITING_APPROVAL` has only one legal move besides `FAILED`: `SUITE_FROZEN`. A person
   who rejects a draft suite can only fail the run. A move back to `EVAL_DRAFT` is worth
   adding to the plan.

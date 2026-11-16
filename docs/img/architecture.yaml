@@ -201,7 +201,7 @@ groups:
     boxes:
       - title: Auditor agent
         items:
-          - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report (draft)"}
+          - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report"}
           - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores (draft)"}
       - title: Well-prompted baseline
         items:
