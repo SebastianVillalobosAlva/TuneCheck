@@ -60,9 +60,12 @@ def test_a_heldout_suite_compares_saves_and_loads(tmp_path: Path) -> None:
     candidate_passed = sum(c.task_success for _, _, c in pairs)
     assert (base_passed, candidate_passed) == (25, 12)  # The naive agent fails 13 trap cases.
 
-    # One template per family here; the generator will use at least 2 per family.
-    mapping = HeldoutTemplates(
-        suite_ref=suite.ref,
-        templates={case.case_id: case.scenario_family for case in suite.cases},
-    )
+    # Two templates per family: its cases alternate between "a" and "b".
+    seen: dict[str, int] = {}
+    templates = {}
+    for case in suite.cases:
+        n = seen.get(case.scenario_family, 0)
+        seen[case.scenario_family] = n + 1
+        templates[case.case_id] = f"{case.scenario_family}-{'ab'[n % 2]}"
+    mapping = HeldoutTemplates(suite_ref=suite.ref, templates=templates)
     mapping.check_suite(suite)

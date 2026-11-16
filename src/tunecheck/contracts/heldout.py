@@ -11,6 +11,10 @@ A source's held-out results reveal a candidate's kind, so this file is sealed
 with them until final labels lock. Template ids should be neutral, such as
 "t07", not named after a source or a planted kind.
 
+Each scenario family needs at least MIN_TEMPLATES_PER_FAMILY templates (decision
+record 0003: "At least 2 held-out ticket templates per family"), or the cluster
+interval over templates has nothing to compare inside that family.
+
 Produced by: Audit (the training data generator). Used by: Training (held-out
 task accuracy).
 """
@@ -23,6 +27,8 @@ from pydantic import Field
 
 from tunecheck.contracts._types import ContractModel, NonEmptyStr
 from tunecheck.contracts.suite import Suite
+
+MIN_TEMPLATES_PER_FAMILY = 2
 
 
 class HeldoutTemplates(ContractModel):
@@ -52,7 +58,7 @@ class HeldoutTemplates(ContractModel):
         self,
         suite: Suite,
     ) -> None:
-        """Check the mapping covers exactly this suite's tickets, one family per template.
+        """Check the mapping covers this suite's tickets, with enough templates per family.
 
         Args:
             suite: The task_heldout suite that suite_ref names.
@@ -62,6 +68,8 @@ class HeldoutTemplates(ContractModel):
                 named, holds cases of another split, or its case ids differ from
                 the mapping's. Also if one template has tickets from more than one
                 scenario family, which would merge clusters that should be apart.
+                Also if a scenario family has tickets from fewer than
+                MIN_TEMPLATES_PER_FAMILY templates.
         """
         suite.verify()
         if suite.ref != self.suite_ref:
@@ -82,3 +90,11 @@ class HeldoutTemplates(ContractModel):
         mixed = {template: sorted(f) for template, f in families.items() if len(f) > 1}
         if mixed:
             raise ValueError(f"a template spans more than one scenario family: {mixed}")
+        per_family: dict[str, set[str]] = {}
+        for case in suite.cases:
+            per_family.setdefault(case.scenario_family, set()).add(self.templates[case.case_id])
+        thin = {f: sorted(t) for f, t in per_family.items() if len(t) < MIN_TEMPLATES_PER_FAMILY}
+        if thin:
+            raise ValueError(
+                f"each scenario family needs at least {MIN_TEMPLATES_PER_FAMILY} templates: {thin}"
+            )
