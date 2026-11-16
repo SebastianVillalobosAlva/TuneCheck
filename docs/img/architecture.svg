@@ -287,10 +287,15 @@
 <text x="356.5" y="1217.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Eval builder agent</text>
 <text x="356.5" y="1235.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
 <text x="621.1" y="1235.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#8C959F" text-anchor="end" font-weight="bold">Not built</text>
-<circle cx="363.53333333333336" cy="1254.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="376.5" y="1258.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Drafts cases from a workflow config</text>
-<circle cx="363.53333333333336" cy="1277.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="376.5" y="1281.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Acceptance rate of its drafts tracked</text>
+<text x="621.1" y="1250.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 3 in review</text>
+<rect x="356.53333333333336" y="1260.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="372.0" y="1272.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#64</text>
+<text x="393.5" y="1272.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Drafting loop: the model writes</text>
+<text x="393.5" y="1289.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">the situation, code the answer</text>
+<circle cx="363.53333333333336" cy="1308.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="1312.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Drafts with a hosted model, once the</text>
+<text x="376.5" y="1329.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">team picks one</text>
+<circle cx="363.53333333333336" cy="1348.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="1352.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Acceptance rate of its drafts tracked</text>
 <rect x="645.1" y="1195.0" width="286.5" height="232.0" rx="8" fill="#FFFFFF" stroke="#8C959F" stroke-width="1.3" stroke-dasharray="5 4"/>
 <text x="657.1" y="1217.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Workflows 2 to 5</text>
 <text x="657.1" y="1235.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>
