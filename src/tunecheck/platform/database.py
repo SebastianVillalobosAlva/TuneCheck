@@ -218,11 +218,11 @@ class RunMeasurements:
     """A run's time and cost (plan section 9). Training is always kept separate.
 
     end_to_end_s covers the whole run, training included, so never compare a run
-    that trained with one that imported an adapter on this number. comparison
-    covers every state except TRAINING, whose work is in training. It runs from
+    that trained with one that imported an adapter on this number. It runs from
     the first move to the later of the last move and the last saved handler run:
     when one branch ends the run, the other branch's handler may still be running,
-    and it saves its row after the run's last move.
+    and it saves its row after the run's last move. comparison covers every state
+    except TRAINING, whose work is in training.
 
     candidate_source is "train", "existing_adapter", or "unknown" if the run never
     saved a config. An existing adapter is never trained, so its training_attempts
