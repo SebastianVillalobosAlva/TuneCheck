@@ -287,3 +287,16 @@ def test_an_existing_empty_folder_is_not_written_into(
     with pytest.raises(FileExistsError):
         rescore_comparison(old_dir, new_dir, config, suite, seed)
     assert list(new_dir.iterdir()) == []
+
+
+def test_a_score_recorded_under_an_older_scorer_counts_as_a_version_difference(
+    config: WorkflowConfig, suite: Suite, seed: dict[str, Any], tmp_path: Path
+) -> None:
+    """The header says today's version but one score says "3": that score may be stale."""
+    path = _saved(config, suite, seed, tmp_path / "run.json")
+    data = json.loads(path.read_text())
+    data["scores"][0]["scorer_version"] = "3"
+    data["scores"][0]["task_success"] = False
+    path.write_text(json.dumps(data))
+    _, changes = rescore_run(path, config, suite, seed)
+    assert [c.field for c in changes] == ["task_success"]
