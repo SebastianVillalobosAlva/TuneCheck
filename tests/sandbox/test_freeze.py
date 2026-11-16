@@ -141,7 +141,7 @@ def test_approved_by_is_trimmed_and_must_not_be_blank(
     named = freeze_suite(config, seed, draft, approved_by="  Sam  ", approved_at=WHEN)
     assert named.approved_by == "Sam"
     for blank in ["", "   ", "\t\n"]:
-        with pytest.raises(ValueError, match="approved_by"):
+        with pytest.raises(ValueError, match="must name a person"):
             freeze_suite(config, seed, draft, approved_by=blank, approved_at=WHEN)
 
 
