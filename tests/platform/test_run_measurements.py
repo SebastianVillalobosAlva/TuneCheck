@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -128,8 +129,9 @@ def _watch_db(
         from_state: State,
         to_state: State,
         reason: str,
+        outputs: dict[str, Any] | None = None,
     ) -> None:
-        real_move(run_id, from_state, to_state, reason)
+        real_move(run_id, from_state, to_state, reason, outputs)
         if from_state is State.SUITE_CHECK and to_state is State.FAILED:
             run_ended.set()
 

@@ -19,14 +19,18 @@ from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.database import MoveRefusedError, RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
-from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.states import STATE_MACHINE_VERSION, State
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
 SMALLER = FAKE_CONFIG.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
 # Only a candidate trained in the run may switch model (an adapter belongs to its base).
 TRAINED = FAKE_CONFIG.model_copy(
-    update={"candidate": CandidateConfig(source="train", dataset="tickets@v1", recipe="qlora_v1")}
+    update={
+        "candidate": CandidateConfig(
+            source="train", dataset=f"tunecheck/tickets@{FAKE_COMMIT}", recipe="qlora_v1"
+        )
+    }
 )
 TRAINED_SMALLER = TRAINED.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
 
