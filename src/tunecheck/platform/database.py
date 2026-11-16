@@ -205,6 +205,14 @@ class SpendTotals:
 
 
 @dataclass(frozen=True)
+class StateSpend:
+    """One state's share of a run: its handler runs, and what they cost."""
+
+    totals: SpendTotals
+    handler_runs: int
+
+
+@dataclass(frozen=True)
 class RunMeasurements:
     """A run's time and cost (plan section 9). Training is always kept separate.
 
@@ -222,6 +230,9 @@ class RunMeasurements:
     was asked to use and final_model the one it ended on; they differ after a
     switch, and the summary shows both, so a report cannot hide a switch. Both
     are None before the run has a config.
+
+    by_state splits the same handler runs by state, for states that had at least
+    one. Adding up its totals gives comparison plus training, nothing more or less.
     """
 
     run_id: str
@@ -236,6 +247,7 @@ class RunMeasurements:
     unreported_usage: list[State]
     requested_model: str | None = None
     final_model: str | None = None
+    by_state: dict[State, StateSpend] = field(default_factory=dict)
 
     @property
     def total_usd(self) -> float:
@@ -714,7 +726,11 @@ class RunDatabase:
                 (run_id,),
             ).fetchall()
         comparison, training = SpendTotals(), SpendTotals()
+        by_state: dict[State, StateSpend] = {}
         for row in rows:
+            state = State(row[0])
+            before = by_state.get(state, StateSpend(SpendTotals(), 0))
+            by_state[state] = StateSpend(_add(before.totals, row), before.handler_runs + 1)
             if State(row[0]) in BILLED_AS_TRAINING:
                 training = _add(training, row)
             else:
@@ -748,6 +764,7 @@ class RunDatabase:
             unreported_usage=[State(row[0]) for row in rows if not row[2]],
             requested_model=models[0] if models else None,
             final_model=models[-1] if models else None,
+            by_state=by_state,
         )
 
     def transitions(

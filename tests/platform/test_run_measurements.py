@@ -412,3 +412,16 @@ def test_the_cli_budget_reaches_the_run(
     with pytest.raises(SystemExit):
         cli.main()
     assert "hit the budget" in capsys.readouterr().out
+
+
+def test_by_state_splits_the_handler_runs_and_adds_up_to_the_totals(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.PREFLIGHT] = lambda run: Step(State.DATA, "ok", Usage(hosted_api_usd=0.5))
+    handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "ok", Usage(gpu_usd=0.25))
+    end = run_request(REQUEST, db, handlers)
+    measured = db.measurements(end.run_id)
+    assert measured.by_state[State.PREFLIGHT].totals.hosted_api_usd == 0.5
+    assert measured.by_state[State.TRAINING].totals.gpu_usd == 0.25
+    assert State.CONFIGURED not in measured.by_state  # It has no handler runs.
+    assert sum(s.handler_runs for s in measured.by_state.values()) == measured.handler_runs
+    assert sum(s.totals.total_usd for s in measured.by_state.values()) == measured.total_usd
