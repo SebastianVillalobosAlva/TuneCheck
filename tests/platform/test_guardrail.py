@@ -281,7 +281,9 @@ def test_the_cli_rejects_a_harmful_request(
     with sqlite3.connect(tmp_path / "runs.db") as conn:
         run_ids = [row[0] for row in conn.execute("SELECT run_id FROM runs")]
     assert [db.terminal_state(rid).to_state for rid in run_ids] == [State.REJECTED] * 2
-    assert not any(path.is_dir() for path in tmp_path.iterdir())
+    # No comparison was started: a refused run's folder holds only its cost file.
+    files = [f.name for path in tmp_path.iterdir() if path.is_dir() for f in path.iterdir()]
+    assert files == ["cost_and_latency.json"] * 2
 
 
 # Measurement

@@ -21,12 +21,14 @@ import logging
 import math
 import operator
 import time
+from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 
 from tunecheck.contracts import RunConfig
+from tunecheck.platform.cost_report import write_cost_report
 from tunecheck.platform.database import (
     MoveRefusedError,
     RunDatabase,
@@ -320,6 +322,20 @@ def build_graph(
     return graph.compile()
 
 
+def _save_cost_report(
+    db: RunDatabase,
+    run_id: str,
+    runs_dir: Path,
+) -> None:
+    """Write the run's cost file. A failure is logged and never changes how the run ended."""
+    try:
+        path = write_cost_report(db, run_id, runs_dir / run_id)
+    except Exception:
+        logger.exception(f"run {run_id}: could not write the cost report to {runs_dir / run_id}")
+        return
+    logger.info(f"run {run_id}: cost report saved to {path}")
+
+
 def run_request(
     request: str,
     db: RunDatabase,
@@ -327,6 +343,7 @@ def run_request(
     max_steps: int = MAX_STEPS,
     max_budget_usd: float = MAX_BUDGET_USD,
     guardrail: Guardrail = rule_guardrail,
+    runs_dir: Path | None = None,
 ) -> Transition:
     """Take one request through the state machine until it ends.
 
@@ -344,6 +361,10 @@ def run_request(
             finishes, so a run can overshoot by that handler's cost.
         guardrail: Checks the request before the REQUEST handler runs.
             Defaults to rule_guardrail.
+        runs_dir: If given, the cost and latency record is written to
+            runs_dir/<run_id>/cost_and_latency.json once the run ends, whatever
+            state it ended in. A failure to write it is logged, and the run
+            still ends the same way. If None, no file is written.
 
     Returns:
         The move that ended the run. Its run_id finds the full record in db.
@@ -370,4 +391,6 @@ def run_request(
         raise
     db.fail_run(run_id, "graph stopped before a terminal state")
     logger.info(f"run {run_id}: {db.measurements(run_id).summary()}")
+    if runs_dir is not None:
+        _save_cost_report(db, run_id, runs_dir)
     return db.terminal_state(run_id)
