@@ -13,7 +13,7 @@ Sandbox is the test track. It is a simulated world (tickets, customer records, a
 - **Workflow configs** in `workflows/` (one YAML file and seed state per workflow). Reviews every workflow config, including the ones teammates write.
 - The **scorer** (code, not an agent): task success, tool-call validity, permission violations (attempted and executed), state changes, escalations.
 - The **eval builder agent**: drafts test cases from a workflow config. Code computes each expected outcome from the permission rules and environment; the LLM never decides the correct answer.
-- Suite freezing: human approval, then a versioned, frozen suite in `suites/`.
+- Suite freezing: human approval, then a versioned, frozen suite in `suites/`. Final suites the paper reports on are frozen through a pull request a teammate approves (decision record 0004).
 - Running episodes: given a model endpoint and a frozen suite, produce `Episode` and `ScoreRecord` objects.
 - Co-owns the course `evals/` folder with Audit: the harness scores TuneCheck with this section's scorer.
 
@@ -60,6 +60,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Workflow 2–5 configs reviewed; final suites frozen
+- [ ] The runner and scorer work against the laptop model's Ollama server (decision record 0006), with a test that skips when no server is running
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] **(you)** Practitioner review of cases
