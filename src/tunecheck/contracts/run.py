@@ -7,14 +7,31 @@ use the same ones (hard rule 5). thinking_mode and precision have no defaults:
 a run has to state them.
 """
 
+import hashlib
+import json
 from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
 from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr
 
-# <id>@<revision>, with no spaces, such as a dataset id or a suite reference.
+# <id>@<revision>, with no spaces, such as a suite reference (workflow@revision).
 VersionedRef = Annotated[str, StringConstraints(pattern=r"^[^\s@]+@[^\s@]+$")]
+
+# <repo_id>@<40-hex Hub commit>: the form of ArtifactRef.ref in #42. The repo id
+# is owner/name, and the revision is a full commit hash. Branch names such as
+# "main" can move, so the same config could pick up different bytes on two days
+# (hard rule 8); short hashes, uppercase hex and tags like "latest" are refused.
+HubArtifactRef = Annotated[
+    str,
+    StringConstraints(pattern=r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*@[0-9a-f]{40}$"),
+]
+
+# A full Hub commit hash, the same rule as HubCommit in #42.
+HubCommit = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
+
+# 64 lowercase hex characters, the same rule as Sha256 in the Report contract.
+Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 SupportedBaseModel = Literal["Qwen/Qwen3-4B", "Qwen/Qwen3-8B", "Qwen/Qwen3-14B"]
 
@@ -23,14 +40,25 @@ class CandidateConfig(ContractModel):
     """Where the candidate comes from: trained in this run, or an adapter that exists."""
 
     source: Literal["train", "existing_adapter"]
-    dataset: VersionedRef | None = Field(
-        default=None, description="Approved dataset, as <id>@<revision>. Only when training."
+    dataset: HubArtifactRef | None = Field(
+        default=None,
+        description="Approved dataset, as <repo_id>@<40-hex Hub commit>. A branch name or "
+        "short hash is refused. Only when training.",
     )
     recipe: Literal["qlora_v1"] | None = Field(
         default=None, description="The one fixed training recipe. Only when training."
     )
-    adapter: NonEmptyStr | None = Field(
-        default=None, description="Adapter id or hash. Only for an existing adapter."
+    adapter: HubArtifactRef | None = Field(
+        default=None,
+        description="Existing adapter, as <repo_id>@<40-hex Hub commit>, the form of "
+        "ArtifactRef.ref. Training resolves it and checks its base_model and base_revision "
+        "against this config. Only for an existing adapter.",
+    )
+    sealed_mapping_sha256: Sha256 | None = Field(
+        default=None,
+        description="Set when the adapter is a sealed evaluation candidate: the digest of "
+        "the sealed mapping. The handler then reports the candidate as sealed. Only for "
+        "an existing adapter.",
     )
 
     @model_validator(mode="after")
@@ -38,6 +66,8 @@ class CandidateConfig(ContractModel):
         if self.source == "train":
             if self.dataset is None or self.recipe is None or self.adapter is not None:
                 raise ValueError("a trained candidate needs a dataset and a recipe, not an adapter")
+            if self.sealed_mapping_sha256 is not None:
+                raise ValueError("only an existing adapter can be sealed")
         elif self.adapter is None or self.dataset is not None or self.recipe is not None:
             raise ValueError("an existing adapter needs an adapter, not a dataset or a recipe")
         return self
@@ -70,6 +100,10 @@ class RunConfig(ContractModel):
 
     schema_version: Literal[1] = 1
     base_model: SupportedBaseModel
+    base_revision: HubCommit = Field(
+        description="Full Hub commit hash of the base model. An existing adapter trained "
+        "on another base revision is refused at CONFIGURED."
+    )
     thinking_mode: bool = Field(description="Pinned for base and candidate.")
     workflow: Identifier
     candidate: CandidateConfig
@@ -81,3 +115,12 @@ class RunConfig(ContractModel):
         if self.eval.suite is not None and self.eval.suite.split("@")[0] != self.workflow:
             raise ValueError(f"suite {self.eval.suite} is not for workflow {self.workflow}")
         return self
+
+    def revision(self) -> str:
+        """Hash of this config as `sha256:<hex>`, the Report's `config_revision`.
+
+        The hash is of the config as JSON with sorted keys and no spaces, so two
+        equal configs give the same revision whatever order their fields came in.
+        """
+        text = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
