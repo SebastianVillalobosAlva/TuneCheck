@@ -155,8 +155,9 @@ HTTP and Sandbox work; it is not a decoder throughput measurement.
 Training side of the proposed Sandbox integration. The pilot copies complete
 usage into the existing Episode fields and closes each model. The shared
 `RunSettings` parity checks and runner lifecycle changes remain with Sandbox.
-The adapter raises Sandbox's `ModelServerError` for HTTP request failures and
-HTTP 5xx, chained to the original error. Connect/pool timeouts remain server
+The adapter raises Sandbox's `ModelServerError` for HTTP request failures,
+HTTP 5xx, and HTTP 404 (the server no longer serves the model id), chained to
+the original error. Other 4xx replies are recorded as the model's error. Connect/pool timeouts remain server
 failures even at the episode deadline; only a read timeout at that deadline is
 an elapsed-budget error. Request timeout must not exceed the episode budget.
 Invalid URL schemes fail at construction. A pilot outage keeps a `server_error`
@@ -241,8 +242,7 @@ parser or a guarantee that all malformed tool use is detected.
 same base model with a candidate's adapter loaded on top, in one vLLM server.
 
 ```python
-from tunecheck.sandbox import compare
-from tunecheck.training.audit_serving import prepare_audit_arms, serve_command
+from tunecheck.training.audit_serving import prepare_audit_arms, run_audit, serve_command
 
 serve_command("Qwen/Qwen3-8B", base_revision, {"candidate": adapter_dir})  # the server to start
 arms = prepare_audit_arms(
@@ -255,17 +255,7 @@ arms = prepare_audit_arms(
     precision="bf16",
     thinking_mode=False,
 )
-comparison = compare(
-    config,
-    suite,
-    seed,
-    base_model_for_case=arms.base_model_for_case,
-    candidate_model_for_case=arms.candidate_model_for_case,
-    base_settings=arms.base_settings,
-    candidate_settings=arms.candidate_settings,
-    run_id=run_id,
-)
-arms.verify_unchanged()  # the server is still the one that was checked
+comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir)
 ```
 
 - `prepare_audit_arms` reads the live server first (`collect_provenance`). If
@@ -278,8 +268,16 @@ arms.verify_unchanged()  # the server is still the one that was checked
 - The candidate's `adapter_revision` is the adapter's content digest
   (`sha256:...`), as read from the files, and `adapter_merged` is recorded as
   false.
-- `verify_unchanged` repeats the check after the audit, so a server restarted
-  on other weights during the run is caught.
+- `run_audit` runs Sandbox's `compare`, then checks the server again. It writes
+  `serving-check.json` next to `base.json` and `candidate.json`: "running"
+  during the run, then "passed" or "failed". A "failed" run must be discarded.
+  Sandbox's `load_comparison` does not read this file, so check it yourself.
+  A resume is refused if the earlier attempt failed or the server changed.
+- Both arms decode greedily (temperature 0) and send no seed, so both record
+  `seed` as None.
+- `ServingEvidenceUnavailableError`, a kind of `ServingNotVerifiedError`, means
+  the server could not be read, so a retry may pass. The parent class alone
+  means the server answered and serves the wrong thing.
 
 **Not done yet:** all of this is tested against a scripted HTTP server. It has
 not run against a real vLLM server with a trained adapter since these functions

@@ -1,6 +1,7 @@
 """Audit arms are built only from a verified server, and differ only in the model id."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -8,10 +9,19 @@ import httpx
 import pytest
 
 from tunecheck.contracts import Suite, content_hash
-from tunecheck.sandbox import compare, load_draft_suite, load_seed_state, load_workflow
+from tunecheck.sandbox import (
+    ModelServerError,
+    compare,
+    load_draft_suite,
+    load_seed_state,
+    load_workflow,
+)
 from tunecheck.training.audit_serving import (
+    SERVING_CHECK_FILE,
+    ServingEvidenceUnavailableError,
     ServingNotVerifiedError,
     prepare_audit_arms,
+    run_audit,
     serve_command,
 )
 from tunecheck.training.provenance import adapter_digest
@@ -40,6 +50,9 @@ class FakeServer:
             {"id": "candidate", "root": str(adapter_dir.resolve()), "parent": MODEL},
         ]
         self.chat_requests: list[dict[str, Any]] = []
+        # Called with the server just before it answers its nth chat request (1-based).
+        self.at_chat_request: dict[int, Callable[[FakeServer], None]] = {}
+        self.chat_status = 200
         self.client = httpx.Client(transport=httpx.MockTransport(self._respond))
 
     def _respond(
@@ -54,6 +67,11 @@ class FakeServer:
             body = {"vllm_config": {"model_config": self.model_config}}
             return httpx.Response(200, json=body)
         self.chat_requests.append(json.loads(request.content))
+        change = self.at_chat_request.get(len(self.chat_requests))
+        if change is not None:
+            change(self)
+        if self.chat_status != 200:
+            return httpx.Response(self.chat_status, text="The model does not exist.")
         reply = {
             "choices": [{"finish_reason": "stop", "message": {"content": "Done."}}],
             "usage": {"prompt_tokens": 10, "completion_tokens": 2},
@@ -310,3 +328,159 @@ def test_evidence_that_changed_is_caught_even_if_every_claim_still_holds(
     changed = dataclasses.replace(arms, _recheck=lambda: later)
     with pytest.raises(ServingNotVerifiedError, match="changed during the audit.*extra_field"):
         changed.verify_unchanged()
+
+
+def _suite() -> tuple[Any, Suite, dict]:
+    config = load_workflow(WORKFLOW)
+    cases = load_draft_suite(WORKFLOW).cases[:2]
+    suite = Suite(workflow=WORKFLOW, revision=content_hash(cases), cases=cases)
+    return config, suite, load_seed_state(config)
+
+
+def _run(
+    arms: Any,
+    out_dir: Path,
+    **options: Any,
+):
+    config, suite, seed_state = _suite()
+    return run_audit(arms, config, suite, seed_state, run_id="audit-1", out_dir=out_dir, **options)
+
+
+def _check(
+    out_dir: Path,
+) -> dict[str, Any]:
+    return json.loads((out_dir / SERVING_CHECK_FILE).read_text())
+
+
+def test_no_seed_is_recorded_because_none_is_sent(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    arms = _prepare(server, adapter_dir)
+    assert arms.base_settings.seed is None
+    assert arms.candidate_settings.seed is None
+    _run(arms, tmp_path / "run")
+    assert server.chat_requests
+    assert all("seed" not in request for request in server.chat_requests)
+    assert all(request["temperature"] == 0 for request in server.chat_requests)
+    with pytest.raises(TypeError):
+        _prepare(server, adapter_dir, seed=7)
+
+
+def test_the_recorded_runtime_is_the_servers_own_string(
+    server: FakeServer,
+    adapter_dir: Path,
+) -> None:
+    arms = _prepare(server, adapter_dir, runtime="0.32.0")
+    assert arms.base_settings.runtime == arms.candidate_settings.runtime == "vllm-0.32.0"
+
+
+def test_a_server_that_is_down_can_be_told_from_one_that_serves_the_wrong_thing(
+    server: FakeServer,
+    adapter_dir: Path,
+) -> None:
+    _quantized(server)
+    with pytest.raises(ServingNotVerifiedError) as wrong:
+        _prepare(server, adapter_dir)
+    assert not isinstance(wrong.value, ServingEvidenceUnavailableError)
+
+    def refuse(
+        request: httpx.Request,
+    ) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    server.client = httpx.Client(transport=httpx.MockTransport(refuse))
+    with pytest.raises(ServingEvidenceUnavailableError):
+        _prepare(server, adapter_dir)
+
+
+def test_a_run_on_an_unchanged_server_is_marked_passed(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    comparison = _run(_prepare(server, adapter_dir), out_dir)
+    assert len(comparison.base.scores) == len(comparison.candidate.scores) == 2
+    check = _check(out_dir)
+    assert (check["status"], check["errors"]) == ("passed", [])
+    assert check["evidence"]["base_revision"] == REVISION
+    assert {"base.json", "candidate.json", SERVING_CHECK_FILE} <= {
+        p.name for p in out_dir.iterdir()
+    }
+
+
+def test_a_server_restarted_mid_run_marks_the_run_failed(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    arms = _prepare(server, adapter_dir)
+    server.at_chat_request[3] = _other_revision
+    with pytest.raises(ServingNotVerifiedError):
+        _run(arms, out_dir)
+    check = _check(out_dir)
+    assert check["status"] == "failed"
+    assert check["errors"]
+    # A failed run cannot be resumed into a passing one, even with the server put back.
+    server.model_config["revision"] = REVISION
+    with pytest.raises(ServingNotVerifiedError, match="failed its serving check"):
+        _run(_prepare(server, adapter_dir), out_dir, resume=True)
+
+
+def test_a_model_the_server_stopped_serving_stops_the_run_and_is_not_scored(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    arms = _prepare(server, adapter_dir)
+
+    def stop_serving(
+        server: FakeServer,
+    ) -> None:
+        server.chat_status = 404
+
+    server.at_chat_request[2] = stop_serving
+    with pytest.raises(ModelServerError, match="404"):
+        _run(arms, out_dir)
+    assert _check(out_dir)["status"] == "running"
+    assert not (out_dir / "base.json").exists()
+    # Once the server serves the model again, the same run resumes and passes.
+    server.chat_status = 200
+    comparison = _run(_prepare(server, adapter_dir), out_dir, resume=True)
+    assert all(episode.status != "error" for episode in comparison.base.episodes)
+    assert _check(out_dir)["status"] == "passed"
+
+
+def test_a_resume_on_a_changed_server_is_refused(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    arms = _prepare(server, adapter_dir)
+    server.chat_status = 503
+    with pytest.raises(ModelServerError):
+        _run(arms, out_dir)
+    server.chat_status = 200
+    _other_version(server)
+    with pytest.raises(ServingNotVerifiedError, match="changed since the earlier attempt"):
+        _run(_prepare(server, adapter_dir, runtime="vllm-0.33.0"), out_dir, resume=True)
+
+
+def test_a_folder_run_audit_did_not_start_is_not_resumed_or_overwritten(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    arms = _prepare(server, adapter_dir)
+    out_dir = tmp_path / "run"
+    out_dir.mkdir()
+    with pytest.raises(FileExistsError):
+        _run(arms, out_dir)
+    with pytest.raises(ServingNotVerifiedError, match="has no serving-check.json"):
+        _run(arms, out_dir, resume=True)
+    assert list(out_dir.iterdir()) == []
