@@ -117,15 +117,26 @@ Saved runs to `RunConditions` schema version 3.
   `rescore_run` check it and refuse a mismatch. A re-scored run keeps the same
   value, and `rescore_comparison` asserts that. `pairing.json` (#37) records
   the base run's value next to the file digest.
-- **`base_revision`** on `RunSettings`: the commit of the base weights the
-  server loaded. It is required, with no default, so a run cannot leave it out
-  by accident. `check_parity` compares it, so a candidate served on other base
-  weights is refused instead of paired. For vLLM it is the 40-character Hub
-  commit that Training's `provenance.py` already checks against the live server.
-  For the laptop model on Ollama it is the model digest Ollama reports. The
-  scripted fakes use a fixed placeholder that cannot be mistaken for a commit.
+- **`base_revision`** on `RunSettings`: which base weights the server says it
+  loaded. It is required, with no default, so a run cannot leave it out by
+  accident. `check_parity` compares it, so a candidate served on other base
+  weights is refused instead of paired. It has two named forms, so one kind can
+  never be read as the other: `hub:<40 hex>` for vLLM, the Hub commit Training's
+  `provenance.py` already checks against the live server, and `ollama:<64 hex>`
+  for the laptop model, the model digest Ollama reports. The scripted fakes use
+  a fixed placeholder that matches neither form.
+- **The frozen suite file a run loaded.** A run on a frozen suite records the
+  SHA-256 of the file `load_frozen_suite` read (hard rule 8). The suite's
+  revision covers only the cases, so without this a frozen file whose approver
+  or date was edited after the run would still look like the one the run used
+  (Verness's review of #63).
 - When `RunConfig` (#28) is on main, the handler checks that `base_revision`
-  equals the config's, so the config, the server and the saved run agree.
+  matches the config's, so the config, the server and the saved run agree.
+  `RunConfig.base_revision` accepts only a 40-character Hub commit today, and
+  `RunConfig` does not accept the laptop model at all. Until Platform adds the
+  laptop model with the same two named forms, laptop runs cannot be configured
+  through `RunConfig`, so the check applies to vLLM runs only. That is
+  Platform's contract to change.
 
 ### What is not in this record
 
@@ -139,15 +150,16 @@ Saved runs to `RunConditions` schema version 3.
 | Who | What changes |
 |---|---|
 | Sandbox | Builds A and B. Both bump versions, so both get a pstack round before review (root `AGENTS.md`, step 6) |
-| Audit | Accepts or changes the fifth signal and the wider `unnecessary_escalation`; re-reads the well-prompted baseline's steps, which pin the scorer version (#20); adds the two fields to the auditor's allowlist of score fields (#32) if the auditor should see them |
-| Training | Fills `base_revision` from the live server for the base run and every candidate run; reruns the data check after A, since training data is replayed through the scorer (#19) |
+| Audit | Accepts or changes the fifth signal and the wider `unnecessary_escalation`; re-reads the well-prompted baseline's steps, which pin the scorer version (#20); reruns the replay check on generated training data after A, since it replays tickets through the scorer (item A6 in `experiments/regression-candidates-plan.md`); adds the two fields to the auditor's allowlist of score fields (#32) if the auditor should see them |
+| Training | Fills `base_revision` from the live server for the base run and every candidate run (`audit_serving.py`, #61, is the only Training code that builds `RunSettings`) |
 | Platform | Passes `base_revision` through from `RunConfig`; nothing else |
 | Everyone | Approves two contract changes. Saved fixtures and fake runs are rebuilt twice |
 
 - **Easier:** the mechanism table can tell "changed then reverted" from other
   task failures; the scorer and a person agree on a wrong-ticket escalation; a
   re-scored run can be shown to hold the episodes that ran; a candidate cannot
-  be paired with a base served on other weights.
+  be paired with a base served on other weights; a run names the exact frozen
+  file it used.
 - **Harder:** every saved run and Report from before each change stops loading
   with the checked loaders and has to be rebuilt or read unchecked. Today that
   is fakes and fixtures only.
@@ -155,9 +167,12 @@ Saved runs to `RunConditions` schema version 3.
   catches a mistake, a mix-up of files, or an edit that forgets to update it.
   Until a Report or a results file carries a copy, it does not stop someone
   who edits the episodes and recomputes it.
-- **Honest limit of `base_revision`:** it records what the server reported.
-  It does not prove the server told the truth, and it says nothing about
-  quantization the server applies beyond `precision`.
+- **Honest limit of `base_revision`:** on vLLM it is the `--revision` the
+  server was started with, as the server reports it, not a hash of the weights
+  it loaded. It does not prove the server told the truth. Quantization is
+  covered separately: Training's `collect_provenance` already refuses a vLLM
+  server that reports any quantization or a dtype other than `precision`. On
+  Ollama no such check exists yet.
 - **If this is not accepted before step 6,** the fallback is the design's own
   rule: land the changes later, re-score, choose k again, and report both sets
   of numbers.
