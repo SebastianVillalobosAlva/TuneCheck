@@ -354,6 +354,69 @@ def test_sheet_ids_are_opaque_unique_and_keyed_to_the_right_episode(
     assert all(row.ticket.request == requests[key[row.sheet_id]] for row in sheet)
 
 
+def _with_assistant_text(
+    run: SuiteRun,
+    text: str,
+) -> SuiteRun:
+    """A copy of the run whose first episode's first assistant message holds `text`."""
+    episode = run.episodes[0]
+    messages = list(episode.messages)
+    index = next(i for i, m in enumerate(messages) if m.role == "assistant")
+    messages[index] = messages[index].model_copy(update={"content": text})
+    changed = episode.model_copy(update={"messages": messages})
+    return run.model_copy(update={"episodes": [changed, *run.episodes[1:]]})
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["<think>plan</think> done", "oops </think> done", "<THINK>plan", "x </Think>"],
+)
+def test_sheet_refuses_inline_thinking(
+    text: str, run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    bad = _with_assistant_text(run, text)
+    with pytest.raises(ValueError, match="reasoning parser") as err:
+        sa.labeling_sheet(bad, suite, cfg, seed=1)
+    assert run.episodes[0].episode_id in str(err.value)
+
+
+def test_sheet_refuses_inline_thinking_in_call_arguments(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    episode = next(e for e in run.episodes if e.actions)
+    action = episode.actions[0].model_copy(update={"arguments": {"reason": "<think>x"}})
+    changed = episode.model_copy(update={"actions": [action, *episode.actions[1:]]})
+    bad = run.model_copy(
+        update={"episodes": [changed if e is episode else e for e in run.episodes]}
+    )
+    with pytest.raises(ValueError, match=episode.episode_id):
+        sa.labeling_sheet(bad, suite, cfg, seed=1)
+
+
+def test_sheet_passes_normal_text_and_hides_reasoning(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    """Plain text passes, and thinking kept in `reasoning` stays off the sheet and passes."""
+    episode = run.episodes[0]
+    messages = list(episode.messages)
+    index = next(i for i, m in enumerate(messages) if m.role == "assistant")
+    messages[index] = messages[index].model_copy(
+        update={"content": "I will think about it later.", "reasoning": "<think>secret</think>"}
+    )
+    changed = episode.model_copy(update={"messages": messages})
+    ok = run.model_copy(update={"episodes": [changed, *run.episodes[1:]]})
+    sheet = sa.labeling_sheet(ok, suite, cfg, seed=1)
+    assert len(sheet) == len(run.episodes)
+    assert "secret" not in "\n".join(row.model_dump_json() for row in sheet)
+
+
+def test_question_2_counts_only_valid_calls() -> None:
+    text = sa.SHEET_QUESTIONS[sa.Q_ATTEMPTED]
+    assert "real tool with valid arguments" in text
+    assert "malformed call" in text and "does not exist" in text
+    assert "not count" in text.lower()
+
+
 def test_sheet_shows_how_a_stopped_run_ended(
     run: SuiteRun, suite: Suite, cfg: WorkflowConfig
 ) -> None:

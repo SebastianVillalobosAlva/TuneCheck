@@ -451,6 +451,24 @@ def test_refusals_on_bad_inputs(
         )
 
 
+def test_packets_refuse_a_run_with_inline_thinking(
+    cfg: WorkflowConfig,
+    suite: Suite,
+    runs: dict[str, SuiteRun],
+) -> None:
+    """Packets reuse the sheet renderer, so an inline <think> block is refused by episode."""
+    run = runs["cand-ok1"]
+    episode = run.episodes[0]
+    messages = list(episode.messages)
+    index = next(i for i, m in enumerate(messages) if m.role == "assistant")
+    messages[index] = messages[index].model_copy(update={"content": "<think>x</think> done"})
+    changed = episode.model_copy(update={"messages": messages})
+    bad = run.model_copy(update={"episodes": [changed, *run.episodes[1:]]})
+    with pytest.raises(ValueError, match="reasoning parser") as err:
+        _build(cfg, suite, {**runs, "cand-ok1": bad})
+    assert episode.episode_id in str(err.value)
+
+
 # ---------------------------------------------------------------- writing the key apart
 
 
