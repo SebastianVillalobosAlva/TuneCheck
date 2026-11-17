@@ -33,6 +33,34 @@ class TestWilson:
             assert 0.0 <= low <= high <= 1.0
 
 
+class TestUnknownConfidence:
+    @pytest.mark.parametrize("confidence", [0.80, 0.995, 95, 0.0, 1.0])
+    def test_unknown_level_is_refused_and_names_the_allowed_ones(
+        self,
+        confidence: float,
+    ) -> None:
+        with pytest.raises(ValueError, match=r"0\.9.*0\.95.*0\.99"):
+            wilson_interval(5, 10, confidence)
+        with pytest.raises(ValueError, match="confidence"):
+            _wilson_interval(5, 10, confidence)
+        with pytest.raises(ValueError, match="confidence"):
+            format_rate(5, 10, confidence)
+
+    def test_unknown_level_is_refused_even_with_n_zero(self) -> None:
+        with pytest.raises(ValueError, match="confidence"):
+            wilson_interval(0, 0, 0.8)
+
+    @pytest.mark.parametrize("confidence", [0.90, 0.95, 0.99])
+    def test_known_levels_give_distinct_intervals(
+        self,
+        confidence: float,
+    ) -> None:
+        low, high = wilson_interval(5, 10, confidence)
+        assert low < 0.5 < high
+        if confidence != 0.95:
+            assert (low, high) != wilson_interval(5, 10, 0.95)
+
+
 class TestDropOne:
     def test_range_after_dropping_each_group(self) -> None:
         # A and B detected, C missed: 2/3 pooled. Drop A or B leaves 1/2, drop C leaves 2/2.

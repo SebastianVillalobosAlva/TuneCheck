@@ -34,14 +34,17 @@ def wilson_interval(
         rate to put an interval around).
 
     Raises:
-        ValueError: If successes is negative or larger than n.
+        ValueError: If successes is negative or larger than n, or confidence is
+            not one of the keys of Z_SCORES.
     """
+    if confidence not in Z_SCORES:
+        raise ValueError(f"confidence must be one of {sorted(Z_SCORES)}, got {confidence!r}")
     if n < 0 or successes < 0 or successes > n:
         raise ValueError(f"need 0 <= successes <= n, got {successes} of {n}")
     if n == 0:
         return None
 
-    z = Z_SCORES.get(confidence, Z_SCORES[DEFAULT_CONFIDENCE])
+    z = Z_SCORES[confidence]
     p = successes / n
     denom = 1 + z**2 / n
     center = (p + z**2 / (2 * n)) / denom

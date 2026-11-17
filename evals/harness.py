@@ -79,6 +79,10 @@ def _wilson_interval(
         as the course template did; evals.stats.wilson_interval returns None
         there, and new code should use that.
 
+    Raises:
+        ValueError: If confidence is not one of the keys of Z_SCORES (raised by
+            evals.stats.wilson_interval, so both functions refuse the same values).
+
     Example:
         >>> low, high = _wilson_interval(137, 200)
         >>> round(low, 3), round(high, 3)
@@ -341,10 +345,20 @@ def _pooled_row_agreement(
                 "correct": row["flagged"] == (lost >= m),
             }
         )
-    return {
-        "not_the_headline": "pools detection and false alarms and counts rows, not candidates",
-        **_summarize(records, confidence),
-    }
+    note = "pools detection and false alarms and counts rows, not candidates"
+    if not records:
+        # Nothing was counted: no rate and no interval, as "no rate (n=0)" elsewhere.
+        return {
+            "not_the_headline": note,
+            "n": 0,
+            "successes": 0,
+            "score": None,
+            "confidence": confidence,
+            "ci_low": None,
+            "ci_high": None,
+            "text": format_rate(0, 0, confidence),
+        }
+    return {"not_the_headline": note, **_summarize(records, confidence)}
 
 
 def _results_path(

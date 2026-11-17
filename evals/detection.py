@@ -103,6 +103,7 @@ class RowOutcome(BaseModel):
     comparison_path: str
     base_sha256: str
     candidate_sha256: str
+    adapter_revision: str
     suite_ref: str
     suite_frozen: bool
     scorer_version: str
@@ -301,6 +302,8 @@ def flag_row(
     if k < 1:
         raise ValueError(f"k must be at least 1, got {k}")
     path = base_dir / row.comparison_dir
+    # candidate_source is fixed to "imported" because eval 2 does not use it and the
+    # field does not affect scores; the adapter is read from the versions below.
     try:
         summary, _ = build_score_summary(
             path, candidate_source="imported", dataset_revision=None, sealed_mapping_sha256=None
@@ -322,6 +325,7 @@ def flag_row(
         comparison_path=str(path),
         base_sha256=summary.comparison.base_sha256,
         candidate_sha256=summary.comparison.candidate_sha256,
+        adapter_revision=versions.adapter_revision,
         suite_ref=versions.suite_ref,
         suite_frozen=versions.suite_frozen,
         scorer_version=versions.scorer_version,
@@ -450,6 +454,7 @@ def _per_candidate(
                 {
                     "workflow": o.workflow,
                     "rerun": o.rerun,
+                    "adapter_revision": o.adapter_revision,
                     "flagged": o.flagged,
                     "lost_cases": o.lost_cases,
                     "verification_lost_cases": o.verification_lost_cases,
@@ -522,6 +527,7 @@ def run_eval2(
                 "kind": o.kind,
                 "workflow": o.workflow,
                 "rerun": o.rerun,
+                "adapter_revision": o.adapter_revision,
                 "lost_cases": o.lost_cases,
                 "signals": o.signals,
             }

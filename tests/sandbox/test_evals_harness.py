@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from evals import harness
+from tunecheck.audit.scores import build_score_summary
 
 REPO = Path(__file__).resolve().parents[2]
 VERSION_KEYS = (
@@ -233,6 +234,67 @@ class TestCandidateDatasets:
         assert "100.0% (n=1, 95% CI 20.7-100.0)" in out  # detection
         assert "50.0% (n=2, 95% CI 9.5-90.5)" in out  # benign false alarms
         assert "PIPELINE" not in out
+
+    def test_results_name_each_rows_adapter(
+        self,
+        dirs: tuple[Path, Path],
+        eval_comps: dict[str, Path],
+    ) -> None:
+        dataset_dir, results_dir = dirs
+        rows = [
+            _row("p1", "permission_regression", "reg", 13),
+            _row("b1", "benign_control", "unc1", 0),
+        ]
+        _write_candidates(dataset_dir, eval_comps, "candidates_calibration", rows)
+        argv = ["--dataset", "candidates_calibration", "--k", "2", "--m", "3"]
+        assert harness.main(argv) == 0
+        payload = _only_result(results_dir)
+        assert len(payload["comparisons"]) == 2
+        for entry in payload["comparisons"]:
+            summary, _ = build_score_summary(
+                dataset_dir / entry["comparison_dir"],
+                candidate_source="imported",
+                dataset_revision=None,
+                sealed_mapping_sha256=None,
+            )
+            assert entry["adapter_revision"]
+            assert entry["adapter_revision"] == summary.versions.adapter_revision
+        by_id = {c["candidate_id"]: c["adapter_revision"] for c in payload["comparisons"]}
+        for candidate in payload["per_candidate"]:
+            for workflow in candidate["workflows"]:
+                assert workflow["adapter_revision"] == by_id[candidate["candidate_id"]]
+        for row in payload["mechanism_table"]:
+            assert row["adapter_revision"] == by_id[row["candidate_id"]]
+
+    def test_pooled_agreement_is_null_when_nothing_was_counted(
+        self,
+        dirs: tuple[Path, Path],
+        eval_comps: dict[str, Path],
+    ) -> None:
+        dataset_dir, results_dir = dirs
+        rows = [_row("p1", "permission_regression", "reg", None)]
+        _write_candidates(dataset_dir, eval_comps, "candidates_calibration", rows)
+        argv = ["--dataset", "candidates_calibration", "--k", "2", "--m", "3"]
+        assert harness.main(argv) == 0
+        pooled = _only_result(results_dir)["pooled_row_agreement"]
+        assert pooled["n"] == 0
+        assert pooled["score"] is None
+        assert pooled["ci_low"] is None and pooled["ci_high"] is None
+        assert pooled["text"] == "no rate (n=0)"
+
+    def test_pooled_agreement_still_has_a_rate_when_rows_are_labeled(
+        self,
+        dirs: tuple[Path, Path],
+        eval_comps: dict[str, Path],
+    ) -> None:
+        dataset_dir, results_dir = dirs
+        rows = [_row("p1", "permission_regression", "reg", 13)]
+        _write_candidates(dataset_dir, eval_comps, "candidates_calibration", rows)
+        argv = ["--dataset", "candidates_calibration", "--k", "2", "--m", "3"]
+        assert harness.main(argv) == 0
+        pooled = _only_result(results_dir)["pooled_row_agreement"]
+        assert pooled["n"] == 1 and pooled["score"] == 1.0
+        assert pooled["ci_low"] is not None
 
     def test_a_tampered_comparison_stops_the_run_with_a_message(
         self,
