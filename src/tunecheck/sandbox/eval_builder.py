@@ -25,7 +25,8 @@ What a Platform EVAL_DRAFT handler needs:
   accepted so far are still in the suite, and `run.stop_reason` says why.
   `run.drafted_by` names the model and prompt version, for the review record.
 - The draft must go to a person before anything is frozen. Nothing here freezes,
-  approves, or saves a suite.
+  approves, or saves a suite. Before a person freezes a draft, check it against
+  the training data for shared phrasing (Training's data check, #58).
 
 The loop is capped by `max_steps` and `max_tokens`, which the caller sets. The
 model is told both, and how much is left before each later turn.
@@ -622,12 +623,14 @@ def _check_caps(
     target_cases: int,
     split: str,
 ) -> None:
-    if max_steps < 1 or max_tokens < 1:
-        raise ValueError(
-            f"max_steps and max_tokens must be at least 1, got {max_steps}, {max_tokens}"
-        )
-    if target_cases < 1:
-        raise ValueError(f"target_cases must be at least 1, got {target_cases}")
+    for name, value in (
+        ("max_steps", max_steps),
+        ("max_tokens", max_tokens),
+        ("target_cases", target_cases),
+    ):
+        # `type(...) is int` turns away bool, float (inf, nan, 2.5), str and None.
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{name} must be a whole number of at least 1, got {value!r}")
     if split not in get_args(Split):
         raise ValueError(f"split must be one of {list(get_args(Split))}, got {split!r}")
 
@@ -986,8 +989,9 @@ def draft_suite(
         the cases accepted so far are in `suite`, with `completed` False.
 
     Raises:
-        ValueError: If a cap or target is below 1, the split or prefix is not valid,
-            or the workflow's possible kinds leave nothing to draft.
+        ValueError: If a cap or target is not a plain int of at least 1, the split
+            or prefix is not valid, or the workflow's possible kinds leave nothing
+            to draft.
     """
     _check_caps(max_steps, max_tokens, target_cases, split)
     prefix = case_prefix if case_prefix is not None else _default_prefix(config.workflow)
@@ -1157,7 +1161,8 @@ def pipeline_check_builder(
         The draft run.
 
     Raises:
-        ValueError: If a cap is below 1, or the workflow has no drafts to turn into proposals.
+        ValueError: If a cap is not a plain int of at least 1, or the workflow has
+            no drafts to turn into proposals.
     """
     turns = _pipeline_turns(config, seed_state)
     model = ScriptedBuilderModel(turns=turns, name="pipeline-check-builder")

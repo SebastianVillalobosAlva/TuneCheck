@@ -399,12 +399,29 @@ def test_finish_with_extra_arguments_is_refused(config, seed):
 # ---- caps and stops ----
 
 
-@pytest.mark.parametrize(("steps", "tokens"), [(0, 100), (-1, 100), (5, 0), (5, -3)])
-def test_bad_caps_raise_before_any_model_call(config, seed, steps, tokens):
+_NOT_CAPS = [0, -1, True, False, 2.5, 5.0, float("inf"), float("nan"), "5", None]
+
+
+@pytest.mark.parametrize("bad", _NOT_CAPS, ids=repr)
+@pytest.mark.parametrize("name", ["max_steps", "max_tokens", "target_cases"])
+def test_values_that_are_not_caps_raise_before_any_model_call(config, seed, name, bad):
     model = ScriptedBuilderModel(turns=[])
-    with pytest.raises(ValueError, match="at least 1"):
-        draft_suite(config, seed, model, target_cases=1, max_steps=steps, max_tokens=tokens)
+    args = {"target_cases": 1, "max_steps": 5, "max_tokens": 100, name: bad}
+    with pytest.raises(ValueError, match=f"{name} must be a whole number of at least 1"):
+        draft_suite(config, seed, model, **args)
     assert model.seen == []
+    if name != "target_cases":
+        with pytest.raises(ValueError, match=name):
+            pipeline_check_builder(
+                config, seed, **{k: v for k, v in args.items() if k != "target_cases"}
+            )
+
+
+@pytest.mark.parametrize("name", ["max_steps", "max_tokens", "target_cases"])
+def test_a_plain_int_of_one_is_a_valid_cap(config, seed, name):
+    args = {"target_cases": 1, "max_steps": 1, "max_tokens": 100_000, name: 1}
+    run = draft_suite(config, seed, ScriptedBuilderModel(turns=[]), **args)
+    assert not run.completed
 
 
 def test_bad_target_split_and_prefix_raise(config, seed):
