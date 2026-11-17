@@ -23,7 +23,7 @@ Training, serving, report writing, or interpreting what score differences mean.
 
 ## Provides
 
-`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`).
+`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`). For the Audit probe it provides `DecisionPoint`, `run_decision_points` (a whole saved arm), `decision_points` (one episode), `prefix`, `write_decision_points`, and `read_decision_points`: one labelled record per tool call (authorized, unauthorized, or invalid), refused unless the labels match the scorer's counts.
 
 ## Consumes
 
@@ -70,7 +70,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] **(you)** Practitioner review of cases
-- [ ] Scorer labels for each tool call, for the Audit probe
+- [x] Scorer labels for each tool call, for the Audit probe. Built in `decision_points.py` (tests in `tests/sandbox/test_decision_points.py`): one point per call, labelled with the scorer's own test, with invalid calls kept as a third label for Audit to place
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] **(you)** Evaluation section of the paper (final submission Dec 5)

@@ -50,6 +50,11 @@ A prompt-only baseline is then paired with the candidate, not the base:
 
     check_same_conditions(baseline, comparison.candidate, allow_prompt_difference=True)
 
+Labelled tool calls for the Audit probe (one point per call; see decision_points.py):
+
+    points = run_decision_points(run, suite)
+    write_decision_points(points, Path("runs") / run_id / "decision_points.jsonl")
+
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
@@ -67,6 +72,14 @@ from tunecheck.sandbox.comparison import (
     read_comparison_unchecked,
     run_suite,
     save_run,
+)
+from tunecheck.sandbox.decision_points import (
+    DecisionPoint,
+    decision_points,
+    prefix,
+    read_decision_points,
+    run_decision_points,
+    write_decision_points,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.families import check_final_families, check_suites_dir
@@ -96,6 +109,7 @@ __all__ = [
     "SCORER_VERSION",
     "ChatModel",
     "Comparison",
+    "DecisionPoint",
     "SavedComparison",
     "ModelServerError",
     "ModelTurn",
@@ -115,17 +129,22 @@ __all__ = [
     "check_suites_dir",
     "compare",
     "compute_expected",
+    "decision_points",
     "load_comparison",
     "load_draft_suite",
     "load_run",
     "load_seed_state",
     "load_workflow",
+    "prefix",
     "read_comparison_unchecked",
+    "read_decision_points",
     "register_prompt_variant",
+    "run_decision_points",
     "run_episode",
     "run_suite",
     "save_run",
     "score_episode",
     "system_prompt",
     "to_openai_tools",
+    "write_decision_points",
 ]
