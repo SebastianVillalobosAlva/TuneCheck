@@ -1170,9 +1170,17 @@ def load_comparison(
     Returns:
         The validated Comparison.
 
+    The run id is not an input, so a consistent folder saved by another run
+    loads too. A caller that reuses a folder should compare the loaded
+    base.run_id with its own, or call compare(resume=True), which refuses saved
+    work from another run id.
+
     Raises:
         ValueError: If the prompt variant is not one for comparing arms, or a run
-            is not what this code would produce from its recorded settings.
+            is not what this code would produce from its recorded settings. A
+            truncated file also raises it.
+        FileNotFoundError: If base.json or candidate.json is missing, as in a
+            folder a crash left half written. compare(resume=True) continues it.
     """
     _check_suite(config, suite)
     saved = read_comparison_unchecked(out_dir)
