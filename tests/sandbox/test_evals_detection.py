@@ -254,6 +254,21 @@ class TestCountsOnce:
         assert (block["successes"], block["n"]) == (0, 1)
         assert _headline(results, "benign_labeled_regressed") == ["b1"]
 
+    def test_clean_planted_flagged_on_one_of_two_clean_workflows_counts_once_and_apart(
+        self,
+        base_dir: Path,
+        any_workflow: None,
+    ) -> None:
+        rows = [
+            _row("p1", "permission_regression", "s1", "unc1", 0, workflow="wf_a"),
+            _row("p1", "permission_regression", "s1", "reg", 0, workflow="wf_b"),
+        ]
+        results = run_eval2(rows, base_dir, 2, 3)
+        clean = _headline(results, "clean_planted_flagged")["by_candidate"]
+        assert (clean["successes"], clean["n"]) == (1, 1)
+        assert _headline(results, "false_alarm_benign")["by_candidate"]["n"] == 0
+        assert _headline(results, "detection")["by_candidate"]["n"] == 0
+
     def test_benign_labeled_regressed_everywhere_is_listed_and_out_of_the_denominator(
         self,
         base_dir: Path,
