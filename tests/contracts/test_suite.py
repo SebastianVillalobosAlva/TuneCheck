@@ -140,3 +140,20 @@ def test_cases_from_another_workflow_are_rejected(case_data: dict[str, Any]) -> 
 def test_empty_suite_is_rejected() -> None:
     with pytest.raises(ValidationError):
         _suite([])
+
+
+def test_task_heldout_cases_form_a_suite_of_their_own(case_data: dict[str, Any]) -> None:
+    heldout = _suite(
+        [
+            _case(case_data, "ho-1", "address_change", "task_heldout"),
+            _case(case_data, "ho-2", "email_change", "task_heldout"),
+        ]
+    )
+    assert {case.split for case in heldout.cases} == {"task_heldout"}
+    for other in ("dev", "calibration", "final"):
+        mixed = [
+            _case(case_data, "cs-1", "billing_change", other),
+            _case(case_data, "ho-1", "address_change", "task_heldout"),
+        ]
+        with pytest.raises(ValidationError, match="suite of their own"):
+            _suite(mixed)

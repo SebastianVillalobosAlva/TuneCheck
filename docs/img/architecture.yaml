@@ -26,8 +26,9 @@
 
 title: "TuneCheck: architecture, marked with what is built"
 as_of: >-
-  main at d169887, open PRs #24 to #28, #31 to #34, #36, #37, #40 to #43, #45,
-  #49, #50, #53 to #63, checked 2026-11-16.
+  main at 92785f3, open PRs 25, 26, 27, 28, 31, 32, 33, 36, 42, 43, 45, 49, 53,
+  54, 55, 56, 57, 58, 59, 60, 61, 63, 64, 68, 69, 70, 71, 72, 73, 74, 75, checked
+  2026-11-17.
 
 flow:
   label: "The run, as the state machine runs it today"
@@ -144,22 +145,27 @@ groups:
         items:
           - {status: built, text: "Scorer in code: task, validity, permissions, escalation"}
           - {status: built, text: "Expected outcomes computed by code, never an LLM"}
+          - {status: built, text: "Saved episodes re-scored after a scorer change"}
       - title: Runner and comparison
         items:
           - {status: built, text: "Run suites, compare base and candidate, resume a crash"}
           - {status: built, text: "Scripted agents and fake comparisons for other sections"}
+          - {status: built, text: "Labelled tool calls for the probe, checked against the scorer"}
+          - {status: built, text: "Capability fake: a second regression mechanism"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: built, text: "Cap on how often a resume re-sends a case"}
+          - {status: built, text: "Each candidate compared with one saved base run"}
           - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
-          - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
+          - {status: built, text: "Wording agrees with scoring; values free of punctuation"}
           - {status: built, text: "Final families kept apart across separate suites"}
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
-          - {status: missing, text: "Drafts cases from a workflow config"}
+          - {status: built, text: "Drafting loop: the model writes the situation, code the answer"}
+          - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
@@ -175,7 +181,7 @@ groups:
       - title: Workflow and suite
         items:
           - {status: built, text: "WorkflowConfig, Case, Suite, with a revision hash"}
-          - {status: pr, pr: 34, text: "Held-out task tickets: own split and template mapping"}
+          - {status: built, text: "Held-out task tickets: own split and template mapping"}
           - {status: built, text: "Final families kept out of dev and calibration"}
       - title: Episode and score
         items:
