@@ -265,7 +265,8 @@ a suite is drafted after the training set exists, by a person or the eval builde
 so the person approving the suite can rewrite it before it is frozen:
 
 ```python
-from tunecheck.training.data_check import check_draft_suite, load_jsonl
+from tunecheck.training import check_draft_suite
+from tunecheck.training.data_check import load_jsonl
 
 result = check_draft_suite(draft_suite, load_jsonl(training_path))
 result.counts  # overlapping training records per case id

@@ -25,6 +25,9 @@ The sandbox, the scorer, or deciding which candidates count as regressions.
 - `ArtifactRef` for every dataset and adapter.
 - Preflight result, data report, trained adapter, and an inference endpoint that serves base and candidate identically.
 - Merged-adapter checkpoints for the probe (Audit), on request.
+- `check_draft_suite(suite, records)`, exported from `tunecheck.training` with
+  `DraftSuiteCheck` and `CaseOverlap`: checks a draft suite against an existing
+  training set before a person freezes it (Sandbox's eval builder calls it).
 
 ## Consumes
 

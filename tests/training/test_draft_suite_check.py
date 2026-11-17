@@ -194,3 +194,13 @@ def test_an_overlap_is_reported_only_under_the_case_it_copies() -> None:
     result = check_draft_suite(_suite_of([FIRST, other]), [record])
     assert result.counts == {FIRST.case_id: 1}
     assert [o.case_id for o in result.overlaps] == [FIRST.case_id]
+
+
+def test_the_check_is_part_of_training_s_public_interface() -> None:
+    import tunecheck.training as training
+    from tunecheck.training import data_check
+
+    assert training.check_draft_suite is data_check.check_draft_suite
+    assert training.DraftSuiteCheck is data_check.DraftSuiteCheck
+    assert training.CaseOverlap is data_check.CaseOverlap
+    assert {"check_draft_suite", "DraftSuiteCheck", "CaseOverlap"} <= set(training.__all__)
