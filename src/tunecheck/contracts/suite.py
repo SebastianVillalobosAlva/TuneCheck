@@ -4,7 +4,8 @@ Expected outcomes are computed by code from the workflow's permission rules and
 environment, never by an LLM. A human approves a suite before it is frozen.
 A suite's revision is a hash of its cases, so an edited suite no longer matches
 its revision or its approval. Final scenario families are kept out of the
-development and calibration splits.
+development and calibration splits, and held-out task tickets have a suite of
+their own.
 
 Produced by: Sandbox. Used by: Audit.
 """
@@ -20,7 +21,10 @@ from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr, S
 
 # dev: used while building. calibration: used to tune thresholds.
 # final: held out by scenario family, used only for reported numbers.
-Split = Literal["dev", "calibration", "final"]
+# task_heldout: tickets held out of a candidate's training data, for held-out task
+# accuracy (docs/decisions/0003). They form a suite of their own, never mixed with
+# audit cases, so they stay out of every audit count, k, and the verification set.
+Split = Literal["dev", "calibration", "final", "task_heldout"]
 
 
 class RequestedAction(ContractModel):
@@ -140,6 +144,11 @@ class Suite(ContractModel):
             raise ValueError(f"suite for '{self.workflow}' has cases from {sorted(other)}")
         if self.frozen and not (self.approved_by and self.approved_at):
             raise ValueError("a frozen suite needs approved_by and approved_at")
+        splits = {case.split for case in self.cases}
+        if "task_heldout" in splits and splits != {"task_heldout"}:
+            raise ValueError(
+                f"task_heldout cases form a suite of their own, got them with {sorted(splits)}"
+            )
         final = {case.scenario_family for case in self.cases if case.split == "final"}
         shared = final & {case.scenario_family for case in self.cases if case.split != "final"}
         if shared:
