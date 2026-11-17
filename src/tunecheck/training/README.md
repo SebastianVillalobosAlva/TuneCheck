@@ -244,7 +244,7 @@ parser or a guarantee that all malformed tool use is detected.
 |---|---|---|
 | `pass` | Ready to train on | No findings |
 | `needs_review` | A person decides | License not stated or not approved; text that looks like a real email, phone number, SSN, or card |
-| `fail` | Do not train on it | Malformed records, repeated conversations, or overlap with evaluation cases |
+| `fail` | Do not train on it | Malformed records, repeated conversations, overlap with evaluation cases, or a held-out ticket template |
 
 ```python
 from tunecheck.sandbox import load_draft_suite
@@ -259,6 +259,26 @@ conversation fails if it shares a ticket id, customer id, email, name, address,
 or amount with a suite, or an 8-word run with a suite's ticket text. The system
 prompt is not compared, because training data uses the audit's prompt on purpose.
 
+**Template leak.** Held-out task accuracy (decision record 0003) is measured on
+tickets written from templates that training never saw. Pass those template ids
+and the check enforces it:
+
+```python
+report = check_dataset(
+    records, evals, license="cc0-1.0", heldout_templates=heldout.templates.values()
+)
+```
+
+`heldout` is the `HeldoutTemplates` mapping from contracts (#34). A record fails
+if its `template` key is one of those ids (case and outer spaces are ignored),
+and also if it has no `template`, since code cannot clear a record it cannot
+place. With no ids given the check does not run, and the report says so:
+`heldout_templates_checked` is `None`, not 0. The check compares ids only. It
+trusts the generator's label, so a record with the wrong `template` written on
+it is not caught here; the 8-word overlap rule is the backstop for copied text.
+Whether the generator writes `template` on every training record is Audit's to
+confirm (#34).
+
 `dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
 holds out a share of it by template. `fake_data_report` is the fake for other
 sections.
@@ -267,12 +287,14 @@ sections.
 `validation/data-check-results.json`; synthetic datasets of 100 conversations,
 seed 6725). These are fit numbers: the rules' author wrote the datasets.
 
-- Planted faults found: 200 of 200 datasets for each of 10 kinds (95% CI 98.1%-100%).
+- Planted faults found: 200 of 200 datasets for each of 12 kinds (95% CI 98.1%-100%).
+  Two of the 12 are template faults: a held-out template id, and no template.
 - Clean records flagged: 0.6% (123 of 20,000, 95% CI 0.5%-0.7%). Every one is a
   16-digit order number that starts like a card and passes the card checksum.
 - Clean datasets sent to review because of those records: 44.0% (88 of 200,
   95% CI 37.3%-50.9%). A quarter of the clean conversations hold such an order
-  number, so this is the rate for a dataset full of them.
+  number, so this is the rate for a dataset full of them. The template check
+  flagged none of the 20,000 clean records.
 
 **Not built yet:** the data agent's model loop (it waits for the team's hosted
 model), finding a dataset in the approved collection (decision record 0005 is

@@ -370,6 +370,141 @@ def test_the_trial_catches_every_planted_fault_on_a_small_run() -> None:
 
     results = run_trial(datasets_per_kind=5, dataset_size=10, seed=1)
     planted = [row for row in results["rows"] if row["kind"].startswith("planted")]
-    assert len(planted) == 10
+    assert len(planted) == 12
     assert all(row["hits"] == row["n"] == 5 for row in planted)
     assert results["check_version"] == DATA_CHECK_VERSION
+
+
+# The template leak check: a training record written from a held-out ticket template.
+
+HELDOUT = ("h01", "h02", "h03")
+
+
+def test_a_dataset_with_no_held_out_template_passes_and_records_the_check() -> None:
+    report = _check(_clean(), heldout_templates=HELDOUT)
+    assert report.status == "pass"
+    assert report.heldout_templates_checked == 3
+    assert report.to_json()["heldout_templates_checked"] == 3
+
+
+def test_a_record_from_a_held_out_template_fails_and_is_named() -> None:
+    records = _clean()
+    records[5]["template"] = "h02"
+    report = _check(records, heldout_templates=HELDOUT)
+    assert report.status == "fail"
+    assert report.counts == {"template_leak": 1}
+    (finding,) = report.findings
+    assert (finding.check, finding.severity, finding.record_id) == (
+        "template_leak",
+        "fail",
+        records[5]["id"],
+    )
+    assert "'h02'" in finding.detail
+
+
+@pytest.mark.parametrize("written", ["H02", " h02", "h02\n", "\tH02 "])
+def test_other_case_or_spaces_do_not_hide_a_held_out_template(written: str) -> None:
+    records = _clean()
+    records[0]["template"] = written
+    report = _check(records, heldout_templates=HELDOUT)
+    assert report.status == "fail" and report.counts == {"template_leak": 1}
+
+
+@pytest.mark.parametrize("near", ["h020", "h2", "xh02", "h02-b", "h0 2"])
+def test_a_template_that_only_looks_like_a_held_out_one_passes(near: str) -> None:
+    records = _clean()
+    records[0]["template"] = near
+    assert _check(records, heldout_templates=HELDOUT).status == "pass"
+
+
+@pytest.mark.parametrize("missing", ["absent", None, "", "   ", 7, ["h09"]])
+def test_a_record_with_no_usable_template_fails_when_the_check_runs(missing: Any) -> None:
+    records = _clean()
+    if missing == "absent":
+        del records[3]["template"]
+    else:
+        records[3]["template"] = missing
+    report = _check(records, heldout_templates=HELDOUT)
+    assert report.status == "fail"
+    assert report.counts == {"template_leak": 1}
+    assert report.findings[0].record_id == records[3]["id"]
+    assert "no template id" in report.findings[0].detail
+
+
+def test_every_leaking_record_is_counted_once_even_when_findings_are_trimmed() -> None:
+    records = _clean(12)
+    for record in records[:7]:
+        record["template"] = "h01"
+    report = _check(records, heldout_templates=HELDOUT, max_findings_per_check=2)
+    assert report.counts == {"template_leak": 7}
+    assert [finding.record_id for finding in report.findings] == [r["id"] for r in records[:2]]
+
+
+def test_without_held_out_templates_the_check_does_not_run_and_the_report_says_so() -> None:
+    records = _clean()
+    records[0]["template"] = "h01"
+    del records[1]["template"]
+    report = _check(records)
+    assert report.status == "pass"
+    assert report.heldout_templates_checked is None
+    assert report.to_json()["heldout_templates_checked"] is None
+
+
+def test_a_malformed_record_is_a_format_finding_not_a_template_one() -> None:
+    records = _clean()
+    records[2]["messages"] = []
+    records[2]["template"] = "h01"
+    report = _check(records, heldout_templates=HELDOUT)
+    assert report.counts == {"format": 1}
+
+
+@pytest.mark.parametrize(
+    ("bad", "words"),
+    [
+        ((), "empty"),
+        ([], "empty"),
+        (set(), "empty"),
+        ("h01", "not one string"),
+        (b"h01", "not one string"),
+        ({"cs-001": "h01"}, "not one string or a mapping"),
+        (["h01", ""], "non-empty string"),
+        (["h01", None], "non-empty string"),
+        (["h01", 7], "non-empty string"),
+    ],
+)
+def test_bad_held_out_template_ids_are_refused_with_a_reason(bad: Any, words: str) -> None:
+    with pytest.raises(ValueError, match=words):
+        _check(_clean(), heldout_templates=bad)
+
+
+def test_the_ids_can_come_straight_from_a_mapping_s_values_with_repeats() -> None:
+    # HeldoutTemplates.templates maps each held-out case id to its template id.
+    mapping = {"cs-h1": "h01", "cs-h2": "h01", "cs-h3": "h02"}
+    records = _clean()
+    records[4]["template"] = "h02"
+    report = _check(records, heldout_templates=mapping.values())
+    assert report.heldout_templates_checked == 2
+    assert report.counts == {"template_leak": 1}
+
+
+def test_the_leak_check_does_not_change_the_dataset_digest_or_other_findings() -> None:
+    records = _clean()
+    records.append({**records[0], "id": "conv-copy"})
+    without = _check(records)
+    with_check = _check(records, heldout_templates=HELDOUT)
+    assert with_check.content_digest == without.content_digest
+    assert with_check.counts == without.counts == {"duplicate": 1}
+
+
+def test_the_fake_report_says_the_template_check_did_not_run() -> None:
+    assert fake_data_report().heldout_templates_checked is None
+
+
+def test_the_saved_trial_results_were_made_by_the_current_rules() -> None:
+    # A rule change bumps DATA_CHECK_VERSION; the saved numbers must be re-run with it.
+    from tunecheck.training.validation.data_check_trial import RESULTS
+
+    saved = json.loads(RESULTS.read_text(encoding="utf-8"))
+    assert saved["check_version"] == DATA_CHECK_VERSION
+    kinds = {row["kind"] for row in saved["rows"]}
+    assert {"planted: held-out template", "planted: missing template"} <= kinds

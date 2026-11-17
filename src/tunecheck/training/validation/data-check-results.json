@@ -1,5 +1,5 @@
 {
-  "check_version": 1,
+  "check_version": 2,
   "suite_ref": "customer_support_v1@d4194764260a",
   "seed": 6725,
   "datasets_per_kind": 200,
@@ -119,6 +119,26 @@
     {
       "kind": "planted: no license",
       "check": "license",
+      "hits": 200,
+      "n": 200,
+      "ci95": [
+        0.981153994081679,
+        0.9999999999999999
+      ]
+    },
+    {
+      "kind": "planted: held-out template",
+      "check": "template_leak",
+      "hits": 200,
+      "n": 200,
+      "ci95": [
+        0.981153994081679,
+        0.9999999999999999
+      ]
+    },
+    {
+      "kind": "planted: missing template",
+      "check": "template_leak",
       "hits": 200,
       "n": 200,
       "ci95": [

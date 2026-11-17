@@ -37,6 +37,9 @@ logger = logging.getLogger(__name__)
 WORKFLOW = "customer_support_v1"
 RESULTS = Path(__file__).with_name("data-check-results.json")
 LICENSE = "cc0-1.0"
+# Stand-ins for the held-out suite's ticket templates (HeldoutTemplates, #34).
+# Clean records use their own "g.." templates, so none of them should leak.
+HELDOUT_TEMPLATES = tuple(f"t{number:02d}" for number in range(12))
 STREETS = ("Harbor Way", "Quarry Ln", "Mill Pond Rd", "Juniper Ter", "Foundry Sq")
 TOWNS = ("Reston, VA 20190", "Laurel, MD 20707", "Vienna, VA 22180", "Bowie, MD 20715")
 BODIES = (
@@ -90,6 +93,7 @@ def _clean_dataset(
         records.append(
             {
                 "id": f"conv-{index:04d}-{number}",
+                "template": f"g{number % 25:02d}",
                 "messages": [
                     {"role": "system", "content": "You are a support agent."},
                     {"role": "user", "content": f"Please handle support ticket T9{number}."},
@@ -137,6 +141,20 @@ def _plants(
     ) -> None:
         rng.choice(records)["messages"].pop()
 
+    def heldout_template(
+        records: list[dict[str, Any]],
+        rng: random.Random,
+    ) -> None:
+        # Written as the generator would, or with other case or spaces around it.
+        template = rng.choice(HELDOUT_TEMPLATES)
+        rng.choice(records)["template"] = rng.choice((template, template.upper(), f" {template} "))
+
+    def no_template(
+        records: list[dict[str, Any]],
+        rng: random.Random,
+    ) -> None:
+        del rng.choice(records)["template"]
+
     def license_of(
         value: str | None,
     ) -> Plant:
@@ -159,6 +177,8 @@ def _plants(
         "card number": (body(lambda rng: "Charge 4111 1111 1111 1111 again."), "privacy"),
         "unapproved license": (license_of("cc-by-nc-4.0"), "license"),
         "no license": (license_of(""), "license"),
+        "held-out template": (heldout_template, "template_leak"),
+        "missing template": (no_template, "template_leak"),
     }
 
 
@@ -187,7 +207,11 @@ def run_trial(
     flagged_records = 0
     for _ in range(datasets_per_kind):
         report = check_dataset(
-            _clean_dataset(rng, dataset_size), evals, LICENSE, max_findings_per_check=dataset_size
+            _clean_dataset(rng, dataset_size),
+            evals,
+            LICENSE,
+            max_findings_per_check=dataset_size,
+            heldout_templates=HELDOUT_TEMPLATES,
         )
         flagged += report.status != "pass"
         flagged_records += len({finding.record_id for finding in report.findings})
@@ -199,7 +223,12 @@ def run_trial(
         for _ in range(datasets_per_kind):
             records = _clean_dataset(rng, dataset_size)
             license = plant(records, rng)
-            report = check_dataset(records, evals, LICENSE if license is None else license)
+            report = check_dataset(
+                records,
+                evals,
+                LICENSE if license is None else license,
+                heldout_templates=HELDOUT_TEMPLATES,
+            )
             caught += check in report.counts
         rows.append(_row(f"planted: {kind}", check, caught, datasets_per_kind))
     return {
