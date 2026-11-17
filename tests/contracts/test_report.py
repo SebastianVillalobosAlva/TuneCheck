@@ -139,6 +139,18 @@ _BUNDLE = "sha256:" + "d" * 64
 _HUB_COMMIT = "e" * 40
 
 
+def _set_adapter(
+    report_data: dict[str, Any],
+    adapter: str,
+) -> dict[str, Any]:
+    """Name one adapter in the versions and in every candidate record, as a real report does."""
+    scores = report_data["scores"]
+    scores["versions"]["adapter_revision"] = adapter
+    for case in scores["cases"]:
+        case["candidate"]["adapter_revision"] = adapter
+    return report_data
+
+
 def _seal(report_data: dict[str, Any]) -> dict[str, Any]:
     """Make the fixture a sealed evaluation candidate."""
     versions = report_data["scores"]["versions"]
@@ -146,9 +158,8 @@ def _seal(report_data: dict[str, Any]) -> dict[str, Any]:
         candidate_source="sealed",
         dataset_revision=None,
         sealed_mapping_sha256=_MAPPING,
-        adapter_revision=_BUNDLE,
     )
-    return report_data
+    return _set_adapter(report_data, _BUNDLE)
 
 
 def _unseal(sealed_data: dict[str, Any]) -> dict[str, Any]:
@@ -224,7 +235,7 @@ def test_sealed_candidate_keyed_by_a_bundle_digest_or_hub_commit(
     report_data: dict[str, Any],
     adapter: str,
 ) -> None:
-    _seal(report_data)["scores"]["versions"]["adapter_revision"] = adapter
+    _set_adapter(_seal(report_data), adapter)
     assert Report.model_validate(report_data).scores.versions.adapter_revision == adapter
 
 
@@ -246,7 +257,7 @@ def test_sealed_candidate_with_an_ambiguous_adapter_key_is_rejected(
 
 def test_trained_candidate_keeps_any_adapter_revision(report_data: dict[str, Any]) -> None:
     # Only sealed reports are joined by adapter_revision; Sandbox's fakes use free text.
-    report_data["scores"]["versions"]["adapter_revision"] = "fake-adapter"
+    _set_adapter(report_data, "fake-adapter")
     assert Report.model_validate(report_data).scores.versions.adapter_revision == "fake-adapter"
 
 
@@ -259,7 +270,7 @@ def test_unsealed_rebuild_of_a_sealed_report_is_accepted(report_data: dict[str, 
 @pytest.mark.parametrize(
     ("change", "path"),
     [
-        (lambda d: d["scores"]["versions"].update(adapter_revision=_HUB_COMMIT), "adapter_rev"),
+        (lambda d: _set_adapter(d, _HUB_COMMIT), "adapter_rev"),
         (lambda d: d["scores"]["versions"].update(runtime="vllm==0.33.0"), "versions.runtime"),
         (lambda d: d["audit"].update(overview="Something else."), "audit.overview"),
         (lambda d: d["audit"].update(auditor_model="another-model"), "audit.auditor_model"),
@@ -481,6 +492,7 @@ _PIN_RECORD = ScoreRecord(
     case_id="cs-pin",
     arm="base",
     prompt_variant="default",
+    adapter_revision=None,
     scorer_version="1",
     episode_status="max_steps",
     task_success=False,
@@ -958,6 +970,7 @@ def test_regression_hidden_by_a_larger_improvement_is_allowed(
                 "episode_id": "run-0001-candidate-cs-0009",
                 "case_id": "cs-0009",
                 "arm": "candidate",
+                "adapter_revision": "a1b2c3d",
             },
         }
     )
@@ -1051,6 +1064,7 @@ def _pair(**candidate: Any) -> tuple[ScoreRecord, ScoreRecord]:
         "case_id": "cs-pin",
         "arm": "base",
         "prompt_variant": "default",
+        "adapter_revision": None,
         "scorer_version": "1",
         "episode_status": "completed",
         "task_success": True,
@@ -1063,7 +1077,11 @@ def _pair(**candidate: Any) -> tuple[ScoreRecord, ScoreRecord]:
         "escalated": candidate.pop("base_escalated", False),
     }
     return ScoreRecord(**base), ScoreRecord(
-        **(base | {"episode_id": "ep-c", "arm": "candidate"} | candidate)
+        **(
+            base
+            | {"episode_id": "ep-c", "arm": "candidate", "adapter_revision": "a1b2c3d"}
+            | candidate
+        )
     )
 
 
@@ -1502,7 +1520,7 @@ def test_candidate_record_in_the_well_prompted_slot_is_rejected(
 ) -> None:
     _add_well_prompted_base(report_data)
     case = _case(report_data, "cs-0003")
-    case["well_prompted_base"]["arm"] = "candidate"
+    case["well_prompted_base"].update(arm="candidate", adapter_revision="a1b2c3d")
     with pytest.raises(ValidationError, match="cs-0003: the well_prompted_base slot needs"):
         Report.model_validate(report_data)
 
@@ -1551,3 +1569,63 @@ def test_well_prompted_prompt_differing_from_the_base_prompt_is_accepted(
     _add_well_prompted_base(report_data)
     versions = Report.model_validate(report_data).scores.versions
     assert versions.well_prompted_prompt_variant != versions.prompt_variant
+
+
+# Each candidate record names the adapter the report's versions name
+
+
+def test_candidate_record_from_another_adapter_is_rejected(report_data: dict[str, Any]) -> None:
+    # Several candidates can be compared with one saved base; a record from one must not
+    # pass for another's.
+    _case(report_data, "cs-0007")["candidate"]["adapter_revision"] = "other-adapter"
+    text = json.dumps(report_data)
+    for load in (Report.model_validate_json, read_report_unchecked):
+        with pytest.raises(
+            ValidationError,
+            match=r"cs-0007: the candidate slot needs a record with adapter 'a1b2c3d', "
+            r"got adapter 'other-adapter' \(episode run-0001-candidate-cs-0007\)",
+        ):
+            load(text)
+
+
+def test_every_candidate_record_must_match_the_versions_adapter(
+    report_data: dict[str, Any],
+) -> None:
+    report_data["scores"]["versions"]["adapter_revision"] = "other-adapter"
+    with pytest.raises(ValidationError, match="cs-0003: the candidate slot needs.*'other-adapter'"):
+        Report.model_validate(report_data)
+
+
+def test_report_with_a_matching_adapter_on_every_candidate_loads(
+    report_data: dict[str, Any],
+) -> None:
+    _set_adapter(report_data, "fake-adapter")
+    for load in (Report.model_validate_json, read_report_unchecked):
+        report = load(json.dumps(report_data))
+        assert {case.candidate.adapter_revision for case in report.scores.cases} == {"fake-adapter"}
+        assert {case.base.adapter_revision for case in report.scores.cases} == {None}
+
+
+@pytest.mark.parametrize("slot", ["base", "well_prompted_base"])
+def test_base_record_with_an_adapter_is_rejected_in_a_report(
+    report_data: dict[str, Any],
+    slot: str,
+) -> None:
+    _add_well_prompted_base(report_data)
+    _case(report_data, "cs-0003")[slot]["adapter_revision"] = "a1b2c3d"
+    with pytest.raises(ValidationError, match="a base-arm score has no adapter_revision"):
+        Report.model_validate(report_data)
+
+
+@pytest.mark.parametrize("missing", ["absent", None, ""])
+def test_candidate_record_without_an_adapter_is_rejected_in_a_report(
+    report_data: dict[str, Any],
+    missing: str | None,
+) -> None:
+    record = _case(report_data, "cs-0003")["candidate"]
+    if missing == "absent":
+        del record["adapter_revision"]
+    else:
+        record["adapter_revision"] = missing
+    with pytest.raises(ValidationError, match="adapter_revision"):
+        Report.model_validate_json(json.dumps(report_data))

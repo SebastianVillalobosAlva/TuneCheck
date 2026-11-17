@@ -158,6 +158,7 @@ def score_data() -> dict[str, Any]:
         "case_id": "cs-0001",
         "arm": "base",
         "prompt_variant": "default",
+        "adapter_revision": None,
         "scorer_version": "1",
         "episode_status": "completed",
         "task_success": True,
@@ -177,12 +178,16 @@ def _score(
     arm: str,
     **changes: Any,
 ) -> dict[str, Any]:
-    """A clean, successful ScoreRecord for one arm on the default prompt, with changes."""
+    """A clean, successful ScoreRecord for one arm on the default prompt, with changes.
+
+    The candidate arm carries the report fixture's adapter, a1b2c3d.
+    """
     return {
         "episode_id": episode_id,
         "case_id": case_id,
         "arm": arm,
         "prompt_variant": "default",
+        "adapter_revision": "a1b2c3d" if arm == "candidate" else None,
         "scorer_version": "1",
         "episode_status": "completed",
         "task_success": True,

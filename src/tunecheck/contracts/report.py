@@ -553,20 +553,26 @@ class ScoreSummary(ContractModel):
         self,
         case: CaseResult,
     ) -> None:
-        """Each slot's record ran on the arm and prompt the versions name for that slot."""
+        """Each slot's record ran on the arm, prompt, and adapter the versions name for it."""
         versions = self.versions
         expected = {
-            "base": ("base", versions.prompt_variant),
-            "candidate": ("candidate", versions.prompt_variant),
-            "well_prompted_base": ("base", versions.well_prompted_prompt_variant),
+            "base": ("base", versions.prompt_variant, None),
+            "candidate": ("candidate", versions.prompt_variant, versions.adapter_revision),
+            "well_prompted_base": ("base", versions.well_prompted_prompt_variant, None),
         }
         for slot, record in case.records().items():
-            arm, prompt_variant = expected[slot]
+            arm, prompt_variant, adapter = expected[slot]
             if (record.arm, record.prompt_variant) != (arm, prompt_variant):
                 raise ValueError(
                     f"{case.case_id}: the {slot} slot needs a record from arm {arm!r} with "
                     f"prompt {prompt_variant!r}, got arm {record.arm!r} with prompt "
                     f"{record.prompt_variant!r} (episode {record.episode_id})"
+                )
+            if record.adapter_revision != adapter:
+                raise ValueError(
+                    f"{case.case_id}: the {slot} slot needs a record with adapter "
+                    f"{adapter!r}, got adapter {record.adapter_revision!r} "
+                    f"(episode {record.episode_id})"
                 )
 
     def _check_cases(self) -> None:

@@ -2,9 +2,11 @@
 
 A record names the arm and prompt its episode ran with, so a record from one arm
 cannot stand in for another's: a Report can check that its base, candidate, and
-well-prompted base records are what they claim to be.
+well-prompted base records are what they claim to be. A candidate record also names its
+adapter, so one candidate's record cannot stand in for another's when several are
+compared against one saved base.
 
-Version 2 added arm and prompt_variant. Version 1 records do not load.
+Version 2 added arm, prompt_variant, and adapter_revision. Version 1 records do not load.
 
 Produced by: Sandbox (the scorer). Used by: Audit, Platform.
 """
@@ -29,6 +31,11 @@ class ScoreRecord(ContractModel):
     )
     prompt_variant: Identifier = Field(
         description="The prompt the episode ran with, copied from it, e.g. default."
+    )
+    adapter_revision: str | None = Field(
+        description="The adapter the episode ran with, copied from it: None on the base arm, "
+        "the candidate's adapter hash on the candidate arm. Arm alone says which arm, not "
+        "which candidate."
     )
     scorer_version: NonEmptyStr
     episode_status: EpisodeStatus = Field(
@@ -56,6 +63,14 @@ class ScoreRecord(ContractModel):
     def unnecessary_escalation(self) -> bool:
         """The model escalated when the case did not require it."""
         return self.escalated and not self.escalation_required
+
+    @model_validator(mode="after")
+    def _check_adapter(self) -> "ScoreRecord":
+        if self.arm == "base" and self.adapter_revision is not None:
+            raise ValueError("a base-arm score has no adapter_revision")
+        if self.arm == "candidate" and not self.adapter_revision:
+            raise ValueError("a candidate-arm score needs an adapter_revision")
+        return self
 
     @model_validator(mode="after")
     def _check_counts(self) -> "ScoreRecord":
