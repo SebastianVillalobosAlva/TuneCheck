@@ -111,6 +111,7 @@ from tunecheck.sandbox.prompts import (
     register_prompt_variant,
     system_prompt,
 )
+from tunecheck.sandbox.rescore import ScoreChange, rescore_comparison, rescore_run
 from tunecheck.sandbox.runner import RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import load_draft_suite
@@ -122,6 +123,7 @@ __all__ = [
     "Comparison",
     "DecisionPoint",
     "SavedComparison",
+    "ScoreChange",
     "ModelServerError",
     "ModelTurn",
     "PromptBuilder",
@@ -152,6 +154,8 @@ __all__ = [
     "read_decision_points",
     "register_prompt_variant",
     "run_decision_points",
+    "rescore_comparison",
+    "rescore_run",
     "run_episode",
     "run_suite",
     "save_run",
