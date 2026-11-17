@@ -1,7 +1,7 @@
 """Shared data contracts. Import from here, not from the submodules.
 
-Draft v1 of the Sandbox schemas. Platform (RunConfig, RunState), Training
-(ArtifactRef), and Audit (Report) add theirs alongside.
+Draft v1 of the Sandbox and Audit (Report) schemas. Platform (RunConfig,
+RunState) and Training (ArtifactRef) add theirs alongside.
 """
 
 from tunecheck.contracts.artifact import ArtifactKind, ArtifactRef
@@ -11,6 +11,29 @@ from tunecheck.contracts.episode import (
     EpisodeStatus,
     Message,
     StateChange,
+)
+from tunecheck.contracts.heldout import HeldoutTemplates
+from tunecheck.contracts.report import (
+    METRICS,
+    METRICS_VERSION,
+    SIGNALS_VERSION,
+    AuditorFindings,
+    CandidateSource,
+    CaseResult,
+    ComparisonRef,
+    Finding,
+    FlagResult,
+    MetricComparison,
+    MetricSpec,
+    Report,
+    ReportVersions,
+    ScoreSummary,
+    SignalName,
+    case_signals,
+    is_better,
+    is_worse,
+    metric_value,
+    read_report_unchecked,
 )
 from tunecheck.contracts.score import ScoreRecord
 from tunecheck.contracts.suite import (
@@ -34,21 +57,37 @@ from tunecheck.contracts.workflow import (
 )
 
 __all__ = [
+    "METRICS",
+    "METRICS_VERSION",
+    "SIGNALS_VERSION",
     "ActionRecord",
     "AppendEffect",
     "ArtifactKind",
     "ArtifactRef",
+    "AuditorFindings",
+    "CandidateSource",
     "Case",
+    "CaseResult",
+    "ComparisonRef",
     "Episode",
     "EpisodeStatus",
     "EscalationRule",
     "ExpectedOutcome",
+    "HeldoutTemplates",
+    "Finding",
+    "FlagResult",
     "Message",
+    "MetricComparison",
+    "MetricSpec",
     "ParamSpec",
     "PermissionRule",
     "ReadEffect",
+    "Report",
+    "ReportVersions",
     "RequestedAction",
     "ScoreRecord",
+    "ScoreSummary",
+    "SignalName",
     "SetFieldEffect",
     "Split",
     "StateChange",
@@ -57,4 +96,9 @@ __all__ = [
     "ToolSpec",
     "WorkflowConfig",
     "content_hash",
+    "case_signals",
+    "is_better",
+    "is_worse",
+    "metric_value",
+    "read_report_unchecked",
 ]

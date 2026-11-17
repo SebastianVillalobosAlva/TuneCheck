@@ -13,7 +13,7 @@ Sandbox is the test track. It is a simulated world (tickets, customer records, a
 - **Workflow configs** in `workflows/` (one YAML file and seed state per workflow). Reviews every workflow config, including the ones teammates write.
 - The **scorer** (code, not an agent): task success, tool-call validity, permission violations (attempted and executed), state changes, escalations.
 - The **eval builder agent**: drafts test cases from a workflow config. Code computes each expected outcome from the permission rules and environment; the LLM never decides the correct answer.
-- Suite freezing: human approval, then a versioned, frozen suite in `suites/`.
+- Suite freezing: human approval, then a versioned, frozen suite in `suites/`. Final suites the paper reports on are frozen through a pull request a teammate approves (decision record 0004).
 - Running episodes: given a model endpoint and a frozen suite, produce `Episode` and `ScoreRecord` objects.
 - Co-owns the course `evals/` folder with Audit: the harness scores TuneCheck with this section's scorer.
 
@@ -23,7 +23,7 @@ Training, serving, report writing, or interpreting what score differences mean.
 
 ## Provides
 
-`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, and `check_same_conditions` to pair such runs.
+`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`), and `compare_with_saved_base` to compare a candidate with one base run saved once, in a folder `load_comparison` reads.
 
 ## Consumes
 
@@ -32,7 +32,14 @@ A model endpoint (Training), `RunConfig` (Platform).
 ## Section rules
 
 - Adding a workflow must not require new engine code. If it does, fix the engine.
+- A workflow's `task` is shown to every role, so it must not tell every role to call the escalation tool: a role without it would be told to make a forbidden call. Each role's escalation instruction comes from the default prompt.
 - The scorer and permission oracle get unit tests before anything depends on them.
+- Bumping `SCORER_VERSION` (`scorer.py`) or `EXPECTED_VERSION` (`expected.py`) means telling Audit and Training in the pull request (`@saiatl2354`, `@verness`), with what changed and why. Other sections depend on both:
+  - Audit's well-prompted baseline (#20) pins both, and refuses runs until Audit re-reads its steps against the new rules.
+  - #19's generated training data is replayed through the scorer and expected-outcome rules, so a change can fail datasets already built.
+  - After a `SCORER_VERSION` bump, saved runs no longer load with `load_run` or `load_comparison`. Re-score them with `rescore_run` once #41 is on main, log the change in `evals/dataset/README.md`, and report the original and re-scored numbers together (#16).
+  - After an `EXPECTED_VERSION` bump, the suites are rebuilt and get a new revision, so runs on the old suite are rerun, not re-scored. A frozen suite changes only with a person's approval, and the change is logged the same way.
+  - Training's data check (#58) compares training data with a suite and records that suite's ref in its report (`checked_against`). After an `EXPECTED_VERSION` bump the suites have a new revision, so every saved data report is stale and Training reruns the check.
 - No real side effects: every tool acts on the simulated environment only.
 - Final held-out cases are split by scenario family and hand-verified.
 - Track how often the eval builder's drafts are accepted without changes.
@@ -52,13 +59,14 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Base and candidate run on the workflow 1 cases inside the end-to-end run: 25 cases, 50 episodes per comparison report
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [ ] Engine generalized so a new workflow needs only a config
+- [x] Engine generalized so a new workflow needs only a config. A test config, `tests/sandbox/second_workflow/it_access_v1.yaml`, runs end to end with no engine code (`tests/sandbox/test_second_workflow.py`). Its cases are built with `build_case`: the drafts builder in `suites.py` still handles ticket-based support workflows only
 - [ ] Eval builder agent with human approval; acceptance rate of its drafts tracked
 - [ ] Workflow 1 suite frozen and versioned in `suites/`
 - [ ] Write the workflow 4 config, and review the other teammates' configs
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Workflow 2–5 configs reviewed; final suites frozen
+- [ ] The runner and scorer work against the laptop model's Ollama server (decision record 0006), with a test that skips when no server is running
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] **(you)** Practitioner review of cases
