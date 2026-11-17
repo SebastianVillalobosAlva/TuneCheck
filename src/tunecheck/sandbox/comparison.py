@@ -533,6 +533,15 @@ def _check_against_code(
     _check_saved_run(config, suite, conditions, run, label)
 
 
+def _total(
+    counts: list[int | None],
+) -> int | None:
+    """Sum the counts. None if any is missing: a partial sum would read as the whole."""
+    if any(count is None for count in counts):
+        return None
+    return sum(counts)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -612,6 +621,27 @@ class SuiteRun(RunConditions):
     def error_episodes(self) -> int:
         """Episodes that ended in a model error (a ModelServerError stops the run instead)."""
         return sum(episode.status == "error" for episode in self.episodes)
+
+    @property
+    def episode_seconds(self) -> float:
+        """The summed elapsed time of this arm's episodes, in seconds.
+
+        It covers the kept episodes only: not model loading, scoring, file
+        writes, or work a crash or a server failure threw away. Use it for
+        latency instead of started_at and finished_at, which include the gap
+        before a resume.
+        """
+        return sum(episode.elapsed_s for episode in self.episodes)
+
+    @property
+    def input_tokens(self) -> int | None:
+        """Input tokens over every episode, or None if any episode did not record them."""
+        return _total([episode.input_tokens for episode in self.episodes])
+
+    @property
+    def output_tokens(self) -> int | None:
+        """Output tokens over every episode, or None if any episode did not record them."""
+        return _total([episode.output_tokens for episode in self.episodes])
 
     @model_validator(mode="after")
     def _check_record(self) -> "SuiteRun":
@@ -1170,9 +1200,17 @@ def load_comparison(
     Returns:
         The validated Comparison.
 
+    The run id is not an input, so a consistent folder saved by another run
+    loads too. A caller that reuses a folder should compare the loaded
+    base.run_id with its own, or call compare(resume=True), which refuses saved
+    work from another run id.
+
     Raises:
         ValueError: If the prompt variant is not one for comparing arms, or a run
-            is not what this code would produce from its recorded settings.
+            is not what this code would produce from its recorded settings. A
+            truncated file also raises it.
+        FileNotFoundError: If base.json or candidate.json is missing, as in a
+            folder a crash left half written. compare(resume=True) continues it.
     """
     _check_suite(config, suite)
     saved = read_comparison_unchecked(out_dir)
