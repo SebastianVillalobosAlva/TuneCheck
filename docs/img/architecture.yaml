@@ -149,6 +149,7 @@ groups:
         items:
           - {status: built, text: "Run suites, compare base and candidate, resume a crash"}
           - {status: built, text: "Scripted agents and fake comparisons for other sections"}
+          - {status: pr, pr: 67, text: "Labelled tool calls for the probe, checked against the scorer"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
           - {status: missing, text: "Runner checked against the laptop model"}
