@@ -12,6 +12,11 @@ What is fake, so nobody reads a run on these as a result:
 - TRAINING trains nothing. It runs the real job code (run_training_job) around
   FakeTrainer, so checkpoints, continuing, and the attempt limit are real.
 
+An existing adapter never reaches the DATA or TRAINING handler: Platform records
+those two moves itself and runs no handler there (#53). If one of these handlers
+is called for an existing adapter anyway, it fails the run with a reason and
+neither checks data nor trains.
+
 Every output dict carries "fake": True.
 """
 
@@ -30,7 +35,6 @@ from tunecheck.training.job import STATE_FILE, FakeTrainer, JobSpec, run_trainin
 
 logger = logging.getLogger(__name__)
 
-FAKE_BASE_REVISION: str = "0" * 40
 FAKE_TOTAL_STEPS: int = 6
 FAKE_CHECKPOINT_EVERY: int = 2
 # The step a planted failure happens at: after the first checkpoint, before the second.
@@ -42,6 +46,14 @@ def _no_config(
 ) -> Step:
     """The step for a handler reached before REQUEST set the run's config."""
     return Step(State.FAILED, f"{state} reached with no run config", Usage(), {"fake": True})
+
+
+def _not_for_existing_adapter(
+    state: State,
+) -> Step:
+    """The step for a DATA or TRAINING handler called for an existing adapter."""
+    reason = f"{state} handler called for an existing adapter; Platform records that move itself"
+    return Step(State.FAILED, reason, Usage(), {"fake": True})
 
 
 def _attempts_started(
@@ -99,8 +111,7 @@ def _fake_data(
         if run.config is None:
             return _no_config(State.DATA)
         if run.config.candidate.source != "train":
-            outputs = {"data_report": None, "fake": True}
-            return Step(State.TRAINING, "no dataset to check: existing adapter", Usage(), outputs)
+            return _not_for_existing_adapter(State.DATA)
         report = fake_data_report(status)
         outputs = {"data_report": report.to_json(), "fake": True}
         reviewed = State.NEEDS_REVIEW in run.outputs
@@ -129,15 +140,14 @@ def _fake_training(
         if config is None:
             return _no_config(State.TRAINING)
         if config.candidate.source != "train":
-            outputs = {"adapter": config.candidate.adapter, "trained": False, "fake": True}
-            return Step(State.AUDIT_RUN, "no training: existing adapter", Usage(), outputs)
+            return _not_for_existing_adapter(State.TRAINING)
         report = run.outputs.get(State.DATA, {}).get("data_report") or {}
         # One folder per model: after a switch to a smaller model, the job starts new.
         job_dir = jobs_dir / run.run_id / re.sub(r"[^A-Za-z0-9.-]+", "_", config.base_model)
         spec = JobSpec(
             job_id=f"{run.run_id}-{config.base_model}",
             base_model=config.base_model,
-            base_revision=FAKE_BASE_REVISION,
+            base_revision=config.base_revision,
             dataset_digest=str(report.get("content_digest")),
             recipe=str(config.candidate.recipe),
             seed=0,

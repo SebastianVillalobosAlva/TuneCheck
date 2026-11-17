@@ -1,5 +1,6 @@
 """Training's fake handlers take a run through PREFLIGHT, DATA, and TRAINING."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.states import State
 from tunecheck.training.fakes import FAKE_TOTAL_STEPS, fake_training_handlers
-from tunecheck.training.job import NotRetryableError
+from tunecheck.training.job import STATE_FILE, NotRetryableError
 
 TRAIN_CONFIG = FAKE_CONFIG.model_copy(
     update={
@@ -87,19 +88,32 @@ def test_a_trained_candidate_goes_through_all_three_states_to_done(
     assert all(row.outputs["fake"] is True for row in (preflight, data, training))
 
 
-def test_an_existing_adapter_is_not_trained_or_data_checked(
+def test_an_existing_adapter_runs_no_training_handler_and_is_not_trained(
     tmp_path: Path,
 ) -> None:
+    # Platform records the moves out of DATA and TRAINING itself (#53), so
+    # Training's handlers for those states are never called.
     end, rows = _run(tmp_path, config=FAKE_CONFIG)
     assert end.to_state is State.DONE
+    (preflight,) = _moves(rows, State.PREFLIGHT)
     (data,), (training,) = _moves(rows, State.DATA), _moves(rows, State.TRAINING)
-    assert data.outputs["data_report"] is None and "existing adapter" in data.reason
-    assert training.outputs == {
-        "adapter": FAKE_CONFIG.candidate.adapter,
-        "trained": False,
-        "fake": True,
-    }
+    assert preflight.outputs["fake"] is True
+    assert "existing adapter" in data.reason and "existing adapter" in training.reason
+    assert "fake" not in data.outputs and "fake" not in training.outputs
+    assert training.outputs["adapter"] == FAKE_CONFIG.candidate.adapter
     assert not (tmp_path / "jobs").exists()
+
+
+@pytest.mark.parametrize("state", [State.DATA, State.TRAINING])
+def test_a_handler_called_for_an_existing_adapter_fails_and_does_no_work(
+    tmp_path: Path,
+    state: State,
+) -> None:
+    step = fake_training_handlers(tmp_path)[state](RunContext("run-1", "request", {}, FAKE_CONFIG))
+    assert step.next_state is State.FAILED
+    assert "existing adapter" in step.reason
+    assert step.outputs == {"fake": True}
+    assert not any(tmp_path.iterdir())
 
 
 def test_a_blocked_preflight_ends_the_run_before_data_or_training(
@@ -194,6 +208,24 @@ def test_a_training_handler_that_runs_twice_does_not_train_twice(
     assert first.next_state is second.next_state is State.AUDIT_RUN
     assert (first.outputs["ran"], second.outputs["ran"]) == (True, False)
     assert second.outputs["attempts"] == 1
+
+
+def test_the_job_records_the_base_revision_and_dataset_the_run_named(
+    tmp_path: Path,
+) -> None:
+    # Hard rule 8: the job's saved spec names the base commit from the run config.
+    config = TRAIN_CONFIG.model_copy(update={"base_revision": "ab" * 20})
+    digest = f"sha256:{'1' * 64}"
+    run = RunContext(
+        "run-1", "request", {State.DATA: {"data_report": {"content_digest": digest}}}, config
+    )
+    step = fake_training_handlers(tmp_path / "jobs")[State.TRAINING](run)
+    assert step.next_state is State.AUDIT_RUN
+    (state_file,) = (tmp_path / "jobs").rglob(STATE_FILE)
+    spec = json.loads(state_file.read_text(encoding="utf-8"))["spec"]
+    assert spec["base_revision"] == "ab" * 20
+    assert spec["base_model"] == config.base_model
+    assert spec["dataset_digest"] == digest
 
 
 @pytest.mark.parametrize("state", [State.PREFLIGHT, State.DATA, State.TRAINING])
