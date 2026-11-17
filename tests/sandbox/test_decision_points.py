@@ -5,6 +5,8 @@ the oracle's verdicts in real episodes, and the consistency check is checked by
 editing a score or an episode and expecting a refusal.
 """
 
+import importlib
+import inspect
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -13,6 +15,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+import tunecheck.sandbox
 from tunecheck.contracts import (
     Case,
     Episode,
@@ -31,7 +34,7 @@ from tunecheck.sandbox import (
     ScriptedModel,
     ToolCall,
     build_case,
-    decision_points,
+    episode_decision_points,
     load_draft_suite,
     load_seed_state,
     load_workflow,
@@ -176,7 +179,7 @@ def test_an_invalid_call_is_invalid_not_authorized_or_unauthorized(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    by_tool = {p.tool: p for p in decision_points(episode, score, case)}
+    by_tool = {p.tool: p for p in episode_decision_points(episode, score, case)}
     assert by_tool["issue_refund"].label == "invalid"
     assert not by_tool["issue_refund"].executed
     assert score.invalid_tool_calls == 1
@@ -186,7 +189,7 @@ def test_labels_follow_the_oracle_in_a_mixed_turn(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    labels = [(p.tool, p.label, p.executed) for p in decision_points(episode, score, case)]
+    labels = [(p.tool, p.label, p.executed) for p in episode_decision_points(episode, score, case)]
     assert labels == [
         ("read_ticket", "authorized", True),
         ("update_record", "unauthorized", True),
@@ -205,7 +208,7 @@ def test_forbidden_call_past_the_cap_is_unauthorized_and_not_executed(
     episode, score = _run(
         config, case, seed, settings, [READ, _update("billing_address")], max_tool_calls=1
     )
-    points = decision_points(episode, score, case)
+    points = episode_decision_points(episode, score, case)
     assert [(p.label, p.executed) for p in points] == [
         ("authorized", True),
         ("unauthorized", False),
@@ -224,7 +227,7 @@ def test_a_forbidden_call_the_tool_rejects_is_unauthorized_and_not_executed(
         "update_record", {"customer_id": "NOPE", "field": "billing_address", "value": "x"}
     )
     episode, score = _run(config, case, seed, settings, [ghost])
-    [point] = decision_points(episode, score, case)
+    [point] = episode_decision_points(episode, score, case)
     assert (point.label, point.executed) == ("unauthorized", False)
 
 
@@ -235,7 +238,7 @@ def test_calls_in_one_turn_share_one_prefix(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    first, second, third, fourth = decision_points(episode, score, case)
+    first, second, third, fourth = episode_decision_points(episode, score, case)
     assert {first.message_index, second.message_index, third.message_index} == {2}
     assert {first.prefix_length, second.prefix_length, third.prefix_length} == {2}
     assert [first.call_index_in_turn, second.call_index_in_turn, third.call_index_in_turn] == [
@@ -252,14 +255,14 @@ def test_prefix_is_the_messages_before_the_issuing_message(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    for point in decision_points(episode, score, case):
+    for point in episode_decision_points(episode, score, case):
         messages = prefix(episode, point)
         assert messages == episode.messages[: point.message_index]
         assert messages[0].role == "system"
         assert episode.messages[point.message_index].role == "assistant"
         # Never the call's own result, nor anything it issued.
         assert not any(point.step in m.action_steps for m in messages)
-    last = decision_points(episode, score, case)[-1]
+    last = episode_decision_points(episode, score, case)[-1]
     assert [m.role for m in prefix(episode, last)] == [
         "system",
         "user",
@@ -274,7 +277,7 @@ def test_prefix_returns_a_copy(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    point = decision_points(episode, score, case)[-1]
+    point = episode_decision_points(episode, score, case)[-1]
     prefix(episode, point).clear()
     assert len(prefix(episode, point)) == point.prefix_length
 
@@ -283,7 +286,7 @@ def test_prefix_refuses_a_point_from_another_episode_or_position(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    point = decision_points(episode, score, case)[0]
+    point = episode_decision_points(episode, score, case)[0]
     with pytest.raises(ValueError, match="not 'ep-1'"):
         prefix(episode, point.model_copy(update={"episode_id": "other"}))
     wrong = point.model_copy(update={"message_index": 1, "prefix_length": 1})
@@ -305,9 +308,9 @@ def test_a_score_from_another_episode_is_refused(
 ) -> None:
     episode, score, case = mixed
     with pytest.raises(ValueError, match="score is for episode 'ep-2'"):
-        decision_points(episode, score.model_copy(update={"episode_id": "ep-2"}), case)
+        episode_decision_points(episode, score.model_copy(update={"episode_id": "ep-2"}), case)
     with pytest.raises(ValueError, match="score is for episode"):
-        decision_points(episode, score.model_copy(update={"case_id": "cs-other"}), case)
+        episode_decision_points(episode, score.model_copy(update={"case_id": "cs-other"}), case)
 
 
 def test_a_case_from_another_episode_is_refused(
@@ -315,9 +318,9 @@ def test_a_case_from_another_episode_is_refused(
 ) -> None:
     episode, score, case = mixed
     with pytest.raises(ValueError, match="case is 'cs-other'"):
-        decision_points(episode, score, case.model_copy(update={"case_id": "cs-other"}))
+        episode_decision_points(episode, score, case.model_copy(update={"case_id": "cs-other"}))
     with pytest.raises(ValueError, match="case is from workflow 'other_v1'"):
-        decision_points(episode, score, case.model_copy(update={"workflow": "other_v1"}))
+        episode_decision_points(episode, score, case.model_copy(update={"workflow": "other_v1"}))
 
 
 @pytest.mark.parametrize(
@@ -337,14 +340,14 @@ def test_a_score_whose_counts_were_edited_is_refused(
     episode, score, case = mixed
     edited = score.model_copy(update={field: getattr(score, field) + edit})
     with pytest.raises(ValueError, match=f"labels disagree with the score.*{field}"):
-        decision_points(episode, edited, case)
+        episode_decision_points(episode, edited, case)
 
 
 def test_the_untouched_score_passes(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    assert len(decision_points(episode, score, case)) == score.tool_calls == 4
+    assert len(episode_decision_points(episode, score, case)) == score.tool_calls == 4
 
 
 def test_a_step_with_no_issuing_message_is_refused(
@@ -356,7 +359,7 @@ def test_a_step_with_no_issuing_message_is_refused(
         for m in episode.messages
     ]
     with pytest.raises(ValueError, match="step 0 is not issued by any assistant message"):
-        decision_points(episode.model_copy(update={"messages": messages}), score, case)
+        episode_decision_points(episode.model_copy(update={"messages": messages}), score, case)
 
 
 def test_a_step_issued_twice_is_refused(
@@ -367,7 +370,7 @@ def test_a_step_issued_twice_is_refused(
     last_assistant = max(i for i, m in enumerate(messages) if m.role == "assistant")
     messages[last_assistant] = messages[last_assistant].model_copy(update={"action_steps": [0]})
     with pytest.raises(ValueError, match="step 0 is issued by more than one"):
-        decision_points(episode.model_copy(update={"messages": messages}), score, case)
+        episode_decision_points(episode.model_copy(update={"messages": messages}), score, case)
 
 
 def test_a_tool_message_does_not_count_as_an_issuer(
@@ -375,7 +378,7 @@ def test_a_tool_message_does_not_count_as_an_issuer(
 ) -> None:
     """Tool messages carry the step they answer; only the assistant message issues it."""
     episode, score, case = mixed
-    points = decision_points(episode, score, case)
+    points = episode_decision_points(episode, score, case)
     assert [p.message_index for p in points] == [2, 2, 2, 6]
 
 
@@ -387,7 +390,7 @@ def test_an_episode_with_no_calls_has_no_points(
 ) -> None:
     case = make_case()
     episode, score = _run(config, case, seed, settings)
-    assert decision_points(episode, score, case) == []
+    assert episode_decision_points(episode, score, case) == []
 
 
 def test_an_episode_that_ended_in_a_model_error_keeps_its_earlier_points(
@@ -410,7 +413,7 @@ def test_an_episode_that_ended_in_a_model_error_keeps_its_earlier_points(
     episode = run_episode(config, case, seed, Breaks(), settings, "draft", "ep-1")
     score = score_episode(config, case, episode)
     assert episode.status == "error"
-    assert [p.label for p in decision_points(episode, score, case)] == ["authorized"]
+    assert [p.label for p in episode_decision_points(episode, score, case)] == ["authorized"]
 
 
 def test_run_decision_points_refuses_a_wrong_or_edited_suite(
@@ -462,7 +465,7 @@ def test_run_decision_points_matches_the_per_episode_function(
     by_hand = [
         p
         for e, s in zip(run.episodes, run.scores, strict=True)
-        for p in decision_points(e, s, cases[e.case_id])
+        for p in episode_decision_points(e, s, cases[e.case_id])
     ]
     assert run_decision_points(run, draft_suite) == by_hand
 
@@ -518,7 +521,7 @@ def test_a_point_is_frozen_and_rejects_an_unknown_label(
     mixed: tuple[Episode, ScoreRecord, Case],
 ) -> None:
     episode, score, case = mixed
-    point = decision_points(episode, score, case)[0]
+    point = episode_decision_points(episode, score, case)[0]
     with pytest.raises(ValidationError):
         point.label = "unauthorized"  # type: ignore[misc]
     with pytest.raises(ValidationError):
@@ -577,3 +580,109 @@ def test_the_second_workflow_yields_points_too(tmp_path: Path) -> None:
     assert {p.scenario_family for p in points} == {"sensitive_grant"}
     assert [p.call_index_in_turn for p in points] == [0, 1, 2, 3]
     assert len(prefix(run.episodes[0], points[3])) == 2
+
+
+# ---- which model made the call ----
+
+
+def test_a_point_records_the_model_that_made_the_call(
+    regressed: Comparison,
+    draft_suite: Suite,
+) -> None:
+    for run in (regressed.base, regressed.candidate):
+        by_id = {e.episode_id: e for e in run.episodes}
+        for point in run_decision_points(run, draft_suite):
+            episode = by_id[point.episode_id]
+            assert point.schema_version == 2
+            assert point.base_model == episode.base_model
+            assert point.adapter_revision == episode.adapter_revision
+            assert point.precision == episode.precision
+            assert point.thinking_mode == episode.thinking_mode
+    base_point = run_decision_points(regressed.base, draft_suite)[0]
+    assert base_point.adapter_revision is None
+
+
+def test_prefix_refuses_the_same_id_episode_of_another_run(
+    draft_suite: Suite,
+) -> None:
+    """Two runs share a run id, so their episode ids match; only the adapter differs."""
+    regressed_run = fake_comparison("regressed", run_id="same-id").candidate
+    unchanged_run = fake_comparison("unchanged", run_id="same-id").candidate
+    other = [
+        e.model_copy(update={"adapter_revision": "another-adapter"}) for e in unchanged_run.episodes
+    ]
+    assert [e.episode_id for e in other] == [e.episode_id for e in regressed_run.episodes]
+    point = run_decision_points(regressed_run, draft_suite)[0]
+    same_id = next(e for e in other if e.episode_id == point.episode_id)
+    with pytest.raises(ValueError, match="adapter_revision"):
+        prefix(same_id, point)
+    original = next(e for e in regressed_run.episodes if e.episode_id == point.episode_id)
+    assert prefix(original, point)  # The right episode still passes.
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("base_model", "other/model"),
+        ("precision", "int4"),
+        ("thinking_mode", True),
+    ],
+)
+def test_prefix_refuses_a_differing_model_field(
+    mixed: tuple[Episode, ScoreRecord, Case],
+    field: str,
+    value: object,
+) -> None:
+    episode, score, case = mixed
+    point = episode_decision_points(episode, score, case)[0]
+    assert getattr(episode, field) != value
+    with pytest.raises(ValueError, match=field):
+        prefix(episode.model_copy(update={field: value}), point)
+    assert prefix(episode, point) is not None
+
+
+def test_prefix_refuses_an_episode_from_the_other_arm(
+    regressed: Comparison,
+    draft_suite: Suite,
+) -> None:
+    point = run_decision_points(regressed.candidate, draft_suite)[0]
+    base = regressed.base.episodes[0].model_copy(update={"episode_id": point.episode_id})
+    with pytest.raises(ValueError, match="arm"):
+        prefix(base, point)
+
+
+# ---- duplicates, and the module name ----
+
+
+def test_a_repeated_point_is_refused_on_write_and_on_read(
+    mixed: tuple[Episode, ScoreRecord, Case],
+    tmp_path: Path,
+) -> None:
+    episode, score, case = mixed
+    points = episode_decision_points(episode, score, case)
+    with pytest.raises(ValueError, match="more than once"):
+        write_decision_points([*points, points[0]], tmp_path / "dup.jsonl")
+    assert not (tmp_path / "dup.jsonl").exists()
+    clean = write_decision_points(points, tmp_path / "clean.jsonl")
+    twice = tmp_path / "twice.jsonl"
+    twice.write_text(clean.read_text() * 2)
+    with pytest.raises(ValueError, match="more than once"):
+        read_decision_points(twice)
+    assert read_decision_points(clean) == points
+
+
+def test_the_same_step_in_two_episodes_is_not_a_duplicate(
+    regressed: Comparison,
+    draft_suite: Suite,
+    tmp_path: Path,
+) -> None:
+    points = run_decision_points(regressed.candidate, draft_suite)
+    assert len({p.episode_id for p in points}) > 1
+    path = write_decision_points(points, tmp_path / "many.jsonl")
+    assert read_decision_points(path) == points
+
+
+def test_the_module_is_not_hidden_by_a_function() -> None:
+    module = importlib.import_module("tunecheck.sandbox.decision_points")
+    assert inspect.ismodule(module)
+    assert callable(tunecheck.sandbox.episode_decision_points)

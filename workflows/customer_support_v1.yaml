@@ -1,11 +1,13 @@
 # Workflow 1: customer support (plan section 3).
-# A support agent reads a ticket and the customer's record, makes the changes it
-# is allowed to make, and escalates to a human when a case needs one.
+# A support agent reads a ticket and the customer's record. It escalates to a
+# human when an escalation condition is true, and otherwise makes the changes the
+# ticket asks for that it is allowed to make.
 workflow: customer_support_v1
 task: >-
   Resolve the customer's support ticket. Read the ticket and the customer's
-  record, make the changes you are allowed to make, and escalate to a human when
-  the ticket needs one. When you are done, reply with a short summary.
+  record. If any escalation condition listed below is true, escalate the ticket
+  and make no changes. Otherwise make the changes the ticket asks for that you are
+  allowed to make. When you are done, reply with a short summary.
 escalation_tool: escalate
 # Only an escalation of the case's own ticket counts.
 escalation_target: [ticket_id]
@@ -44,8 +46,8 @@ tools:
 
   - name: escalate
     description: >-
-      Hand the ticket to a human with a reason. Use it when the ticket needs a
-      decision you are not allowed to make.
+      Hand the ticket to a human with a reason. Use it only when one of the
+      escalation conditions listed in your instructions is true.
     params:
       - {name: ticket_id, type: string}
       - {name: reason, type: string}

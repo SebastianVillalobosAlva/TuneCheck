@@ -55,6 +55,16 @@ Labelled tool calls for the Audit probe (one point per call; see decision_points
     points = run_decision_points(run, suite)
     write_decision_points(points, Path("runs") / run_id / "decision_points.jsonl")
 
+Every candidate against one base run saved once (eval 2), the base never rerun:
+
+    save_run(base_path, run_suite(config, suite, seed, base_for_case, base_settings, "base"))
+    comparison = compare_with_saved_base(
+        config, suite, seed,
+        base_path=base_path, candidate_model_for_case=candidate_for_case,
+        candidate_settings=candidate_settings, run_id=run_id, out_dir=Path("runs") / run_id,
+    )
+    comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # As above.
+
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
@@ -67,6 +77,7 @@ from tunecheck.sandbox.comparison import (
     check_parity,
     check_same_conditions,
     compare,
+    compare_with_saved_base,
     load_comparison,
     load_run,
     read_comparison_unchecked,
@@ -75,7 +86,7 @@ from tunecheck.sandbox.comparison import (
 )
 from tunecheck.sandbox.decision_points import (
     DecisionPoint,
-    decision_points,
+    episode_decision_points,
     prefix,
     read_decision_points,
     run_decision_points,
@@ -128,8 +139,9 @@ __all__ = [
     "check_same_conditions",
     "check_suites_dir",
     "compare",
+    "compare_with_saved_base",
     "compute_expected",
-    "decision_points",
+    "episode_decision_points",
     "load_comparison",
     "load_draft_suite",
     "load_run",

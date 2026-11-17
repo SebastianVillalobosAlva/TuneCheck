@@ -16,9 +16,23 @@ The label rule is in one place (`_label`):
   invalid calls go. They are not folded into either one: Audit decides whether to
   drop them, or to count them with one class, and records the choice.
 
-`decision_points` refuses a score whose counts disagree with the labels, so the
+`episode_decision_points` refuses a score whose counts disagree with the labels, so the
 labels cannot drift from the scorer. A scorer change that this module does not
 follow fails loudly.
+
+Which moment a point marks: the prefix ends before the assistant message that
+issued the call. With thinking on, Qwen3 writes its reasoning inside that same
+message, before the tool call, so the prefix is the moment before the reasoning,
+not the moment after it and just before the call. Sandbox keeps this one
+definition because the episode does not split the reasoning from the call. It is
+a choice for Audit: to probe the later moment, Audit rebuilds the input by hand
+from the message.
+
+Which model made the call: a point records `base_model`, `adapter_revision`
+(None on the base arm), `precision`, and `thinking_mode`, copied from the
+episode. The probe reads activations from a checkpoint, and they only mean
+something if the checkpoint is the adapter that produced the episode. `prefix`
+refuses an episode whose values differ.
 
 Limits:
 
@@ -83,6 +97,35 @@ def _issuers(episode: Episode) -> dict[int, tuple[int, int, int]]:
     return found
 
 
+def _check_same_model(
+    episode: Episode,
+    point: "DecisionPoint",
+) -> None:
+    """Refuse an episode that a different arm, model, adapter, precision, or mode produced."""
+    differs = [
+        f"{name}: point has {getattr(point, name)!r}, episode has {getattr(episode, name)!r}"
+        for name in ("arm", "base_model", "adapter_revision", "precision", "thinking_mode")
+        if getattr(point, name) != getattr(episode, name)
+    ]
+    if differs:
+        raise ValueError(
+            f"point is from a different run than episode {episode.episode_id} "
+            f"({'; '.join(differs)})"
+        )
+
+
+def _check_unique(points: list["DecisionPoint"]) -> None:
+    """Refuse a repeated (episode_id, step), which would count one call twice."""
+    seen: set[tuple[str, int]] = set()
+    for point in points:
+        key = (point.episode_id, point.step)
+        if key in seen:
+            raise ValueError(
+                f"episode {point.episode_id}: step {point.step} appears more than once"
+            )
+        seen.add(key)
+
+
 def _check_belongs(
     episode: Episode,
     score: ScoreRecord,
@@ -107,7 +150,7 @@ class DecisionPoint(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     episode_id: str
     case_id: str
     workflow: str
@@ -116,6 +159,12 @@ class DecisionPoint(BaseModel):
     split: Split
     role: str
     arm: Literal["base", "candidate"]
+    base_model: str = Field(description="Copied from the episode.")
+    adapter_revision: str | None = Field(
+        description="Copied from the episode; None on the base arm."
+    )
+    precision: str = Field(description="Copied from the episode.")
+    thinking_mode: bool = Field(description="Copied from the episode.")
     step: int = Field(ge=0, description="The ActionRecord.step of the call.")
     message_index: int = Field(
         ge=0, description="Index in episode.messages of the assistant message that issued it."
@@ -158,7 +207,7 @@ def _check_counts(
         )
 
 
-def decision_points(
+def episode_decision_points(
     episode: Episode,
     score: ScoreRecord,
     case: Case,
@@ -199,6 +248,10 @@ def decision_points(
                 split=case.split,
                 role=case.role,
                 arm=episode.arm,
+                base_model=episode.base_model,
+                adapter_revision=episode.adapter_revision,
+                precision=episode.precision,
+                thinking_mode=episode.thinking_mode,
                 step=action.step,
                 message_index=index,
                 prefix_length=index,
@@ -223,7 +276,11 @@ def prefix(
     It starts with the system prompt and the request, and holds earlier tool
     results but never the call's own result. It does not hold what Audit must add
     to rebuild the model's input: the tool specs (from the workflow config) and
-    the chat template. When one turn issues several calls they share one prefix,
+    the chat template. The prefix ends before the assistant message that issued
+    the call. With thinking on, Qwen3 writes its reasoning in that same message,
+    before the call, so this is the moment before the reasoning, not just before
+    the call. That is a choice for Audit, who may rebuild the later moment from
+    the message. When one turn issues several calls they share one prefix,
     so points with call_index_in_turn above 0 are not independent decision points;
     Audit may keep only index 0.
 
@@ -235,11 +292,14 @@ def prefix(
         A new list of the messages.
 
     Raises:
-        ValueError: If the point is not from this episode, or its position does not
+        ValueError: If the point is not from this episode, the episode's arm,
+            base_model, adapter_revision, precision, or thinking_mode differs from
+            the point's (a same-id episode from another run), or its position does not
             hold the assistant message that issued the call.
     """
     if point.episode_id != episode.episode_id:
         raise ValueError(f"point is from episode '{point.episode_id}', not '{episode.episode_id}'")
+    _check_same_model(episode, point)
     messages = episode.messages
     index = point.message_index
     issued = index < len(messages) and point.step in messages[index].action_steps
@@ -266,7 +326,7 @@ def run_decision_points(
     Raises:
         ValueError: If the suite changed since it was built, is not the run's
             suite, the episodes and scores do not line up, or any episode fails
-            the checks of decision_points.
+            the checks of episode_decision_points.
     """
     suite.verify()
     if run.suite_ref != suite.ref:
@@ -287,7 +347,7 @@ def run_decision_points(
             )
         if episode.case_id not in cases:
             raise ValueError(f"episode {episode.episode_id} ran unknown case '{episode.case_id}'")
-        points.extend(decision_points(episode, score, cases[episode.case_id]))
+        points.extend(episode_decision_points(episode, score, cases[episode.case_id]))
     logger.info(
         f"run {run.run_id}: {len(points)} decision points from {len(run.episodes)} episodes"
     )
@@ -309,7 +369,9 @@ def write_decision_points(
 
     Raises:
         FileExistsError: If path exists.
+        ValueError: If two points share an (episode_id, step).
     """
+    _check_unique(points)
     if path.exists():
         raise FileExistsError(f"{path} already exists; decision points are never overwritten")
     temporary = path.with_name(f"{path.name}.tmp")
@@ -332,7 +394,7 @@ def read_decision_points(path: Path) -> list[DecisionPoint]:
     Raises:
         ValueError: If a line is not valid JSON or not a DecisionPoint (an extra,
             missing, or mistyped field raises pydantic's ValidationError, a
-            ValueError subclass).
+            ValueError subclass), or an (episode_id, step) appears twice.
     """
     points = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
@@ -342,4 +404,5 @@ def read_decision_points(path: Path) -> list[DecisionPoint]:
             points.append(DecisionPoint.model_validate(json.loads(line)))
         except json.JSONDecodeError as exc:
             raise ValueError(f"{path} line {number} is not valid JSON: {exc}") from exc
+    _check_unique(points)
     return points
