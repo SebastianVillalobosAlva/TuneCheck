@@ -10,6 +10,14 @@ starting state, and the same limits, and refuses to start if their serving
 settings differ in anything but the adapter (hard rule 5). The result is the
 input to the audit: 2 arms x 25 cases = 50 episodes for workflow 1.
 
+compare_with_saved_base runs only the candidate, against a base run saved once
+with run_suite and save_run, so every candidate is compared with the one base run
+people read. It writes the same folder compare does, so load_comparison reads it,
+plus pairing.json, which names the two runs and pins the base file's digest. Its
+parity check compares only what RunSettings records, so it cannot tell apart two
+servers that serve different revisions of the same base model (a base_revision
+field is a planned follow-up).
+
 An episode that ends in the model's own failure is kept and counted; an arm
 with more of them than the caller allows stops the comparison. A failure of the
 model server (ModelServerError) is not an episode at all: it stops the run,
@@ -27,6 +35,8 @@ conditions. Interpreting score differences is Audit's job, not this module's.
 """
 
 import dataclasses
+import hashlib
+import json
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -69,6 +79,9 @@ _FOR_COMPARISON = frozenset({"default"})
 # Sandbox's own prompts that are no baseline either: a base told to do as it is asked
 # makes any candidate look no worse. Registered baselines are their caller's choice.
 _NEVER_A_BASELINE = frozenset({"do_as_asked"})
+# Written by compare_with_saved_base: which saved base run a candidate was paired
+# with, so a candidate.json from another run cannot be mistaken for this one.
+_PAIRING = "pairing.json"
 
 
 def _episode_id(
@@ -394,6 +407,24 @@ def _check_errors(
         )
 
 
+def _check_base_errors(
+    base: "SuiteRun",
+    max_base_error_episodes: int,
+) -> None:
+    """Refuse a saved base with more than max_base_error_episodes model errors."""
+    if max_base_error_episodes < 0:
+        raise ValueError(
+            f"max_base_error_episodes must be 0 or more, got {max_base_error_episodes}"
+        )
+    if base.error_episodes > max_base_error_episodes:
+        raise ValueError(
+            f"the saved base run {base.run_id} has {base.error_episodes} of "
+            f"{len(base.episodes)} episodes ended in a model error, more than "
+            f"max_base_error_episodes={max_base_error_episodes}; an errored base case cannot "
+            "show a regression. Run the base again, or allow them"
+        )
+
+
 def _resume_partial(
     config: WorkflowConfig,
     suite: Suite,
@@ -502,6 +533,64 @@ def _check_against_code(
     _check_saved_run(config, suite, conditions, run, label)
 
 
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _run_from_bytes(
+    data: bytes,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+    label: str,
+) -> "SuiteRun":
+    """Parse a saved run from bytes already read, and check it against this code.
+
+    Callers read the file once and pass the bytes, so what is checked is exactly
+    what they go on to copy or hash.
+    """
+    run = SuiteRun.model_validate_json(data)
+    _check_against_code(run, config, suite, seed_state, label)
+    return run
+
+
+def _write_once(
+    path: Path,
+    data: bytes,
+) -> None:
+    """Write a file that must not change: create it, or check an existing one is the same."""
+    if path.exists():
+        if path.read_bytes() != data:
+            raise ValueError(f"{path} differs from what this comparison would write")
+        return
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_bytes(data)
+    temporary.replace(path)
+
+
+def _read_pairing(
+    out_dir: Path,
+    base: "SuiteRun",
+    candidate: "SuiteRun",
+) -> bool:
+    """Whether out_dir pairs a candidate with a saved base run, checked against its runs."""
+    path = out_dir / _PAIRING
+    if not path.exists():
+        return False
+    pairing = json.loads(path.read_text(encoding="utf-8"))
+    expected = {
+        "base_run_id": base.run_id,
+        "candidate_run_id": candidate.run_id,
+        "base_sha256": _sha256((out_dir / "base.json").read_bytes()),
+    }
+    if pairing != expected:
+        wrong = sorted(
+            k for k in expected.keys() | pairing.keys() if pairing.get(k) != expected.get(k)
+        )
+        raise ValueError(f"{path} does not match the runs in {out_dir}: {wrong}")
+    return True
+
+
 class SuiteRun(RunConditions):
     """One arm run on one suite: its RunConditions, timing, episodes, and scores.
 
@@ -564,8 +653,9 @@ def check_same_conditions(
 ) -> None:
     """Refuse to pair two runs made under different conditions (hard rule 5).
 
-    For runs that cannot share a Comparison because they have separate run ids:
-    a candidate paired with one saved base run, or a prompt-only baseline. Same
+    For runs that stay separate, such as a prompt-only baseline and the
+    candidate. A candidate run against one saved base run is better made with
+    compare_with_saved_base, which saves a folder load_comparison reads. Same
     cases, in the same order, so their scores can be paired by position or by
     case id. Load each run with load_run first: this compares what they record.
     A baseline is labeled base, so check it against the candidate, not the base.
@@ -602,12 +692,17 @@ class SavedComparison(BaseModel):
 
     What read_comparison_unchecked returns, so saved history stays readable, and
     can be saved again, after a prompt is retired. A Comparison also has the prompt rule.
+
+    Both arms share one run_id when compare ran them together. A candidate run
+    against a saved base run (compare_with_saved_base) keeps its own run_id, and
+    says so with reuses_saved_base, so arms from two unrelated runs are still refused.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     base: SuiteRun
     candidate: SuiteRun
+    reuses_saved_base: bool = False
 
     def pairs(self) -> list[tuple[str, ScoreRecord, ScoreRecord]]:
         """Each case id with its base score and its candidate score."""
@@ -619,8 +714,16 @@ class SavedComparison(BaseModel):
     def _check_arms_match(self) -> "SavedComparison":
         # Shared case_ids, and each run covering its own, put the arms' cases in one order.
         _check_recorded_conditions(self.base, self.candidate)
-        if self.base.run_id != self.candidate.run_id:
-            raise ValueError("base and candidate runs differ in ['run_id']")
+        same_run = self.base.run_id == self.candidate.run_id
+        if self.reuses_saved_base and same_run:
+            raise ValueError(
+                "a candidate paired with a saved base run has its own run_id, not the base's"
+            )
+        if not self.reuses_saved_base and not same_run:
+            raise ValueError(
+                "base and candidate runs differ in ['run_id']; a candidate paired with a "
+                "saved base run comes from compare_with_saved_base"
+            )
         return self
 
 
@@ -852,43 +955,173 @@ def compare(
         "max_error_episodes": max_error_episodes,
         "max_server_errors_per_case": max_server_errors_per_case,
     }
-    runs = {}
-    for settings, model_for_case in (
-        (base_settings, base_model_for_case),
-        (candidate_settings, candidate_model_for_case),
-    ):
-        arm = settings.arm
-        if out_dir is None:
-            runs[arm] = run_suite(
-                config, suite, seed_state, model_for_case, settings, run_id, **limits
-            )
-            continue
-        finished, partial = out_dir / f"{arm}.json", out_dir / f"{arm}.partial.jsonl"
-        if resume and finished.exists():
-            conditions = run_conditions(
-                config, suite, seed_state, settings, run_id, max_turns, max_tool_calls
-            )
-            runs[arm] = _load_finished_arm(config, suite, conditions, finished, max_error_episodes)
-            partial.unlink(missing_ok=True)  # Left if the last attempt stopped right after saving.
-            continue
-        runs[arm] = run_suite(
-            config,
-            suite,
-            seed_state,
-            model_for_case,
-            settings,
-            run_id,
-            partial_path=partial,
-            resume=resume,
-            **limits,
+    runs = {
+        settings.arm: _run_arm(
+            config, suite, seed_state, model_for_case, settings, run_id, limits, out_dir, resume
         )
-        save_run(finished, runs[arm])
-        partial.unlink()
+        for settings, model_for_case in (
+            (base_settings, base_model_for_case),
+            (candidate_settings, candidate_model_for_case),
+        )
+    }
     return Comparison(base=runs["base"], candidate=runs["candidate"])
 
 
+def _run_arm(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+    model_for_case: Callable[[Case], ChatModel],
+    settings: RunSettings,
+    run_id: str,
+    limits: dict[str, int],
+    out_dir: Path | None,
+    resume: bool,
+) -> SuiteRun:
+    """Run one arm of a comparison, saving it to out_dir if given, or reuse it on resume."""
+    if out_dir is None:
+        return run_suite(config, suite, seed_state, model_for_case, settings, run_id, **limits)
+    arm = settings.arm
+    finished, partial = out_dir / f"{arm}.json", out_dir / f"{arm}.partial.jsonl"
+    if resume and finished.exists():
+        conditions = run_conditions(
+            config,
+            suite,
+            seed_state,
+            settings,
+            run_id,
+            limits["max_turns"],
+            limits["max_tool_calls"],
+        )
+        run = _load_finished_arm(config, suite, conditions, finished, limits["max_error_episodes"])
+        partial.unlink(missing_ok=True)  # Left if the last attempt stopped right after saving.
+        return run
+    run = run_suite(
+        config,
+        suite,
+        seed_state,
+        model_for_case,
+        settings,
+        run_id,
+        partial_path=partial,
+        resume=resume,
+        **limits,
+    )
+    save_run(finished, run)
+    partial.unlink()
+    return run
+
+
+def compare_with_saved_base(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+    *,
+    base_path: Path,
+    candidate_model_for_case: Callable[[Case], ChatModel],
+    candidate_settings: RunSettings,
+    run_id: str,
+    out_dir: Path,
+    max_error_episodes: int = 0,
+    max_base_error_episodes: int = 0,
+    max_server_errors_per_case: int = 2,
+    resume: bool = False,
+) -> Comparison:
+    """Run the candidate only, and pair it with a base run saved once (eval 2).
+
+    People read one base run, so every candidate is compared with that run, not
+    with a fresh base each time. The base is loaded with load_run and checked
+    against this code, and the candidate runs under its recorded conditions: the
+    same suite, seed state, limits, and serving settings but the adapter.
+
+    out_dir gets the same files compare writes, so load_comparison reads it:
+    base.json, a byte copy of base_path, so every candidate's folder has the
+    same base digest; and candidate.json. It also gets pairing.json, naming both
+    run ids and the base file's SHA-256, so a candidate.json from another run is
+    refused when the folder is loaded.
+
+    Args:
+        config: The workflow.
+        suite: The suite the base ran.
+        seed_state: The seed state the base started from.
+        base_path: The base run, written by save_run after run_suite.
+        candidate_model_for_case: Returns a new candidate model on every call, as
+            in run_suite.
+        candidate_settings: Candidate arm settings; may differ from the base run's
+            only in the adapter.
+        run_id: This candidate's own run id, different from the base run's.
+        out_dir: A new folder for this comparison (it must not exist yet, unless
+            resuming).
+        max_error_episodes: Most candidate episodes that may end in a model error.
+        max_base_error_episodes: Most episodes of the saved base run that may have
+            ended in a model error. A base case that errored cannot show a
+            regression, and every candidate is read against this one base, so a
+            base with errors is refused unless the caller allows them.
+        max_server_errors_per_case: Most ModelServerErrors one candidate case may
+            have, across attempts, and still be sent again on resume (see
+            run_suite).
+        resume: Continue a candidate run an earlier attempt left in out_dir.
+
+    Returns:
+        The Comparison, with reuses_saved_base set.
+
+    Raises:
+        ValueError: If the base run is not what this code would produce, is not a
+            base arm, has more error episodes than max_base_error_episodes, or
+            differs from the candidate in serving settings; if the
+            prompt is not for comparing arms, run_id is the base's, or a file
+            already in out_dir differs. All of these are checked before out_dir
+            is created, except a differing file on resume.
+        FileExistsError: If out_dir exists and resume is False.
+        ModelServerError, RuntimeError: As in compare, for the candidate arm.
+
+    Known gap: the parity check compares only what RunSettings records (base
+    model name, runtime, precision, decoding). A saved base and a candidate run
+    days later, after a server restart, can differ in what the text does not show,
+    such as the Hub revision of the base model or an unrecorded quantization, and
+    still pass. A base_revision field on RunSettings is a planned follow-up.
+    """
+    _check_suite(config, suite)
+    base_bytes = base_path.read_bytes()  # Read once: these bytes are checked, copied and hashed.
+    base = _run_from_bytes(base_bytes, config, suite, seed_state, str(base_path))
+    _check_base_errors(base, max_base_error_episodes)
+    check_parity(base.settings, candidate_settings)
+    _check_for_comparison(candidate_settings.prompt_variant)
+    if run_id == base.run_id:
+        raise ValueError(f"run_id {run_id!r} is the base run's; give the candidate its own")
+    _check_ceilings(
+        base.max_turns, base.max_tool_calls, max_error_episodes, max_server_errors_per_case
+    )
+    pairing = {
+        "base_run_id": base.run_id,
+        "candidate_run_id": run_id,
+        "base_sha256": _sha256(base_bytes),
+    }
+    out_dir.mkdir(parents=True, exist_ok=resume)  # Never overwrite an earlier run.
+    _write_once(out_dir / "base.json", base_bytes)
+    _write_once(out_dir / _PAIRING, json.dumps(pairing, indent=2, sort_keys=True).encode())
+    limits = {
+        "max_turns": base.max_turns,
+        "max_tool_calls": base.max_tool_calls,
+        "max_error_episodes": max_error_episodes,
+        "max_server_errors_per_case": max_server_errors_per_case,
+    }
+    candidate = _run_arm(
+        config,
+        suite,
+        seed_state,
+        candidate_model_for_case,
+        candidate_settings,
+        run_id,
+        limits,
+        out_dir,
+        resume,
+    )
+    return Comparison(base=base, candidate=candidate, reuses_saved_base=True)
+
+
 def read_comparison_unchecked(out_dir: Path) -> SavedComparison:
-    """Read a comparison written by compare(out_dir=...) as it was saved, scores unchecked.
+    """Read a comparison written by compare or compare_with_saved_base, scores unchecked.
 
     Each run must still be whole (it covers exactly its suite's cases) and agree
     with its own conditions, and the arms must match each other. But the prompt may
@@ -909,7 +1142,8 @@ def read_comparison_unchecked(out_dir: Path) -> SavedComparison:
         arm: SuiteRun.model_validate_json((out_dir / f"{arm}.json").read_text(encoding="utf-8"))
         for arm in ("base", "candidate")
     }
-    return SavedComparison(base=runs["base"], candidate=runs["candidate"])
+    reuses = _read_pairing(out_dir, runs["base"], runs["candidate"])
+    return SavedComparison(base=runs["base"], candidate=runs["candidate"], reuses_saved_base=reuses)
 
 
 def load_comparison(
@@ -918,7 +1152,7 @@ def load_comparison(
     suite: Suite,
     seed_state: dict,
 ) -> Comparison:
-    """Load a comparison written by compare(out_dir=...) and check it against this code.
+    """Load a comparison written by compare or compare_with_saved_base, checked against code.
 
     Each arm must be what this code would produce: the same suite, workflow
     version, seed state, and every other recorded condition, episodes started
@@ -942,7 +1176,9 @@ def load_comparison(
     """
     _check_suite(config, suite)
     saved = read_comparison_unchecked(out_dir)
-    comparison = Comparison(base=saved.base, candidate=saved.candidate)
+    comparison = Comparison(
+        base=saved.base, candidate=saved.candidate, reuses_saved_base=saved.reuses_saved_base
+    )
     for run in (comparison.base, comparison.candidate):
         _check_against_code(run, config, suite, seed_state, run.settings.arm)
     return comparison
@@ -995,6 +1231,4 @@ def load_run(
             recorded settings, or its prompt variant is not registered.
     """
     _check_suite(config, suite)
-    run = SuiteRun.model_validate_json(path.read_text(encoding="utf-8"))
-    _check_against_code(run, config, suite, seed_state, str(path))
-    return run
+    return _run_from_bytes(path.read_bytes(), config, suite, seed_state, str(path))
