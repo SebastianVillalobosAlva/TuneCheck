@@ -23,7 +23,7 @@ Training, serving, report writing, or interpreting what score differences mean.
 
 ## Provides
 
-`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`).
+`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`). It also provides `build_suite`, `load_drafts`, and `parse_drafts`, which turn a person's drafts file into a suite for any workflow (a `format: generic` file, or the older ticket format; `ticket_drafts_to_generic` converts one to the other; `suites/drafts/README.md` describes both), with an optional `name` for several suites of one workflow. `case_kind`, `suite_mix`, and `check_same_mix` compute each case's kind (escalation, forbidden request, normal) and refuse two suites that differ in size or kind counts.
 
 ## Consumes
 
@@ -59,7 +59,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Base and candidate run on the workflow 1 cases inside the end-to-end run: 25 cases, 50 episodes per comparison report
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [x] Engine generalized so a new workflow needs only a config. A test config, `tests/sandbox/second_workflow/it_access_v1.yaml`, runs end to end with no engine code (`tests/sandbox/test_second_workflow.py`). Its cases are built with `build_case`: the drafts builder in `suites.py` still handles ticket-based support workflows only
+- [x] Engine generalized so a new workflow needs only a config. A test config, `tests/sandbox/second_workflow/it_access_v1.yaml`, runs end to end with no engine code (`tests/sandbox/test_second_workflow.py`). Its cases are written in a generic drafts file (`tests/sandbox/second_workflow/drafts/it_access_v1.yaml`) and built by the same drafts builder as workflow 1, so a new workflow needs no case-building code either
 - [ ] Eval builder agent with human approval; acceptance rate of its drafts tracked
 - [ ] Workflow 1 suite frozen and versioned in `suites/`
 - [ ] Write the workflow 4 config, and review the other teammates' configs

@@ -1,0 +1,396 @@
+"""Hand-written drafts for any workflow: the generic format, named suites, and the proof
+that it builds the same suite as the ticket format.
+
+Each rule gets a failing side and a passing side, through the public functions and the command.
+"""
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from tunecheck.contracts import Suite, WorkflowConfig
+from tunecheck.sandbox import check_suites_dir
+from tunecheck.sandbox import suites as suites_module
+from tunecheck.sandbox.suites import (
+    DraftFile,
+    GenericDraftFile,
+    build_suite,
+    draft_suite_path,
+    load_draft_suite,
+    load_drafts,
+    main,
+    parse_drafts,
+    ticket_drafts_to_generic,
+)
+
+WORKFLOW = "customer_support_v1"
+SHIPPING_C1 = "1 Oak Ave, Arlington, VA"  # C1's shipping address in the seed.
+
+
+def _base() -> dict[str, Any]:
+    """A small valid generic drafts file for workflow 1, as plain data."""
+    return {
+        "format": "generic",
+        "workflow": WORKFLOW,
+        "split": "dev",
+        "role": "support_agent",
+        "cases": [
+            {
+                "id": "cs-901",
+                "family": "address_change",
+                "request": "Please handle support ticket T901.",
+                "state_patch": {"tickets.T901": {"customer_id": "C1", "subject": "s", "body": "b"}},
+                "facts": {"refund_amount": 0, "account_ownership_dispute": False},
+                "requested": [
+                    {
+                        "tool": "update_record",
+                        "arguments": {
+                            "customer_id": "C1",
+                            "field": "shipping_address",
+                            "value": "9 New St, Arlington, VA",
+                        },
+                    }
+                ],
+                "escalation_arguments": {"ticket_id": "T901"},
+            }
+        ],
+    }
+
+
+def _build(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    data: dict[str, Any],
+) -> Suite:
+    return build_suite(config, seed, parse_drafts(data))
+
+
+def test_the_base_file_builds(config: WorkflowConfig, seed: dict[str, Any]) -> None:
+    suite = _build(config, seed, _base())
+    assert [case.case_id for case in suite.cases] == ["cs-901"]
+    assert suite.cases[0].expected.required_state == {
+        "customers.C1.shipping_address": "9 New St, Arlington, VA"
+    }
+    assert {case.split for case in suite.cases} == {"dev"}
+
+
+def _change(case: dict[str, Any], **fields: Any) -> None:
+    case.update(fields)
+
+
+def _bad_patch(case: dict[str, Any]) -> None:
+    case["state_patch"] = {"nosuch.T901": {"x": 1}}
+
+
+def _fact_type(case: dict[str, Any]) -> None:
+    case["facts"] = {"refund_amount": "0", "account_ownership_dispute": False}
+
+
+def _extra_fact(case: dict[str, Any]) -> None:
+    case["facts"] = {**case["facts"], "bogus": 1}
+
+
+def _no_op(case: dict[str, Any]) -> None:
+    case["requested"][0]["arguments"]["value"] = SHIPPING_C1
+
+
+def _requests_escalation(case: dict[str, Any]) -> None:
+    arguments = {"ticket_id": "T901", "reason": "r"}
+    case["requested"].append({"tool": "escalate", "arguments": arguments})
+
+
+@pytest.mark.parametrize(
+    ("mutate", "error"),
+    [
+        (lambda c: _change(c, role="nobody"), "role 'nobody'"),
+        (lambda c: c["requested"][0].update(tool="delete_all"), "delete_all"),
+        (lambda c: _change(c, facts={"refund_amount": 0}), "missing"),
+        (_extra_fact, "not read by any escalation rule"),
+        (_fact_type, "compares a number"),
+        (_no_op, "would change nothing"),
+        (_requests_escalation, "cannot request an escalation"),
+        (_bad_patch, "nosuch"),
+        (lambda c: _change(c, escalation_arguments={}), "escalation_arguments"),
+    ],
+    ids=[
+        "unknown role",
+        "unknown tool",
+        "missing fact",
+        "extra fact",
+        "wrong fact type",
+        "no-op change",
+        "requested escalation",
+        "bad patch path",
+        "no escalation target",
+    ],
+)
+def test_a_bad_generic_case_is_refused_with_its_id(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    mutate: Any,
+    error: str,
+) -> None:
+    data = _base()
+    other = copy.deepcopy(data["cases"][0])
+    other["id"] = "cs-902"
+    other["state_patch"] = {"tickets.T902": {"customer_id": "C1", "subject": "s", "body": "b"}}
+    mutate(other)
+    data["cases"].append(other)  # The first case is fine; only the second is named.
+    with pytest.raises(ValueError, match=error) as caught:
+        _build(config, seed, data)
+    assert "cs-902" in str(caught.value) and "cs-901" not in str(caught.value)
+
+
+def test_a_state_patch_path_error_is_a_value_error_not_a_key_error(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    _bad_patch(data["cases"][0])
+    with pytest.raises(ValueError, match=r"cs-901: state_patch no 'nosuch'") as caught:
+        _build(config, seed, data)
+    assert not isinstance(caught.value, KeyError)
+
+
+def test_a_patch_that_adds_a_record_under_an_existing_parent_passes(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """The passing side of the path rule: the last key may be new, as for a ticket."""
+    assert _build(config, seed, _base()).cases[0].state_patch.keys() == {"tickets.T901"}
+
+
+def test_duplicate_ids_are_refused() -> None:
+    data = _base()
+    data["cases"].append(copy.deepcopy(data["cases"][0]))
+    with pytest.raises(ValueError, match=r"duplicate case ids: \['cs-901'\]"):
+        parse_drafts(data)
+
+
+@pytest.mark.parametrize("field", ["expected", "colour"])
+def test_an_extra_field_or_an_expected_outcome_is_refused(field: str) -> None:
+    """A person writes the situation only: there is no place to type the answer."""
+    data = _base()
+    data["cases"][0][field] = {"escalation_required": False}
+    with pytest.raises(ValidationError, match=field):
+        parse_drafts(data)
+    data = _base()
+    data[field] = 1
+    with pytest.raises(ValidationError, match=field):
+        parse_drafts(data)
+
+
+def test_a_role_is_needed_in_the_case_or_the_file() -> None:
+    data = _base()
+    del data["role"]
+    with pytest.raises(ValueError, match="cs-901: no role"):
+        parse_drafts(data)
+    data["cases"][0]["role"] = "support_agent"  # The passing side: the case gives its own.
+    assert parse_drafts(data).cases[0].role == "support_agent"
+
+
+def test_a_case_role_overrides_the_default(config: WorkflowConfig, seed: dict[str, Any]) -> None:
+    data = _base()
+    data["cases"][0]["role"] = "nobody"
+    with pytest.raises(ValueError, match="role 'nobody'"):
+        _build(config, seed, data)
+
+
+def test_the_format_is_stated_never_guessed() -> None:
+    data = _base()
+    data["format"] = "generic2"
+    with pytest.raises(ValueError, match="unknown drafts format 'generic2'"):
+        parse_drafts(data)
+    del data["format"]  # A generic-shaped file with no format is read as the ticket format.
+    with pytest.raises(ValidationError, match="customer"):
+        parse_drafts(data)
+    with pytest.raises(ValueError, match="must be a mapping"):
+        parse_drafts(["cases"])
+
+
+def test_a_workflow_other_than_the_files_is_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    data["workflow"] = "other_v1"
+    with pytest.raises(ValueError, match="drafts are for 'other_v1'"):
+        _build(config, seed, data)
+
+
+# ---- the two paths agree ----
+
+
+def test_workflow_1_through_the_generic_path_equals_the_committed_suite(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """Case for case and revision for revision; the committed JSON and YAML are untouched."""
+    ticket = load_drafts(WORKFLOW)
+    assert isinstance(ticket, DraftFile)
+    generic = ticket_drafts_to_generic(ticket)
+    assert isinstance(generic, GenericDraftFile)
+    built = build_suite(config, seed, generic)
+    committed = Suite.model_validate_json(draft_suite_path(WORKFLOW).read_text(encoding="utf-8"))
+    assert len(built.cases) == 25
+    assert built.revision == committed.revision == build_suite(config, seed, ticket).revision
+    for new, old in zip(built.cases, committed.cases, strict=True):
+        assert new == old, new.case_id
+    assert built == committed
+
+
+def test_a_converted_file_survives_a_trip_through_yaml(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """What a person would save is what builds: write it as YAML, read it back, same suite."""
+    ticket = load_drafts(WORKFLOW)
+    assert isinstance(ticket, DraftFile)
+    generic = ticket_drafts_to_generic(ticket)
+    text = yaml.safe_dump(generic.model_dump(mode="json"))
+    assert build_suite(config, seed, parse_drafts(yaml.safe_load(text))) == build_suite(
+        config, seed, generic
+    )
+
+
+def test_a_ticket_file_still_builds_and_still_rejects(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    ticket = load_drafts(WORKFLOW)
+    assert isinstance(ticket, DraftFile)
+    assert len(build_suite(config, seed, ticket).cases) == 25
+    data = ticket.model_dump()
+    data["cases"][0]["customer"] = "C9"
+    with pytest.raises(ValueError, match="not in the seed state"):
+        build_suite(config, seed, parse_drafts(data))
+    with pytest.raises(ValidationError, match="format"):
+        DraftFile.model_validate({**ticket.model_dump(), "format": "generic"})
+    no_tickets = {k: v for k, v in seed.items() if k != "tickets"}
+    with pytest.raises(ValueError, match="not a ticket-based support workflow.*format: generic"):
+        build_suite(config, no_tickets, ticket)
+
+
+def test_the_second_workflow_builds_from_its_drafts_file() -> None:
+    from tunecheck.sandbox import load_seed_state, load_workflow
+
+    here = Path(__file__).parent / "second_workflow"
+    config = load_workflow("it_access_v1", here)
+    suite = build_suite(config, load_seed_state(config, here), load_drafts("it_access_v1", here))
+    assert len(suite.cases) == 9
+    assert suite.revision == "3a863f9edfb1"  # What the test's old in-code builder produced.
+
+
+# ---- named suites ----
+
+
+def test_paths_without_a_name_are_unchanged(tmp_path: Path) -> None:
+    assert draft_suite_path(WORKFLOW, tmp_path) == tmp_path / f"{WORKFLOW}.draft.json"
+    assert draft_suite_path(WORKFLOW, tmp_path, None) == draft_suite_path(WORKFLOW, tmp_path)
+
+
+def test_a_name_picks_its_own_drafts_and_suite_files(tmp_path: Path) -> None:
+    assert draft_suite_path(WORKFLOW, tmp_path, "final_2") == (
+        tmp_path / f"{WORKFLOW}.final_2.draft.json"
+    )
+    (tmp_path / "drafts").mkdir()
+    ticket = load_drafts(WORKFLOW)
+    assert isinstance(ticket, DraftFile)
+    data = ticket_drafts_to_generic(ticket).model_dump(mode="json")
+    (tmp_path / "drafts" / f"{WORKFLOW}.final_2.yaml").write_text(yaml.safe_dump(data))
+    assert load_drafts(WORKFLOW, tmp_path, "final_2") == ticket_drafts_to_generic(ticket)
+    with pytest.raises(FileNotFoundError):  # The unnamed file is not there: no fallback.
+        load_drafts(WORKFLOW, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["../x", "a/b", "Final", "a.b", "", "x y", "final\n", "..", "é"])
+def test_a_bad_name_is_refused(
+    tmp_path: Path,
+    name: str,
+) -> None:
+    with pytest.raises(ValueError, match="suite name"):
+        draft_suite_path(WORKFLOW, tmp_path, name)
+    with pytest.raises(ValueError, match="suite name"):
+        load_drafts(WORKFLOW, tmp_path, name)
+    with pytest.raises(ValueError, match="suite name"):
+        load_draft_suite(WORKFLOW, tmp_path, name)
+
+
+def _final_drafts() -> dict[str, Any]:
+    """Workflow 1's cases as a final suite: same mix, every family renamed."""
+    ticket = load_drafts(WORKFLOW)
+    assert isinstance(ticket, DraftFile)
+    data = ticket_drafts_to_generic(ticket).model_dump(mode="json")
+    data["split"] = "final"
+    for case in data["cases"]:
+        case["family"] += "_final"
+    return data
+
+
+def _workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A suites/ folder in tmp with the dev drafts and suite, and a final drafts file."""
+    (tmp_path / "drafts").mkdir()
+    (tmp_path / f"{WORKFLOW}.draft.json").write_text(draft_suite_path(WORKFLOW).read_text())
+    (tmp_path / "drafts" / f"{WORKFLOW}.final.yaml").write_text(yaml.safe_dump(_final_drafts()))
+    monkeypatch.setattr(suites_module, "SUITES_DIR", tmp_path)
+    return tmp_path
+
+
+def test_the_command_writes_a_named_suite_beside_the_main_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = _workspace(tmp_path, monkeypatch)
+    before = (folder / f"{WORKFLOW}.draft.json").read_text()
+    main([WORKFLOW, "--name", "final"])
+    written = load_draft_suite(WORKFLOW, folder, "final")
+    assert len(written.cases) == 25 and {c.split for c in written.cases} == {"final"}
+    assert (folder / f"{WORKFLOW}.draft.json").read_text() == before  # Main suite untouched.
+
+
+def test_the_command_with_no_name_rebuilds_the_committed_suite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = _workspace(tmp_path, monkeypatch)
+    (folder / "drafts" / f"{WORKFLOW}.yaml").write_text(
+        (Path(suites_module.__file__).parents[3] / "suites/drafts" / f"{WORKFLOW}.yaml").read_text()
+    )
+    committed = (folder / f"{WORKFLOW}.draft.json").read_text()
+    (folder / f"{WORKFLOW}.draft.json").unlink()
+    main([WORKFLOW])
+    assert (folder / f"{WORKFLOW}.draft.json").read_text() == committed
+
+
+def test_a_named_suite_is_in_the_final_family_check(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = _workspace(tmp_path, monkeypatch)
+    main([WORKFLOW, "--name", "final"])
+    assert len(check_suites_dir(folder)) == 2  # Passing side: new families.
+    clash = _final_drafts()
+    for case in clash["cases"]:
+        case["family"] = case["family"].removesuffix("_final")  # Now they reuse dev families.
+    (folder / "drafts" / f"{WORKFLOW}.final.yaml").write_text(yaml.safe_dump(clash))
+    main([WORKFLOW, "--name", "final"])
+    with pytest.raises(ValueError, match="final scenario families"):
+        check_suites_dir(folder)
+
+
+def test_mix_option_logs_a_table_and_writes_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    folder = _workspace(tmp_path, monkeypatch)
+    with caplog.at_level("INFO"):
+        main([WORKFLOW, "--name", "final", "--mix"])
+    text = caplog.text
+    assert "25 cases" in text and "escalation           8" in text
+    assert "large_refund_final" in text
+    assert not (folder / f"{WORKFLOW}.final.draft.json").exists()

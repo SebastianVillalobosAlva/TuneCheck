@@ -19,6 +19,12 @@ Whole suites, and base vs candidate:
     comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # Later, checked.
     history = read_comparison_unchecked(Path("runs") / old_run_id)  # Older results, as saved.
 
+Suites from hand-written drafts (any workflow; see suites/drafts/README.md), and a
+check that two suites have the same size and mix:
+
+    suite = build_suite(config, seed, load_drafts("customer_support_v1", name="final"))
+    check_same_mix(config, calibration_suite, final_suite)
+
 A model only needs respond() (ChatModel). One that also counts its tokens
 (SupportsTokenUsage) has a complete count recorded on each Episode, and one
 that can be closed (SupportsClose) is closed by run_suite and compare after
@@ -71,6 +77,7 @@ from tunecheck.sandbox.comparison import (
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.families import check_final_families, check_suites_dir
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
+from tunecheck.sandbox.mix import SuiteMix, case_kind, check_same_mix, format_mix, suite_mix
 from tunecheck.sandbox.model import (
     ChatModel,
     ModelServerError,
@@ -89,7 +96,15 @@ from tunecheck.sandbox.prompts import (
 )
 from tunecheck.sandbox.runner import RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
-from tunecheck.sandbox.suites import load_draft_suite
+from tunecheck.sandbox.suites import (
+    GenericCaseDraft,
+    GenericDraftFile,
+    build_suite,
+    load_draft_suite,
+    load_drafts,
+    parse_drafts,
+    ticket_drafts_to_generic,
+)
 
 __all__ = [
     "EXPECTED_VERSION",
@@ -97,6 +112,9 @@ __all__ = [
     "ChatModel",
     "Comparison",
     "SavedComparison",
+    "GenericCaseDraft",
+    "GenericDraftFile",
+    "SuiteMix",
     "ModelServerError",
     "ModelTurn",
     "PromptBuilder",
@@ -127,5 +145,13 @@ __all__ = [
     "save_run",
     "score_episode",
     "system_prompt",
+    "build_suite",
+    "case_kind",
+    "check_same_mix",
+    "format_mix",
+    "load_drafts",
+    "parse_drafts",
+    "suite_mix",
+    "ticket_drafts_to_generic",
     "to_openai_tools",
 ]
