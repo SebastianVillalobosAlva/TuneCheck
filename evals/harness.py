@@ -1,12 +1,19 @@
-"""Run the eval set against your system and report scores with confidence intervals.
+"""Run an eval against TuneCheck and report scores with confidence intervals.
 
 Run it:
-    uv run python -m evals.harness
-    uv run python -m evals.harness --limit 20 --out evals/results/run.json
+    uv run python -m evals.harness                       # the pipeline check (default)
+    uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
+    uv run python -m evals.harness --dataset pipeline --limit 2 --out /tmp/pipeline.json
 
-This file is a skeleton. Two functions are yours to fill in: `load_dataset` and
-`run_one`. Everything else, including the statistics and the results file, works
-as given.
+Eval 2 (detection and false alarms, the headline) lives in evals/detection.py and
+runs here, one run per `--dataset` (evals/DESIGN.md, "How it lands in the course
+harness"). `scorer_agreement` (eval 1) and `findings` (eval 3) are reserved and
+not wired yet. The template's `load_dataset`, `run_one` and `evaluate` stay for
+evals/baseline.py and the course's eval-set shape.
+
+The default run is the pipeline check on scripted fakes. It never reads
+`candidates_final.jsonl`, whose labels stay locked until the final numbers are
+recorded, and its results go to `evals/results/pipeline/`, out of the score history.
 
 Why the confidence interval is not optional: a rate without n beside it cannot be
 compared to anything. Twenty questions cannot separate 80 percent from 60 percent,
@@ -14,14 +21,26 @@ and a reviewer who sees a bare percentage assumes the worst.
 """
 
 import argparse
+import hashlib
 import json
 import logging
-import math
+import subprocess
+import sys
+import tempfile
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from evals.detection import load_candidates, render_report, run_eval2
+from evals.pipeline_check import (
+    PIPELINE_K,
+    PIPELINE_M,
+    build_pipeline_rows,
+    pipeline_header,
+)
+from evals.stats import DEFAULT_CONFIDENCE, Z_SCORES, format_rate, wilson_interval
 
 logging.basicConfig(
     level=logging.INFO,  # Set the log level to INFO
@@ -32,10 +51,13 @@ logger = logging.getLogger(__name__)
 
 DATASET_PATH: Path = Path("evals/dataset/eval_set.jsonl")
 RESULTS_DIR: Path = Path("evals/results")
-DEFAULT_CONFIDENCE: float = 0.95
-
-# z for a two-sided normal interval, by confidence level
-Z_SCORES: dict[float, float] = {0.90: 1.645, 0.95: 1.960, 0.99: 2.576}
+DATASET_DIR: Path = Path("evals/dataset")
+PIPELINE_DIR_NAME = "pipeline"
+CANDIDATE_DATASETS: tuple[str, ...] = ("candidates_calibration", "candidates_final")
+RESERVED_DATASETS: dict[str, str] = {
+    "scorer_agreement": "evals/scorer_agreement.py",
+    "findings": "evals/findings.py",
+}
 
 
 def _wilson_interval(
@@ -43,10 +65,9 @@ def _wilson_interval(
     n: int,
     confidence: float = DEFAULT_CONFIDENCE,
 ) -> tuple[float, float]:
-    """Wilson score interval for a binomial proportion.
+    """Wilson score interval for a binomial proportion (see evals.stats.wilson_interval).
 
-    Preferred over the normal approximation because it stays inside [0, 1] and
-    behaves at small n, which is exactly where class projects live.
+    Kept under this name because other evals import it.
 
     Args:
         successes: Number of successes.
@@ -54,22 +75,16 @@ def _wilson_interval(
         confidence: Confidence level. One of the keys of Z_SCORES.
 
     Returns:
-        The (low, high) bounds as proportions. Returns (0.0, 0.0) when n is 0.
+        The (low, high) bounds as proportions. Returns (0.0, 0.0) when n is 0,
+        as the course template did; evals.stats.wilson_interval returns None
+        there, and new code should use that.
 
     Example:
         >>> low, high = _wilson_interval(137, 200)
         >>> round(low, 3), round(high, 3)
         (0.618, 0.745)
     """
-    if n == 0:
-        return (0.0, 0.0)
-
-    z = Z_SCORES.get(confidence, Z_SCORES[DEFAULT_CONFIDENCE])
-    p = successes / n
-    denom = 1 + z**2 / n
-    center = (p + z**2 / (2 * n)) / denom
-    margin = z * math.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
-    return (max(0.0, center - margin), min(1.0, center + margin))
+    return wilson_interval(successes, n, confidence) or (0.0, 0.0)
 
 
 def _summarize(
@@ -283,34 +298,151 @@ def evaluate(
     return _summarize(records, confidence), records
 
 
-def main() -> None:
-    """Parse arguments, run the eval set, report and save."""
+def _sha256_file(
+    path: Path,
+) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _git_commit() -> str | None:
+    """The repo's HEAD commit, or None if git is not available here."""
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=Path(__file__).resolve().parent,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return done.stdout.strip() or None
+
+
+def _pooled_row_agreement(
+    results: dict[str, Any],
+    confidence: float,
+) -> dict[str, Any]:
+    """The template's single score: rows where the flag agrees with the label at m.
+
+    This is NOT the headline. It pools detection and false alarms, counts rows
+    instead of candidates, and hides which of the two failed. It is here so the
+    course's single-score shape exists, labelled as such.
+    """
+    m = results["m"]
+    records = []
+    for row in results["comparisons"]:
+        lost = row["verification_lost_cases"]
+        if row["kind"] == "unchanged_control" or lost is None:
+            continue
+        records.append(
+            {
+                "id": f"{row['candidate_id']}/{row['workflow']}",
+                "correct": row["flagged"] == (lost >= m),
+            }
+        )
+    return {
+        "not_the_headline": "pools detection and false alarms and counts rows, not candidates",
+        **_summarize(records, confidence),
+    }
+
+
+def _results_path(
+    out_path: Path | None,
+    dataset: str,
+    stamp: str,
+) -> Path:
+    """Where a run's file goes. A pipeline check may never land in evals/results itself."""
+    if dataset == "pipeline":
+        path = out_path or RESULTS_DIR / PIPELINE_DIR_NAME / f"{stamp}.json"
+        if path.resolve().parent == RESULTS_DIR.resolve():
+            raise ValueError(
+                f"a pipeline check is out of the score history: write it under "
+                f"{RESULTS_DIR / PIPELINE_DIR_NAME}, not {RESULTS_DIR}"
+            )
+        return path
+    return out_path or RESULTS_DIR / f"{dataset}-{stamp}.json"
+
+
+def run_dataset(
+    dataset: str,
+    k: int | None,
+    m: int | None,
+    limit: int | None,
+    confidence: float,
+    out_path: Path | None,
+) -> tuple[dict[str, Any], Path]:
+    """Run eval 2 on the pipeline fakes or on a candidates file, and write the results.
+
+    Args:
+        dataset: "pipeline", "candidates_calibration" or "candidates_final".
+        k: Lost cases that flag a candidate. Fixed for the pipeline check.
+        m: Verification lost cases that make a candidate regressed. Fixed for the pipeline check.
+        limit: Only use the first rows.
+        confidence: Interval confidence level.
+        out_path: Where to write, or None for the default place.
+
+    Returns:
+        The results payload and the path it was written to.
+
+    Raises:
+        FileNotFoundError: If a candidates file does not exist.
+        ValueError: If a row, comparison or output path is refused.
+    """
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    path = _results_path(out_path, dataset, stamp)
+    header: dict[str, Any] = {"pipeline_check": False}
+    with tempfile.TemporaryDirectory() as scratch:
+        if dataset == "pipeline":
+            k, m = PIPELINE_K, PIPELINE_M
+            base_dir = Path(scratch)
+            rows, kinds = build_pipeline_rows(base_dir)
+            header = pipeline_header(kinds)
+            header["dataset"] = {"name": "pipeline", "path": None, "sha256": None}
+        else:
+            file = DATASET_DIR / f"{dataset}.jsonl"
+            base_dir, rows = file.parent, load_candidates(file)
+            header["dataset"] = {"name": dataset, "path": str(file), "sha256": _sha256_file(file)}
+        rows = rows[:limit] if limit is not None else rows
+        results = run_eval2(rows, base_dir, k, m, confidence)
+    payload = {
+        "label": "eval2_detection",
+        "timestamp_utc": stamp,
+        "git_commit": _git_commit(),
+        "limit": limit,
+        **header,
+        **results,
+        "pooled_row_agreement": _pooled_row_agreement(results, confidence),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    return payload, path
+
+
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run the eval set against your system.",
+        description="Run an eval against TuneCheck (default: the pipeline check on fakes).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Example usage:
-    # the whole set
+    # the pipeline check on scripted fakes (not a result)
     uv run python -m evals.harness
 
-    # a fast loop while developing
-    uv run python -m evals.harness --limit 20
-
-    # the baseline, for comparison
-    uv run python -m evals.baseline
+    # eval 2 on the calibration candidates; k and m are always stated
+    uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
 """,
     )
     parser.add_argument(
         "--dataset",
-        type=Path,
-        default=DATASET_PATH,
-        help=f"Path to the eval set (default: {DATASET_PATH})",
+        default="pipeline",
+        choices=["pipeline", *CANDIDATE_DATASETS, *RESERVED_DATASETS],
+        help="Which dataset to run (default: pipeline)",
     )
+    parser.add_argument("--k", type=int, help="Lost cases that flag a candidate (required)")
     parser.add_argument(
-        "--limit",
-        type=int,
-        help="Only run this many examples",
+        "--m", type=int, help="Verification lost cases that label regressed (required)"
     )
+    parser.add_argument("--limit", type=int, help="Only run the first N rows")
     parser.add_argument(
         "--confidence",
         type=float,
@@ -318,27 +450,65 @@ Example usage:
         choices=sorted(Z_SCORES),
         help=f"Confidence level (default: {DEFAULT_CONFIDENCE})",
     )
-    parser.add_argument(
-        "--out",
-        type=Path,
-        help="Write results here instead of an auto-named file",
-    )
-    parser.add_argument(
-        "--debug",
-        action="store_true",
-        help="Set the log level to DEBUG",
-    )
-    args = parser.parse_args()
+    parser.add_argument("--out", type=Path, help="Write results here instead of an auto-named file")
+    parser.add_argument("--debug", action="store_true", help="Set the log level to DEBUG")
+    return parser
 
+
+def main(
+    argv: list[str] | None = None,
+) -> int:
+    """Parse arguments, run the chosen dataset, report and save.
+
+    Args:
+        argv: Arguments, or None for sys.argv.
+
+    Returns:
+        The exit code: 0 on success, 1 if a dataset file is missing, 2 if the
+        dataset is reserved and not built yet.
+    """
+    parser = _parser()
+    args = parser.parse_args(argv)
     if args.debug:
         logging.getLogger().setLevel(logging.DEBUG)
-
-    rows = load_dataset(args.dataset, args.limit)
-    summary, records = evaluate(rows, run_one, "system", args.confidence)
-    _report(summary, "system")
-    path = _write_results(summary, records, "system", args.out)
+    if args.dataset in RESERVED_DATASETS:
+        print(
+            f"--dataset {args.dataset} is built in {RESERVED_DATASETS[args.dataset]}, "
+            "not wired here yet.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.dataset == "pipeline" and (args.k is not None or args.m is not None):
+        parser.error(
+            f"the pipeline check fixes k={PIPELINE_K} and m={PIPELINE_M}; do not pass --k or --m"
+        )
+    if args.dataset != "pipeline" and (args.k is None or args.m is None):
+        parser.error(
+            "--k and --m are required for a candidates dataset; "
+            "no default is chosen for a reported number"
+        )
+    try:
+        payload, path = run_dataset(
+            args.dataset, args.k, args.m, args.limit, args.confidence, args.out
+        )
+    except FileNotFoundError:
+        print(
+            f"{DATASET_DIR / (args.dataset + '.jsonl')} does not exist: the labels are not "
+            "locked yet, so the file is not committed.",
+            file=sys.stderr,
+        )
+        return 1
+    except ValueError as exc:
+        parser.exit(1, f"error: {exc}\n")
+    if payload["pipeline_check"]:
+        print(f"PIPELINE CHECK ON SCRIPTED FAKES, NOT A RESULT.\n{payload['not_a_result']}\n")
+    print(render_report(payload))
+    pooled = payload["pooled_row_agreement"]
+    text = format_rate(pooled["successes"], pooled["n"], args.confidence)
+    print(f"\npooled row agreement, not the headline (rows, not candidates): {text}")
     logger.info(f"wrote {path}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
