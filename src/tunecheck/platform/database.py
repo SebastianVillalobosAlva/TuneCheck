@@ -212,7 +212,11 @@ class RunMeasurements:
     that trained with one that imported an adapter on this number. comparison
     covers every state except TRAINING, whose work is in training.
 
-    training_attempts counts every move out of TRAINING. Of the failed ones,
+    candidate_source is "train", "existing_adapter", or "unknown" if the run never
+    saved a config. An existing adapter is never trained, so its training_attempts
+    is 0 and its training spend is 0: read it as imported, not as a free training.
+
+    training_attempts counts every move out of TRAINING of a trained candidate. Of the failed ones,
     training_retries counts those retried on the same model and model_switches
     those that moved to a smaller model.
     """
@@ -222,6 +226,7 @@ class RunMeasurements:
     comparison: SpendTotals
     training: SpendTotals
     handler_runs: int
+    candidate_source: str
     training_attempts: int
     training_retries: int
     model_switches: int
@@ -241,6 +246,7 @@ class RunMeasurements:
             f"training_usd={self.training.total_usd:.4f} "
             f"training_s={self.training.elapsed_s:.3f} "
             f"handler_runs={self.handler_runs} "
+            f"candidate_source={self.candidate_source} "
             f"training_attempts={self.training_attempts} "
             f"training_retries={self.training_retries} "
             f"model_switches={self.model_switches} "
@@ -313,6 +319,14 @@ def _current_config(
         if CONFIG_KEY in row.outputs:
             return RunConfig.model_validate(row.outputs[CONFIG_KEY])
     return None
+
+
+def _candidate_source(
+    rows: list["Transition"],
+) -> str:
+    """The run's candidate source ("train" or "existing_adapter"), or "unknown" without a config."""
+    config = _current_config(rows)
+    return "unknown" if config is None else config.candidate.source
 
 
 def _check_model_switch(
@@ -696,6 +710,7 @@ class RunDatabase:
                 training = _add(training, row)
             else:
                 comparison = _add(comparison, row)
+        source = _candidate_source(moves)
         first = datetime.fromisoformat(moves[0].created_at)
         last = datetime.fromisoformat(moves[-1].created_at)
         return RunMeasurements(
@@ -704,7 +719,10 @@ class RunDatabase:
             comparison=comparison,
             training=training,
             handler_runs=len(rows),
-            training_attempts=sum(move.from_state is State.TRAINING for move in moves),
+            candidate_source=source,
+            training_attempts=sum(
+                move.from_state is State.TRAINING and source != "existing_adapter" for move in moves
+            ),
             training_retries=sum(
                 (move.from_state, move.to_state) == (State.TRAINING_FAILED, State.TRAINING)
                 for move in moves
