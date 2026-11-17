@@ -6,6 +6,7 @@ a good one passes. Everything goes through the public functions.
 
 import dataclasses
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,7 @@ from tunecheck.sandbox.fakes import (
     ideal_calls,
     scripted_agent,
 )
-from tunecheck.sandbox.freeze import ApprovalRefused, approve_draft
+from tunecheck.sandbox.freeze import CLOCK_SKEW, ApprovalRefused, approve_draft
 from tunecheck.sandbox.suites import SUITES_DIR, draft_suite_path
 
 WORKFLOW = "customer_support_v1"
@@ -59,6 +60,11 @@ def draft() -> Suite:
 @pytest.fixture
 def frozen(config: WorkflowConfig, seed: dict[str, Any], draft: Suite) -> Suite:
     return _freeze(config, seed, draft)
+
+
+def _clock(at: datetime) -> Callable[[], datetime]:
+    """A clock that always reads `at`."""
+    return lambda: at
 
 
 def _rewrite(
@@ -152,6 +158,55 @@ def test_approved_at_needs_a_timezone(
         freeze_suite(config, seed, draft, approved_by="Sam", approved_at=datetime(2026, 11, 16))
     zone = timezone(timedelta(hours=-5))
     freeze_suite(config, seed, draft, approved_by="Sam", approved_at=WHEN.astimezone(zone))
+
+
+def test_an_approval_dated_in_the_future_is_refused_when_freezing(
+    config: WorkflowConfig, seed: dict[str, Any], draft: Suite
+) -> None:
+    clock = _clock(WHEN)
+    for ahead in [CLOCK_SKEW + timedelta(seconds=1), timedelta(days=1460)]:
+        with pytest.raises(ValueError, match="in the future"):
+            freeze_suite(
+                config, seed, draft, approved_by="Sam", approved_at=WHEN + ahead, now=clock
+            )
+    # Right at the edge of the allowance, and in the past, both pass.
+    for at in [WHEN + CLOCK_SKEW, WHEN, WHEN - timedelta(days=400)]:
+        freeze_suite(config, seed, draft, approved_by="Sam", approved_at=at, now=clock)
+    # The real clock is the default: a date in 2030 is refused today.
+    with pytest.raises(ValueError, match="in the future"):
+        freeze_suite(
+            config, seed, draft, approved_by="Sam", approved_at=datetime(2030, 1, 1, tzinfo=UTC)
+        )
+
+
+def test_an_approval_dated_in_the_future_is_refused_when_loading(
+    config: WorkflowConfig, seed: dict[str, Any], frozen: Suite, tmp_path: Path
+) -> None:
+    path = save_frozen_suite(frozen, tmp_path)
+    clock = _clock(WHEN)
+    # The clock is behind the saved approval by more than the allowance.
+    behind = _clock(WHEN - CLOCK_SKEW - timedelta(seconds=1))
+    with pytest.raises(ValueError, match="in the future"):
+        load_frozen_suite(config, seed, frozen.revision, tmp_path, now=behind)
+    assert load_frozen_suite(config, seed, frozen.revision, tmp_path, now=clock) == frozen
+    edge = _clock(WHEN - CLOCK_SKEW)
+    assert load_frozen_suite(config, seed, frozen.revision, tmp_path, now=edge) == frozen
+    # A hand-edited date in 2030, with the real clock.
+    _rewrite(path, lambda data: data.update(approved_at="2030-01-01T00:00:00Z"))
+    with pytest.raises(ValueError, match="in the future"):
+        load_frozen_suite(config, seed, frozen.revision, tmp_path)
+
+
+def test_the_approver_and_an_earlier_date_are_not_checked_when_loading(
+    config: WorkflowConfig, seed: dict[str, Any], frozen: Suite, tmp_path: Path
+) -> None:
+    """The file does not prove who approved it or when; git history does."""
+    path = save_frozen_suite(frozen, tmp_path)
+    _rewrite(
+        path, lambda data: data.update(approved_by="claude", approved_at="2025-01-01T00:00:00Z")
+    )
+    loaded = load_frozen_suite(config, seed, frozen.revision, tmp_path)
+    assert loaded.approved_by == "claude" and loaded.approved_at.year == 2025
 
 
 def test_freezing_twice_is_refused(

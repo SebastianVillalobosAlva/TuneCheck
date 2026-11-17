@@ -20,9 +20,19 @@ The command for a person:
 
 What the command proves: it refuses to run unless standard input is a terminal,
 so it shows a command was typed in a terminal, and no more than that. It does not
-prove who typed it. Final suites the paper reports on are frozen through a pull
-request a teammate approves: the frozen file is committed, and the review is the
-approval (decision record 0004).
+prove who typed it. An agent must never run it (decision record 0006: the skill
+never approves anything); the terminal check is the only guard in code, and the
+code does not block any name.
+
+What a frozen file proves, and what it does not: `load_frozen_suite` checks the
+cases (the revision, and every expected outcome against today's rules), that the
+file says it is frozen, and that the approval time is not in the future. It does
+not check who approved the suite or when, because `approved_by` and `approved_at`
+are plain fields a person can edit, and the revision does not cover them. Git
+history is the record of approval: the reviewed pull request that adds the file
+to suites/frozen/ (decision record 0004). A run that loads the file records
+`suite_frozen=True`, which means "a file in suites/frozen/ says so", and nothing
+more.
 """
 
 import argparse
@@ -30,7 +40,7 @@ import logging
 import re
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -47,6 +57,7 @@ logger = logging.getLogger(__name__)
 Decision = Literal["accepted", "edited", "rejected", "added"]
 _REVISION = re.compile(r"^[A-Za-z0-9]+$")
 _WORKFLOW = re.compile(r"^[a-z][a-z0-9_]*$")
+CLOCK_SKEW = timedelta(minutes=5)  # How far ahead of the clock an approval time may be.
 
 
 class ApprovalRefused(RuntimeError):
@@ -63,6 +74,23 @@ def _safe_name(
     if not _REVISION.match(revision):
         raise ValueError(f"'{revision}' is not a suite revision")
     return f"{workflow}@{revision}"
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _check_not_future(
+    approved_at: datetime,
+    now: datetime,
+    what: str,
+) -> None:
+    """Refuse an approval time more than CLOCK_SKEW after `now`."""
+    if approved_at > now + CLOCK_SKEW:
+        raise ValueError(
+            f"{what} is dated {approved_at.isoformat()}, which is in the future "
+            f"(now is {now.isoformat()}, allowing {CLOCK_SKEW} of clock skew)"
+        )
 
 
 def _write_new(
@@ -152,15 +180,24 @@ def freeze_suite(
     *,
     approved_by: str,
     approved_at: datetime,
+    now: Callable[[], datetime] = _utc_now,
 ) -> Suite:
     """Return the suite frozen with a person's approval. The ref does not change.
+
+    The approval is two plain fields, `approved_by` and `approved_at`. Nothing
+    checks that a person typed them; an agent must never run this on its own
+    (decision record 0006: the skill never approves anything), and the terminal
+    check in the approval command is the only guard in code. The code blocks no
+    name. The saved file records the approval only as far as git history does
+    (see the module docstring).
 
     Args:
         config: The workflow.
         seed_state: The workflow's seed state.
         suite: An unfrozen suite.
         approved_by: Who approved it.
-        approved_at: When, with a timezone.
+        approved_at: When, with a timezone. At most CLOCK_SKEW after `now`.
+        now: The clock, a function returning the current time with a timezone.
 
     Returns:
         A new frozen Suite with the same cases and revision.
@@ -168,7 +205,8 @@ def freeze_suite(
     Raises:
         ValueError: If the suite is already frozen, is for another workflow,
             changed since it was built, has an expected outcome today's code does
-            not compute, or approved_by is empty or approved_at has no timezone.
+            not compute, approved_by is empty, approved_at has no timezone, or
+            approved_at is in the future.
     """
     if suite.frozen:
         raise ValueError(f"suite {suite.ref} is already frozen")
@@ -177,6 +215,7 @@ def freeze_suite(
         raise ValueError("approved_by must name a person")
     if approved_at.tzinfo is None or approved_at.utcoffset() is None:
         raise ValueError("approved_at must include a timezone")
+    _check_not_future(approved_at, now(), "approved_at")
     _check_ready(config, seed_state, suite)
     return Suite(
         workflow=suite.workflow,
@@ -239,14 +278,24 @@ def load_frozen_suite(
     seed_state: dict[str, Any],
     revision: str,
     suites_dir: Path = SUITES_DIR,
+    now: Callable[[], datetime] = _utc_now,
 ) -> Suite:
     """Load a saved frozen suite and check it again.
+
+    This checks the cases (the revision and every expected outcome), that the file
+    says it is frozen, and that its approval time is not in the future. It does
+    not check who approved the suite or when: `approved_by` and `approved_at` are
+    plain fields a person can edit, and the revision does not cover them. Git
+    history (the reviewed pull request that adds the file, decision record 0004)
+    is the record of approval. A run that loads this suite records
+    `suite_frozen=True`, which means "a file in suites/frozen/ says so".
 
     Args:
         config: The workflow.
         seed_state: The workflow's seed state.
         revision: The revision asked for.
         suites_dir: The suites folder.
+        now: The clock, a function returning the current time with a timezone.
 
     Returns:
         The frozen suite.
@@ -254,7 +303,8 @@ def load_frozen_suite(
     Raises:
         FileNotFoundError: If no such file exists.
         ValueError: If the file is not valid, is not frozen, is for another
-            workflow or revision, or fails verify() or check_expected.
+            workflow or revision, has an approval time in the future, or fails
+            verify() or check_expected.
     """
     path = frozen_suite_path(config.workflow, revision, suites_dir)
     try:
@@ -265,6 +315,8 @@ def load_frozen_suite(
         raise ValueError(f"{path} is not frozen")
     if suite.workflow != config.workflow or suite.revision != revision:
         raise ValueError(f"{path} holds {suite.ref}, not {config.workflow}@{revision}")
+    if suite.approved_at is not None:
+        _check_not_future(suite.approved_at, now(), f"{path} approval")
     _check_ready(config, seed_state, suite)
     return suite
 
@@ -487,7 +539,7 @@ def approve_draft(
     if input_fn(f"Type the suite ref to approve it ({draft.ref}): ").strip() != draft.ref:
         raise ApprovalRefused("the typed ref does not match the suite; nothing was written")
     when = now()
-    frozen = freeze_suite(config, seed, draft, approved_by=approved_by, approved_at=when)
+    frozen = freeze_suite(config, seed, draft, approved_by=approved_by, approved_at=when, now=now)
     review = review_suite(
         draft, frozen, reviewer=approved_by, reviewed_at=when, drafted_by=drafted_by
     )
