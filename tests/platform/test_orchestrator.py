@@ -14,6 +14,7 @@ import pytest
 from tunecheck import main as cli
 from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.database import RunDatabase, Usage
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
 from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
@@ -316,7 +317,7 @@ def test_a_job_that_fails_twice_then_works_reaches_done(db: RunDatabase) -> None
             return Step(State.TRAINING_FAILED, "job crashed")
         return Step(State.AUDIT_RUN, "adapter ready")
 
-    end = run_request(REQUEST, db, _handlers(training, max_retries=2))
+    end = run_with_fake_approvals(REQUEST, db, _handlers(training, max_retries=2))
     assert end.to_state is State.DONE
     assert len(attempts) == 3
     assert _decisions(db, end.run_id) == ["retry", "retry"]
@@ -353,7 +354,7 @@ def test_out_of_memory_on_8b_trains_4b_after_a_second_preflight(db: RunDatabase)
 
     handlers = _handlers(training)
     handlers[State.PREFLIGHT] = preflight
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     assert end.to_state is State.DONE
     assert preflighted == ["Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
     assert trained == ["Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
@@ -471,7 +472,7 @@ def test_errors_then_out_of_memory_switch_and_the_count_restarts(db: RunDatabase
             return Step(State.AUDIT_RUN, "adapter ready")
         return Step(State.TRAINING_FAILED, kind, outputs={"failure_kind": kind})
 
-    end = run_request(REQUEST, db, _handlers(training, max_retries=2))
+    end = run_with_fake_approvals(REQUEST, db, _handlers(training, max_retries=2))
     assert end.to_state is State.DONE
     assert _decisions(db, end.run_id) == ["retry", "retry", "smaller_model", "retry"]
     measured = db.measurements(end.run_id)
@@ -487,7 +488,7 @@ def test_the_cli_uses_the_orchestrator_without_fake_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen = []
-    monkeypatch.setattr(cli, "run", lambda *args: seen.append(args[4]) or _done(tmp_path))
+    monkeypatch.setattr(cli, "run", lambda *args, **kwargs: seen.append(args[4]) or _done(tmp_path))
     argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db")]
     for retries, expected in (("1", State.TRAINING), ("0", State.FAILED)):
         monkeypatch.setattr("sys.argv", [*argv, "--max-training-retries", retries])
@@ -580,7 +581,7 @@ def _run_with_switch(db: RunDatabase) -> tuple[str, dict[State, str]]:
     handlers = _handlers(training)
     handlers[State.AUDIT_RUN] = audit
     handlers[State.INVESTIGATE] = investigate
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     assert end.to_state is State.DONE
     return end.run_id, seen
 
@@ -628,7 +629,7 @@ def test_a_retry_sees_the_failed_attempts_outputs(db: RunDatabase) -> None:
             return Step(State.TRAINING_FAILED, "job crashed", outputs=outputs)
         return Step(State.AUDIT_RUN, "adapter ready")
 
-    end = run_request(REQUEST, db, _handlers(training))
+    end = run_with_fake_approvals(REQUEST, db, _handlers(training))
     assert end.to_state is State.DONE
     assert seen[0] == {}
     assert seen[1] == {"checkpoint": "ckpt/step-100", "failure_kind": ERROR}
@@ -644,7 +645,7 @@ def test_a_smaller_model_does_not_see_the_larger_models_checkpoint(db: RunDataba
             return Step(State.TRAINING_FAILED, "CUDA out of memory", outputs=outputs)
         return Step(State.AUDIT_RUN, "adapter ready")
 
-    end = run_request(REQUEST, db, _handlers(training))
+    end = run_with_fake_approvals(REQUEST, db, _handlers(training))
     assert end.to_state is State.DONE
     assert seen == [("Qwen/Qwen3-8B", {}), ("Qwen/Qwen3-4B", {})]
     # The failed attempt is still in the record.

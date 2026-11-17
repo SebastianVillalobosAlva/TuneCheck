@@ -22,11 +22,12 @@ from tunecheck.platform.database import (
     SchemaVersionError,
     Transition,
 )
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import Handler, stub_handlers
 from tunecheck.platform.integration import fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
-from tunecheck.platform.states import State
+from tunecheck.platform.states import WAITING_STATES, State
 
 logging.basicConfig(
     level=logging.INFO,  # Set the log level to INFO
@@ -61,7 +62,9 @@ Example usage:
 Every request goes through the request guardrail first; a refused one ends
 in REJECTED. Until the other sections' code is plugged in, every other state
 runs a stub. With --fake-run, a request runs on workflow 1 through Sandbox's
-and Audit's fakes.
+and Audit's fakes, and a fake approver (no person) decides at each waiting
+state. Without it, a run stops at the first state that needs a person and
+prints its run id and where it waits.
 """,
     )
     parser.add_argument(
@@ -149,6 +152,7 @@ def run(
     db_path: Path = DB_PATH,
     handlers: dict[State, Handler] | None = None,
     runs_dir: Path | None = None,
+    fake_approvals: bool = False,
 ) -> Transition:
     """Run the system on one task: take the request through the state machine.
 
@@ -163,11 +167,16 @@ def run(
         handlers: One handler per state. Defaults to the stubs.
         runs_dir: If given, each run's cost_and_latency.json is saved in
             runs_dir/<run_id>. If None, no file is written.
+        fake_approvals: If True, a fake approver (no person) decides at every
+            waiting state, so the run goes to the end. Its decisions are saved
+            under that name. If False, the run stops at the first one.
 
     Returns:
-        The move that ended the run: its id, final state, and reason.
+        The move that ended the run: its id, final state, and reason. If the run
+        is waiting for a person, its latest move into the waiting state instead.
     """
-    return run_request(
+    runner = run_with_fake_approvals if fake_approvals else run_request
+    return runner(
         task,
         RunDatabase(db_path),
         handlers,
@@ -208,8 +217,18 @@ def main() -> None:
         handlers = stub_handlers()
         handlers[State.TRAINING_FAILED] = training_failed_handler(retries)
     end = run(
-        args.task, args.max_iterations, args.max_budget_usd, args.db, handlers, args.db.parent
+        args.task,
+        args.max_iterations,
+        args.max_budget_usd,
+        args.db,
+        handlers,
+        args.db.parent,
+        fake_approvals=args.fake_run,
     )
+    if end.to_state in WAITING_STATES:
+        logger.info(f"run {end.run_id} is waiting in {end.to_state}; a person must decide")
+        print(f"run {end.run_id} is waiting in {end.to_state} for a person's decision")
+        return
     print(f"run {end.run_id} ended in {end.to_state}: {end.reason}")
     if end.to_state != State.DONE:
         raise SystemExit(1)

@@ -24,6 +24,7 @@ from tunecheck.platform.database import (
     RunVersionError,
     SchemaVersionError,
 )
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import RunContext, Step, stub_handlers
 from tunecheck.platform.states import (
@@ -236,7 +237,7 @@ def test_fail_run_uses_the_newest_state_when_the_named_one_is_not_active(
 
 
 def test_fail_run_does_nothing_once_the_run_ended(db: RunDatabase) -> None:
-    end = run_request(REQUEST, db)
+    end = run_with_fake_approvals(REQUEST, db)
     before = db.transitions(end.run_id)
     assert db.fail_run(end.run_id, "too late") is None
     assert db.transitions(end.run_id) == before
@@ -449,12 +450,12 @@ def test_a_reason_cannot_forge_a_log_line(
 
 
 def test_the_finished_error_still_stops_a_late_move(db: RunDatabase) -> None:
-    end = run_request(REQUEST, db)
+    end = run_with_fake_approvals(REQUEST, db)
     with pytest.raises(RunFinishedError):
         db.record_transition(end.run_id, State.REPORT_READY, State.DONE, "again")
 
 
-def test_cli_exits_zero_when_the_run_is_done(
+def test_cli_exits_zero_when_the_run_waits_for_a_person(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -462,7 +463,7 @@ def test_cli_exits_zero_when_the_run_is_done(
     argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db")]
     monkeypatch.setattr("sys.argv", argv)
     cli.main()
-    assert "ended in DONE" in capsys.readouterr().out
+    assert "waiting in AWAITING_APPROVAL" in capsys.readouterr().out
 
 
 def test_cli_exits_non_zero_when_the_run_does_not_finish(

@@ -17,6 +17,7 @@ import pytest
 
 from tunecheck import main as cli
 from tunecheck.platform.database import RunDatabase, RunNotFoundError, Usage
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import build_graph, run_request
 from tunecheck.platform.handlers import RunContext, Step, stub_handlers
 from tunecheck.platform.states import State
@@ -43,7 +44,7 @@ def db(tmp_path: Path) -> RunDatabase:
 
 
 def test_a_stub_run_records_one_handler_run_per_state_it_visited(db: RunDatabase) -> None:
-    end = run_request(REQUEST, db)
+    end = run_with_fake_approvals(REQUEST, db)
     measured = db.measurements(end.run_id)
     assert measured.handler_runs == 11  # Every happy-path state but CONFIGURED and DONE.
     assert measured.unreported_usage == []
@@ -76,7 +77,7 @@ def test_training_is_reported_apart_from_the_comparison(db: RunDatabase) -> None
     handlers[State.INVESTIGATE] = lambda run: Step(
         State.REPORT_READY, "written", Usage(hosted_api_usd=0.1, input_tokens=70, output_tokens=30)
     )
-    end = run_request(REQUEST, db, handlers, max_budget_usd=10)
+    end = run_with_fake_approvals(REQUEST, db, handlers, max_budget_usd=10)
     measured = db.measurements(end.run_id)
     assert measured.training.gpu_usd == 2.5
     assert measured.training.input_tokens == 9
@@ -295,7 +296,7 @@ def test_no_handler_starts_once_the_budget_is_reached(db: RunDatabase) -> None:
     handlers = stub_handlers()
     handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "done", Usage(gpu_usd=1.0))
     handlers[State.AUDIT_RUN] = audit
-    end = run_request(REQUEST, db, handlers, max_budget_usd=1.0)
+    end = run_with_fake_approvals(REQUEST, db, handlers, max_budget_usd=1.0)
     assert end.to_state is State.FAILED
     assert "hit the budget" in end.reason
     assert calls == []
@@ -304,13 +305,13 @@ def test_no_handler_starts_once_the_budget_is_reached(db: RunDatabase) -> None:
 def test_a_run_just_under_budget_finishes(db: RunDatabase) -> None:
     handlers = stub_handlers()
     handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "done", Usage(gpu_usd=0.99))
-    assert run_request(REQUEST, db, handlers, max_budget_usd=1.0).to_state is State.DONE
+    assert run_with_fake_approvals(REQUEST, db, handlers, max_budget_usd=1.0).to_state is State.DONE
 
 
 def test_training_spend_counts_against_the_budget(db: RunDatabase) -> None:
     handlers = stub_handlers()
     handlers[State.TRAINING] = lambda run: Step(State.AUDIT_RUN, "done", Usage(gpu_usd=5))
-    assert run_request(REQUEST, db, handlers, max_budget_usd=1).to_state is State.FAILED
+    assert run_with_fake_approvals(REQUEST, db, handlers, max_budget_usd=1).to_state is State.FAILED
 
 
 @pytest.mark.parametrize("budget", [-1, -0.01, math.nan, math.inf])
@@ -365,6 +366,7 @@ def test_a_schema_1_file_gets_the_new_table_and_keeps_its_runs(tmp_path: Path) -
     path = tmp_path / "runs.db"
     run_id = RunDatabase(path).create_run(REQUEST)
     with sqlite3.connect(path) as conn:
+        conn.execute("DROP TABLE decisions")
         conn.execute("DROP TABLE handler_runs")
         conn.execute("ALTER TABLE transitions DROP COLUMN outputs")
         conn.execute("PRAGMA user_version = 1")

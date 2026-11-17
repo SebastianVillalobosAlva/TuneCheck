@@ -28,6 +28,7 @@ from tunecheck.platform.cost_report import (
     write_cost_report,
 )
 from tunecheck.platform.database import RunDatabase, RunNotFoundError, Usage
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
 from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
@@ -85,7 +86,7 @@ def _comparison_plus_training_usd(report: dict[str, Any]) -> float:
 def test_a_fake_run_writes_the_file_beside_its_report(tmp_path: Path, db: RunDatabase) -> None:
     runs = tmp_path / "runs"
     handlers = fake_run_handlers(runs, lambda run_dir: run_dir / "report.json")
-    end = run_request(REQUEST, db, handlers, runs_dir=runs)
+    end = run_with_fake_approvals(REQUEST, db, handlers, runs_dir=runs)
     assert end.to_state is State.DONE
     report = _read(runs, end.run_id)
     investigate = next(m for m in db.transitions(end.run_id) if m.from_state is State.INVESTIGATE)
@@ -128,7 +129,7 @@ def test_a_trained_run_keeps_gpu_spend_under_training_only(db: RunDatabase) -> N
         PREFLIGHT=lambda run: Step(State.DATA, "fits", Usage(hosted_api_usd=0.01)),
         AUDIT_RUN=lambda run: Step(State.INVESTIGATE, "scored", Usage(gpu_usd=0.2)),
     )
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     report = build_cost_report(db, end.run_id)
     assert report["includes_training"] is True
     assert report["training"]["gpu_usd"] == 0.5
@@ -219,7 +220,7 @@ def test_a_failed_run_still_writes_the_file_and_keeps_its_spend(
         SUITE_CHECK=lambda run: Step(State.EVAL_DRAFT, "ok", Usage(hosted_api_usd=0.125)),
         AUDIT_RUN=audit,
     )
-    end = run_request(REQUEST, db, handlers, runs_dir=tmp_path)
+    end = run_with_fake_approvals(REQUEST, db, handlers, runs_dir=tmp_path)
     assert end.to_state is State.FAILED
     report = _read(tmp_path, end.run_id)
     assert report["ended_in"] == "FAILED"
@@ -283,7 +284,7 @@ def test_an_unwritable_runs_dir_does_not_change_how_the_run_ended(
     blocker = tmp_path / "file"
     blocker.write_text("not a folder")
     with caplog.at_level(logging.ERROR):
-        end = run_request(REQUEST, db, _handlers(), runs_dir=blocker / "runs")
+        end = run_with_fake_approvals(REQUEST, db, _handlers(), runs_dir=blocker / "runs")
     assert end.to_state is State.DONE
     assert any("could not write the cost report" in r.message for r in caplog.records)
 
@@ -433,7 +434,7 @@ def test_a_platform_error_still_writes_the_file_and_the_error_propagates(tmp_pat
 
 def test_a_failing_summary_does_not_skip_the_file_or_change_the_end(tmp_path: Path) -> None:
     flaky = _FailsOnCall(tmp_path / "flaky.db", "measurements", fail_on_call=1)
-    end = run_request(REQUEST, flaky, _handlers(), runs_dir=tmp_path / "runs")
+    end = run_with_fake_approvals(REQUEST, flaky, _handlers(), runs_dir=tmp_path / "runs")
     assert end.to_state is State.DONE
     assert _read(tmp_path / "runs", end.run_id)["ended_in"] == "DONE"
 
@@ -568,7 +569,7 @@ def test_a_bucket_with_no_handler_runs_is_a_real_zero(db: RunDatabase) -> None:
 
 def test_the_fake_comparison_says_its_spend_is_unknown(db: RunDatabase) -> None:
     """The fake AUDIT_RUN does not read the episodes' tokens, so it must not claim zero."""
-    end = run_request(REQUEST, db, fake_run_handlers(db.path.parent / "runs"))
+    end = run_with_fake_approvals(REQUEST, db, fake_run_handlers(db.path.parent / "runs"))
     report = build_cost_report(db, end.run_id)
     assert end.to_state is State.DONE
     assert report["by_state"]["AUDIT_RUN"]["total_usd"] is None
@@ -594,7 +595,7 @@ def test_unreported_states_are_listed_in_the_order_first_seen(db: RunDatabase) -
 def test_a_fake_run_says_its_suite_is_a_draft(tmp_path: Path, db: RunDatabase) -> None:
     runs = tmp_path / "runs"
     handlers = fake_run_handlers(runs, lambda run_dir: run_dir / "report.json")
-    end = run_request(REQUEST, db, handlers, runs_dir=runs)
+    end = run_with_fake_approvals(REQUEST, db, handlers, runs_dir=runs)
     report = _read(runs, end.run_id)
     assert report["suite_frozen"] is False
     text = format_cost_report(report)
@@ -608,7 +609,7 @@ def test_a_frozen_suite_is_not_called_a_draft(db: RunDatabase) -> None:
             State.AUDIT_RUN, "frozen", Usage(), {"suite_ref": "wf@abc", "suite_frozen": True}
         ),
     )
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     report = build_cost_report(db, end.run_id)
     assert (report["suite_ref"], report["suite_frozen"]) == ("wf@abc", True)
     assert "DRAFT SUITE" not in format_cost_report(report)
@@ -683,7 +684,7 @@ def test_by_state_adds_up_for_ordinary_amounts_up_to_rounding(db: RunDatabase) -
         SUITE_CHECK=lambda run: Step(State.EVAL_DRAFT, "ok", Usage(hosted_api_usd=0.07)),
         AUDIT_RUN=lambda run: Step(State.INVESTIGATE, "scored", Usage(gpu_usd=0.33)),
     )
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     report = build_cost_report(db, end.run_id)
     by_state_total = sum(s["total_usd"] for s in report["by_state"].values())
     assert by_state_total == pytest.approx(_comparison_plus_training_usd(report))
@@ -700,7 +701,7 @@ def test_the_text_view_prints_versions_and_a_state_table(
 ) -> None:
     runs = tmp_path / "runs"
     handlers = fake_run_handlers(runs, lambda run_dir: run_dir / "report.json")
-    end = run_request(REQUEST, db, handlers, runs_dir=runs)
+    end = run_with_fake_approvals(REQUEST, db, handlers, runs_dir=runs)
     report = build_cost_report(db, end.run_id)
     text = format_cost_report(report)
     for expected in (

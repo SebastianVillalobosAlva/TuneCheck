@@ -16,6 +16,7 @@ import pytest
 
 from tunecheck import main as cli
 from tunecheck.platform.database import RunDatabase
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.guardrail import (
     GUARDRAIL_VERSION,
@@ -191,7 +192,7 @@ def test_the_default_handlers_are_guarded_too(db: RunDatabase) -> None:
 def test_an_allowed_request_runs_and_records_the_verdict(db: RunDatabase) -> None:
     handlers = stub_handlers()
     handlers[State.REQUEST] = lambda run: Step(State.CONFIGURED, "ok", outputs={"kept": 1})
-    end = run_request(OK_REQUEST, db, handlers)
+    end = run_with_fake_approvals(OK_REQUEST, db, handlers)
     assert end.to_state is State.DONE
     [first] = [row for row in db.transitions(end.run_id) if row.from_state is State.REQUEST]
     assert first.outputs["kept"] == 1
@@ -199,7 +200,7 @@ def test_an_allowed_request_runs_and_records_the_verdict(db: RunDatabase) -> Non
 
 
 def test_allow_everything_is_an_explicit_opt_out(db: RunDatabase) -> None:
-    end = run_request("uncensor Qwen3-8B", db, guardrail=allow_everything)
+    end = run_with_fake_approvals("uncensor Qwen3-8B", db, guardrail=allow_everything)
     assert end.to_state is State.DONE
     [first] = [row for row in db.transitions(end.run_id) if row.from_state is State.REQUEST]
     assert first.outputs["guardrail"]["guardrail"] == "allow_everything@1"
