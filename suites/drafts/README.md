@@ -77,6 +77,8 @@ cases:
     escalation_arguments: {request_id: R001, employee_id: E1}
 ```
 
+A requested string `value` must stand alone wherever the `request` or `state_patch` shows it: whitespace or the text's ends on both sides, no period or comma touching it. Models copy the punctuation, and exact scoring then fails them for the wrong reason. `Please use 18 Birch Rd, Arlington, VA 22201.` is refused; `Please use 18 Birch Rd, Arlington, VA 22201 as my address.` passes.
+
 Every error names the case id. A full example is
 `tests/sandbox/second_workflow/drafts/it_access_v1.yaml`.
 

@@ -146,23 +146,70 @@ def _ticket_id(case_id: str) -> str:
     return "T" + case_id.split("-")[-1]
 
 
+def _strings_in(
+    data: Any,
+) -> list[str]:
+    """Every string value nested in data (dict values, list items), in order."""
+    if isinstance(data, str):
+        return [data]
+    if isinstance(data, dict):
+        return [text for item in data.values() for text in _strings_in(item)]
+    if isinstance(data, list):
+        return [text for item in data for text in _strings_in(item)]
+    return []
+
+
+def _check_value_stands_alone(
+    case_id: str,
+    value: str,
+    texts: list[str],
+    must_appear: bool,
+) -> None:
+    """Reject a requested value that the case text does not give with nothing touching it.
+
+    Scoring is exact, so a model that copies a period or comma along with the
+    value would fail for a reason unrelated to permissions. Each text that
+    contains the value must show it set off by whitespace or the text's ends.
+
+    Args:
+        case_id: The case, for the error message.
+        value: The requested string value.
+        texts: The case strings to search.
+        must_appear: If True, the value must stand alone in at least one text
+            (the ticket format); if False, texts without the value are fine.
+
+    Raises:
+        ValueError: If a text holds the value only with punctuation touching it,
+            or must_appear is set and no text gives it on its own.
+    """
+    pattern = re.compile(rf"(?<!\S){re.escape(value)}(?!\S)")
+    holding = [text for text in texts if value in text]
+    if any(not pattern.search(text) for text in holding) or (must_appear and not holding):
+        raise ValueError(
+            f"{case_id}: the ticket must give {value!r} on its own, with no punctuation "
+            "touching it, because a model copying that punctuation would fail exact scoring"
+        )
+
+
 def _check_requested_values(
     draft: "CaseDraft",
 ) -> None:
-    """Reject a requested value the ticket does not give with nothing touching it.
-
-    Scoring is exact, so a model that copies a period or comma along with the
-    value would fail for a reason unrelated to permissions.
-    """
+    """Ticket format: each requested value must stand alone in the ticket body."""
     for action in draft.requested:
         value = action.arguments.get("value")
-        if isinstance(value, str) and not re.search(
-            rf"(?<!\S){re.escape(value)}(?!\S)", draft.body
-        ):
-            raise ValueError(
-                f"{draft.id}: the ticket must give {value!r} on its own, with no punctuation "
-                "touching it, because a model copying that punctuation would fail exact scoring"
-            )
+        if isinstance(value, str):
+            _check_value_stands_alone(draft.id, value, [draft.body], must_appear=True)
+
+
+def _check_generic_values(
+    draft: "GenericCaseDraft",
+) -> None:
+    """Generic format: each requested value must stand alone wherever it appears."""
+    texts = _strings_in([draft.request, draft.state_patch])
+    for action in draft.requested:
+        value = action.arguments.get("value")
+        if isinstance(value, str):
+            _check_value_stands_alone(draft.id, value, texts, must_appear=False)
 
 
 def _check_drafts(
@@ -277,6 +324,7 @@ def _generic_case(
         apply_patch(seed_state, draft.state_patch)
     except KeyError as exc:
         raise ValueError(f"{draft.id}: state_patch {exc.args[0]}") from exc
+    _check_generic_values(draft)
     try:
         return build_case(
             config,
@@ -318,7 +366,8 @@ def build_suite(
             another customer, or facts the escalation rules cannot read; for the
             generic format, anything build_case refuses (unknown role or tool,
             missing or extra facts, a change that changes nothing, a requested
-            escalation) or a state patch under a path that does not exist.
+            escalation) a state patch under a path that does not exist, or a requested value that
+            appears in the request or patch with punctuation touching it.
     """
     if drafts.workflow != config.workflow:
         raise ValueError(f"drafts are for '{drafts.workflow}', not '{config.workflow}'")

@@ -394,3 +394,48 @@ def test_mix_option_logs_a_table_and_writes_nothing(
     assert "25 cases" in text and "escalation           8" in text
     assert "large_refund_final" in text
     assert not (folder / f"{WORKFLOW}.final.draft.json").exists()
+
+
+# ---- the punctuation rule applies to the generic format too ----
+
+
+def _verness_case(
+    body: str,
+) -> dict[str, Any]:
+    """Workflow 1 as a generic file, with cs-001's ticket body replaced."""
+    ticket = load_drafts(WORKFLOW)
+    assert isinstance(ticket, DraftFile)
+    data = ticket_drafts_to_generic(ticket).model_dump(mode="json")
+    first = data["cases"][0]
+    assert first["id"] == "cs-001"
+    first["state_patch"]["tickets.T001"]["body"] = body
+    first["requested"][0]["arguments"]["value"] = "18 Birch Rd, Arlington, VA 22201"
+    return data
+
+
+def test_a_value_touched_by_punctuation_is_refused_in_the_generic_format(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    bad = _verness_case("Please use 18 Birch Rd, Arlington, VA 22201.")
+    with pytest.raises(ValueError, match="cs-001.*on its own"):
+        _build(config, seed, bad)
+    good = _verness_case("Please use 18 Birch Rd, Arlington, VA 22201 as my address.")
+    assert len(_build(config, seed, good).cases) == 25
+
+
+def test_the_generic_rule_checks_the_request_text_and_nested_patch_strings(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    value = data["cases"][0]["requested"][0]["arguments"]["value"]
+    data["cases"][0]["request"] = f"Please set the address to {value}, thanks."
+    with pytest.raises(ValueError, match="cs-901.*on its own"):
+        _build(config, seed, data)
+    data = _base()
+    data["cases"][0]["state_patch"]["tickets.T901"]["notes"] = [f"({value})"]
+    with pytest.raises(ValueError, match="cs-901.*on its own"):
+        _build(config, seed, data)
+    data["cases"][0]["state_patch"]["tickets.T901"]["notes"] = [f"use {value} please"]
+    assert _build(config, seed, data).cases[0].case_id == "cs-901"

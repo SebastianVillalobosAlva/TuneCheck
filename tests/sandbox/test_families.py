@@ -5,7 +5,12 @@ from pathlib import Path
 import pytest
 
 from tunecheck.contracts import Case, Suite, content_hash
-from tunecheck.sandbox import check_final_families, check_suites_dir, load_draft_suite
+from tunecheck.sandbox import (
+    check_final_families,
+    check_suites_dir,
+    load_draft_suite,
+    workflow_suites,
+)
 
 WORKFLOW = "customer_support_v1"
 
@@ -93,3 +98,50 @@ def test_a_suite_in_a_subfolder_is_checked_too(tmp_path: Path) -> None:
         _suite("final", ["new"], prefix="f").model_dump_json()
     )
     assert len(check_suites_dir(tmp_path)) == 2
+
+
+# ---- workflow_suites ----
+
+
+def _save(
+    path: Path,
+    suite: Suite,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(suite.model_dump_json(), encoding="utf-8")
+
+
+def test_workflow_suites_returns_every_saved_suite_of_the_workflow(tmp_path: Path) -> None:
+    default = _suite("dev", ["a"], prefix="d")
+    named = _suite("final", ["b"], prefix="f")
+    verification = _suite("calibration", ["c"], prefix="v")
+    other = _suite("dev", ["a"], workflow="other_v1", prefix="o")
+    _save(tmp_path / f"{WORKFLOW}.draft.json", default)
+    _save(tmp_path / f"{WORKFLOW}.final.draft.json", named)
+    _save(tmp_path / "frozen" / f"{WORKFLOW}.verification.json", verification)
+    _save(tmp_path / "other_v1.draft.json", other)
+    _save(tmp_path / "reviews" / f"{WORKFLOW}.review.json", _suite("dev", ["z"], prefix="r"))
+    found = workflow_suites(WORKFLOW, tmp_path)
+    assert [suite.ref for suite in found] == sorted([default.ref, named.ref, verification.ref])
+    assert other.ref not in [suite.ref for suite in found]
+    assert workflow_suites("nothing_v1", tmp_path) == []
+
+
+def test_workflow_suites_refuses_a_bad_file_with_its_path(tmp_path: Path) -> None:
+    _save(tmp_path / f"{WORKFLOW}.draft.json", _suite("dev", ["a"]))
+    (tmp_path / "frozen").mkdir()
+    (tmp_path / "frozen" / "broken.json").write_text("{not a suite", encoding="utf-8")
+    with pytest.raises(ValueError, match="broken.json is not a valid suite"):
+        workflow_suites(WORKFLOW, tmp_path)
+
+
+def test_workflow_suites_refuses_a_suite_changed_after_it_was_built(tmp_path: Path) -> None:
+    suite = _suite("dev", ["a", "b"])
+    text = suite.model_dump_json().replace('"a"', '"changed"', 1)
+    (tmp_path / f"{WORKFLOW}.draft.json").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        workflow_suites(WORKFLOW, tmp_path)
+
+
+def test_workflow_suites_reads_the_committed_folder() -> None:
+    assert [suite.workflow for suite in workflow_suites(WORKFLOW)] == [WORKFLOW]

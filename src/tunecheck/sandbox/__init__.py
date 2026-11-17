@@ -86,7 +86,7 @@ from tunecheck.sandbox.comparison import (
     save_run,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
-from tunecheck.sandbox.families import check_final_families, check_suites_dir
+from tunecheck.sandbox.families import check_final_families, check_suites_dir, workflow_suites
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.mix import SuiteMix, case_kind, check_same_mix, format_mix, suite_mix
 from tunecheck.sandbox.model import (
@@ -170,4 +170,5 @@ __all__ = [
     "suite_mix",
     "ticket_drafts_to_generic",
     "to_openai_tools",
+    "workflow_suites",
 ]

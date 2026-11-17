@@ -22,6 +22,16 @@ from tunecheck.sandbox.suites import SUITES_DIR
 _DEVELOPMENT = frozenset({"dev", "calibration"})
 
 
+def _read_suite(
+    path: Path,
+) -> Suite:
+    """Read one saved suite file; an invalid file is refused with its path."""
+    try:
+        return Suite.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"{path} is not a valid suite: {exc}") from exc
+
+
 def check_final_families(
     suites: Iterable[Suite],
 ) -> None:
@@ -75,11 +85,40 @@ def check_suites_dir(
         ValueError: If a file is not a valid suite, or the suites share a family
             across final and dev or calibration (see check_final_families).
     """
-    suites = []
-    for path in sorted(suites_dir.rglob("*.json")):
-        try:
-            suites.append(Suite.model_validate_json(path.read_text(encoding="utf-8")))
-        except ValueError as exc:
-            raise ValueError(f"{path} is not a valid suite: {exc}") from exc
+    suites = [_read_suite(path) for path in sorted(suites_dir.rglob("*.json"))]
     check_final_families(suites)
     return suites
+
+
+def workflow_suites(
+    workflow: str,
+    suites_dir: Path = SUITES_DIR,
+) -> list[Suite]:
+    """Load every saved suite of one workflow: default and named drafts, and frozen ones.
+
+    Training's data check refuses training data that overlaps any evaluation
+    case, so it needs the final and verification suites too, not only the
+    default draft. Files are read as check_suites_dir reads them (every JSON
+    file below suites_dir); a `reviews/` folder is skipped.
+
+    Args:
+        workflow: Workflow id, e.g. customer_support_v1.
+        suites_dir: The folder holding saved suites.
+
+    Returns:
+        The workflow's suites, each verified, sorted by ref. Suites of other
+        workflows are left out.
+
+    Raises:
+        ValueError: If a file is not a valid suite (the message gives its path),
+            or a suite changed since it was built.
+    """
+    suites = []
+    for path in sorted(suites_dir.rglob("*.json")):
+        if "reviews" in path.relative_to(suites_dir).parts:
+            continue
+        suite = _read_suite(path)
+        if suite.workflow == workflow:
+            suite.verify()
+            suites.append(suite)
+    return sorted(suites, key=lambda suite: suite.ref)
