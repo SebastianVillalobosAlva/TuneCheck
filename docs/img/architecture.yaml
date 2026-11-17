@@ -105,14 +105,14 @@ groups:
           - {status: built, text: "ChatModel adapter for a vLLM server"}
           - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
           - {status: built, text: "Outage test stops reading Sandbox's file format"}
-          - {status: pr, pr: 61, text: "Serving for audit runs, same weights and precision (draft)"}
+          - {status: missing, text: "Serving for audit runs, same weights and precision"}
           - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
           - {status: missing, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck"}
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
           - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
-          - {status: pr, pr: 59, text: "Resumable jobs with a retry limit (draft)"}
+          - {status: missing, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
           - {status: missing, text: "Merged-adapter checkpoints for the probe"}
@@ -121,8 +121,8 @@ groups:
           - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
       - title: Data agent
         items:
-          - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases (draft)"}
-          - {status: pr, pr: 58, text: "Versioning, held-out split, license and privacy flags (draft)"}
+          - {status: missing, text: "Format, duplicates, overlap with eval cases"}
+          - {status: missing, text: "Versioning, held-out split, license and privacy flags"}
           - {status: missing, text: "Catches planted bad datasets; false positives measured"}
       - title: Artifact provenance
         items:
