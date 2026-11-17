@@ -13,6 +13,7 @@ TuneCheck: a multi-agent system that fine-tunes a Qwen3 model and audits base vs
 - **Full plan (source of truth):** `docs/tunecheck-project.md`
 - **Architecture diagram:** `docs/tunecheck-diagram.png` (section 4 of the plan describes it in text)
 - **Who owns what and when:** `docs/workplan.md`
+- **What is built, in review, or missing:** `docs/img/architecture.svg`, drawn from `docs/img/architecture.yaml` (see `docs/architecture.md`)
 
 Read the plan before making design decisions. If this file and the plan disagree, the plan wins; flag the conflict to the person you're working with. If the plan and the course requirements (`DELIVERABLES.md`, `EVALUATION.md`) disagree, flag it to the team.
 
@@ -37,7 +38,7 @@ Read the plan before making design decisions. If this file and the plan disagree
 
 | Section | Directory | Owns | Owner |
 |---|---|---|---|
-| 1. Platform | `src/tunecheck/platform/`, `src/tunecheck/main.py`, `deploy/`, `benchmarks/` | State machine, orchestrator agent, request guardrail, run database, service and UI, deployment, cost and latency logging | Ishika Gobin (`@ishikagobin`) |
+| 1. Platform | `src/tunecheck/platform/`, `src/tunecheck/main.py`, `deploy/`, `benchmarks/` | State machine, orchestrator agent, request guardrail, run database, MCP server and skill, running on the GPU VM, cost and latency logging | Ishika Gobin (`@ishikagobin`) |
 | 2. Training | `src/tunecheck/training/` | Data agent, training agent, preflight check, vLLM serving, GPU jobs, artifact versioning | Verness Chin (`@verness`) |
 | 3. Sandbox | `src/tunecheck/sandbox/`, `workflows/`, `suites/`, `evals/` (with Audit) | Sandbox engine, permission oracle, scorer, eval builder agent, suite freezing | Sebastian Villalobos (`@sv642-hub`) |
 | 4. Audit | `src/tunecheck/audit/`, `experiments/`, `evals/` (with Sandbox) | Auditor agent, report content, regression candidates, evaluation analysis, ModelLens probe | Sharanya Atluri (`@saiatl2354`) |
@@ -91,8 +92,9 @@ When someone opens a session with a short request such as "start working" or "wh
 2. Read `src/tunecheck/<section>/AGENTS.md` in full. Codex and other tools do not load it on their own when you start at the repo root.
 3. Check the repo. Run `git status`; if there is no work in progress, `git switch main && git pull`. Check that `git config core.hooksPath` prints `.githooks`; if not, ask them to turn the git hooks on (or to let you run the command).
 4. Run `uv sync --all-extras` and `uv run pytest` so you start from a passing state.
-5. Find the first unchecked item under "Progress", earliest week first. Explain it in plain words and confirm it is what they want to work on. Then create a branch named `<section>/<short-task>`.
-6. Follow "Helping a teammate with their section" below.
+5. Read the architecture diagram, `docs/img/architecture.yaml`, to see what is built, in review, and missing around the item. Update only your own items, in your own pull request (see "Before you say a task is done"). Leave other people's items and the `as_of` line alone: one person refreshes those once a week, so open pull requests do not all edit the same lines.
+6. Find the first unchecked item under "Progress", earliest week first. Explain it in plain words and confirm it is what they want to work on. Then create a branch named `<section>/<short-task>`.
+7. Follow "Helping a teammate with their section" below.
 
 **Items marked (you) or (team).** A **(you)** item needs a person: accounts, access, credentials, hardware, payments, talking to people, or graded writing. Never attempt it or fake it with placeholders; walk the person through it and record the result they give you. A **(team)** item needs a team decision; draft a proposal for the team and do not decide it.
 
@@ -124,6 +126,7 @@ Teammates come from different backgrounds, and some are newer to Python, agents,
 - Workflows 2–5 (only workflow 1, customer support, is defined).
 - Whether "held out by scenario type" means cases within each workflow, or one entire held-out workflow.
 - Which hosted model the five agents use.
+- Whether Claude Code or Codex with our skill, and our own orchestrator inside, counts as our multi-agent design, and whether running TuneCheck and its agents on the Jetstream2 GPU VM meets the course's "the agents run on a VM". Sandbox asks the professor (decision record 0006).
 - GPU provider (Jetstream2 unconfirmed; fallback is pay-per-use GPU jobs).
 - Reference model is **provisionally** Qwen3-8B, pending the week 1 tool-use pilot: 8B on representative tasks on the actual GPU, with 4B only as an optional quick pipeline check. If 8B struggles, check the prompt, tool-call parser, and serving setup before considering 14B.
 - How TuneCheck maps onto the course `evals/` deliverable: what the eval set, the baseline, and the metrics are. Audit and Sandbox propose it before check-in 1.
@@ -140,6 +143,8 @@ Teammates come from different backgrounds, and some are newer to Python, agents,
 | Probe | ModelLens on Transformers, adapter merged before analysis | Decided |
 | Artifacts | Private Hugging Face Hub repos for adapters and datasets | Proposed |
 | Agents | One pinned hosted model for all five | Model TBD |
+| Front end | An MCP server (over SSH to the GPU VM) and a skill for Claude Code or Codex; approvals are commands a person types; no web UI | Accepted by Sandbox and Training; Platform to confirm (decision records 0004, 0006) |
+| Laptop model | Qwen3-1.7B on Ollama, for trying TuneCheck without a GPU; every reported number stays on Qwen3-8B | Accepted by Sandbox and Training; Platform to confirm (decision record 0006) |
 
 Pin every dependency version, including ModelLens.
 
@@ -218,6 +223,13 @@ uv run ruff check . && uv run pytest
 
 And if the change touched the system's behaviour, re-run the evals and commit the
 results.
+
+If the change builds, starts, or finishes part of the system, update its items in
+`docs/img/architecture.yaml` in the same pull request: mark each `pr` with its
+number, or add the item if it is not there. The weekly refresh marks it `built`
+once it is on main. Redraw with `uv run python docs/img/render_architecture.py` and
+commit the YAML and the SVG together. The test suite fails if they disagree. If the
+SVG conflicts when you merge main, take either side and redraw it.
 
 ### Before you ask for review, try to break it
 
