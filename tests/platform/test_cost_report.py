@@ -525,12 +525,58 @@ def test_unreported_training_marks_its_buckets_and_leaves_comparison_complete(
     assert report["by_state"]["PREFLIGHT"]["spend_is_complete"] is True
     assert report["unreported_usage"] == ["TRAINING"]  # Once, not once per handler run.
     assert report["spend_is_complete"] is False
+    # No TRAINING run reported usage, so its spend is unknown, not a zero.
+    for bucket in (report["training"], report["by_state"]["TRAINING"]):
+        for name in ("hosted_api_usd", "gpu_usd", "total_usd", "input_tokens", "output_tokens"):
+            assert bucket[name] is None
+        assert bucket["elapsed_s"] >= 0  # The platform times the handler itself.
+    assert report["comparison"]["total_usd"] == 0
     text = format_cost_report(report)
-    assert "INCOMPLETE: 2 handler runs reported no usage; lower bound" in text
     [training_line] = [line for line in text.splitlines() if line.startswith("training (")]
-    assert "INCOMPLETE" in training_line
+    assert "spend UNKNOWN (none of its 2 handler runs reported usage)" in training_line
+    assert "$" not in training_line
     [comparison_line] = [line for line in text.splitlines() if line.startswith("comparison")]
-    assert "INCOMPLETE" not in comparison_line
+    assert "INCOMPLETE" not in comparison_line and "UNKNOWN" not in comparison_line
+    [state_row] = [line for line in text.splitlines() if line.startswith("  TRAINING ")]
+    assert state_row.endswith("unknown")
+
+
+def test_a_bucket_with_some_usage_reported_keeps_its_lower_bound(db: RunDatabase) -> None:
+    attempts = []
+
+    def training(run: RunContext) -> Step:
+        attempts.append(1)
+        if len(attempts) == 1:
+            return Step(State.TRAINING_FAILED, "crashed", None)
+        return Step(State.AUDIT_RUN, "ready", Usage(gpu_usd=0.5))
+
+    end = run_request(REQUEST, db, _handlers(TRAINING=training))
+    report = build_cost_report(db, end.run_id)
+    assert report["training"]["total_usd"] == 0.5
+    assert report["training"]["unreported_handler_runs"] == 1
+    assert report["training"]["spend_is_complete"] is False
+    text = format_cost_report(report)
+    assert "INCOMPLETE: 1 handler runs reported no usage; lower bound" in text
+
+
+def test_a_bucket_with_no_handler_runs_is_a_real_zero(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db, fake_run_handlers(db.path.parent / "runs"))
+    report = build_cost_report(db, end.run_id)
+    assert report["training"]["total_usd"] == 0  # Existing adapter: nothing ran, nothing unknown.
+    assert report["training"]["spend_is_complete"] is True
+
+
+def test_the_fake_comparison_says_its_spend_is_unknown(db: RunDatabase) -> None:
+    """The fake AUDIT_RUN does not read the episodes' tokens, so it must not claim zero."""
+    end = run_request(REQUEST, db, fake_run_handlers(db.path.parent / "runs"))
+    report = build_cost_report(db, end.run_id)
+    assert end.to_state is State.DONE
+    assert report["by_state"]["AUDIT_RUN"]["total_usd"] is None
+    assert report["by_state"]["AUDIT_RUN"]["input_tokens"] is None
+    assert report["comparison"]["spend_is_complete"] is False
+    assert report["unreported_usage"] == ["AUDIT_RUN"]
+    assert report["spend_is_complete"] is False
+    assert "SPEND INCOMPLETE: no usage reported by AUDIT_RUN" in format_cost_report(report)
 
 
 def test_unreported_states_are_listed_in_the_order_first_seen(db: RunDatabase) -> None:

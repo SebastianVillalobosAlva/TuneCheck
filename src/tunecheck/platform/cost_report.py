@@ -8,6 +8,14 @@ Version 2 changed the record: includes_training says what ran, not what was
 configured; state_machine_version is the run's own; every bucket reports its
 unreported handler runs; suite_frozen is new; handler_runs moved to the top level.
 
+Version 3 changed the record: when every handler run in a bucket reported no
+usage, its dollars and tokens are None, not 0.
+
+Not for blinded readers. The record says whether the candidate was trained or
+imported, and how training went (attempts, retries, model switches, seconds).
+Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
+it to anyone who scores or labels a run blind.
+
 Fields of the record (all JSON-safe; seconds and dollars are plain floats,
 tokens are ints):
 
@@ -33,7 +41,10 @@ tokens are ints):
   its handler_runs
 - every bucket (comparison, training, each by_state entry) also has
   unreported_handler_runs and spend_is_complete. Unreported spend is unknown,
-  not zero, so an incomplete bucket is a lower bound
+  not zero, so an incomplete bucket is a lower bound. If no handler run in the
+  bucket reported usage, its dollars and tokens are None: nothing is known, so
+  there is no lower bound to show. elapsed_s is always a number, because the
+  platform times every handler itself
 - failed_cases_and_retries: model_error_episodes per arm (None if AUDIT_RUN did
   not save them) and training_retries
 - unreported_usage, spend_is_complete: each state whose handler reported no
@@ -66,7 +77,7 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 2
+COST_REPORT_VERSION: int = 3
 COST_REPORT_FILE: str = "cost_and_latency.json"
 
 _SETUP_NOTE = (
@@ -102,31 +113,41 @@ def _comparability(
 
 def _spend(
     totals: SpendTotals,
-    unreported: int = 0,
+    handler_runs: int,
+    unreported: int,
 ) -> dict[str, Any]:
-    """The cost fields for a group of handler runs, and how many reported no usage."""
+    """The cost fields for a group of handler runs, and how many reported no usage.
+
+    Dollars and tokens are None when the group had handler runs and none of them
+    reported usage: the spend is unknown, and 0 would read as a real zero.
+    """
+    unknown = handler_runs > 0 and unreported == handler_runs
     return {
         "elapsed_s": totals.elapsed_s,
-        "hosted_api_usd": totals.hosted_api_usd,
-        "gpu_usd": totals.gpu_usd,
-        "total_usd": totals.total_usd,
-        "input_tokens": totals.input_tokens,
-        "output_tokens": totals.output_tokens,
+        "hosted_api_usd": None if unknown else totals.hosted_api_usd,
+        "gpu_usd": None if unknown else totals.gpu_usd,
+        "total_usd": None if unknown else totals.total_usd,
+        "input_tokens": None if unknown else totals.input_tokens,
+        "output_tokens": None if unknown else totals.output_tokens,
         "unreported_handler_runs": unreported,
         "spend_is_complete": unreported == 0,
     }
 
 
-def _unreported_in(
+def _bucket(
     measured: RunMeasurements,
     training: bool,
-) -> int:
-    """Handler runs with no usage, in the training states or in all the others."""
-    return sum(
-        spend.unreported_handler_runs
+) -> dict[str, Any]:
+    """The cost fields for the training states, or for all the others."""
+    totals = measured.training if training else measured.comparison
+    states = [
+        spend
         for state, spend in measured.by_state.items()
         if (state in BILLED_AS_TRAINING) == training
-    )
+    ]
+    handler_runs = sum(spend.handler_runs for spend in states)
+    unreported = sum(spend.unreported_handler_runs for spend in states)
+    return _spend(totals, handler_runs, unreported)
 
 
 def _last_outputs(
@@ -195,7 +216,7 @@ def _by_state(
     """Each state's spend and handler runs, alphabetical by state name."""
     return {
         str(state): {
-            **_spend(spend.totals, spend.unreported_handler_runs),
+            **_spend(spend.totals, spend.handler_runs, spend.unreported_handler_runs),
             "handler_runs": spend.handler_runs,
         }
         for state, spend in sorted(measured.by_state.items())
@@ -238,9 +259,9 @@ def build_cost_report(
         "comparability": _comparability(measured),
         "end_to_end_s": measured.end_to_end_s,
         "handler_runs": measured.handler_runs,
-        "comparison": _spend(measured.comparison, _unreported_in(measured, training=False)),
+        "comparison": _bucket(measured, training=False),
         "training": {
-            **_spend(measured.training, _unreported_in(measured, training=True)),
+            **_bucket(measured, training=True),
             "training_attempts": measured.training_attempts,
             "training_retries": measured.training_retries,
             "model_switches": measured.model_switches,
@@ -292,6 +313,12 @@ def _spend_line(
     spend: dict[str, Any],
 ) -> str:
     """One terminal line for a group of spend fields. Marks an incomplete group."""
+    missing = spend["unreported_handler_runs"]
+    if spend["total_usd"] is None:
+        return (
+            f"{label}: {spend['elapsed_s']:.3f} s, spend UNKNOWN "
+            f"(none of its {missing} handler runs reported usage)"
+        )
     line = (
         f"{label}: {spend['elapsed_s']:.3f} s, hosted ${spend['hosted_api_usd']:.4f}, "
         f"gpu ${spend['gpu_usd']:.4f}, total ${spend['total_usd']:.4f}, "
@@ -299,7 +326,6 @@ def _spend_line(
     )
     if spend["spend_is_complete"]:
         return line
-    missing = spend["unreported_handler_runs"]
     return f"{line} (INCOMPLETE: {missing} handler runs reported no usage; lower bound)"
 
 
@@ -328,10 +354,8 @@ def _state_table(
     """A compact table: one row per state that had a handler run."""
     lines = ["by state (state, handler runs, seconds, total usd):"]
     for state, spend in report["by_state"].items():
-        lines.append(
-            f"  {state:<18} {spend['handler_runs']:>3}  {spend['elapsed_s']:>8.3f}  "
-            f"${spend['total_usd']:.4f}"
-        )
+        usd = "unknown" if spend["total_usd"] is None else f"${spend['total_usd']:.4f}"
+        lines.append(f"  {state:<18} {spend['handler_runs']:>3}  {spend['elapsed_s']:>8.3f}  {usd}")
     return lines
 
 

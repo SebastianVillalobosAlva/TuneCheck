@@ -169,7 +169,9 @@ def fake_run_handlers(
                 comparison, lambda arm: sum(score.task_success for score in arm.scores)
             ),
         }
-        return Step(State.INVESTIGATE, "scored both arms", Usage(), outputs)
+        # None, not Usage(): the episodes' tokens and seconds are not read yet,
+        # so the comparison's spend is unknown, not a real zero.
+        return Step(State.INVESTIGATE, "scored both arms", None, outputs)
 
     def investigate(
         run: RunContext,
