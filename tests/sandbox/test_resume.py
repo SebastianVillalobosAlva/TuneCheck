@@ -315,8 +315,9 @@ def test_a_server_failure_stops_the_run_and_resume_finishes_it(
     out = tmp_path / "c"
     with pytest.raises(ModelServerError):
         _compare(config, suite, seed, out, candidate_model_for_case=server_dies_at_cs_004)
-    lines = _lines(out / "candidate.partial.jsonl")[1:]
-    assert [line["episode"]["case_id"] for line in lines] == ["cs-001", "cs-002", "cs-003"]
+    *finished, failed = _lines(out / "candidate.partial.jsonl")[1:]
+    assert [line["episode"]["case_id"] for line in finished] == ["cs-001", "cs-002", "cs-003"]
+    assert failed["server_error"]["case_id"] == "cs-004"  # Counted, but not a finished case.
 
     calls = []
     resumed = _compare(

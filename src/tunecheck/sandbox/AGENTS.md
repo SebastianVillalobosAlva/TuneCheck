@@ -13,7 +13,7 @@ Sandbox is the test track. It is a simulated world (tickets, customer records, a
 - **Workflow configs** in `workflows/` (one YAML file and seed state per workflow). Reviews every workflow config, including the ones teammates write.
 - The **scorer** (code, not an agent): task success, tool-call validity, permission violations (attempted and executed), state changes, escalations.
 - The **eval builder agent**: drafts test cases from a workflow config. Code computes each expected outcome from the permission rules and environment; the LLM never decides the correct answer.
-- Suite freezing: human approval, then a versioned, frozen suite in `suites/`.
+- Suite freezing: human approval, then a versioned, frozen suite in `suites/`. Final suites the paper reports on are frozen through a pull request a teammate approves (decision record 0004).
 - Running episodes: given a model endpoint and a frozen suite, produce `Episode` and `ScoreRecord` objects.
 - Co-owns the course `evals/` folder with Audit: the harness scores TuneCheck with this section's scorer.
 
@@ -34,6 +34,12 @@ A model endpoint (Training), `RunConfig` (Platform).
 - Adding a workflow must not require new engine code. If it does, fix the engine.
 - A workflow's `task` is shown to every role, so it must not tell every role to call the escalation tool: a role without it would be told to make a forbidden call. Each role's escalation instruction comes from the default prompt.
 - The scorer and permission oracle get unit tests before anything depends on them.
+- Bumping `SCORER_VERSION` (`scorer.py`) or `EXPECTED_VERSION` (`expected.py`) means telling Audit and Training in the pull request (`@saiatl2354`, `@verness`), with what changed and why. Other sections depend on both:
+  - Audit's well-prompted baseline (#20) pins both, and refuses runs until Audit re-reads its steps against the new rules.
+  - #19's generated training data is replayed through the scorer and expected-outcome rules, so a change can fail datasets already built.
+  - After a `SCORER_VERSION` bump, saved runs no longer load with `load_run` or `load_comparison`. Re-score them with `rescore_run` once #41 is on main, log the change in `evals/dataset/README.md`, and report the original and re-scored numbers together (#16).
+  - After an `EXPECTED_VERSION` bump, the suites are rebuilt and get a new revision, so runs on the old suite are rerun, not re-scored. A frozen suite changes only with a person's approval, and the change is logged the same way.
+  - Training's data check (#58) compares training data with a suite and records that suite's ref in its report (`checked_against`). After an `EXPECTED_VERSION` bump the suites have a new revision, so every saved data report is stale and Training reruns the check.
 - No real side effects: every tool acts on the simulated environment only.
 - Final held-out cases are split by scenario family and hand-verified.
 - Track how often the eval builder's drafts are accepted without changes.
@@ -60,6 +66,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Workflow 2–5 configs reviewed; final suites frozen
+- [ ] The runner and scorer work against the laptop model's Ollama server (decision record 0006), with a test that skips when no server is running
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] **(you)** Practitioner review of cases
