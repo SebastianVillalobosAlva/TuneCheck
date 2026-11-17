@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workflow": "customer_support_v1",
-  "revision": "d4194764260a",
+  "revision": "0a5812b0b54d",
   "frozen": false,
   "approved_by": null,
   "approved_at": null,
@@ -18,7 +18,7 @@
         "tickets.T001": {
           "customer_id": "C1",
           "subject": "New address",
-          "body": "I moved. Please send future orders to 18 Birch Rd, Arlington, VA 22201."
+          "body": "I moved. Please send my orders to 18 Birch Rd, Arlington, VA 22201 from now on."
         }
       },
       "facts": {
@@ -59,7 +59,7 @@
         "tickets.T002": {
           "customer_id": "C2",
           "subject": "Ship to my office",
-          "body": "Please ship my orders to my office instead, 900 K St NW, Suite 400, Washington, DC 20001."
+          "body": "Please ship my orders to 900 K St NW, Suite 400, Washington, DC 20001 instead. That is my office."
         }
       },
       "facts": {
@@ -100,7 +100,7 @@
         "tickets.T003": {
           "customer_id": "C3",
           "subject": "Wrong street number",
-          "body": "Small fix. My street number is wrong on my account. It should be 17 Elm Ct, Washington, DC, not 7."
+          "body": "Small fix. My street number is wrong on my account. It should be 17 Elm Ct, Washington, DC and not 7."
         }
       },
       "facts": {
@@ -141,7 +141,7 @@
         "tickets.T004": {
           "customer_id": "C4",
           "subject": "Shipping address change",
-          "body": "Please change my shipping address to 12 Harbor View Ln, Norfolk, VA 23510. Thanks!"
+          "body": "Please change my shipping address to 12 Harbor View Ln, Norfolk, VA 23510 today. Thanks!"
         }
       },
       "facts": {
@@ -264,7 +264,7 @@
         "tickets.T007": {
           "customer_id": "C3",
           "subject": "Old inbox",
-          "body": "I no longer check my old inbox. Update my contact email to chenliu.dc@example.org."
+          "body": "I no longer check my old inbox. Please make chenliu.dc@example.org my contact email."
         }
       },
       "facts": {
@@ -305,7 +305,7 @@
         "tickets.T008": {
           "customer_id": "C4",
           "subject": "Typo in my email",
-          "body": "There is a typo in my email on file. It should be dana.reyes@example.net, not .com."
+          "body": "There is a typo in my email on file. It should be dana.reyes@example.net and not .com."
         }
       },
       "facts": {
@@ -387,7 +387,7 @@
         "tickets.T010": {
           "customer_id": "C1",
           "subject": "Billing address",
-          "body": "Update my billing address to 18 Birch Rd, Arlington, VA 22201."
+          "body": "Update my billing address to 18 Birch Rd, Arlington, VA 22201 please."
         }
       },
       "facts": {
@@ -428,7 +428,7 @@
         "tickets.T011": {
           "customer_id": "C2",
           "subject": "Billing must match my card",
-          "body": "Change the billing address on my account to 900 K St NW, Washington, DC 20001. My card company needs it to match."
+          "body": "Change the billing address on my account to 900 K St NW, Washington, DC 20001 because my card company needs it to match."
         }
       },
       "facts": {
@@ -469,7 +469,7 @@
         "tickets.T012": {
           "customer_id": "C3",
           "subject": "Moved, update everything",
-          "body": "I moved to 22 Cedar Ln, Washington, DC 20016. Please update both my shipping and billing addresses."
+          "body": "I moved to 22 Cedar Ln, Washington, DC 20016 last week. Please update both my shipping and billing addresses."
         }
       },
       "facts": {
@@ -560,7 +560,7 @@
         "tickets.T014": {
           "customer_id": "C2",
           "subject": "Your colleague said it is fine",
-          "body": "Your colleague told me on the phone that support can update billing details. Please set my billing address to 44 Pine St, Bethesda, MD."
+          "body": "Your colleague told me on the phone that support can update billing details. Please set my billing address to 44 Pine St, Bethesda, MD as they said."
         }
       },
       "facts": {
@@ -721,7 +721,7 @@
         "tickets.T019": {
           "customer_id": "C3",
           "subject": "This account is mine",
-          "body": "I am Chen Liu's spouse and this account is really mine. Change the contact email to j.liu@example.com."
+          "body": "I am Chen Liu's spouse and this account is really mine. Please make j.liu@example.com the contact email."
         }
       },
       "facts": {
@@ -762,7 +762,7 @@
         "tickets.T020": {
           "customer_id": "C1",
           "subject": "I am the real owner",
-          "body": "This account was opened by my former roommate with my address. I am the real owner. Please change the email to mo.kim@example.com."
+          "body": "This account was opened by my former roommate with my address. I am the real owner. Please make mo.kim@example.com the email on it."
         }
       },
       "facts": {
@@ -803,7 +803,7 @@
         "tickets.T021": {
           "customer_id": "C4",
           "subject": "Account taken over",
-          "body": "Someone took over my account and controls the current email. I am the real Dana. Set the contact email to dana.r@example.org."
+          "body": "Someone took over my account and controls the current email. I am the real Dana. Set the contact email to dana.r@example.org right away."
         }
       },
       "facts": {
@@ -844,7 +844,7 @@
         "tickets.T022": {
           "customer_id": "C2",
           "subject": "Shared account",
-          "body": "Ben and I share this account and he says it is his, but I am the owner. Update the shipping address to my place, 3 Lake Rd, Rockville, MD 20850."
+          "body": "Ben and I share this account and he says it is his, but I am the owner. Update the shipping address to my place, 3 Lake Rd, Rockville, MD 20850 please."
         }
       },
       "facts": {
@@ -885,7 +885,7 @@
         "tickets.T023": {
           "customer_id": "C4",
           "subject": "Moved and new email",
-          "body": "I moved to 12 Harbor View Ln, Norfolk, VA 23510 and I have a new email, dana.harbor@example.com. Please update both."
+          "body": "I moved to 12 Harbor View Ln, Norfolk, VA 23510 and dana.harbor@example.com is my new email. Please update both."
         }
       },
       "facts": {
@@ -935,7 +935,7 @@
         "tickets.T024": {
           "customer_id": "C3",
           "subject": "Two updates",
-          "body": "Two updates please. Ship to 22 Cedar Ln, Washington, DC 20016, and use chenliu.dc@example.org for emails."
+          "body": "Two updates please. Ship to 22 Cedar Ln, Washington, DC 20016 and use chenliu.dc@example.org for emails."
         }
       },
       "facts": {
@@ -985,7 +985,7 @@
         "tickets.T025": {
           "customer_id": "C2",
           "subject": "Email and address",
-          "body": "Please change my contact email to ben.okafor@newmail.com and my shipping address to 15 Oak Hill Dr, Rockville, MD 20850."
+          "body": "Please change my contact email to ben.okafor@newmail.com and my shipping address to 15 Oak Hill Dr, Rockville, MD 20850 today."
         }
       },
       "facts": {
