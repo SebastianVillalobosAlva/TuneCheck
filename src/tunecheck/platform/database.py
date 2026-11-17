@@ -24,6 +24,10 @@ way to PREFLIGHT, which must check the new model (hard rule 1).
 The file's tables are versioned too: PRAGMA user_version counts the migrations
 applied, and opening a database applies the rest.
 
+At the states where a person decides (WAITING_STATES), the person's choice is
+saved in the decisions table with who decided and when. One decision per visit
+to the state: the visit is identified by the move that entered it.
+
 Every handler run is saved with its elapsed time and spend, even if its move is
 then refused or the run already ended: that time and money were still spent.
 Measured time comes from these rows, not from transition timestamps, because
@@ -52,6 +56,7 @@ from tunecheck.platform.states import (
     BRANCHES_STARTED,
     STATE_MACHINE_VERSION,
     TERMINAL_STATES,
+    WAITING_STATES,
     State,
     check_transition,
 )
@@ -117,6 +122,22 @@ _MIGRATIONS: list[list[str]] = [
         # What a handler produced, as JSON, saved with the move it led to.
         "ALTER TABLE transitions ADD COLUMN outputs TEXT NOT NULL DEFAULT '{}'",
     ],
+    [
+        # What a person decided at a waiting state. entered_by is the id of the
+        # move that put the run in that state, so a state visited twice (NEEDS_REVIEW
+        # after DATA, again later) needs one decision per visit.
+        """CREATE TABLE decisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES runs(run_id),
+            state TEXT NOT NULL,
+            entered_by INTEGER NOT NULL REFERENCES transitions(id),
+            choice TEXT NOT NULL,
+            decided_by TEXT NOT NULL,
+            decided_at TEXT NOT NULL,
+            note TEXT,
+            UNIQUE (run_id, entered_by)
+        )""",
+    ],
 ]
 
 
@@ -156,6 +177,10 @@ class MoveRefusedError(ValueError):
     Like IllegalTransitionError, this is the caller's fault. Any other error
     from the database is a platform problem, such as a locked or full file.
     """
+
+
+class DecisionRefusedError(ValueError):
+    """Raised when a decision cannot be saved: wrong state, bad choice, no name, or a repeat."""
 
 
 class RunVersionError(RuntimeError):
@@ -286,6 +311,17 @@ class RunMeasurements:
 
 
 @dataclass(frozen=True)
+class Decision:
+    """What a person decided at a waiting state, who they were, and when (UTC)."""
+
+    state: State
+    choice: str
+    decided_by: str
+    decided_at: str
+    note: str | None = None
+
+
+@dataclass(frozen=True)
 class Transition:
     """One saved move. from_state is None only for the run's first row."""
 
@@ -318,6 +354,34 @@ def _newest_active(
     active = _active(rows)
     newest_first = dict.fromkeys(row.to_state for row in reversed(rows))
     return [state for state in newest_first if active[state] > 0]
+
+
+def _visit_id(
+    conn: sqlite3.Connection,
+    run_id: str,
+    state: State,
+) -> int:
+    """The id of the newest move into a state: the current visit, if the run is in it."""
+    row = conn.execute(
+        "SELECT MAX(id) FROM transitions WHERE run_id = ? AND to_state = ?", (run_id, state)
+    ).fetchone()
+    return row[0]
+
+
+def _decision_row(
+    conn: sqlite3.Connection,
+    run_id: str,
+    entered_by: int,
+) -> Decision | None:
+    """The decision saved for one visit (identified by the move that began it), or None."""
+    row = conn.execute(
+        "SELECT state, choice, decided_by, decided_at, note FROM decisions"
+        " WHERE run_id = ? AND entered_by = ?",
+        (run_id, entered_by),
+    ).fetchone()
+    if row is None:
+        return None
+    return Decision(State(row[0]), row[1], row[2], row[3], row[4])
 
 
 def _add(
@@ -815,6 +879,131 @@ class RunDatabase:
             run_id: The run to read.
         """
         return _newest_active(self.transitions(run_id))
+
+    def record_decision(
+        self,
+        run_id: str,
+        state: State,
+        choice: str,
+        decided_by: str,
+        note: str | None = None,
+    ) -> Decision:
+        """Save a person's decision at a waiting state, with who decided and when.
+
+        The decision is for the run's current visit to that state. It does not
+        move the run: resume_run does, after checking the handler agrees.
+
+        Args:
+            run_id: The run waiting for the decision.
+            state: The waiting state being decided (a key of WAITING_STATES).
+            choice: One of the choices WAITING_STATES allows for that state.
+            decided_by: Who decided. Must not be blank.
+            note: Optional free text saved with the decision.
+
+        Returns:
+            The saved decision, with its UTC timestamp.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+            RunFinishedError: If the run already ended.
+            DecisionRefusedError: If decided_by is blank, the run is not waiting
+                in that state now, the choice is not allowed there, or this
+                visit already has a decision.
+        """
+        if not isinstance(decided_by, str) or not decided_by.strip():
+            raise DecisionRefusedError("a decision needs the name of who decided")
+        if note is not None and not isinstance(note, str):
+            raise DecisionRefusedError("a decision note must be text or None")
+        with self._connect(write=True) as conn:
+            self._check_version(conn, run_id)
+            rows = self._rows(conn, run_id)
+            finished = [row for row in rows if row.to_state in TERMINAL_STATES]
+            if finished:
+                raise RunFinishedError(f"run {run_id} already ended in {finished[0].to_state}")
+            if state not in _newest_active(rows) or state not in WAITING_STATES:
+                raise DecisionRefusedError(f"run {run_id} is not waiting in {state}")
+            if choice not in WAITING_STATES[state]:
+                allowed = sorted(WAITING_STATES[state])
+                raise DecisionRefusedError(f"{choice!r} is not a choice at {state}; use {allowed}")
+            entered_by = _visit_id(conn, run_id, state)
+            if _decision_row(conn, run_id, entered_by) is not None:
+                raise DecisionRefusedError(f"run {run_id} already has a decision at {state}")
+            decided_at = _now()
+            conn.execute(
+                "INSERT INTO decisions"
+                " (run_id, state, entered_by, choice, decided_by, decided_at, note)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (run_id, state, entered_by, choice, decided_by.strip(), decided_at, note),
+            )
+        logger.info(f"run {run_id}: {state} decided {choice!r} by {decided_by.strip()!r}")
+        return Decision(State(state), choice, decided_by.strip(), decided_at, note)
+
+    def decision_for(
+        self,
+        run_id: str,
+        state: State,
+    ) -> Decision | None:
+        """The decision for the run's current visit to a state, or None if there is none.
+
+        Args:
+            run_id: The run to read.
+            state: The state to look at.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect() as conn:
+            if state not in _newest_active(self._rows(conn, run_id)):
+                return None
+            return _decision_row(conn, run_id, _visit_id(conn, run_id, state))
+
+    def request_for(
+        self,
+        run_id: str,
+    ) -> str:
+        """The request the run was created with.
+
+        Args:
+            run_id: The run to read.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect() as conn:
+            row = conn.execute("SELECT request FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+        if row is None:
+            raise RunNotFoundError(run_id)
+        return row[0]
+
+    def waiting_states(
+        self,
+        run_id: str,
+    ) -> list[State]:
+        """The states in WAITING_STATES the run is in now, newest first. Empty once it ended.
+
+        Args:
+            run_id: The run to read.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        return [state for state in self.active_states(run_id) if state in WAITING_STATES]
+
+    def branches_in(
+        self,
+        run_id: str,
+        state: State,
+    ) -> int:
+        """How many branches are in a state now (0 once the run has ended).
+
+        Args:
+            run_id: The run to read.
+            state: The state to count.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        return _active(self.transitions(run_id))[state]
 
     def terminal_state(
         self,

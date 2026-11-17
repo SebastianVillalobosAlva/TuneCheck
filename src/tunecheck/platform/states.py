@@ -78,6 +78,24 @@ LEGAL_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType(
 )
 
 
+# The states where a person decides (plan section 4). A run stops at each until
+# a decision is saved. Each maps the choices a person may make to the state that
+# choice leads to, and every move here is also in LEGAL_TRANSITIONS above.
+# REPORT_READY has one move whatever the developer decides: the decision is saved
+# for the record, and TuneCheck never acts on it.
+WAITING_STATES: Mapping[State, Mapping[str, State]] = MappingProxyType(
+    {
+        State.AWAITING_APPROVAL: MappingProxyType(
+            {"approve": State.SUITE_FROZEN, "reject": State.BLOCKED}
+        ),
+        State.NEEDS_REVIEW: MappingProxyType({"clear": State.DATA, "stop": State.BLOCKED}),
+        State.REPORT_READY: MappingProxyType(
+            {"ship": State.DONE, "revise": State.DONE, "keep_baseline": State.DONE}
+        ),
+    }
+)
+
+
 # Time and money spent here count as training, reported apart from the
 # comparison report (plan section 9). The rest of a run is the report's cost.
 BILLED_AS_TRAINING: frozenset[State] = frozenset({State.TRAINING})

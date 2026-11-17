@@ -31,8 +31,8 @@ from typing import Any
 
 from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import CONFIG_KEY as CONFIG_KEY  # Handlers write it.
-from tunecheck.platform.database import Usage
-from tunecheck.platform.states import TERMINAL_STATES, State
+from tunecheck.platform.database import Decision, Usage
+from tunecheck.platform.states import TERMINAL_STATES, WAITING_STATES, State
 
 
 @dataclass(frozen=True)
@@ -43,12 +43,18 @@ class RunContext:
     latest move produced ({} if nothing). The database checks outputs when the
     move is saved: bad ones end the run in FAILED. config is None until REQUEST
     sets it; TRAINING_FAILED may change its base_model.
+
+    decision is the person's decision for this visit to a waiting state
+    (AWAITING_APPROVAL, NEEDS_REVIEW, REPORT_READY), and None in every other
+    state. The graph runs a waiting state's handler only once a decision exists,
+    and refuses a move that does not lead where the decision leads.
     """
 
     run_id: str
     request: str
     outputs: dict[State, dict[str, Any]] = field(default_factory=dict)
     config: RunConfig | None = None
+    decision: Decision | None = None
 
 
 @dataclass(frozen=True)
@@ -96,7 +102,10 @@ def _make_stub(
     def stub(
         run: RunContext,
     ) -> Step:
-        return Step(next_state=_STUB_NEXT[state], reason=f"stub {state}", usage=Usage())
+        next_state = _STUB_NEXT[state]
+        if state in WAITING_STATES and run.decision is not None:
+            next_state = WAITING_STATES[state][run.decision.choice]
+        return Step(next_state=next_state, reason=f"stub {state}", usage=Usage())
 
     return stub
 
