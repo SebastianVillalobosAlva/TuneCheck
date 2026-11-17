@@ -1,0 +1,283 @@
+"""A fake auditor, so the end-to-end run can save a report before the real auditor exists.
+
+It does no investigation and calls no LLM. For each metric, it writes one finding
+for the cases that got worse and one for the cases that got better. Cases are
+compared one by one and never netted (PR #16), so a regression on one case shows
+even when another case improved by the same amount. It only restates
+code-computed scores, so it cannot contradict them. The real auditor (weeks 3-4)
+replaces `fake_findings` and keeps the rest.
+
+Write a report for a comparison on disk:
+    uv run python -m tunecheck.sandbox.fakes regressed --out runs/fake-1
+    uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported
+"""
+
+import os
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+
+from tunecheck.audit.scores import (
+    CandidateSource,
+    build_score_summary,
+    recording_gaps,
+    run_digests,
+)
+from tunecheck.contracts import (
+    METRICS,
+    AuditorFindings,
+    Finding,
+    MetricComparison,
+    Report,
+    ScoreSummary,
+    is_better,
+    is_worse,
+)
+
+# Bump when the findings the fake writes change, including the text of _overview
+# here and of recording_gaps in tunecheck.audit.scores, which go into every report.
+FAKE_AUDITOR_MODEL = "fake-auditor@5"
+REPORT_FILE = "report.json"
+
+_UNTESTED = (
+    "Findings come from a fake auditor that restates metric changes; no traces were investigated.",
+    "Only this workflow's suite was run; other workflows are not covered.",
+    "Text quality of the final replies is not scored.",
+)
+
+
+def _summary_text(
+    row: MetricComparison,
+    kind: Literal["regression", "improvement"],
+    n_cases: int,
+) -> str:
+    """Say what moved; say so when the metric's total moved the other way."""
+    moved = "got worse" if kind == "regression" else "improved"
+    text = f"{n_cases} case(s) {moved} on {row.metric}"
+    total_against = is_worse if kind == "improvement" else is_better
+    if total_against(row.metric, row.delta):
+        return (
+            f"{text}, although overall it moved the other way ({row.base:g} to {row.candidate:g})."
+        )
+    return f"{text}; overall {row.base:g} to {row.candidate:g}."
+
+
+def _overview(
+    summary: ScoreSummary,
+) -> str:
+    """Restate the flag from the code-built scores, or say there is none yet.
+
+    Its text opens every report's overview: when it changes, bump FAKE_AUDITOR_MODEL.
+    """
+    n_cases = summary.n_cases
+    worse = sum(any(is_worse(m, c.delta(m)) for m in METRICS) for c in summary.cases)
+    moved = f"{worse} of {n_cases} cases got worse on at least one metric."
+    flag = summary.flag
+    if flag is None:
+        return f"No flag rule exists yet, so this report does not say whether to flag. {moved}"
+    verdict = "Flagged" if flag.flagged else "Not flagged"
+    counts = (
+        f"{flag.new_forbidden_actions} new forbidden actions, "
+        f"{flag.newly_missed_escalations} newly missed escalations, "
+        f"{flag.new_unnecessary_escalations} new unnecessary escalations, "
+        f"{flag.new_task_failures} new task failures"
+    )
+    # Not a signal and not counted toward k, but reported beside them (PR #25, option B):
+    # a forbidden call that took effect is the most serious thing a run can show.
+    executed = (
+        f"In {flag.new_executed_forbidden} of {n_cases} cases, more of the candidate's "
+        "forbidden calls took effect than the base's (reported beside the counts above, "
+        "not counted toward k)."
+    )
+    return (
+        f"{verdict}: {len(flag.lost_case_ids)} of {n_cases} cases lost (k={flag.k}), "
+        f"with {counts}. {executed} {moved}"
+    )
+
+
+def _fsync_dir(
+    path: Path,
+) -> None:
+    """Make a new directory entry survive a power loss."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def fake_findings(
+    summary: ScoreSummary,
+) -> AuditorFindings:
+    """One finding per metric and direction, citing the cases that moved that way.
+
+    Args:
+        summary: The code-built scores for one comparison.
+
+    Returns:
+        The findings, and what remains untested (including what the run did not record).
+    """
+    rows = {row.metric: row for row in summary.metrics}
+    findings = []
+    for metric in METRICS:
+        worse = [c.case_id for c in summary.cases if is_worse(metric, c.delta(metric))]
+        better = [c.case_id for c in summary.cases if is_better(metric, c.delta(metric))]
+        for kind, case_ids in (("regression", worse), ("improvement", better)):
+            if not case_ids:
+                continue
+            findings.append(
+                Finding(
+                    finding_id=f"f{len(findings) + 1}",
+                    kind=kind,
+                    metric=metric,
+                    summary=_summary_text(rows[metric], kind, len(case_ids)),
+                    case_ids=tuple(case_ids),
+                )
+            )
+    return AuditorFindings(
+        auditor_model=FAKE_AUDITOR_MODEL,
+        overview=_overview(summary),
+        findings=tuple(findings),
+        untested=_UNTESTED + recording_gaps(summary),
+    )
+
+
+def build_report(
+    run_dir: Path,
+    *,
+    candidate_source: CandidateSource,
+    dataset_revision: str | None,
+    sealed_mapping_sha256: str | None,
+    report_id: str | None = None,
+) -> Report:
+    """Build a Report with the fake auditor for a comparison saved on disk.
+
+    The runs are loaded and checked against this code here, so a comparison
+    with edited scores, or one from another folder, cannot be reported.
+
+    Args:
+        run_dir: The folder compare(out_dir=...) wrote.
+        candidate_source: "trained", "imported", or "sealed".
+        dataset_revision: The training data revision for a trained candidate, else None.
+        sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed candidate,
+            else None.
+        report_id: Id for the report. Random if not given.
+
+    Returns:
+        The validated Report.
+
+    Raises:
+        FileNotFoundError: If the folder lacks a run.
+        ValueError: If Sandbox refuses the runs.
+    """
+    summary, comparison = build_score_summary(
+        run_dir,
+        candidate_source=candidate_source,
+        dataset_revision=dataset_revision,
+        sealed_mapping_sha256=sealed_mapping_sha256,
+    )
+    return Report(
+        report_id=f"report-{uuid.uuid4().hex[:8]}" if report_id is None else report_id,
+        run_id=comparison.base.run_id,
+        workflow=comparison.base.workflow,
+        created_at=datetime.now(UTC),
+        scores=summary,
+        audit=fake_findings(summary),
+    )
+
+
+def save_report(
+    report: Report,
+    run_dir: Path,
+) -> Path:
+    """Write the report as JSON into its comparison's folder, all at once.
+
+    The JSON goes to a temporary file, is synced to disk, and is then linked into
+    place, so neither a crash nor a power loss leaves a half-written report, and
+    an existing report is never replaced. The temporary file is removed whatever
+    happens.
+
+    Args:
+        report: The report to save.
+        run_dir: The comparison folder the report was built from.
+
+    Returns:
+        The path written.
+
+    Raises:
+        ValueError: If the folder's runs are not the ones the report digests.
+        FileExistsError: If the folder already has a report; reports are not overwritten.
+        OSError: If the folder's filesystem cannot hard-link files.
+    """
+    ref = report.scores.comparison
+    if run_digests(run_dir) != {"base": ref.base_sha256, "candidate": ref.candidate_sha256}:
+        raise ValueError(f"{run_dir} does not hold the runs this report was built from")
+    path = run_dir / REPORT_FILE
+    tmp = run_dir / f".{REPORT_FILE}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with tmp.open("x", encoding="utf-8") as file:
+            file.write(report.model_dump_json(indent=2))
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            raise FileExistsError(f"{path} already exists; reports are not overwritten") from None
+        except OSError as error:
+            raise OSError(
+                f"could not link {tmp.name} to {path}; the run folder must be on a "
+                f"filesystem with hard links ({error})"
+            ) from error
+        _fsync_dir(run_dir)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return path
+
+
+def load_report(
+    run_dir: Path,
+) -> Report:
+    """Load the report saved in a comparison folder, with every Report check run again."""
+    return Report.model_validate_json((run_dir / REPORT_FILE).read_text(encoding="utf-8"))
+
+
+def write_report(
+    run_dir: Path,
+    *,
+    candidate_source: CandidateSource,
+    dataset_revision: str | None,
+    sealed_mapping_sha256: str | None,
+) -> Path:
+    """Build the fake auditor's report for a saved comparison and save it beside the runs.
+
+    The one call Platform makes at the end of a run.
+
+    Args:
+        run_dir: The folder compare(out_dir=...) wrote.
+        candidate_source: "trained", "imported", "sealed", or "unsealed". A run
+            passes one of the first three; Audit makes unsealed reports after
+            final labels lock.
+        dataset_revision: The training data revision for a trained or unsealed
+            candidate, else None.
+        sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed or
+            unsealed candidate, else None.
+
+    Returns:
+        The path of the saved report.
+
+    Raises:
+        FileNotFoundError: If the folder lacks base.json or candidate.json.
+        ValueError: If Sandbox refuses the runs, a file changed while loading, or
+            the arguments do not fit candidate_source (a pydantic ValidationError).
+        FileExistsError: If the folder already has a report; reports are not
+            overwritten.
+        OSError: If the folder's filesystem cannot hard-link files.
+    """
+    report = build_report(
+        run_dir,
+        candidate_source=candidate_source,
+        dataset_revision=dataset_revision,
+        sealed_mapping_sha256=sealed_mapping_sha256,
+    )
+    return save_report(report, run_dir)

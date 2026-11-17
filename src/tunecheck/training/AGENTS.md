@@ -67,6 +67,7 @@ on the GPU and evaluating a real dataset remain pending.
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Fine-tunes across workflows
+- [ ] Laptop path (decision record 0006): the connector works with Ollama, turning thinking off through `reasoning_effort` (#49), and Qwen3-1.7B runs on a laptop, documented in the README. It is for trying TuneCheck only; reported numbers stay on Qwen3-8B, and laptop runs record Ollama's quantization as their precision
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] Merged-adapter checkpoints for the probe
