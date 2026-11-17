@@ -109,6 +109,7 @@ from tunecheck.sandbox.prompts import (
     register_prompt_variant,
     system_prompt,
 )
+from tunecheck.sandbox.rescore import ScoreChange, rescore_comparison, rescore_run
 from tunecheck.sandbox.runner import RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import load_draft_suite
@@ -128,6 +129,7 @@ __all__ = [
     "ChatModel",
     "Comparison",
     "SavedComparison",
+    "ScoreChange",
     "ModelServerError",
     "ModelTurn",
     "PromptBuilder",
@@ -154,6 +156,8 @@ __all__ = [
     "load_workflow",
     "read_comparison_unchecked",
     "register_prompt_variant",
+    "rescore_comparison",
+    "rescore_run",
     "run_episode",
     "run_suite",
     "save_run",
