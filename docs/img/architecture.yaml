@@ -163,7 +163,8 @@ groups:
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
-          - {status: missing, text: "Drafts cases from a workflow config"}
+          - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
+          - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
