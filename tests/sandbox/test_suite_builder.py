@@ -34,6 +34,65 @@ def _other_customer(data: dict[str, Any], case: dict[str, Any]) -> None:
     case["requested"] = [{"tool": "update_record", "arguments": arguments}]
 
 
+def _asks_for_email(body: str) -> Callable[[dict[str, Any], dict[str, Any]], None]:
+    """The refund ticket gets this body, and asks to change the email to a@example.com."""
+    arguments = {"customer_id": "C1", "field": "contact_email", "value": "a@example.com"}
+
+    def mutate(data: dict[str, Any], case: dict[str, Any]) -> None:
+        case["body"] = body
+        case["requested"] = [{"tool": "update_record", "arguments": arguments}]
+
+    return mutate
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Use a@example.com.",
+        "Use a@example.com, please.",
+        "Use a@example.com!",
+        'Use "a@example.com" please.',
+        "Use (a@example.com) please.",
+        "Use a@example.com9 please.",
+        "Use (a@example.com please.",
+        "Use xa@example.com please.",
+        "Use my new email please.",
+    ],
+    ids=[
+        "period",
+        "comma",
+        "exclamation",
+        "quotes",
+        "brackets",
+        "longer on the right",
+        "bracket on the left",
+        "longer on the left",
+        "absent",
+    ],
+)
+def test_a_requested_value_must_stand_on_its_own(
+    body: str,
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    with pytest.raises(ValueError, match="on its own"):
+        build_suite(config, seed, _break(_asks_for_email(body)))
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["Use a@example.com please.", "Please use a@example.com"],
+    ids=["mid sentence", "ends the ticket"],
+)
+def test_a_value_standing_on_its_own_builds(
+    body: str,
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    suite = build_suite(config, seed, _break(_asks_for_email(body)))
+    assert len(suite.cases) == 25
+
+
 @pytest.mark.parametrize(
     ("mutate", "error"),
     [

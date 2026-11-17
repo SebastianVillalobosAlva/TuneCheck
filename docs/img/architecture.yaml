@@ -152,6 +152,7 @@ groups:
           - {status: pr, pr: 40, text: "Capability fake: a second regression mechanism"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
+          - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
           - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:

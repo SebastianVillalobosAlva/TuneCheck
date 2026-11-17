@@ -50,6 +50,16 @@ A prompt-only baseline is then paired with the candidate, not the base:
 
     check_same_conditions(baseline, comparison.candidate, allow_prompt_difference=True)
 
+Every candidate against one base run saved once (eval 2), the base never rerun:
+
+    save_run(base_path, run_suite(config, suite, seed, base_for_case, base_settings, "base"))
+    comparison = compare_with_saved_base(
+        config, suite, seed,
+        base_path=base_path, candidate_model_for_case=candidate_for_case,
+        candidate_settings=candidate_settings, run_id=run_id, out_dir=Path("runs") / run_id,
+    )
+    comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # As above.
+
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
@@ -62,6 +72,7 @@ from tunecheck.sandbox.comparison import (
     check_parity,
     check_same_conditions,
     compare,
+    compare_with_saved_base,
     load_comparison,
     load_run,
     read_comparison_unchecked,
@@ -114,6 +125,7 @@ __all__ = [
     "check_same_conditions",
     "check_suites_dir",
     "compare",
+    "compare_with_saved_base",
     "compute_expected",
     "load_comparison",
     "load_draft_suite",

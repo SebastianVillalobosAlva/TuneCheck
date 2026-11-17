@@ -198,6 +198,7 @@ def fake_comparison(
     candidate: Literal["regressed", "capability", "unchanged"] = "regressed",
     run_id: str | None = None,
     out_dir: Path | None = None,
+    resume: bool = False,
 ) -> Comparison:
     """Compare the ideal base with a scripted candidate on the workflow 1 suite.
 
@@ -209,6 +210,15 @@ def fake_comparison(
         run_id: Id for the comparison. Random if not given; never put the
             candidate kind in it.
         out_dir: If given, a new folder to write base.json and candidate.json into.
+        resume: Continue the comparison an earlier call left in out_dir, after
+            a crash part way. Pass the same candidate and run_id as before. A
+            finished arm is reused and a stopped arm runs only its unfinished
+            cases, so nothing runs twice. An empty or missing out_dir starts a
+            normal run, and a finished one is reloaded with nothing run. Saved
+            work from another run id is refused with a ValueError. The saved
+            episodes are not checked against the candidate kind, so pass the
+            kind the folder was started with. It needs out_dir. Without
+            resume, an existing out_dir is refused with FileExistsError.
 
     Returns:
         The Comparison: 25 base and 25 candidate episodes with their scores.
@@ -250,6 +260,7 @@ def fake_comparison(
         ),
         run_id=run_id,
         out_dir=out_dir,
+        resume=resume,
     )
 
 
