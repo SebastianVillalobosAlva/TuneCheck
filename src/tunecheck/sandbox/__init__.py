@@ -92,6 +92,17 @@ from tunecheck.sandbox.decision_points import (
     run_decision_points,
     write_decision_points,
 )
+from tunecheck.sandbox.eval_builder import (
+    BUILDER_PROMPT_VERSION,
+    BuilderCall,
+    BuilderModel,
+    BuilderTurn,
+    DraftRun,
+    ScriptedBuilderModel,
+    draft_suite,
+    pipeline_check_builder,
+    possible_kinds,
+)
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.families import check_final_families, check_suites_dir
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
@@ -117,6 +128,15 @@ from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import load_draft_suite
 
 __all__ = [
+    "BUILDER_PROMPT_VERSION",
+    "BuilderCall",
+    "BuilderModel",
+    "BuilderTurn",
+    "DraftRun",
+    "ScriptedBuilderModel",
+    "draft_suite",
+    "pipeline_check_builder",
+    "possible_kinds",
     "EXPECTED_VERSION",
     "SCORER_VERSION",
     "ChatModel",
