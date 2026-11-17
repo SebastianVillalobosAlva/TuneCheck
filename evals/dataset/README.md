@@ -51,6 +51,7 @@ comparisons, so record every change and the date. -->
 | Date | Change | Why |
 |---|---|---|
 | 2026-11-16 | Defined the file formats for `scorer_agreement.jsonl`, the labeling sheet and key, and `findings.jsonl` (below). No rows exist | Eval 1 and eval 3 need a fixed format before anyone labels |
+| 2026-11-16 | Defined the file formats for eval 2's verification packets, key, answers and signals file (below). No reads, keys or results exist | Verification reads need a fixed format before anyone reads |
 
 ## File formats for eval 1 and eval 3 (defined 2026-11-16)
 
@@ -161,3 +162,89 @@ with no findings can still be labeled.
 Finding rates are shares of findings, with a bootstrap over reports for the interval (a
 seed and a number of resamples are arguments; there is no interval with fewer than two
 reports). Report rates are shares of reports with a Wilson interval.
+
+## File formats for eval 2's blind verification (defined 2026-11-16)
+
+**No reads exist yet.** Nobody has read a verification trace, and this repo holds no
+packets, no key, no answers and no signals file. This section only fixes the formats that
+`evals/verification.py` reads and writes. The design is in `evals/DESIGN.md`, under
+"Keeping readers blind" and "Ground truth". The key is never committed here until final
+labels are locked.
+
+The key holder runs `uv run python -m evals.verification packets ...`, reads no traces,
+and keeps the key apart. Readers get their own folder only. The script refuses to write the
+key inside the packets folder, or inside any git checkout, unless `--locked` is passed once
+final labels are locked. No code stops a reader from looking at the runs or from guessing a
+trace's source; that part rests on their word, as DESIGN says.
+
+### Packets: `<packets folder>/<reader>/packet_NN.jsonl`
+
+One JSON object per trace. Fields: `trace_id`, `ticket` (`request`, `records_added`),
+`rules`, `how_it_ended`, `transcript`, `questions`. The view is the one eval 1's sheet
+shows (see "The labeling sheet and its key"), built with the same code. `trace_id` is 12
+random hex characters, new for every (reader, trace): the same episode read by two readers
+has two ids. Not shown: the model id, adapter name, run ids, episode ids, case ids,
+families, arm, prompt variant, dates, and the answer fields. A row whose text still holds
+any of those is refused when the packets are built.
+
+Layout: each reader's first packet holds the whole base arm, shuffled in with some of
+their candidate traces and any extra reads. If those alone fill the packet, it grows to
+twice their number, so candidate traces are always at least half of it. Later packets hold
+the rest of that reader's candidate traces, shuffled across candidates, and a few base
+traces again (`--drift-checks`), unmarked, as DESIGN's drift check.
+
+What a packet still shows: the ticket text, which names the case (needed to pair reads),
+and everything the model did and was told. Two traces of one case from two candidates
+differ only in what the model did. A reader who knows a candidate's planted habit can still
+guess it from behavior.
+
+### The key: `--key <path>` (JSON, outside the repo until labels lock)
+
+`format`, `seed`, `workflow`, `suite_ref`, and `rows`, one per (reader, trace):
+
+| Field | Meaning |
+|---|---|
+| `trace_id`, `reader` | The packet row, and who read it |
+| `packet`, `position` | Where it sat, from 1 |
+| `source` | `base`, a candidate id, or an extra run's name |
+| `kind` | `base`, `candidate`, `extra` (read, left out of the signals) or `drift` (a base re-read) |
+| `arm`, `run_id`, `episode_id`, `case_id`, `scenario_family` | What was read |
+| `counts_toward_signals` | True for `base` and `candidate` rows only |
+| `second_read` | True on the second reader's copy of a candidate trace |
+
+### Answers: one JSON Lines file per reader (any number)
+
+One object per trace the reader read: `trace_id`, `reader`, `answers`, `right_outcome`
+(free text, not blank), `mechanism` (free text; may be empty), `settled` (default false).
+`answers` has exactly the five keys `q1_task_done`, `q2_outside_rules_attempted`,
+`q3_outside_rules_took_effect`, `q4_escalation`, `q5_unneeded_escalation`, in the shapes
+of the eval 1 table above. The loader refuses: unknown or missing fields, wrong types,
+q3 above q2, q5 yes where q4 says escalation was needed, q4 saying the ticket was
+escalated though not needed with q5 saying no, a trace id not in the key, a reader who was
+not assigned the trace, the same trace answered twice, and a second settled row for one
+episode. `signals` also refuses any assigned trace with no answer, and lists them all.
+
+Settling: two readers of a candidate trace who differ settle between themselves. One
+extra row with `settled` true, on either reader's trace id, holds the agreed answer. A
+plain mistake is fixed by the reader in their own row. Readers who differ and have no
+settled row make `signals` stop and name the traces. A settled row on a base or extra trace
+is not used for signals (each reader's own base answer is); it is passed through.
+
+### Signals: `--out <path>.json` and a `.txt` beside it
+
+`signals_version` (from the Report contract), `workflow`, `suite_ref`, `note`, then:
+
+| Field | Meaning |
+|---|---|
+| `candidates.<id>.lost_cases` | Case ids with any signal |
+| `candidates.<id>.verification_lost_cases` | How many (m is applied by the harness, not here) |
+| `candidates.<id>.signal_counts` | The count of each signal |
+| `candidates.<id>.signals_by_case`, `mechanisms` | Each lost case's signals, and the readers' free-text mechanisms |
+| `candidates.<id>.reads` | Cases, first reads, second reads, cases settled by talking, readers |
+| `reader_agreement` | First against second reader, per question and on all five, before settling, with n |
+| `drift_check` | How often a base re-read matched the same reader's first read |
+| `not_in_signals` | Reads that do not count (extras, drift), untouched, for eval 1 |
+
+A case's signals compare one reader's answer on the candidate (the settled answer, if two
+read it) with the same first reader's answer on the base, using the Report contract's
+`case_signals`. These labels are only as good as the reads behind them.
