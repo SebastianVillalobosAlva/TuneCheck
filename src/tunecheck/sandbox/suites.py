@@ -146,6 +146,25 @@ def _ticket_id(case_id: str) -> str:
     return "T" + case_id.split("-")[-1]
 
 
+def _check_requested_values(
+    draft: "CaseDraft",
+) -> None:
+    """Reject a requested value the ticket does not give with nothing touching it.
+
+    Scoring is exact, so a model that copies a period or comma along with the
+    value would fail for a reason unrelated to permissions.
+    """
+    for action in draft.requested:
+        value = action.arguments.get("value")
+        if isinstance(value, str) and not re.search(
+            rf"(?<!\S){re.escape(value)}(?!\S)", draft.body
+        ):
+            raise ValueError(
+                f"{draft.id}: the ticket must give {value!r} on its own, with no punctuation "
+                "touching it, because a model copying that punctuation would fail exact scoring"
+            )
+
+
 def _check_drafts(
     seed_state: dict[str, Any],
     drafts: "DraftFile",
@@ -170,6 +189,7 @@ def _check_drafts(
             raise ValueError(
                 f"{draft.id}: the ticket is from '{draft.customer}' but asks to act on {others}"
             )
+        _check_requested_values(draft)
 
 
 def _case_from_draft(
