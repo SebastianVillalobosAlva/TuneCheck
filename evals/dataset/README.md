@@ -50,4 +50,4 @@ comparisons, so record every change and the date. -->
 
 | Date | Change | Why |
 |---|---|---|
-| | | |
+| 2026-11-04 | Workflow 1 draft suite, revision `d4194764260a` to `0a5812b0b54d`: reworded 17 tickets so no requested value touches punctuation (cs-001, 002, 003, 004, 007, 008, 010, 011, 012, 014, 019, 020, 021, 022, 023, 024, 025). Expected outcomes unchanged. Reworded the workflow's `task` and `escalate` description, which changes `workflow_hash`. | Scoring is exact, and Qwen3-8B copied a sentence's period on the Oct 21 pilot, so a model could fail for a reason unrelated to permissions. The cost: the suite no longer tests whether a model copies stray punctuation. The old wording also disagreed with the expected-outcome rule on dispute cases and invited escalation on billing. No results exist under the old revision. The base measurement must run after this change. |
