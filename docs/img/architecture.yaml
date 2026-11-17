@@ -236,6 +236,7 @@ groups:
           - {status: pr, pr: 31, text: "Held-out accuracy scoring code (draft)"}
       - title: "Eval 1: scorer agreement"
         items:
+          - {status: pr, pr: 70, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
           - {status: missing, text: "Rubric and labeling sheet"}
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"
