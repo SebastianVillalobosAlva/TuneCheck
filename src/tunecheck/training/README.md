@@ -259,6 +259,25 @@ conversation fails if it shares a ticket id, customer id, email, name, address,
 or amount with a suite, or an 8-word run with a suite's ticket text. The system
 prompt is not compared, because training data uses the audit's prompt on purpose.
 
+**Checking a draft suite.** The overlap check also runs the other way round. When
+a suite is drafted after the training set exists, by a person or the eval builder
+(#65), `check_draft_suite` finds each drafted case that copies a training record,
+so the person approving the suite can rewrite it before it is frozen:
+
+```python
+from tunecheck.training.data_check import check_draft_suite, load_jsonl
+
+result = check_draft_suite(draft_suite, load_jsonl(training_path))
+result.counts  # overlapping training records per case id
+result.overlaps  # each case, record, and how they overlap
+```
+
+It applies the same `eval_overlap` rule as `check_dataset`, one case at a time,
+so on the same suite and records the two flag the same records. Seed states are
+not compared. A record the check cannot read fails the check and is listed in
+`unreadable`, because it was not cleared. It refuses a suite edited after it was
+built and an empty training set.
+
 `dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
 holds out a share of it by template. `fake_data_report` is the fake for other
 sections.

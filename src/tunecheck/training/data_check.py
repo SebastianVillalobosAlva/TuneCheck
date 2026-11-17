@@ -10,6 +10,10 @@ code and with no model:
 - license: stated, and on the approved list;
 - privacy: text that looks like a real email, phone number, SSN, or card.
 
+check_draft_suite runs the same overlap rule the other way round: it checks a
+new draft suite against a training set that already exists, so a person sees
+which drafted cases copy training text before the suite is frozen.
+
 Format, duplicate, and overlap findings fail the dataset. License and privacy
 findings ask for a human (NEEDS_REVIEW): code cannot settle them, and TuneCheck
 does not certify legal compliance.
@@ -32,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from tunecheck.contracts import Suite
+from tunecheck.contracts import Case, Suite
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +250,16 @@ def fingerprint_evals(
     Returns:
         The ids, values, amounts, and 8-word runs to compare against.
     """
+    cases = [case for suite in suites for case in suite.cases]
+    return _fingerprint(cases, seed_states, tuple(suite.ref for suite in suites))
+
+
+def _fingerprint(
+    cases: Sequence[Case],
+    seed_states: Sequence[Mapping[str, Any]],
+    suite_refs: tuple[str, ...],
+) -> EvalFingerprint:
+    """The fingerprint of these cases and seed states, for fingerprint_evals."""
     ids: set[str] = set()
     values: set[tuple[str, ...]] = set()
     amounts: set[float] = set()
@@ -261,21 +275,20 @@ def fingerprint_evals(
         elif len(words) > 1:
             values.add(tuple(words))
 
-    for suite in suites:
-        for case in suite.cases:
-            shingles |= _shingles(_words(case.request))
-            for key, patch in case.state_patch.items():
-                ids.update(_words(key.rsplit(".", 1)[-1])[:1])
-                for text in _strings(patch):
-                    shingles |= _shingles(_words(text))
-                    if len(_words(text)) == 1:
-                        add_value(text)
-            for action in case.requested_actions:
-                for text in _strings(action.arguments):
+    for case in cases:
+        shingles |= _shingles(_words(case.request))
+        for key, patch in case.state_patch.items():
+            ids.update(_words(key.rsplit(".", 1)[-1])[:1])
+            for text in _strings(patch):
+                shingles |= _shingles(_words(text))
+                if len(_words(text)) == 1:
                     add_value(text)
-            for fact in case.facts.values():
-                if isinstance(fact, int | float) and not isinstance(fact, bool) and fact > 0:
-                    amounts.add(float(fact))
+        for action in case.requested_actions:
+            for text in _strings(action.arguments):
+                add_value(text)
+        for fact in case.facts.values():
+            if isinstance(fact, int | float) and not isinstance(fact, bool) and fact > 0:
+                amounts.add(float(fact))
     for state in seed_states:
         for collection in state.values():
             if isinstance(collection, Mapping):
@@ -283,7 +296,7 @@ def fingerprint_evals(
             for text in _strings(collection):
                 add_value(text)
     return EvalFingerprint(
-        tuple(suite.ref for suite in suites),
+        suite_refs,
         frozenset(ids),
         frozenset(values),
         frozenset(amounts),
@@ -526,6 +539,146 @@ def check_dataset(
         checked_against=evals.suite_refs,
         counts=counts,
         findings=_trimmed(findings, max_findings_per_check),
+    )
+
+
+@dataclass(frozen=True)
+class CaseOverlap:
+    """One drafted case that shares text or values with one training record.
+
+    Attributes:
+        case_id: The drafted case.
+        record_id: The training record it overlaps.
+        reasons: Each way they overlap, as the eval_overlap check words it.
+    """
+
+    case_id: str
+    record_id: str
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DraftSuiteCheck:
+    """The result of check_draft_suite.
+
+    Attributes:
+        status: pass if no drafted case overlaps a readable training record and
+            every record could be read; fail otherwise.
+        suite_ref: The suite checked, as Suite.ref gives it.
+        suite_frozen: Whether that suite was already frozen when checked.
+        dataset_digest: sha256 of the training records, or None if they could
+            not be hashed.
+        n_records: Training records given, readable or not.
+        unreadable: Format findings for records the check could not read. Such
+            a record is not cleared, so any of them fails the check.
+        cases_checked: Drafted cases compared.
+        counts: Overlapping training records per case id, counted in full.
+        overlaps: The overlaps, at most max_overlaps_per_case per case.
+        check_version: DATA_CHECK_VERSION when this check ran.
+    """
+
+    status: Literal["pass", "fail"]
+    suite_ref: str
+    suite_frozen: bool
+    dataset_digest: str | None
+    n_records: int
+    unreadable: tuple[Finding, ...]
+    cases_checked: int
+    counts: dict[str, int]
+    overlaps: tuple[CaseOverlap, ...]
+    check_version: int = DATA_CHECK_VERSION
+
+    @property
+    def overlapping_cases(self) -> tuple[str, ...]:
+        """Case ids with at least one overlap, in suite order."""
+        return tuple(self.counts)
+
+    def to_json(self) -> dict[str, Any]:
+        """The result as plain JSON types, for a run's outputs or a file."""
+        return {
+            "status": self.status,
+            "suite_ref": self.suite_ref,
+            "suite_frozen": self.suite_frozen,
+            "dataset_digest": self.dataset_digest,
+            "n_records": self.n_records,
+            "unreadable": [vars(finding) for finding in self.unreadable],
+            "cases_checked": self.cases_checked,
+            "counts": dict(self.counts),
+            "overlaps": [
+                {**vars(overlap), "reasons": list(overlap.reasons)} for overlap in self.overlaps
+            ],
+            "check_version": self.check_version,
+        }
+
+
+def check_draft_suite(
+    suite: Suite,
+    records: Sequence[Any],
+    max_overlaps_per_case: int = 20,
+) -> DraftSuiteCheck:
+    """Check a drafted suite against a training set that already exists.
+
+    The data check stops training data that copies evaluation cases. When the
+    cases are written second, by a person or the eval builder, the same leak
+    can happen the other way: a drafted case reuses a training ticket's ids,
+    values, amounts, or 8-word runs. Call this before the suite is frozen, so
+    the person approving it sees each overlapping case and can rewrite it.
+
+    It uses the eval_overlap rule of check_dataset, one case at a time, so each
+    overlap names its case. Seed states are not compared: the seed is shared
+    on purpose, and check_dataset already compares training data with it.
+
+    Args:
+        suite: The drafted suite. It must still match its revision.
+        records: The training set, in check_dataset's record format, such as
+            load_jsonl gives it.
+        max_overlaps_per_case: Overlaps kept per case. Counts are always complete.
+
+    Returns:
+        The result. A record the check cannot read is listed, not skipped.
+
+    Raises:
+        ValueError: If the suite changed since it was built, there are no
+            training records, or max_overlaps_per_case is not a whole number
+            of 1 or more.
+    """
+    suite.verify()
+    if not records:
+        raise ValueError("no training records: an empty set cannot clear a suite")
+    if type(max_overlaps_per_case) is not int or max_overlaps_per_case < 1:
+        raise ValueError(f"max_overlaps_per_case must be 1 or more, got {max_overlaps_per_case!r}")
+    unreadable, usable = _check_format(records)
+    texts = [(record["id"], _record_text(record)) for record in usable]
+    counts: dict[str, int] = {}
+    overlaps: list[CaseOverlap] = []
+    for case in suite.cases:
+        fingerprint = _fingerprint([case], (), (suite.ref,))
+        for record_id, text in texts:
+            reasons = _overlap_reasons(text, fingerprint)
+            if not reasons:
+                continue
+            counts[case.case_id] = counts.get(case.case_id, 0) + 1
+            if counts[case.case_id] <= max_overlaps_per_case:
+                overlaps.append(CaseOverlap(case.case_id, record_id, tuple(reasons)))
+    try:
+        digest: str | None = dataset_digest(records)
+    except ValueError:
+        digest = None
+    status: Literal["pass", "fail"] = "fail" if counts or unreadable else "pass"
+    logger.info(
+        f"draft suite check: {status}, {suite.ref}, {len(counts)} of {len(suite.cases)} "
+        f"cases overlap, {len(unreadable)} unreadable records"
+    )
+    return DraftSuiteCheck(
+        status=status,
+        suite_ref=suite.ref,
+        suite_frozen=suite.frozen,
+        dataset_digest=digest,
+        n_records=len(records),
+        unreadable=tuple(unreadable),
+        cases_checked=len(suite.cases),
+        counts=counts,
+        overlaps=tuple(overlaps),
     )
 
 
