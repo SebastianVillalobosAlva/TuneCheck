@@ -38,17 +38,19 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from tunecheck.contracts import Suite
+from tunecheck.contracts import HeldoutTemplates, Suite
 
 logger = logging.getLogger(__name__)
 
 # Bump when a rule below changes, so reports from before and after can be told apart.
-# 2: adds the template leak check and DataReport.heldout_templates_checked.
+# 2: adds the template leak check, which takes a HeldoutTemplates mapping checked against
+#    its suite, and DataReport's heldout_templates_checked, heldout_suite_ref, and
+#    heldout_set_hash.
 DATA_CHECK_VERSION: int = 2
 
 ROLES: tuple[str, ...] = ("system", "user", "assistant", "tool")
@@ -216,9 +218,14 @@ class DataReport:
         content_digest: sha256 of the records, or None if they could not be hashed.
         license: The license the caller stated, as given.
         checked_against: The suites the overlap check read.
-        heldout_templates_checked: How many held-out template ids the template
-            leak check compared against. None means that check did not run, so
-            the report says nothing about template leaks.
+        heldout_templates_checked: How many distinct held-out template ids the
+            template leak check compared against. None means that check did not
+            run, so the report says nothing about template leaks.
+        heldout_suite_ref: The task_heldout suite the mapping was checked
+            against, or None if the template leak check did not run.
+        heldout_set_hash: HeldoutTemplates.heldout_set_hash of that mapping, so
+            the held-out result can be tied to this report; None if the check
+            did not run.
         counts: Findings per check, counted before any are dropped for length.
         findings: The findings, at most max_findings_per_check per check.
         check_version: DATA_CHECK_VERSION when this report was made.
@@ -232,6 +239,8 @@ class DataReport:
     counts: dict[str, int]
     findings: tuple[Finding, ...]
     heldout_templates_checked: int | None = None
+    heldout_suite_ref: str | None = None
+    heldout_set_hash: str | None = None
     check_version: int = DATA_CHECK_VERSION
 
     def to_json(self) -> dict[str, Any]:
@@ -245,6 +254,8 @@ class DataReport:
             "counts": dict(self.counts),
             "findings": [vars(finding) for finding in self.findings],
             "heldout_templates_checked": self.heldout_templates_checked,
+            "heldout_suite_ref": self.heldout_suite_ref,
+            "heldout_set_hash": self.heldout_set_hash,
             "check_version": self.check_version,
         }
 
@@ -472,24 +483,33 @@ def _template_key(
 
 
 def _heldout_keys(
-    heldout_templates: Collection[str],
-) -> frozenset[str]:
-    """The held-out template ids, in compared form.
+    heldout_templates: HeldoutTemplates | None,
+    heldout_suite: Suite | None,
+) -> frozenset[str] | None:
+    """The held-out template ids, in compared form, once the mapping is checked.
+
+    Returns:
+        None if neither is given, so the template leak check does not run.
 
     Raises:
-        ValueError: If the ids are one bare string, empty, or not all non-empty
-            strings. An empty set would clear every record without checking it.
+        ValueError: If only one of the two is given, the mapping is not a
+            HeldoutTemplates, or HeldoutTemplates.check_suite refuses the pair
+            (another suite, an edited suite, case ids that differ, and so on).
     """
-    if isinstance(heldout_templates, (str, bytes, Mapping)):
+    if heldout_templates is None and heldout_suite is None:
+        return None
+    if heldout_templates is None or heldout_suite is None:
         raise ValueError(
-            "heldout_templates must be a collection of template ids, such as "
-            "HeldoutTemplates.templates.values(), not one string or a mapping"
+            "pass heldout_templates and heldout_suite together, so the mapping is "
+            "checked against the task_heldout suite it names; pass neither to skip"
         )
-    keys = [_template_key(template) for template in heldout_templates]
-    if not keys:
-        raise ValueError("heldout_templates is empty; pass None to skip the template leak check")
-    if None in keys:
-        raise ValueError("every held-out template id must be a non-empty string")
+    if not isinstance(heldout_templates, HeldoutTemplates):
+        raise ValueError(
+            "heldout_templates must be a HeldoutTemplates mapping from tunecheck.contracts, "
+            f"not {type(heldout_templates).__name__}"
+        )
+    heldout_templates.check_suite(heldout_suite)
+    keys = {_template_key(template) for template in heldout_templates.templates.values()}
     return frozenset(key for key in keys if key is not None)
 
 
@@ -537,7 +557,8 @@ def check_dataset(
     allowed_licenses: Sequence[str] = DEFAULT_ALLOWED_LICENSES,
     max_duplicate_fraction: float = 0.0,
     max_findings_per_check: int = 50,
-    heldout_templates: Collection[str] | None = None,
+    heldout_templates: HeldoutTemplates | None = None,
+    heldout_suite: Suite | None = None,
 ) -> DataReport:
     """Check a training dataset before any GPU time is spent on it.
 
@@ -549,18 +570,29 @@ def check_dataset(
         max_duplicate_fraction: Repeated conversations allowed, as a share of the
             well-formed records. 0.0 fails on any repeat.
         max_findings_per_check: Findings kept per check. Counts are always complete.
-        heldout_templates: The ticket template ids of the held-out task-accuracy
-            suite, such as HeldoutTemplates.templates.values(). When given, a
-            record whose `template` is one of them fails, and so does a record
-            with no `template`. None skips the check, and the report says so.
+        heldout_templates: The mapping from each held-out task-accuracy ticket
+            to its template (contracts, #34). When given, a record whose
+            `template` is one of its template ids fails, and so does a record
+            with no `template`. None skips the check, and the report says so;
+            the status can then still be "pass", so a caller about to train
+            must refuse a report whose heldout_templates_checked is None.
+        heldout_suite: The task_heldout suite the mapping names. The mapping
+            is checked against it (HeldoutTemplates.check_suite) before any
+            record is read. Give both or neither.
+
+    The template leak check compares template ids only. A generator that labels
+    a held-out template differently (`tmpl-07` for `t07`) is not caught here;
+    the 8-word overlap rule is the backstop, and only for suites in evals.
+    A finding names the held-out template id, so keep findings away from a
+    blinded reader.
 
     Returns:
         The report. A malformed record is a finding, not an error.
 
     Raises:
         ValueError: If max_duplicate_fraction is outside 0 to 1,
-            max_findings_per_check is below 1, or heldout_templates is empty,
-            one bare string, or holds an id that is not a non-empty string.
+            max_findings_per_check is below 1, only one of heldout_templates and
+            heldout_suite is given, or the mapping does not fit the suite.
     """
     if isinstance(max_duplicate_fraction, bool) or not 0.0 <= max_duplicate_fraction <= 1.0:
         raise ValueError(f"max_duplicate_fraction must be 0 to 1, got {max_duplicate_fraction!r}")
@@ -568,7 +600,7 @@ def check_dataset(
         raise ValueError(
             f"max_findings_per_check must be 1 or more, got {max_findings_per_check!r}"
         )
-    heldout = None if heldout_templates is None else _heldout_keys(heldout_templates)
+    heldout = _heldout_keys(heldout_templates, heldout_suite)
     findings, usable = _check_format(records)
     if not records:
         findings.append(Finding("format", "fail", None, "the dataset has no records"))
@@ -602,6 +634,8 @@ def check_dataset(
         counts=counts,
         findings=_trimmed(findings, max_findings_per_check),
         heldout_templates_checked=None if heldout is None else len(heldout),
+        heldout_suite_ref=None if heldout is None else heldout_suite.ref,
+        heldout_set_hash=None if heldout is None else heldout_templates.heldout_set_hash,
     )
 
 

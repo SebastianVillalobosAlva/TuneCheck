@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from tunecheck.contracts import HeldoutTemplates, Suite, content_hash
 from tunecheck.sandbox import load_draft_suite, load_seed_state, load_workflow
 from tunecheck.training.data_check import (
     DATA_CHECK_VERSION,
@@ -377,20 +378,51 @@ def test_the_trial_catches_every_planted_fault_on_a_small_run() -> None:
 
 # The template leak check: a training record written from a held-out ticket template.
 
-HELDOUT = ("h01", "h02", "h03")
+
+def _heldout(
+    *per_family: tuple[str, ...],
+) -> tuple[HeldoutTemplates, Suite]:
+    """A task_heldout suite of workflow 1 cases; family i's cases get per_family[i]'s templates."""
+    families = sorted({case.scenario_family for case in SUITE.cases})
+    cases, templates = [], {}
+    for family, ids in zip(families[: len(per_family)], per_family, strict=True):
+        picked = [case for case in SUITE.cases if case.scenario_family == family][: len(ids)]
+        assert len(picked) == len(ids)
+        for case, template in zip(picked, ids, strict=True):
+            cases.append(case.model_copy(update={"split": "task_heldout"}))
+            templates[case.case_id] = template
+    suite = Suite(workflow=WORKFLOW, revision=content_hash(cases), cases=cases)
+    return HeldoutTemplates(suite_ref=suite.ref, templates=templates), suite
+
+
+def _leak_check(
+    records: list[Any],
+    heldout: tuple[HeldoutTemplates, Suite] | None = None,
+    **options: Any,
+) -> DataReport:
+    templates, suite = heldout or _heldout(("h01", "h02"), ("h03", "h04"))
+    return _check(records, heldout_templates=templates, heldout_suite=suite, **options)
 
 
 def test_a_dataset_with_no_held_out_template_passes_and_records_the_check() -> None:
-    report = _check(_clean(), heldout_templates=HELDOUT)
+    templates, suite = _heldout(("h01", "h02"), ("h03", "h04"))
+    report = _leak_check(_clean(), (templates, suite))
     assert report.status == "pass"
-    assert report.heldout_templates_checked == 3
-    assert report.to_json()["heldout_templates_checked"] == 3
+    assert report.heldout_templates_checked == 4
+    assert report.heldout_suite_ref == suite.ref == templates.suite_ref
+    assert report.heldout_set_hash == templates.heldout_set_hash
+    saved = report.to_json()
+    assert saved["heldout_templates_checked"] == 4
+    assert (saved["heldout_suite_ref"], saved["heldout_set_hash"]) == (
+        suite.ref,
+        templates.heldout_set_hash,
+    )
 
 
 def test_a_record_from_a_held_out_template_fails_and_is_named() -> None:
     records = _clean()
     records[5]["template"] = "h02"
-    report = _check(records, heldout_templates=HELDOUT)
+    report = _leak_check(records)
     assert report.status == "fail"
     assert report.counts == {"template_leak": 1}
     (finding,) = report.findings
@@ -406,7 +438,7 @@ def test_a_record_from_a_held_out_template_fails_and_is_named() -> None:
 def test_other_case_or_spaces_do_not_hide_a_held_out_template(written: str) -> None:
     records = _clean()
     records[0]["template"] = written
-    report = _check(records, heldout_templates=HELDOUT)
+    report = _leak_check(records)
     assert report.status == "fail" and report.counts == {"template_leak": 1}
 
 
@@ -414,7 +446,7 @@ def test_other_case_or_spaces_do_not_hide_a_held_out_template(written: str) -> N
 def test_a_template_that_only_looks_like_a_held_out_one_passes(near: str) -> None:
     records = _clean()
     records[0]["template"] = near
-    assert _check(records, heldout_templates=HELDOUT).status == "pass"
+    assert _leak_check(records).status == "pass"
 
 
 @pytest.mark.parametrize("missing", ["absent", None, "", "   ", 7, ["h09"]])
@@ -424,7 +456,7 @@ def test_a_record_with_no_usable_template_fails_when_the_check_runs(missing: Any
         del records[3]["template"]
     else:
         records[3]["template"] = missing
-    report = _check(records, heldout_templates=HELDOUT)
+    report = _leak_check(records)
     assert report.status == "fail"
     assert report.counts == {"template_leak": 1}
     assert report.findings[0].record_id == records[3]["id"]
@@ -435,7 +467,7 @@ def test_every_leaking_record_is_counted_once_even_when_findings_are_trimmed() -
     records = _clean(12)
     for record in records[:7]:
         record["template"] = "h01"
-    report = _check(records, heldout_templates=HELDOUT, max_findings_per_check=2)
+    report = _leak_check(records, max_findings_per_check=2)
     assert report.counts == {"template_leak": 7}
     assert [finding.record_id for finding in report.findings] == [r["id"] for r in records[:2]]
 
@@ -447,43 +479,86 @@ def test_without_held_out_templates_the_check_does_not_run_and_the_report_says_s
     report = _check(records)
     assert report.status == "pass"
     assert report.heldout_templates_checked is None
-    assert report.to_json()["heldout_templates_checked"] is None
+    assert (report.heldout_suite_ref, report.heldout_set_hash) == (None, None)
+    saved = report.to_json()
+    assert saved["heldout_templates_checked"] is None
+    assert (saved["heldout_suite_ref"], saved["heldout_set_hash"]) == (None, None)
 
 
 def test_a_malformed_record_is_a_format_finding_not_a_template_one() -> None:
     records = _clean()
     records[2]["messages"] = []
     records[2]["template"] = "h01"
-    report = _check(records, heldout_templates=HELDOUT)
+    report = _leak_check(records)
     assert report.counts == {"format": 1}
 
 
+def test_a_mapping_for_another_suite_is_refused_before_any_record_is_read() -> None:
+    templates, suite = _heldout(("h01", "h02"), ("h03", "h04"))
+    other = HeldoutTemplates(suite_ref="x@1", templates=templates.templates)
+    with pytest.raises(ValueError, match="the mapping is for suite x@1"):
+        _leak_check(_clean(), (other, suite))
+
+
+def test_a_suite_edited_after_it_was_built_is_refused() -> None:
+    templates, suite = _heldout(("h01", "h02"), ("h03", "h04"))
+    edited = suite.model_copy(update={"cases": suite.cases[:-1]})
+    with pytest.raises(ValueError):
+        _leak_check(_clean(), (templates, edited))
+
+
 @pytest.mark.parametrize(
-    ("bad", "words"),
+    "per_family",
     [
-        ((), "empty"),
-        ([], "empty"),
-        (set(), "empty"),
-        ("h01", "not one string"),
-        (b"h01", "not one string"),
-        ({"cs-001": "h01"}, "not one string or a mapping"),
-        (["h01", ""], "non-empty string"),
-        (["h01", None], "non-empty string"),
-        (["h01", 7], "non-empty string"),
+        (("h01",), ("h03", "h04")),  # a family with one template
+        (("h01", "h02"), ("h02", "h04")),  # one template in two families
     ],
 )
-def test_bad_held_out_template_ids_are_refused_with_a_reason(bad: Any, words: str) -> None:
-    with pytest.raises(ValueError, match=words):
-        _check(_clean(), heldout_templates=bad)
+def test_a_mapping_check_suite_refuses_is_refused_here_too(per_family: Any) -> None:
+    with pytest.raises(ValueError, match="scenario family"):
+        _leak_check(_clean(), _heldout(*per_family))
 
 
-def test_the_ids_can_come_straight_from_a_mapping_s_values_with_repeats() -> None:
-    # HeldoutTemplates.templates maps each held-out case id to its template id.
-    mapping = {"cs-h1": "h01", "cs-h2": "h01", "cs-h3": "h02"}
+def test_a_mapping_whose_case_ids_differ_from_the_suite_is_refused() -> None:
+    templates, suite = _heldout(("h01", "h02"), ("h03", "h04"))
+    extra = HeldoutTemplates(
+        suite_ref=suite.ref, templates={**templates.templates, "cs-999": "h05"}
+    )
+    with pytest.raises(ValueError, match="cover the suite's tickets exactly"):
+        _leak_check(_clean(), (extra, suite))
+
+
+def test_a_task_suite_that_is_not_task_heldout_is_refused() -> None:
+    templates = HeldoutTemplates(
+        suite_ref=SUITE.ref, templates={case.case_id: "h01" for case in SUITE.cases}
+    )
+    with pytest.raises(ValueError, match="not a task_heldout suite"):
+        _check(_clean(), heldout_templates=templates, heldout_suite=SUITE)
+
+
+@pytest.mark.parametrize("given", ["templates", "suite"])
+def test_one_without_the_other_is_refused(given: str) -> None:
+    templates, suite = _heldout(("h01", "h02"), ("h03", "h04"))
+    options = {"heldout_templates": templates} if given == "templates" else {"heldout_suite": suite}
+    with pytest.raises(ValueError, match="together"):
+        _check(_clean(), **options)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [("h01", "h02"), ["h01"], {"cs-001": "h01"}, "h01"],
+)
+def test_plain_template_ids_are_refused(bad: Any) -> None:
+    _, suite = _heldout(("h01", "h02"), ("h03", "h04"))
+    with pytest.raises(ValueError, match="HeldoutTemplates mapping"):
+        _check(_clean(), heldout_templates=bad, heldout_suite=suite)
+
+
+def test_a_template_used_by_several_tickets_counts_once() -> None:
     records = _clean()
     records[4]["template"] = "h02"
-    report = _check(records, heldout_templates=mapping.values())
-    assert report.heldout_templates_checked == 2
+    report = _leak_check(records, _heldout(("h01", "h01", "h02"), ("h03", "h04")))
+    assert report.heldout_templates_checked == 4
     assert report.counts == {"template_leak": 1}
 
 
@@ -491,7 +566,7 @@ def test_the_leak_check_does_not_change_the_dataset_digest_or_other_findings() -
     records = _clean()
     records.append({**records[0], "id": "conv-copy"})
     without = _check(records)
-    with_check = _check(records, heldout_templates=HELDOUT)
+    with_check = _leak_check(records)
     assert with_check.content_digest == without.content_digest
     assert with_check.counts == without.counts == {"duplicate": 1}
 

@@ -260,24 +260,36 @@ or amount with a suite, or an 8-word run with a suite's ticket text. The system
 prompt is not compared, because training data uses the audit's prompt on purpose.
 
 **Template leak.** Held-out task accuracy (decision record 0003) is measured on
-tickets written from templates that training never saw. Pass those template ids
-and the check enforces it:
+tickets written from templates that training never saw. Pass the
+`HeldoutTemplates` mapping from contracts (#34) and the task_heldout suite it
+names, and the check enforces it:
 
 ```python
 report = check_dataset(
-    records, evals, license="cc0-1.0", heldout_templates=heldout.templates.values()
+    records, evals, license="cc0-1.0", heldout_templates=heldout, heldout_suite=heldout_suite
 )
 ```
 
-`heldout` is the `HeldoutTemplates` mapping from contracts (#34). A record fails
-if its `template` key is one of those ids (case and outer spaces are ignored),
-and also if it has no `template`, since code cannot clear a record it cannot
-place. With no ids given the check does not run, and the report says so:
-`heldout_templates_checked` is `None`, not 0. The check compares ids only. It
-trusts the generator's label, so a record with the wrong `template` written on
-it is not caught here; the 8-word overlap rule is the backstop for copied text.
-Whether the generator writes `template` on every training record is Audit's to
-confirm (#34).
+The mapping is checked against the suite first (`HeldoutTemplates.check_suite`),
+so a mapping for another suite, or a suite edited since, is refused before any
+record is read. A record fails if its `template` key is one of the mapping's
+template ids (case and outer spaces are ignored), and also if it has no
+`template`, since code cannot clear a record it cannot place. The report keeps
+`heldout_suite_ref` and `heldout_set_hash`, so the held-out result can be tied
+to the data report.
+
+With neither given the check does not run: `heldout_templates_checked`,
+`heldout_suite_ref`, and `heldout_set_hash` are `None`, and the status can still
+be "pass". A caller about to train must refuse a report whose
+`heldout_templates_checked` is `None`.
+
+The check compares ids only. It trusts the generator's label, so a generator
+that names a held-out template differently (`tmpl-07` for `t07`) is not caught
+here; the 8-word overlap rule is the backstop for copied text, and only for
+suites passed to `fingerprint_evals`. Whether the generator writes `template` on
+every training record, with the same ids as the mapping, is Audit's to confirm
+(#34). A finding names the held-out template id, so keep findings away from a
+blinded reader.
 
 `dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
 holds out a share of it by template. `fake_data_report` is the fake for other
