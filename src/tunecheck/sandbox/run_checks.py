@@ -40,9 +40,19 @@ def _check_files(
     found = [
         (path.name.removesuffix(RUN_CHECK_SUFFIX), path)
         for path in out_dir.iterdir()
-        if path.is_file() and path.name.endswith(RUN_CHECK_SUFFIX)
+        if path.name.endswith(RUN_CHECK_SUFFIX)
     ]
-    return sorted((name, path) for name, path in found if _NAME_PATTERN.fullmatch(name))
+    # A misnamed check (Serving-check.json, a folder) is refused, not skipped,
+    # so a failed check cannot hide behind its own file name.
+    bad = sorted(path.name for name, path in found if not _NAME_PATTERN.fullmatch(name))
+    bad += sorted(path.name for _, path in found if not path.is_file())
+    if bad:
+        raise ValueError(
+            f"{out_dir} has files named like run checks that are not one: {bad}. A run "
+            f"check is a file named <name>{RUN_CHECK_SUFFIX}, with lowercase letters, "
+            "digits and hyphens in the name"
+        )
+    return sorted(found)
 
 
 def _read_status(
@@ -74,7 +84,9 @@ def read_run_checks(
 
     Raises:
         ValueError: If a file named like a run check is not valid JSON, not an
-            object, or has no string status. The error names the file.
+            object, or has no string status, or if a name ending in
+            "-check.json" is not a valid check name or not a file. The error
+            names the file.
     """
     return {name: _read_status(path) for name, path in _check_files(out_dir)}
 

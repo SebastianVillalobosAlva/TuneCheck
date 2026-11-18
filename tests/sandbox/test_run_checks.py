@@ -4,6 +4,7 @@ A run check is a "<name>-check.json" file another section writes (Training's
 serving-check.json). Sandbox reads only its string "status".
 """
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -13,13 +14,16 @@ import pytest
 from tunecheck.contracts import Suite, WorkflowConfig
 from tunecheck.sandbox import (
     Comparison,
+    compare_with_saved_base,
     load_comparison,
     load_draft_suite,
     read_comparison_unchecked,
     read_run_checks,
     rescore_comparison,
+    run_suite,
+    save_run,
 )
-from tunecheck.sandbox.fakes import fake_comparison
+from tunecheck.sandbox.fakes import FAKE_BASE, fake_comparison, ideal_calls, scripted_agent
 
 
 @pytest.fixture
@@ -181,3 +185,69 @@ def test_rescore_copies_a_passed_check_unchanged(
         out_dir / "serving-check.json"
     ).read_bytes()
     assert _load(new_dir, config, suite, seed).run_checks == {"serving": "passed"}
+
+
+@pytest.mark.parametrize("name", ["Serving-check.json", "serving_x-check.json", "-check.json"])
+def test_a_misnamed_check_is_refused_not_skipped(
+    tmp_path: Path, config: WorkflowConfig, suite: Suite, seed: dict[str, Any], name: str
+) -> None:
+    out_dir = _folder(tmp_path)
+    _write(out_dir, name, {"status": "failed"})
+    with pytest.raises(ValueError, match="named like run checks"):
+        _load(out_dir, config, suite, seed)
+
+
+def test_a_folder_named_like_a_check_is_refused(
+    tmp_path: Path, config: WorkflowConfig, suite: Suite, seed: dict[str, Any]
+) -> None:
+    out_dir = _folder(tmp_path)
+    (out_dir / "serving-check.json").mkdir()
+    with pytest.raises(ValueError, match="named like run checks"):
+        _load(out_dir, config, suite, seed)
+
+
+def _against_saved_base(
+    config: WorkflowConfig,
+    suite: Suite,
+    seed: dict[str, Any],
+    base_dir: Path,
+    out_dir: Path,
+) -> Comparison:
+    base_dir.mkdir(exist_ok=True)
+    base_path = base_dir / "base.json"
+    if not base_path.exists():
+        model = lambda case: scripted_agent(case, ideal_calls(seed, case))  # noqa: E731
+        save_run(base_path, run_suite(config, suite, seed, model, FAKE_BASE, "base-run"))
+    candidate = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision="adapter-1")
+    return compare_with_saved_base(
+        config,
+        suite,
+        seed,
+        base_path=base_path,
+        candidate_model_for_case=lambda case: scripted_agent(case, ideal_calls(seed, case)),
+        candidate_settings=candidate,
+        run_id="cand",
+        out_dir=out_dir,
+    )
+
+
+@pytest.mark.parametrize("status", ["failed", "running"])
+def test_a_saved_base_from_a_run_whose_check_did_not_pass_is_not_reused(
+    tmp_path: Path, config: WorkflowConfig, suite: Suite, seed: dict[str, Any], status: str
+) -> None:
+    base_dir = tmp_path / "base"
+    base_dir.mkdir()
+    _write(base_dir, "serving-check.json", {"status": status})
+    with pytest.raises(ValueError, match=r"serving-check\.json"):
+        _against_saved_base(config, suite, seed, base_dir, tmp_path / "cand")
+    assert not (tmp_path / "cand").exists()
+
+
+def test_a_saved_base_with_a_passed_check_is_reused(
+    tmp_path: Path, config: WorkflowConfig, suite: Suite, seed: dict[str, Any]
+) -> None:
+    base_dir = tmp_path / "base"
+    base_dir.mkdir()
+    _write(base_dir, "serving-check.json", {"status": "passed"})
+    comparison = _against_saved_base(config, suite, seed, base_dir, tmp_path / "cand")
+    assert comparison.reuses_saved_base

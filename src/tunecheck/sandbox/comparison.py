@@ -1108,8 +1108,9 @@ def compare_with_saved_base(
             run_suite).
         resume: Continue a candidate run an earlier attempt left in out_dir. A
             run check there that says "failed" (or an unknown status) is refused,
-            as in compare. base_path is a single file, so run checks are read
-            only from out_dir.
+            as in compare. The folder holding base_path must also have no run
+            check that is not "passed", so a base kept from a run whose
+            check failed is never reused.
 
     Returns:
         The Comparison, with reuses_saved_base set and run_checks empty.
@@ -1131,6 +1132,7 @@ def compare_with_saved_base(
     still pass. A base_revision field on RunSettings is a planned follow-up.
     """
     _check_suite(config, suite)
+    require_passed_checks(base_path.parent)  # A base kept from a failed run is not reused.
     base_bytes = base_path.read_bytes()  # Read once: these bytes are checked, copied and hashed.
     base = _run_from_bytes(base_bytes, config, suite, seed_state, str(base_path))
     _check_base_errors(base, max_base_error_episodes)
