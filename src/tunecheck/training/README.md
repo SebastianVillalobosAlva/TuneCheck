@@ -320,3 +320,47 @@ comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir
 **Not done yet:** all of this is tested against a scripted HTTP server. It has
 not run against a real vLLM server with a trained adapter since these functions
 were written; that needs the GPU worker.
+
+## Merged checkpoints for the probe
+
+Audit's ModelLens probe reads activations in Transformers. It needs one plain
+model, because a PEFT-wrapped model renames its modules and ModelLens then finds
+no layers (plan section 8). `merge_adapter.py` folds an adapter into its base
+weights and saves the result with `merge-manifest.json`. Run it on the GPU
+worker, which has the memory for Qwen3-8B in bf16 (about 16 GB), with `HF_TOKEN`
+set for the private adapter repo:
+
+```bash
+uv run --extra train python -m tunecheck.training.merge_adapter \
+  --adapter-repo Verness/tunecheck-qlora-smoke \
+  --adapter-revision afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca \
+  --output-dir ~/merged/tunecheck-qlora-smoke
+```
+
+It downloads the adapter files at that commit only, then refuses the merge when:
+
+- the adapter folder holds other files, or its digest differs from `--adapter-digest`;
+- the adapter config names another base model or base revision;
+- every LoRA B matrix is zero, so the adapter changes no weight;
+- a module name still holds `lora` or `base_model`, or ModelLens lists no layers;
+- the merged logits on a fixed 16-token input are not finite.
+
+The manifest records the base model and revision, the adapter's Hub repo,
+commit, and `sha256:` digest, `adapter_merged: true`, the merged precision
+(`bf16` by default, the audit's precision), the training quantization when
+`smoke-result.json` declares it, a SHA-256 for every saved file, the torch,
+transformers, and peft versions, ModelLens's layer count, and the largest
+logit difference between the merged and unmerged model. That difference is
+recorded, not judged. A QLoRA adapter is trained against a 4-bit base, so the
+merged bf16 model differs slightly from the training-time model, and the audit's
+vLLM arms load the same adapter on bf16 weights unmerged. The output folder is
+written whole or not at all, and an existing folder is never overwritten.
+
+`fake_merged_checkpoint(path)` is the fake for Audit: a tiny random Qwen3 model
+and adapter, merged by the same code, with the real folder layout and manifest
+(`"fake": true`). It builds in seconds on a laptop with no download. Its
+activations mean nothing.
+
+**Not done yet:** the merge of the smoke adapter on the GPU worker (a person
+runs the command above), an upload of merged checkpoints (the probe can load
+the local folder), and an `ArtifactRef` kind for merged models (#42 notes it).
