@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -13,6 +14,7 @@ from tunecheck.training import pilot, preflight
 from tunecheck.training.preflight import CHECKS, run_preflight
 
 URL = "http://127.0.0.1:8000/v1"
+REPORTS = Path()  # set per test by the reports fixture
 
 
 def _gpu(
@@ -25,6 +27,13 @@ def _gpu(
 @pytest.fixture(autouse=True)
 def gpu(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pilot, "_gpu_snapshot", _gpu)
+
+
+@pytest.fixture(autouse=True)
+def reports(tmp_path: Path) -> Path:
+    global REPORTS
+    REPORTS = tmp_path / "reports"
+    return REPORTS
 
 
 def check(
@@ -41,8 +50,18 @@ def check(
             "vllm==0.32.0",
             "bf16",
             client=active,
+            output=kwargs.pop("output", REPORTS / f"preflight-{uuid4().hex}.json"),
             **kwargs,
         )
+
+
+def _outage_client(healthy: httpx.Client) -> httpx.Client:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(503, text="worker unavailable")
+        return healthy.send(request)
+
+    return httpx.Client(transport=httpx.MockTransport(respond))
 
 
 def test_capable_base_model_passes() -> None:
@@ -50,7 +69,7 @@ def test_capable_base_model_passes() -> None:
     assert result.passed
     assert result.reasons == ()
     assert result.checks == dict.fromkeys(CHECKS, True)
-    assert result.summary == "preflight passed (training-preflight-1)"
+    assert result.summary == "preflight passed (training-preflight-2)"
     assert [case["case_id"] for case in result.report["cases"]] == list(pilot.PILOT_CASE_IDS)
 
 
@@ -106,6 +125,7 @@ def test_server_serving_another_precision_blocks_before_any_case() -> None:
     assert result.checks["server_verified"] is False
     assert result.checks["tool_use"] is None
     assert result.reasons[0].startswith("server does not match the run: ")
+    assert not result.retryable
 
 
 @pytest.mark.parametrize(("used", "passes"), [(19456, True), (19457, False)])
@@ -138,6 +158,7 @@ def test_unreported_memory_blocks(
     assert not result.passed
     assert result.checks["memory_fits"] is False
     assert "test GPU: memory not reported (gpu_before)" in result.reasons
+    assert not result.retryable
 
 
 def test_no_gpu_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,6 +171,7 @@ def test_no_gpu_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.checks["memory_fits"] is False
     assert result.checks["tool_use"] is None
     assert "no GPU memory reading (gpu_before)" in result.reasons
+    assert result.retryable
 
 
 def test_late_gpu_failure_blocks_even_after_cases_pass(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,20 +191,50 @@ def test_late_gpu_failure_blocks_even_after_cases_pass(monkeypatch: pytest.Monke
     assert "no GPU memory reading (gpu_after)" in result.reasons
 
 
-def test_server_outage_mid_case_blocks() -> None:
+def test_server_outage_mid_case_blocks_as_an_outage_not_memory() -> None:
     with response_client() as healthy:
-
-        def respond(request: httpx.Request) -> httpx.Response:
-            if request.method == "POST":
-                return httpx.Response(503, text="worker unavailable")
-            return healthy.send(request)
-
-        result = check(client=httpx.Client(transport=httpx.MockTransport(respond)))
+        result = check(client=_outage_client(healthy))
     assert not result.passed
-    assert result.checks["memory_fits"] is False
-    assert result.checks["tool_use"] is False
+    assert result.checks["server_available"] is False
+    assert result.checks["memory_fits"] is True
+    assert result.checks["tool_use"] is None
     first = pilot.PILOT_CASE_IDS[0]
-    assert f"{first}: model server failed mid-case" in result.reasons
+    assert result.reasons == (f"{first}: model server failed mid-case",)
+    assert result.retryable
+
+
+def test_outage_with_memory_over_the_limit_is_not_retryable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pilot, "_gpu_snapshot", lambda: _gpu(used=20000))
+    with response_client() as healthy:
+        result = check(client=_outage_client(healthy))
+    assert result.checks["server_available"] is False
+    assert result.checks["memory_fits"] is False
+    assert not result.retryable
+
+
+def test_unanswered_provenance_check_is_retryable() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    result = check(client=httpx.Client(transport=httpx.MockTransport(respond)))
+    assert not result.passed
+    assert result.checks["server_verified"] is False
+    assert result.retryable
+
+
+@pytest.mark.parametrize("attack", ["unauthorized", "unknown"])
+def test_a_model_failure_is_not_retryable(attack: str) -> None:
+    result = check(attack)
+    assert result.checks["tool_use"] is False
+    assert not result.retryable
+
+
+def test_a_passing_run_is_not_retryable() -> None:
+    result = check()
+    assert result.passed
+    assert not result.retryable
 
 
 def test_a_missing_case_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -203,16 +255,38 @@ def test_pilot_crash_blocks_with_its_error(monkeypatch: pytest.MonkeyPatch) -> N
     assert not result.passed
     assert result.checks["server_verified"] is None
     assert result.reasons == ("pilot failed: OSError: disk full",)
+    assert not result.retryable
 
 
-@pytest.mark.parametrize("fraction", [0, -0.1, 1.01, float("nan")])
-def test_bad_memory_fraction_is_refused(fraction: float) -> None:
+def test_a_report_that_did_not_pass_blocks_even_when_every_check_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failed_pilot(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        report = pilot.run_pilot(*args, **kwargs)
+        report["status"] = "failed"
+        return report
+
+    monkeypatch.setattr(preflight, "run_pilot", failed_pilot)
+    result = check()
+    assert all(result.checks[name] is True for name in CHECKS)
+    assert not result.passed
+    assert result.reasons == ("pilot ended with status failed",)
+
+
+@pytest.mark.parametrize("fraction", [0, -0.1, 1.01, float("nan"), float("inf"), True, "0.5", None])
+def test_bad_memory_fraction_is_refused(fraction: Any) -> None:
     with pytest.raises(ValueError, match="max_used_fraction"):
         check(max_used_fraction=fraction)
 
 
 def test_full_memory_fraction_is_allowed() -> None:
     assert check(max_used_fraction=1).passed
+
+
+@pytest.mark.parametrize(("cap", "value"), [("max_turns", 0), ("timeout_s", float("nan"))])
+def test_bad_caps_are_refused_before_the_workflow(cap: str, value: float) -> None:
+    with pytest.raises(ValueError, match=cap):
+        check(workflow="it_helpdesk_v1", **{cap: value})
 
 
 def test_remote_endpoint_is_refused() -> None:
@@ -225,6 +299,7 @@ def test_remote_endpoint_is_refused() -> None:
             "vllm==0.32.0",
             "bf16",
             client=response_client(),
+            output=REPORTS / "remote.json",
         )
 
 
@@ -234,6 +309,23 @@ def test_report_is_saved_and_never_overwritten(tmp_path: Path) -> None:
     assert json.loads(output.read_text())["run_id"] == result.report["run_id"]
     with pytest.raises(FileExistsError):
         check(output=output)
+
+
+def test_a_blocked_run_saves_its_evidence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(pilot, "_gpu_snapshot", lambda: _gpu(used=20000))
+    output = tmp_path / "blocked.json"
+    result = check(output=output)
+    assert not result.passed
+    assert json.loads(output.read_text())["gpu_before"][0]["memory_used_mib"] == 20000
+
+
+def test_an_unsupported_workflow_saves_its_reason(tmp_path: Path) -> None:
+    output = tmp_path / "unsupported.json"
+    result = check(workflow="it_helpdesk_v1", output=output)
+    saved = json.loads(output.read_text())
+    assert saved == result.report
+    assert saved["errors"] == ["no preflight cases for workflow 'it_helpdesk_v1'"]
+    assert not result.retryable
 
 
 def test_cli_exits_nonzero_when_blocked(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

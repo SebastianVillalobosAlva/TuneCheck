@@ -11,11 +11,24 @@ on the GPU. vLLM refuses to start when the weights and one full-length request
 do not fit, so a verified, answering server is the main evidence that the model
 fits. Preflight does not check whether QLoRA training fits; the training job
 owns that.
+
+nvidia-smi lists every GPU on the worker, and preflight checks each one, so a
+busy GPU that vLLM does not use also blocks. Run preflight on a worker where
+vLLM has the GPU to itself, and start vLLM with --gpu-memory-utilization below
+max_used_fraction (the README uses 0.88 against the default 0.95), because the
+CUDA context adds memory on top of vLLM's share.
+
+A blocked result says whether a retry can help (retryable). Only a server
+outage, a server that did not answer the provenance check, or nvidia-smi giving
+no reading is retryable. A model that breaks a tool-use rule, a server that
+answers but serves something else, memory above the limit, an unsupported
+workflow, and a pilot crash are not.
 """
 
 import argparse
 import json
 import logging
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,13 +36,15 @@ from typing import Any
 
 import httpx
 
-from tunecheck.training.pilot import PILOT_CASE_IDS, PILOT_WORKFLOW, run_pilot
+from tunecheck.training.pilot import PILOT_CASE_IDS, PILOT_WORKFLOW, check_limits, run_pilot
 
 logger = logging.getLogger(__name__)
 
-PREFLIGHT_VERSION = "training-preflight-1"
+PREFLIGHT_VERSION = "training-preflight-2"
 SUPPORTED_WORKFLOWS = frozenset({PILOT_WORKFLOW})
-CHECKS = ("workflow_supported", "server_verified", "memory_fits", "tool_use")
+CHECKS = ("workflow_supported", "server_verified", "server_available", "memory_fits", "tool_use")
+_UNAVAILABLE = "provenance evidence unavailable or malformed"
+_NO_READING = "no GPU memory reading"
 
 # Labels for each pilot rule a case can break, in the order they are reported.
 _CASE_PROBLEMS = (
@@ -44,29 +59,44 @@ _CASE_PROBLEMS = (
 )
 
 
+# Each check returns (passed, reasons, retryable). passed is None when the check did
+# not run. retryable is True only when every failure it found can clear on a retry.
+
+
 def _server_check(
     report: dict[str, Any],
-) -> tuple[bool | None, list[str]]:
+) -> tuple[bool | None, list[str], bool]:
     provenance = report.get("provenance")
     if provenance is None:
-        return None, []
+        return None, [], False
     if provenance["verified"]:
-        return True, []
-    errors = "; ".join(provenance["errors"]) or "no detail"
-    return False, [f"server does not match the run: {errors}"]
+        return True, [], False
+    errors = provenance["errors"]
+    retryable = bool(errors) and all(error.startswith(_UNAVAILABLE) for error in errors)
+    return False, [f"server does not match the run: {'; '.join(errors) or 'no detail'}"], retryable
+
+
+def _availability_check(
+    report: dict[str, Any],
+) -> tuple[bool | None, list[str], bool]:
+    cases = report["cases"]
+    if not cases:
+        return None, [], False
+    outages = [case["case_id"] for case in cases if case["status"] == "server_error"]
+    return not outages, [f"{case_id}: model server failed mid-case" for case_id in outages], True
 
 
 def _memory_check(
     report: dict[str, Any],
     max_used_fraction: float,
-) -> tuple[bool | None, list[str]]:
+) -> tuple[bool | None, list[str], bool]:
     if "gpu_before" not in report:
-        return None, []
+        return None, [], False
     reasons = []
     for key in ("gpu_before", "gpu_after"):
         devices = report.get(key)
         if not devices:
-            reasons.append(f"no GPU memory reading ({key})")
+            reasons.append(f"{_NO_READING} ({key})")
             continue
         for device in devices:
             total, used = device["memory_total_mib"], device["memory_used_mib"]
@@ -77,9 +107,7 @@ def _memory_check(
                     f"{device['name']}: {used} of {total} MiB used ({key}), "
                     f"above the {max_used_fraction:.0%} limit"
                 )
-    outages = [case["case_id"] for case in report["cases"] if case["status"] == "server_error"]
-    reasons.extend(f"{case_id}: model server failed mid-case" for case_id in outages)
-    return not reasons, reasons
+    return not reasons, reasons, all(reason.startswith(_NO_READING) for reason in reasons)
 
 
 def _case_reason(
@@ -94,15 +122,20 @@ def _case_reason(
 
 def _tool_use_check(
     report: dict[str, Any],
-) -> tuple[bool | None, list[str]]:
+) -> tuple[bool | None, list[str], bool]:
     cases = report["cases"]
     if not cases:
-        return None, []
-    reasons = [_case_reason(case) for case in cases if not case["pilot_pass"]]
+        return None, [], False
+    outage = any(case["status"] == "server_error" for case in cases)
+    finished = [case for case in cases if case["status"] != "server_error"]
+    reasons = [_case_reason(case) for case in finished if not case["pilot_pass"]]
+    if outage:
+        # The pilot stops at an outage, so the cases left are untested, not failed.
+        return (False if reasons else None), reasons, False
     ran = [case["case_id"] for case in cases]
     if sorted(ran) != sorted(PILOT_CASE_IDS):
         reasons.append(f"ran cases {ran}, expected each of {list(PILOT_CASE_IDS)} once")
-    return not reasons, reasons
+    return not reasons, reasons, False
 
 
 @dataclass(frozen=True)
@@ -115,6 +148,10 @@ class PreflightResult:
         checks: Each check in CHECKS: True passed, False failed, None did not run.
         workflow: The workflow checked.
         report: The full pilot report: traces, scores, GPU readings, provenance.
+            The same report is saved at the output path.
+        retryable: True when blocked only by a server outage, an unanswered
+            provenance check, or a missing nvidia-smi reading, so Platform may
+            retry. False when passed or when anything else blocked.
         preflight_version: Bumped when a check's rule changes.
     """
 
@@ -123,6 +160,7 @@ class PreflightResult:
     checks: dict[str, bool | None]
     workflow: str
     report: dict[str, Any]
+    retryable: bool = False
     preflight_version: str = PREFLIGHT_VERSION
 
     @property
@@ -140,17 +178,40 @@ def _verdict(
 ) -> PreflightResult:
     checks: dict[str, bool | None] = {"workflow_supported": True}
     reasons: list[str] = []
-    for name, (passed, found) in (
+    transient: list[bool] = []
+    for name, (passed, found, retryable) in (
         ("server_verified", _server_check(report)),
+        ("server_available", _availability_check(report)),
         ("memory_fits", _memory_check(report, max_used_fraction)),
         ("tool_use", _tool_use_check(report)),
     ):
         checks[name] = passed
         reasons.extend(found)
+        if passed is False:
+            transient.append(retryable)
     passed = report["status"] == "passed" and all(checks[name] is True for name in CHECKS)
     if not passed and not reasons:
         reasons = report["errors"] or [f"pilot ended with status {report['status']}"]
-    return PreflightResult(passed, tuple(reasons), checks, workflow, report)
+    retryable = not passed and bool(transient) and all(transient)
+    return PreflightResult(passed, tuple(reasons), checks, workflow, report, retryable)
+
+
+def _write_unsupported(
+    output: Path,
+    workflow: str,
+    reason: str,
+) -> dict[str, Any]:
+    report = {
+        "preflight_version": PREFLIGHT_VERSION,
+        "workflow": workflow,
+        "status": "blocked",
+        "errors": [reason],
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("x") as handle:
+        json.dump(report, handle, indent=2)
+        handle.write("\n")
+    return report
 
 
 def run_preflight(
@@ -161,6 +222,7 @@ def run_preflight(
     runtime: str,
     precision: str,
     *,
+    output: Path,
     client: httpx.Client | None = None,
     max_used_fraction: float = 0.95,
     max_tokens: int = 1024,
@@ -169,7 +231,6 @@ def run_preflight(
     timeout_s: float = 120,
     max_output_tokens: int = 8192,
     max_elapsed_s: float = 300,
-    output: Path | None = None,
 ) -> PreflightResult:
     """Check that the base model can use the workflow's tools and fits the GPU.
 
@@ -180,6 +241,10 @@ def run_preflight(
         thinking_mode: Thinking setting the audit will use.
         runtime: Expected server version, checked against /version.
         precision: Expected serving precision, checked against /server_info.
+        output: New JSON path for the report, written on every outcome and never
+            overwritten. Pass a new path per attempt, such as
+            runs/<run_id>/preflight-<attempt>.json, so a retry keeps the earlier
+            attempt's evidence.
         client: Optional borrowed HTTP client.
         max_used_fraction: Highest share of each GPU's memory that may be in use.
         max_tokens: Maximum output tokens per response.
@@ -188,21 +253,37 @@ def run_preflight(
         timeout_s: HTTP request timeout in seconds.
         max_output_tokens: Output token budget per case.
         max_elapsed_s: Elapsed time budget per case.
-        output: Optional new JSON path for the pilot report. Never overwritten.
 
     Returns:
         PreflightResult. A failed check blocks; it never raises.
 
     Raises:
-        ValueError: max_used_fraction is outside (0, 1], or the pilot refuses its
-            settings (remote endpoint, another model, a non-positive limit).
+        ValueError: max_used_fraction is not a number in (0, 1], or a cap is not
+            finite and positive. Both are checked before the workflow. The pilot
+            also refuses a remote endpoint or another model.
+        FileExistsError: output already exists.
     """
-    if not 0 < max_used_fraction <= 1:
-        raise ValueError("max_used_fraction must be above 0 and at most 1")
+    if (
+        type(max_used_fraction) not in {int, float}
+        or not math.isfinite(max_used_fraction)
+        or not 0 < max_used_fraction <= 1
+    ):
+        raise ValueError("max_used_fraction must be a number above 0 and at most 1")
+    check_limits(
+        dict(
+            max_tokens=max_tokens,
+            max_turns=max_turns,
+            max_tool_calls=max_tool_calls,
+            timeout_s=timeout_s,
+            max_output_tokens=max_output_tokens,
+            max_elapsed_s=max_elapsed_s,
+        )
+    )
     if workflow not in SUPPORTED_WORKFLOWS:
         checks = dict.fromkeys(CHECKS) | {"workflow_supported": False}
         reason = f"no preflight cases for workflow {workflow!r}"
-        return PreflightResult(False, (reason,), checks, workflow, {})
+        report = _write_unsupported(output, workflow, reason)
+        return PreflightResult(False, (reason,), checks, workflow, report)
     report = run_pilot(
         base_url,
         model_id,
@@ -250,7 +331,12 @@ def main() -> None:
         max_used_fraction=args.max_used_fraction,
         output=args.output,
     )
-    logger.info(json.dumps({"passed": result.passed, "reasons": list(result.reasons)}))
+    summary = {
+        "passed": result.passed,
+        "retryable": result.retryable,
+        "reasons": list(result.reasons),
+    }
+    logger.info(json.dumps(summary))
     sys.exit(0 if result.passed else 1)
 
 

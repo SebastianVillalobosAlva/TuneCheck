@@ -374,6 +374,32 @@ def _run_case(
     return result
 
 
+def check_limits(
+    limits: dict[str, int | float],
+) -> None:
+    """Refuse pilot caps that are not finite and positive, before any request.
+
+    Args:
+        limits: max_tokens, max_turns, max_tool_calls, max_output_tokens (integers),
+            and timeout_s, max_elapsed_s (seconds).
+
+    Raises:
+        ValueError: A cap is a bool, not a number, not finite, zero or negative, a
+            count is not an integer, or timeout_s exceeds max_elapsed_s.
+    """
+    for name, value in limits.items():
+        integer = name in {"max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"}
+        if (
+            type(value) not in {int, float}
+            or not math.isfinite(value)
+            or value <= 0
+            or (integer and type(value) is not int)
+        ):
+            raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
+    if limits["timeout_s"] > limits["max_elapsed_s"]:
+        raise ValueError("timeout_s must not exceed max_elapsed_s")
+
+
 def _validate(
     base_url: str,
     model_id: str,
@@ -394,18 +420,7 @@ def _validate(
         raise ValueError("candidate pilot requires a distinct served adapter model ID")
     if served_model_id and served_model_id != model_id and adapter_revision is None:
         raise ValueError("an adapter model ID requires an adapter revision")
-    for name, value in limits.items():
-        integer = name in {"max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"}
-        if (
-            type(value) not in {int, float}
-            or not math.isfinite(value)
-            or value <= 0
-            or (integer and type(value) is not int)
-        ):
-            raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
-
-    if limits["timeout_s"] > limits["max_elapsed_s"]:
-        raise ValueError("timeout_s must not exceed max_elapsed_s")
+    check_limits(limits)
 
 
 def _code_commit() -> str | None:

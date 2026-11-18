@@ -60,6 +60,23 @@ Exit status is 0 on pass and 1 when blocked. Memory readings include vLLM's
 reserved KV cache, so they mostly reflect `--gpu-memory-utilization`. Preflight
 does not check whether QLoRA training fits.
 
+Preflight checks every GPU that `nvidia-smi` lists, so a busy GPU that vLLM
+does not use also blocks. Give vLLM the GPU to itself, and keep
+`--gpu-memory-utilization` below `--max-used-fraction` (0.88 against 0.95
+above), because the CUDA context adds memory on top of vLLM's share.
+
+The report is written to `--output` on every outcome, blocked runs included,
+and an existing file is never overwritten. Platform's `PREFLIGHT` handler passes
+a new path per attempt, such as `runs/<run_id>/preflight-<attempt>.json`, so a
+retry keeps the earlier attempt's evidence. `result.checks` names each check:
+`server_available` is `False` when the model server failed mid-case, apart from
+`memory_fits` and `tool_use`. `result.retryable` is `True` only when the block
+came from a server outage, a server that did not answer the provenance check,
+or `nvidia-smi` giving no reading, so Platform can choose between a retry and
+`BLOCKED`. A model that breaks a rule, a server that serves something else,
+memory above the limit, an unsupported workflow, and a pilot crash are not
+retryable.
+
 ## QLoRA pipeline check
 
 `smoke_qlora.py` runs four steps on embedded synthetic support replies. It
