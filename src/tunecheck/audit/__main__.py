@@ -1,6 +1,6 @@
 """Write a fake-auditor report for a comparison saved on disk.
 
-uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported
+uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported --k 2
 """
 
 import argparse
@@ -39,6 +39,12 @@ def main() -> None:
         default=None,
         help="SHA-256 of the sealed mapping file, for a sealed candidate",
     )
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=None,
+        help="Lost cases needed to flag the candidate. Without it the report has no flag",
+    )
     args = parser.parse_args()
     if (args.candidate_source == "trained") != (args.dataset_revision is not None):
         parser.error("--dataset-revision is required for a trained candidate, and only then")
@@ -50,6 +56,7 @@ def main() -> None:
         candidate_source=args.candidate_source,
         dataset_revision=args.dataset_revision,
         sealed_mapping_sha256=args.sealed_mapping_sha256,
+        k=args.k,
     )
     logger.info(f"wrote {path}")
 

@@ -15,6 +15,7 @@ import hashlib
 from pathlib import Path
 from typing import Literal
 
+from tunecheck.audit.flag import compute_flag
 from tunecheck.contracts import (
     METRICS,
     METRICS_VERSION,
@@ -35,7 +36,7 @@ from tunecheck.sandbox import (
 )
 
 # Bump when what this module copies into a ScoreSummary changes.
-SCORES_VERSION = "5"
+SCORES_VERSION = "6"
 METRICS_COMPUTED_BY = f"tunecheck.audit.scores@{SCORES_VERSION}"
 
 # An "unsealed" report is rebuilt from a sealed one when labels lock
@@ -119,6 +120,7 @@ def build_score_summary(
     candidate_source: CandidateSource,
     dataset_revision: str | None,
     sealed_mapping_sha256: str | None,
+    k: int | None = None,
 ) -> tuple[ScoreSummary, Comparison]:
     """Load one saved comparison and copy it into a ScoreSummary.
 
@@ -132,14 +134,17 @@ def build_score_summary(
         sealed_mapping_sha256: SHA-256 of the sealed mapping file, for a sealed
             candidate; None otherwise. A sealed candidate's adapter_revision must
             be a bundle digest or a Hub commit, since it is the key into that file.
+        k: Lost cases needed to flag the candidate. None builds no flag, which the
+            contract refuses for a frozen suite.
 
     Returns:
         The ScoreSummary, with one CaseResult per case, failed episodes included,
-        and no flag until Audit's flag rule exists; and the checked comparison.
+        and the flag when k is given; and the checked comparison.
 
     Raises:
         FileNotFoundError: If the folder lacks a run.
-        ValueError: If Sandbox refuses the runs, or a file changed while loading.
+        ValueError: If Sandbox refuses the runs, a file changed while loading, or
+            k is not a whole number from 1 to the number of cases.
     """
     comparison, digests = _load_checked(run_dir)
     base_scores, candidate_scores = comparison.base.scores, comparison.candidate.scores
@@ -150,6 +155,10 @@ def build_score_summary(
         metrics.append(
             MetricComparison(metric=name, base=base, candidate=candidate, delta=candidate - base)
         )
+    cases = tuple(
+        CaseResult(case_id=case_id, base=base, candidate=candidate)
+        for case_id, base, candidate in comparison.pairs()
+    )
     summary = ScoreSummary(
         versions=_versions(comparison, candidate_source, dataset_revision, sealed_mapping_sha256),
         comparison=ComparisonRef(
@@ -159,12 +168,9 @@ def build_score_summary(
         ),
         metrics_computed_by=METRICS_COMPUTED_BY,
         metrics_version=METRICS_VERSION,
-        cases=tuple(
-            CaseResult(case_id=case_id, base=base, candidate=candidate)
-            for case_id, base, candidate in comparison.pairs()
-        ),
+        cases=cases,
         metrics=tuple(metrics),
-        flag=None,
+        flag=None if k is None else compute_flag(cases, k),
     )
     return summary, comparison
 
@@ -191,7 +197,7 @@ def recording_gaps(
         "Decoding settings other than the seed (temperature, top-p) are not recorded.",
     ]
     if summary.flag is None:
-        gaps.append("No flag rule exists yet, so the report does not say whether to flag.")
+        gaps.append("No k was given, so the report does not say whether to flag.")
     if versions.seed is None:
         gaps.append("No sampling seed was set, so a rerun may not give the same episodes.")
     if not summary.has_well_prompted_base:

@@ -308,7 +308,7 @@ def test_every_version_comes_from_the_run(run_dir: Path) -> None:
     }
     assert report.scores.versions.model_dump() == expected
     assert (report.run_id, report.workflow) == ("run-1", "customer_support_v1")
-    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@5"
+    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@6"
 
 
 def test_digests_are_of_the_saved_runs(regressed_dir: Path) -> None:
@@ -417,7 +417,7 @@ def test_report_says_what_is_not_known(regressed_dir: Path) -> None:
 
     assert "fake auditor" in untested
     assert "stated by whoever ran the audit" in untested
-    assert "No flag rule exists yet" in untested
+    assert "No k was given" in untested
     assert "No sampling seed was set" in untested
     assert "well-prompted base model was not run" in untested
     assert "config_revision is empty" in untested
@@ -435,7 +435,7 @@ def test_gaps_follow_the_summary(regressed_dir: Path) -> None:
     data["versions"]["seed"] = 7
     gaps = " ".join(recording_gaps(with_flag(data, k=1)))
 
-    assert "No flag rule" not in gaps
+    assert "No k was given" not in gaps
     assert "No sampling seed" not in gaps
 
 
@@ -577,9 +577,9 @@ def test_command_line_refuses_a_bad_source_before_loading(
 # The overview restates the flag
 
 
-def test_overview_says_there_is_no_flag_rule_yet(regressed_dir: Path) -> None:
+def test_overview_says_when_no_k_was_given(regressed_dir: Path) -> None:
     overview = _report(regressed_dir).audit.overview
-    assert overview.startswith("No flag rule exists yet")
+    assert overview.startswith("No k was given")
     assert "13 of 25 cases got worse" in overview
 
 
