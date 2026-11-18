@@ -248,17 +248,42 @@ parser or a guarantee that all malformed tool use is detected.
 | `fail` | Do not train on it | Malformed records, repeated conversations, or overlap with evaluation cases |
 
 ```python
-from tunecheck.sandbox import load_draft_suite
 from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
 
-evals = fingerprint_evals([load_draft_suite("customer_support_v1")])
+suites = [...]  # every saved suite of the workflow
+evals = fingerprint_evals(suites)
 report = check_dataset(load_jsonl(path), evals, license="cc0-1.0")
+report.checked_against  # the suite refs it read
 ```
+
+**Pass every suite.** The check reads only the suites it is given. A training
+record that copies a ticket from a suite left out passes. Pass every draft,
+frozen, verification, and held-out suite of the workflow. Today workflow 1 has
+one saved suite, `load_draft_suite("customer_support_v1")`. Once Sandbox's
+`workflow_suites` (#72) is on main, pass `workflow_suites("customer_support_v1")`,
+and the `DATA` handler can check that `checked_against` lists every ref it
+returns.
 
 The overlap rule is the one in `experiments/regression-candidates-plan.md`: a
 conversation fails if it shares a ticket id, customer id, email, name, address,
 or amount with a suite, or an 8-word run with a suite's ticket text. The system
 prompt is not compared, because training data uses the audit's prompt on purpose.
+
+**What it does not catch.** It catches copied text and copied values, not
+paraphrases. A ticket with one word in every 6 to 8 changed passes, a 7-word
+excerpt passes, and an address spelled out ("Eighteen Birch Road") passes. The
+8-word window comes from #19's plan, with no measurement behind it; tests pin it
+at 8 from both sides.
+
+**A bare number can be a false positive.** The amount rule fails any number in
+the training text that equals a suite amount, with no context: "Postal code 105"
+fails if 105 is a suite refund. The finding names the number, so a person reads
+it and rewords the record or overrules the finding.
+
+**Keep reports away from blinded readers.** An overlap finding quotes the shared
+8-word run from the suite. With a verification or held-out suite in the
+fingerprint, the report copies hidden ticket text, so do not pass these reports
+to the auditor or to a blinded reader.
 
 `dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
 holds out a share of it by template. `fake_data_report` is the fake for other

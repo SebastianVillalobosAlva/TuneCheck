@@ -177,6 +177,7 @@ def run_trial(
     Returns:
         Counts and 95% Wilson intervals, ready to save as JSON.
     """
+    # Workflow 1's only saved suite today. Pass workflow_suites(WORKFLOW) once #72 merges.
     suite = load_draft_suite(WORKFLOW)
     evals: EvalFingerprint = fingerprint_evals([suite], [load_seed_state(load_workflow(WORKFLOW))])
     bodies = [p["body"] for case in suite.cases for p in case.state_patch.values() if "body" in p]
