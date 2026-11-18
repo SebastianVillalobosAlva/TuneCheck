@@ -25,6 +25,9 @@ The sandbox, the scorer, or deciding which candidates count as regressions.
 - `ArtifactRef` for every dataset and adapter.
 - Preflight result, data report, trained adapter, and an inference endpoint that serves base and candidate identically.
 - Merged-adapter checkpoints for the probe (Audit), on request.
+- `check_draft_suite(suite, records)`, exported from `tunecheck.training` with
+  `DraftSuiteCheck` and `CaseOverlap`: checks a draft suite against an existing
+  training set before a person freezes it (Sandbox's eval builder calls it).
 
 ## Consumes
 
@@ -58,7 +61,7 @@ on the GPU and evaluating a real dataset remain pending.
 - [ ] The end-to-end run uses a served model, or a fake that returns the same shape
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [ ] Preflight check (code): tool-use and memory check, returns pass or block with a reason
+- [x] Preflight check (code): tool-use and memory check, returns pass or block with a reason. CPU tests only; not yet run on the GPU, and only workflow 1 has preflight cases
 - [ ] Data agent: format, duplicates, overlap with eval cases, versioning, held-out split, license and privacy flags
 - [ ] Resumable training with a retry limit
 - [ ] vLLM serving of base + adapter for audit runs, same base weights and precision
@@ -67,6 +70,7 @@ on the GPU and evaluating a real dataset remain pending.
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Fine-tunes across workflows
+- [ ] Laptop path (decision record 0006): the connector works with Ollama, turning thinking off through `reasoning_effort` (#49), and Qwen3-1.7B runs on a laptop, documented in the README. It is for trying TuneCheck only; reported numbers stay on Qwen3-8B, and laptop runs record Ollama's quantization as their precision
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] Merged-adapter checkpoints for the probe

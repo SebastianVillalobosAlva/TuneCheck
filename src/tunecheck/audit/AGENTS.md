@@ -20,7 +20,7 @@ You also test TuneCheck itself. With Training, you build fine-tuned models where
 
 ## Does not own
 
-The scorer, the sandbox, training infrastructure, or the UI that renders reports.
+The scorer, the sandbox, training infrastructure, or the MCP tools that show reports.
 
 ## Provides
 

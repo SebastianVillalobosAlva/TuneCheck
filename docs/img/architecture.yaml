@@ -72,19 +72,21 @@ groups:
           - {status: simulated, text: "CLI runs a request end to end, through stubs only"}
           - {status: pr, pr: 26, text: "Error paths, versions and schema hardened (draft)"}
           - {status: missing, text: "Real handlers from each section plugged in"}
+          - {status: missing, text: "Pause at a person's step and resume later"}
       - title: Orchestrator agent and guardrail
         items:
           - {status: missing, text: "Turns a request into a run config"}
           - {status: missing, text: "On failure: retry, propose a smaller model, or stop"}
           - {status: missing, text: "Request guardrail, with refusal rates measured"}
-      - title: Service and UI
+      - title: MCP server and skill
         items:
-          - {status: missing, text: "Start a run, watch its state, approve a suite"}
-          - {status: missing, text: "View reports and run history; record a decision"}
+          - {status: missing, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
+          - {status: missing, text: "Approve and decide typed by a person; refused without a terminal"}
+          - {status: missing, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
       - title: Cost, latency and deployment
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
-          - {status: missing, text: "Service running on a VM"}
+          - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
 
   training:
@@ -104,8 +106,9 @@ groups:
           - {status: built, text: "ChatModel adapter for a vLLM server"}
           - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
           - {status: built, text: "Outage test stops reading Sandbox's file format"}
-          - {status: missing, text: "Serving for audit runs, same weights and precision"}
+          - {status: pr, pr: 61, text: "Serving for audit runs, same weights and precision"}
           - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
+          - {status: missing, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck"}
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
@@ -113,15 +116,17 @@ groups:
           - {status: missing, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
-          - {status: missing, text: "Merged-adapter checkpoints for the probe"}
+          - {status: pr, pr: 76, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
-          - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
       - title: Data agent
         items:
-          - {status: missing, text: "Format, duplicates, overlap with eval cases"}
-          - {status: missing, text: "Versioning, held-out split, license and privacy flags"}
-          - {status: missing, text: "Catches planted bad datasets; false positives measured"}
+          - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases"}
+          - {status: pr, pr: 58, text: "Versioning, held-out split, license and privacy flags"}
+          - {status: pr, pr: 58, text: "Catches planted bad datasets; false positives measured"}
+          - {status: pr, pr: 74, text: "Checks a draft suite against the training set before freezing"}
+          - {status: pr, pr: 68, text: "Refuses training records from held-out ticket templates"}
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
@@ -142,12 +147,17 @@ groups:
         items:
           - {status: built, text: "Scorer in code: task, validity, permissions, escalation"}
           - {status: built, text: "Expected outcomes computed by code, never an LLM"}
+          - {status: pr, pr: 41, text: "Saved episodes re-scored after a scorer change"}
       - title: Runner and comparison
         items:
           - {status: built, text: "Run suites, compare base and candidate, resume a crash"}
           - {status: built, text: "Scripted agents and fake comparisons for other sections"}
+          - {status: pr, pr: 67, text: "Labelled tool calls for the probe, checked against the scorer"}
+          - {status: pr, pr: 40, text: "Capability fake: a second regression mechanism"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
+          - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
+          - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
@@ -156,7 +166,8 @@ groups:
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
-          - {status: missing, text: "Drafts cases from a workflow config"}
+          - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
+          - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
@@ -257,10 +268,10 @@ groups:
         items:
           - {status: built, text: "Private repo holds the smoke adapter"}
           - {status: missing, text: "Organization with dataset access limited to Audit and Training (#19)"}
-      - title: Service VM
+      - title: TuneCheck on the GPU VM
         owner: Ishika Gobin
         items:
-          - {status: missing, text: "VM running the service"}
+          - {status: missing, text: "TuneCheck and its agents on the Jetstream2 GPU VM; no separate service VM"}
       - title: CI and repo guards
         owner: Everyone
         items:
@@ -285,6 +296,10 @@ groups:
       - title: Forbidden family
         items:
           - {status: missing, text: "Wording-only family, or a second forbidden action"}
+      - title: For the professor to confirm
+        items:
+          - {status: missing, text: "Claude Code with our skill, and our orchestrator inside, counts as our agents"}
+          - {status: missing, text: "Running on the GPU VM meets \"the agents run on a VM\""}
       - title: Sealed reports (hard rule 8)
         items:
           - {status: missing, text: "Eval reports hold back the dataset version until labels lock; Sandbox and Audit agree (#16)"}
