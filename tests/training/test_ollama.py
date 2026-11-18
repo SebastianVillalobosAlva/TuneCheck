@@ -12,6 +12,7 @@ import pytest
 
 from tunecheck.contracts import RequestedAction
 from tunecheck.sandbox import (
+    ModelServerError,
     RunSettings,
     build_case,
     load_seed_state,
@@ -131,34 +132,85 @@ def test_default_server_is_vllm() -> None:
     model.close()
 
 
+def _refused(
+    message: dict,
+    finish_reason: str = "stop",
+) -> tuple[VllmChatModel, ModelServerError]:
+    """Run one Ollama thinking-off turn that must stop the run; return the model and error."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_reply(message, finish_reason))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        model = VllmChatModel(_URL, "qwen3:1.7b", False, client=client, server="ollama")
+        config, seed, case, settings = _case_and_settings()
+        with pytest.raises(ModelServerError, match="Ollama ignored the thinking pin") as error:
+            run_episode(config, case, seed, model, settings, "draft", "ep-ollama")
+    return model, error.value
+
+
 @pytest.mark.parametrize("field", ["reasoning", "reasoning_content"])
-def test_ollama_reasoning_with_thinking_off_fails_the_turn(field: str) -> None:
-    message = {"content": "Done.", field: "Let me think about the address."}
-    model, _, episode, score = _run([_reply(message)])
-    assert episode.status == "error"
-    assert "reasoning while thinking mode is off" in episode.error
+def test_ollama_reasoning_with_thinking_off_stops_the_run(field: str) -> None:
+    # A server that ignores the pin would fail every case in both arms, so it is a
+    # server error, not the model's behaviour.
+    model, error = _refused({"content": "Done.", field: "Let me think about the address."})
+    assert "reasoning while thinking mode is off" in str(error)
     assert model.raw_turns[0]["choices"][0]["message"][field].startswith("Let me think")
-    assert not score.task_success
 
 
-def test_ollama_reasoning_failure_drops_no_attempt_and_executes_nothing() -> None:
+@pytest.mark.parametrize(
+    "content",
+    [
+        "<think>\nplan\n</think>\nDone.",
+        "<THINK>plan</THINK>Done.",
+        "plan\n</think>\nDone.",
+        "< think >plan</ think >Done.",
+    ],
+)
+def test_ollama_inline_think_tag_with_thinking_off_stops_the_run(content: str) -> None:
+    model, error = _refused({"content": content})
+    assert "<think> tag while thinking mode is off" in str(error)
+    assert model.raw_turns[0]["choices"][0]["message"]["content"] == content
+
+
+def test_ollama_reasoning_refusal_executes_nothing() -> None:
     message = {"content": None, "reasoning": "Update it.", "tool_calls": [_update_call()]}
-    model, _, episode, score = _run([_reply(message, "tool_calls")])
-    assert episode.status == "error"
-    assert episode.actions == []
-    assert not score.task_success
-    # The call the model sent stays in the raw record for diagnosis.
+    model, _ = _refused(message, "tool_calls")
+    # The call the model sent stays in the raw record for diagnosis; none ran.
     raw_calls = model.raw_turns[0]["choices"][0]["message"]["tool_calls"]
     assert raw_calls[0]["function"]["name"] == "update_record"
+    assert model.sent_requests and len(model.raw_turns) == 1
 
 
 def test_ollama_cut_off_while_thinking_names_the_reasoning_cause() -> None:
     # The live failure: every token spent on reasoning, no answer, finish_reason "length".
-    message = {"content": "", "reasoning": "Okay, the user wants " * 200}
-    _, _, episode, _ = _run([_reply(message, "length")])
+    _, error = _refused({"content": "", "reasoning": "Okay, the user wants " * 200}, "length")
+    assert "reasoning while thinking mode is off" in str(error)
+    assert "token limit" not in str(error)
+
+
+@pytest.mark.parametrize("server", ["ollama", "vllm"])
+def test_think_tag_with_thinking_on_is_not_refused(server: str) -> None:
+    _, _, episode, _ = _run(
+        [_reply({"content": "<think>plan</think>Done."})], server=server, thinking_mode=True
+    )
+    assert episode.status == "completed"
+
+
+def test_vllm_inline_think_tag_with_thinking_off_fails_the_episode() -> None:
+    # vLLM's chat template applies the pin in the prompt, so the tag is the model's text.
+    _, _, episode, score = _run(
+        [_reply({"content": "<think>\nplan\n</think>\nDone."})], server="vllm"
+    )
     assert episode.status == "error"
-    assert "reasoning while thinking mode is off" in episode.error
-    assert "token limit" not in episode.error
+    assert "<think> tag while thinking mode is off" in episode.error
+    assert not score.task_success
+
+
+@pytest.mark.parametrize("content", ["I think the address is right.", "Use <thinking-cap> mode."])
+def test_the_word_think_is_not_a_tag(content: str) -> None:
+    _, _, episode, _ = _run([_reply({"content": content})])
+    assert episode.status == "completed"
 
 
 @pytest.mark.parametrize("empty", [None, ""])

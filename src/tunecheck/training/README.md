@@ -198,10 +198,24 @@ the same immutable server for this development check.
 `VllmChatModel(..., server="ollama")` talks to Ollama's OpenAI-style endpoint.
 Ollama 0.40.2 ignores `chat_template_kwargs`, so in this mode the adapter pins
 thinking mode with `reasoning_effort` (`"none"` for off, `"high"` for on; Qwen3
-on Ollama has only on and off). With thinking off, a turn that returns any
-`reasoning` or `reasoning_content` text fails as a model error. The check runs
-before the token-limit check, so the error names the cause. The default,
-`server="vllm"`, sends the same requests as before.
+on Ollama has only on and off). The default, `server="vllm"`, sends the same
+requests as before.
+
+With thinking off, a turn that thinks anyway is refused:
+
+| Server | Turn returns | Result |
+|---|---|---|
+| Ollama | `reasoning` or `reasoning_content` text | `ModelServerError`: the run stops, no episode is scored |
+| Ollama | a `<think>` or `</think>` tag in `content`, any case | `ModelServerError`, same as above |
+| vLLM | a `<think>` or `</think>` tag in `content`, any case | `ValueError`: the episode is kept as an error and the case fails |
+| vLLM | `reasoning` text | Not refused; scanned for call attempts, as before |
+
+On Ollama the server owns the pin, so a turn that thinks means the server
+ignored it. Scoring that as the model's failure would fail every case in both
+arms and read as model behaviour, so the run stops instead, as for any server
+error. On vLLM the chat template applies the pin in the prompt, so a tag in the
+content is the model's own text. The check runs before the token-limit check,
+so the error names the cause.
 
 On 2026-11-11, on a MacBook (Apple silicon, 18 GB) with `qwen3:1.7b` (Q4_K_M),
 one workflow 1 address-change case, thinking off, 512 tokens per turn:

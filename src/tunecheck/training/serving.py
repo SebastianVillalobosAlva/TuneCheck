@@ -5,8 +5,15 @@ the OpenAI chat API requires when replaying tool results on later turns.
 
 vLLM is the runtime for every reported number. Ollama is only for trying
 TuneCheck on a laptop: it ignores ``chat_template_kwargs``, so the adapter sends
-``reasoning_effort`` instead and rejects any turn that still returns reasoning
-while thinking mode is off.
+``reasoning_effort`` instead.
+
+With thinking mode off, a turn that still thinks is refused. On Ollama, reasoning
+in its own field or a <think> tag in the content means the server ignored the
+pin, so the turn raises ModelServerError: the run stops and is not scored as the
+model's behaviour. On vLLM the chat template applies the pin in the prompt, so a
+<think> tag in the content is the model's own text: the turn raises ValueError
+and the episode is kept as an error. vLLM's separate reasoning field is not
+refused; it is scanned for call attempts, as before.
 """
 
 import ipaddress
@@ -23,6 +30,7 @@ from tunecheck.contracts import Message, ToolSpec
 from tunecheck.sandbox import ModelServerError, ModelTurn, ToolCall, to_openai_tools
 
 SERVERS = ("vllm", "ollama")
+_THINK_TAG = re.compile(r"<\s*/?\s*think\b[^>]*>", re.IGNORECASE)
 
 
 def _thinking_fields(
@@ -363,6 +371,28 @@ class VllmChatModel:
         }
         return ToolCall(name=name, arguments=arguments)
 
+    def _check_thinking_pin(
+        self,
+        answer: dict[str, Any],
+    ) -> None:
+        """Refuse a thinking-off turn that thought anyway (see the module docstring)."""
+        if self._thinking_mode:
+            return
+        content = answer.get("content")
+        inline = isinstance(content, str) and _THINK_TAG.search(content) is not None
+        if self._server == "ollama":
+            if any(answer.get(key) for key in ("reasoning", "reasoning_content")):
+                raise ModelServerError(
+                    "Ollama ignored the thinking pin: returned reasoning while thinking mode is off"
+                )
+            if inline:
+                raise ModelServerError(
+                    "Ollama ignored the thinking pin: returned a <think> tag while thinking "
+                    "mode is off"
+                )
+        elif inline:
+            raise ValueError("model text has a <think> tag while thinking mode is off")
+
     def respond(
         self,
         messages: list[Message],
@@ -451,13 +481,8 @@ class VllmChatModel:
                 raise TypeError("message is not an object")
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError("vLLM response has no chat message") from exc
-        if (
-            self._server == "ollama"
-            and not self._thinking_mode
-            and any(answer.get(key) for key in ("reasoning", "reasoning_content"))
-        ):
-            # Checked before the token limit: on Ollama, ignored thinking is why turns run out.
-            raise ValueError("Ollama returned reasoning while thinking mode is off")
+        # Checked before the token limit: on Ollama, ignored thinking is why turns run out.
+        self._check_thinking_pin(answer)
         finish_reason = choice.get("finish_reason")
         if finish_reason == "length":
             raise ValueError("vLLM response stopped at the token limit")
