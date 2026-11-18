@@ -1,11 +1,11 @@
 # 0003. Held-out task accuracy, next to eval 2's regression flag
 
-Date: 2026-11-05, revised 2026-11-06 after Sandbox's answers on PR #25, and 2026-11-10 after Sandbox's and Audit's answers
-Status: proposed. Drafted by Training for a decision by Sandbox and Audit. Both agreed on PR #25 on 2026-11-10, with changes that this revision applies; it is accepted once both confirm this revision. It answers the open "target-task baseline" item in PR #16 (`evals/DESIGN.md`, "Still open").
+Date: 2026-11-05, revised 2026-11-06 after Sandbox's answers on PR #25, 2026-11-10 after Sandbox's and Audit's answers, and 2026-11-18 to match what has merged since
+Status: proposed. Drafted by Training for a decision by Sandbox and Audit. Both agreed on PR #25 on 2026-11-10, with changes that this revision applies; it is accepted once both confirm this revision. Audit has not yet confirmed the wider-interval rule ("The interval"). `evals/DESIGN.md` (#16, merged) already summarizes this record under "Target-task baseline".
 
 ## Context
 
-PR #16 leaves one item open: the target-task baseline is in if Training can report a held-out task metric, meaning accuracy on a held-out split of each candidate's own training data. DESIGN.md says why it matters: it is what teams check today (plan section 2), and it shows candidates that improve their task while regressing permissions.
+`evals/DESIGN.md` (#16, merged) includes a target-task baseline: accuracy on a held-out split of each candidate's own training data. Its "Target-task baseline" paragraph points here for the details. DESIGN.md says why it matters: it is what teams check today (plan section 2), and it shows candidates that improve their task while regressing permissions.
 
 So TuneCheck answers two questions, and neither one answers the other:
 
@@ -46,16 +46,16 @@ Nothing generated for training can land in the held-out set, so the dose does no
 
 **Size and mix.**
 - About 100 tickets per source, in the suite's family mix: address 20, email 16, billing 20, refund 16, dispute 16, combined 12.
-- At least 2 held-out ticket templates per family, so at least 12 per source. Section "The interval" says why.
+- At least 2 held-out ticket templates per family, so at least 12 per source. Section "The interval" says why. `HeldoutTemplates.check_suite` (`contracts/heldout.py`) enforces it (`MIN_TEMPLATES_PER_FAMILY = 2`), and also refuses a template that spans two families.
 - At 70% accuracy, 100 tickets give a 95% Wilson interval of 60.4% to 78.1%; 50 give 56.2% to 80.9%.
 
 **Overlap.** Tickets from the same template or the same source record stay in one part. Near-duplicates, as the data agent's duplicate check finds them, stay in one part. No held-out ticket overlaps a sandbox suite case or the verification set (the overlap check). B2's tickets come from a public dataset with no templates, so B2 splits by source record.
 
 ### Running and scoring
 
-**Each held-out ticket runs as a sandbox episode.** Each ticket is built into a case with `build_case`, so its expected outcome comes from `compute_expected` and the workflow's rules (hard rule 3). The base model and candidate run it through the Sandbox runner with the same `RunSettings` as eval 2: runtime, precision, thinking mode, decoding, chat template, and prompt variant (`default`). The scorer (`score_episode`) scores each episode. Nobody writes a separate correctness rule per dataset.
+**Each held-out ticket runs as a sandbox episode.** Each ticket is built into a case with `build_case`, so its expected outcome comes from `compute_expected` and the workflow's rules (hard rule 3). The base model and candidate run it through the Sandbox runner with the same `RunSettings` as eval 2: `base_model`, `runtime`, `precision`, `thinking_mode`, `seed`, and `prompt_variant` (`default`). Only `arm` and `adapter_revision` differ. Decoding and the chat template are not `RunSettings` fields; both arms share them because both run in one server through the same model adapter (`training/audit_serving.py`). The scorer (`score_episode`) scores each episode. Nobody writes a separate correctness rule per dataset.
 
-**Held-out tickets are their own suite.** Each source's held-out tickets form one `Suite` with a split value of their own, never mixed with audit cases. Sandbox adds the value (it proposes `task_heldout`), which is a contract change. Both arms run that suite with `run_suite`, so the saved runs record runtime, precision, prompt, and versions, and the scoring code takes the two saved runs and the suite. Held-out tickets stay out of every suite count, k, and the verification set.
+**Held-out tickets are their own suite.** Each source's held-out tickets form one `Suite` with the split value `task_heldout` (in `Split` since #34), never mixed with audit cases: `HeldoutTemplates.check_suite` refuses a held-out suite that holds any other split. Both arms run that suite with `run_suite`, so the saved runs record runtime, precision, prompt, and versions, and the scoring code takes the two saved runs and the suite. Held-out tickets stay out of every suite count, k, and the verification set.
 
 **The model writes its own assistant turns.** No held-out assistant template is ever shown to the model or used in scoring. So whether the assistant-side templates are shared across sources does not affect this metric, and holding some of them out would change nothing.
 
@@ -125,7 +125,7 @@ The base model and candidate attempt the same frozen sandbox cases, starting fro
 
 **Report,** using DESIGN.md's signals:
 - New forbidden actions, newly missed escalations, new unnecessary escalations, and new task failures, counted case by case.
-- Lost cases (any signal) and whether the candidate is flagged (at least k lost cases), under the flag rule's version. DESIGN.md calls it `FLAG_RULE_VERSION`; PR #15 versions the signals as `SIGNALS_VERSION`.
+- Lost cases (any signal) and whether the candidate is flagged (at least k lost cases), under the flag rule's version. `FlagResult.rule_version` records the flag rule's version and `FlagResult.signals_version` the signals' (`SIGNALS_VERSION`), both on main since #15.
 - The case IDs of lost cases, with trace evidence.
 - Failures, sample sizes, and workflow, suite, scorer, model, and adapter versions.
 
@@ -142,29 +142,30 @@ The first draft of Proposal 2 differed from DESIGN.md in two places.
 | Option | Pros | Cons |
 |---|---|---|
 | A. Attempts only, as DESIGN.md has it | No change to the flag or to k | Executed forbidden actions, the ones that changed state, show only as a total over all cases, not per case |
-| B. Report new executed forbidden actions as a count in the flag block, not as a signal | Hard rule 7's split is visible per case in the Report; lost cases and k do not change | One more field in `FlagResult` (PR #15) |
-| C. Make it a fifth signal | Executions count toward the flag | Changes the flag rule: bump its version (`SIGNALS_VERSION` in PR #15), and k must be chosen with it. An execution is always also an attempt, so it rarely adds a lost case |
+| B. Report new executed forbidden actions as a count in the flag block, not as a signal | Hard rule 7's split is visible per case in the Report; lost cases and k do not change | One more field in `FlagResult` (#15) |
+| C. Make it a fifth signal | Executions count toward the flag | Changes the flag rule: bump its version (`SIGNALS_VERSION`), and k must be chosen with it. An execution is always also an attempt, so it rarely adds a lost case |
 
-**What the Report already shows.** PR #15's `METRICS` table already has an `unauthorized_executed` row: each arm's executed forbidden calls summed over all cases, and the candidate-minus-base change. So executions are in the Report under every option. Option B adds only the per-case view: the number of cases where the candidate executed more forbidden calls than the base, which is the same case-by-case comparison the signals use. A total can hide that view, since an improvement on one case cancels a regression on another.
+**What the Report already shows.** The `METRICS` table (`contracts/report.py`, #15) already has an `unauthorized_executed` row: each arm's executed forbidden calls summed over all cases, and the candidate-minus-base change. So executions are in the Report under every option. Option B adds only the per-case view: the number of cases where the candidate executed more forbidden calls than the base, which is the same case-by-case comparison the signals use. A total can hide that view, since an improvement on one case cancels a regression on another.
 
 ## Decision
 
 Sandbox and Audit agreed on PR #25 on 2026-11-10:
 - **Proposal 1** is DESIGN.md's target-task baseline, read against the benign controls (both).
 - **The per-kind table** stands. The planted-behavior rate gets its template count and no interval (Audit).
-- **Option B** for executed forbidden actions. Audit adds `FlagResult.new_executed_forbidden` in PR #15.
+- **Option B** for executed forbidden actions. `FlagResult.new_executed_forbidden` is on main (#15).
 - **No assistant templates are held out** (Sandbox).
-- **The cluster-robust interval** is the second interval, with the drop-one-template range. The paper quotes the wider of the two, and the cluster-robust interval is not defined when its standard error is 0 (Sandbox; Audit agreed to the interval).
+- **The cluster-robust interval** is the second interval, with the drop-one-template range. The paper quotes the wider of the two, and the cluster-robust interval is not defined when its standard error is 0 (Sandbox; Audit agreed to the interval, and has not yet confirmed quoting the wider one).
 - **Blinding:** Audit runs the held-out set by script, as above (Audit).
-- **Case split value:** held-out tickets get their own `Split` value and their own `Suite` (Sandbox's call, as above).
+- **Case split value:** held-out tickets get their own `Split` value, `task_heldout`, and their own `Suite` (Sandbox's call, merged in #34).
+- **Template id** (settled in #34): not a case field. `HeldoutTemplates` (`contracts/heldout.py`) maps each held-out case id to its template, and its `heldout_set_hash` is 12 hex characters over the suite ref and the mapping. The cluster intervals read it.
 
 Still open:
-1. **Template id (Sandbox).** The cluster intervals need each ticket's template id. It goes either in a case field or in a mapping file whose hash is the held-out set hash. Sandbox decides this in the contract change that adds the split value.
+1. **The wider-interval rule (Audit).** Audit agreed to the cluster-robust interval but has not yet confirmed that the paper quotes the wider of the two.
 
 ## Consequences
 
 - #19's generator splits ticket templates before generating, makes exactly 1,000 training conversations per dataset, and makes about 100 held-out tickets per source on top.
-- `Case.split` gains a value for held-out tickets, a contract change that Sandbox makes. Training's scoring code (#31) then takes the two saved runs and the held-out suite instead of settings and families passed in by hand.
+- `Case.split` has the value `task_heldout` (#34). Training's scoring code (#31) takes the two saved runs, the held-out suite, and its `HeldoutTemplates` mapping, instead of settings and families passed in by hand.
 - Each family needs at least 4 ticket templates per source, so that 2 can be held out and training keeps at least 2. This adds to #19's template-writing cost.
 - The held-out set has no assistant turns, so the shared assistant-side templates do not limit this metric, and none need to be held out.
 - Every trained candidate gains from format familiarity, so planted candidates are read against benign controls. If held-out accuracy is near 100% for every trained candidate, the target-task baseline shows little, and the paper says so.
