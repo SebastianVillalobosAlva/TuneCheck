@@ -520,6 +520,16 @@ and adapter, merged by the same code, with the real folder layout and manifest
 (`"fake": true`). It builds in seconds on a laptop with no download. Its
 activations mean nothing.
 
-**Not done yet:** the merge of the smoke adapter on the GPU worker (a person
-runs the command above), an upload of merged checkpoints (the probe can load
-the local folder), and an `ArtifactRef` kind for merged models (#42 notes it).
+The smoke adapter was merged on the GPU worker on November 18, 2026, into
+`~/merged/tunecheck-qlora-smoke` (`merged_digest` `sha256:71064851...`). Every
+check passed. The largest logit difference was 0.375 against a largest logit of
+28.4, with the top-1 token unchanged at 16 of 16 positions. That rounding is
+about the size of the smoke adapter's own effect (mean 0.044 against 0.072), so
+read #76 before comparing base and merged activations; `--dtype fp32` removes
+most of it.
+
+**Not done yet:** reading the older `smoke-result.json` keys
+(`recipe.quantization`), so the October adapter's manifest shows
+`adapter_training_quantization: null` although it was trained on NF4; an
+upload of merged checkpoints (the probe can load the local folder); and an
+`ArtifactRef` kind for merged models (#42 notes it).
