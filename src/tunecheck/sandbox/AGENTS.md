@@ -23,7 +23,7 @@ Training, serving, report writing, or interpreting what score differences mean.
 
 ## Provides
 
-`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`), and `compare_with_saved_base` to compare a candidate with one base run saved once, in a folder `load_comparison` reads.
+`WorkflowConfig`, `Case`, `Suite`, `ActionRecord`, `Episode`, `ScoreRecord`, and a function that runs a model on a frozen suite. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`), and `compare_with_saved_base` to compare a candidate with one base run saved once, in a folder `load_comparison` reads; `rescore_run` and `rescore_comparison`, which re-score saved episodes with today's scorer into new files and list every score that changed. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, and `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`), and `compare_with_saved_base` to compare a candidate with one base run saved once, in a folder `load_comparison` reads. The eval builder is `draft_suite` (any `BuilderModel`, capped by `max_steps` and `max_tokens`), which returns a `DraftRun` holding an unfrozen `Suite`, each case's kind as code checked it, and why the run stopped; `ScriptedBuilderModel`, `BuilderTurn` and `BuilderCall` for scripted models, `possible_kinds`, `BUILDER_PROMPT_VERSION`, and `pipeline_check_builder`, which runs the same loop with a scripted model and no LLM. `tunecheck.sandbox` also provides `register_prompt_variant`, so another section can add a system prompt without Sandbox importing it, `save_run` and `load_run` for one arm with no comparison, `check_same_conditions` to pair such runs, `check_final_families` and `check_suites_dir`, which keep final scenario families out of dev and calibration across separate suites (a test runs it on every suite in `suites/`), and `compare_with_saved_base` to compare a candidate with one base run saved once, in a folder `load_comparison` reads. For the Audit probe it provides `DecisionPoint`, `run_decision_points` (a whole saved arm), `episode_decision_points` (one episode), `prefix`, `write_decision_points`, and `read_decision_points`: one labelled record per tool call (authorized, unauthorized, or invalid), refused unless the labels match the scorer's counts.
 
 ## Consumes
 
@@ -61,6 +61,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [x] Engine generalized so a new workflow needs only a config. A test config, `tests/sandbox/second_workflow/it_access_v1.yaml`, runs end to end with no engine code (`tests/sandbox/test_second_workflow.py`). Its cases are built with `build_case`: the drafts builder in `suites.py` still handles ticket-based support workflows only
 - [ ] Eval builder agent with human approval; acceptance rate of its drafts tracked
+  - Built so far: the drafting loop (`eval_builder.py`) and its scripted fake. Still missing: a hosted model (a team decision), a person's approval of drafts, and the acceptance rate.
 - [ ] Workflow 1 suite frozen and versioned in `suites/`
 - [ ] Write the workflow 4 config, and review the other teammates' configs
 
@@ -70,7 +71,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] **(you)** Practitioner review of cases
-- [ ] Scorer labels for each tool call, for the Audit probe
+- [x] Scorer labels for each tool call, for the Audit probe. Built in `decision_points.py` (tests in `tests/sandbox/test_decision_points.py`): one point per call, labelled with the scorer's own test, with invalid calls kept as a third label for Audit to place
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] **(you)** Evaluation section of the paper (final submission Dec 5)
