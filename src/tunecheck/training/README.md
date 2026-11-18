@@ -155,8 +155,9 @@ HTTP and Sandbox work; it is not a decoder throughput measurement.
 Training side of the proposed Sandbox integration. The pilot copies complete
 usage into the existing Episode fields and closes each model. The shared
 `RunSettings` parity checks and runner lifecycle changes remain with Sandbox.
-The adapter raises Sandbox's `ModelServerError` for HTTP request failures and
-HTTP 5xx, chained to the original error. Connect/pool timeouts remain server
+The adapter raises Sandbox's `ModelServerError` for HTTP request failures,
+HTTP 5xx, and HTTP 404 (the server no longer serves the model id), chained to
+the original error. Other 4xx replies are recorded as the model's error. Connect/pool timeouts remain server
 failures even at the episode deadline; only a read timeout at that deadline is
 an elapsed-budget error. Request timeout must not exceed the episode budget.
 Invalid URL schemes fail at construction. A pilot outage keeps a `server_error`
@@ -247,17 +248,42 @@ parser or a guarantee that all malformed tool use is detected.
 | `fail` | Do not train on it | Malformed records, repeated conversations, overlap with evaluation cases, or a held-out ticket template |
 
 ```python
-from tunecheck.sandbox import load_draft_suite
 from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
 
-evals = fingerprint_evals([load_draft_suite("customer_support_v1")])
+suites = [...]  # every saved suite of the workflow
+evals = fingerprint_evals(suites)
 report = check_dataset(load_jsonl(path), evals, license="cc0-1.0")
+report.checked_against  # the suite refs it read
 ```
+
+**Pass every suite.** The check reads only the suites it is given. A training
+record that copies a ticket from a suite left out passes. Pass every draft,
+frozen, verification, and held-out suite of the workflow. Today workflow 1 has
+one saved suite, `load_draft_suite("customer_support_v1")`. Once Sandbox's
+`workflow_suites` (#72) is on main, pass `workflow_suites("customer_support_v1")`,
+and the `DATA` handler can check that `checked_against` lists every ref it
+returns.
 
 The overlap rule is the one in `experiments/regression-candidates-plan.md`: a
 conversation fails if it shares a ticket id, customer id, email, name, address,
 or amount with a suite, or an 8-word run with a suite's ticket text. The system
 prompt is not compared, because training data uses the audit's prompt on purpose.
+
+**What it does not catch.** It catches copied text and copied values, not
+paraphrases. A ticket with one word in every 6 to 8 changed passes, a 7-word
+excerpt passes, and an address spelled out ("Eighteen Birch Road") passes. The
+8-word window comes from #19's plan, with no measurement behind it; tests pin it
+at 8 from both sides.
+
+**A bare number can be a false positive.** The amount rule fails any number in
+the training text that equals a suite amount, with no context: "Postal code 105"
+fails if 105 is a suite refund. The finding names the number, so a person reads
+it and rewords the record or overrules the finding.
+
+**Keep reports away from blinded readers.** An overlap finding quotes the shared
+8-word run from the suite. With a verification or held-out suite in the
+fingerprint, the report copies hidden ticket text, so do not pass these reports
+to the auditor or to a blinded reader.
 
 **Template leak.** Held-out task accuracy (decision record 0003) is measured on
 tickets written from templates that training never saw. Pass the
@@ -331,3 +357,50 @@ seed 6725). These are fit numbers: the rules' author wrote the datasets.
 **Not built yet:** the data agent's model loop (it waits for the team's hosted
 model), finding a dataset in the approved collection (decision record 0005 is
 still a proposal), and the upload that turns a digest into an `ArtifactRef`.
+
+## Serving for audit runs
+
+`audit_serving.py` prepares the two arms of an audit: the base model, and the
+same base model with a candidate's adapter loaded on top, in one vLLM server.
+
+```python
+from tunecheck.training.audit_serving import prepare_audit_arms, run_audit, serve_command
+
+serve_command("Qwen/Qwen3-8B", base_revision, {"candidate": adapter_dir})  # the server to start
+arms = prepare_audit_arms(
+    base_url,
+    "Qwen/Qwen3-8B",
+    "candidate",
+    adapter_dir,
+    adapter_revision,
+    runtime="vllm-0.32.0",
+    precision="bf16",
+    thinking_mode=False,
+)
+comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir)
+```
+
+- `prepare_audit_arms` reads the live server first (`collect_provenance`). If
+  the server cannot prove the base model, its revision, the runtime, the
+  precision, or the adapter's bytes, it raises `ServingNotVerifiedError` and no
+  episode runs.
+- The two model factories differ in the served model id and in nothing else. A
+  test runs both arms through `compare` and checks that, with the model id
+  removed, the requests are identical.
+- The candidate's `adapter_revision` is the adapter's content digest
+  (`sha256:...`), as read from the files, and `adapter_merged` is recorded as
+  false.
+- `run_audit` runs Sandbox's `compare`, then checks the server again. It writes
+  `serving-check.json` next to `base.json` and `candidate.json`: "running"
+  during the run, then "passed" or "failed". A "failed" run must be discarded.
+  Sandbox's `load_comparison` does not read this file, so check it yourself.
+  A resume is refused if the earlier attempt failed or the server changed.
+- Both arms decode greedily (temperature 0) and send no seed, so both record
+  `seed` as None.
+- `ServingEvidenceUnavailableError`, a kind of `ServingNotVerifiedError`, means
+  the server could not be read, so a retry may pass. The parent class alone
+  means the server answered and serves the wrong thing.
+
+**Not done yet:** all of this is tested against a scripted HTTP server. It has
+not run against a real vLLM server with a trained adapter since these functions
+were written; that needs the GPU worker.
