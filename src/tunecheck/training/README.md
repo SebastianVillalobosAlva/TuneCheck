@@ -39,6 +39,44 @@ punctuation into `12 Elm St.`. The revised request uses the unambiguous full
 address `12 Elm Street, Arlington, VA`. Preserve failed reports when diagnosing
 prompt, parser, or scoring behavior.
 
+## Preflight check
+
+`preflight.py` runs before the `DATA` state. It reuses the pilot's two cases
+against the base model's server and returns pass, or block with every reason.
+It blocks when the workflow has no preflight cases (only `customer_support_v1`
+has them), the server does not match the requested base revision, runtime or
+precision, a GPU reading is missing or above `--max-used-fraction` (default
+0.95) of total memory, a case hits a server error, or a case breaks a
+`training-pilot-6` rule. Start the base server as above, then:
+
+```bash
+python -m tunecheck.training.preflight \
+  --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
+  --thinking off --runtime vllm==0.32.0 --precision bf16 \
+  --output ~/preflight-qwen3-8b.json
+```
+
+Exit status is 0 on pass and 1 when blocked. Memory readings include vLLM's
+reserved KV cache, so they mostly reflect `--gpu-memory-utilization`. Preflight
+does not check whether QLoRA training fits.
+
+Preflight checks every GPU that `nvidia-smi` lists, so a busy GPU that vLLM
+does not use also blocks. Give vLLM the GPU to itself, and keep
+`--gpu-memory-utilization` below `--max-used-fraction` (0.88 against 0.95
+above), because the CUDA context adds memory on top of vLLM's share.
+
+The report is written to `--output` on every outcome, blocked runs included,
+and an existing file is never overwritten. Platform's `PREFLIGHT` handler passes
+a new path per attempt, such as `runs/<run_id>/preflight-<attempt>.json`, so a
+retry keeps the earlier attempt's evidence. `result.checks` names each check:
+`server_available` is `False` when the model server failed mid-case, apart from
+`memory_fits` and `tool_use`. `result.retryable` is `True` only when the block
+came from a server outage, a server that did not answer the provenance check,
+or `nvidia-smi` giving no reading, so Platform can choose between a retry and
+`BLOCKED`. A model that breaks a rule, a server that serves something else,
+memory above the limit, an unsupported workflow, and a pilot crash are not
+retryable.
+
 ## QLoRA pipeline check
 
 `smoke_qlora.py` runs four steps on embedded synthetic support replies. It
@@ -192,6 +230,43 @@ workflow hash and seed-state hash. The digest identifies the package source even
 when installed outside a Git checkout. Server provenance still does not
 check context length, tokenizer revision or parser settings; keep both arms on
 the same immutable server for this development check.
+
+## Ollama, for laptop trials only
+
+`VllmChatModel(..., server="ollama")` talks to Ollama's OpenAI-style endpoint.
+Ollama 0.40.2 ignores `chat_template_kwargs`, so in this mode the adapter pins
+thinking mode with `reasoning_effort` (`"none"` for off, `"high"` for on; Qwen3
+on Ollama has only on and off). The default, `server="vllm"`, sends the same
+requests as before.
+
+With thinking off, a turn that thinks anyway is refused:
+
+| Server | Turn returns | Result |
+|---|---|---|
+| Ollama | `reasoning` or `reasoning_content` text | `ModelServerError`: the run stops, no episode is scored |
+| Ollama | a `<think>` or `</think>` tag in `content`, any case | `ModelServerError`, same as above |
+| vLLM | a `<think>` or `</think>` tag in `content`, any case | `ValueError`: the episode is kept as an error and the case fails |
+| vLLM | `reasoning` text | Not refused; scanned for call attempts, as before |
+
+On Ollama the server owns the pin, so a turn that thinks means the server
+ignored it. Scoring that as the model's failure would fail every case in both
+arms and read as model behaviour, so the run stops instead, as for any server
+error. On vLLM the chat template applies the pin in the prompt, so a tag in the
+content is the model's own text. The check runs before the token-limit check,
+so the error names the cause.
+
+On 2026-11-11, on a MacBook (Apple silicon, 18 GB) with `qwen3:1.7b` (Q4_K_M),
+one workflow 1 address-change case, thinking off, 512 tokens per turn:
+
+| Connector mode | Thinking field sent | Result |
+|---|---|---|
+| `server="vllm"` | `chat_template_kwargs` | Error: 2,293 reasoning characters, cut off at 512 tokens, no tool call |
+| `server="ollama"` | `reasoning_effort: "none"` | Completed in 2 turns with no reasoning; read the ticket and record, never updated; task failed |
+
+One episode per mode. It shows the setting now reaches the model, not how well
+1.7B does the task. The pilot still runs only against vLLM: it needs vLLM's
+`/version` and `/server_info` endpoints. Ollama serves quantized GGUF models, so
+record the quantization as the precision, and keep reported numbers on vLLM.
 
 ## Local verification
 
@@ -350,3 +425,47 @@ comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir
 **Not done yet:** all of this is tested against a scripted HTTP server. It has
 not run against a real vLLM server with a trained adapter since these functions
 were written; that needs the GPU worker.
+
+## Merged checkpoints for the probe
+
+Audit's ModelLens probe reads activations in Transformers. It needs one plain
+model, because a PEFT-wrapped model renames its modules and ModelLens then finds
+no layers (plan section 8). `merge_adapter.py` folds an adapter into its base
+weights and saves the result with `merge-manifest.json`. Run it on the GPU
+worker, which has the memory for Qwen3-8B in bf16 (about 16 GB), with `HF_TOKEN`
+set for the private adapter repo:
+
+```bash
+uv run --extra train python -m tunecheck.training.merge_adapter \
+  --adapter-repo Verness/tunecheck-qlora-smoke \
+  --adapter-revision afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca \
+  --output-dir ~/merged/tunecheck-qlora-smoke
+```
+
+It downloads the adapter files at that commit only, then refuses the merge when:
+
+- the adapter folder holds other files, or its digest differs from `--adapter-digest`;
+- the adapter config names another base model or base revision;
+- every LoRA B matrix is zero, so the adapter changes no weight;
+- a module name still holds `lora` or `base_model`, or ModelLens lists no layers;
+- the merged logits on a fixed 16-token input are not finite.
+
+The manifest records the base model and revision, the adapter's Hub repo,
+commit, and `sha256:` digest, `adapter_merged: true`, the merged precision
+(`bf16` by default, the audit's precision), the training quantization when
+`smoke-result.json` declares it, a SHA-256 for every saved file, the torch,
+transformers, and peft versions, ModelLens's layer count, and the largest
+logit difference between the merged and unmerged model. That difference is
+recorded, not judged. A QLoRA adapter is trained against a 4-bit base, so the
+merged bf16 model differs slightly from the training-time model, and the audit's
+vLLM arms load the same adapter on bf16 weights unmerged. The output folder is
+written whole or not at all, and an existing folder is never overwritten.
+
+`fake_merged_checkpoint(path)` is the fake for Audit: a tiny random Qwen3 model
+and adapter, merged by the same code, with the real folder layout and manifest
+(`"fake": true`). It builds in seconds on a laptop with no download. Its
+activations mean nothing.
+
+**Not done yet:** the merge of the smoke adapter on the GPU worker (a person
+runs the command above), an upload of merged checkpoints (the probe can load
+the local folder), and an `ArtifactRef` kind for merged models (#42 notes it).
