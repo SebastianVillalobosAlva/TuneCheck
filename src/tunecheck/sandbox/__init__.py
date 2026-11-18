@@ -65,6 +65,12 @@ Every candidate against one base run saved once (eval 2), the base never rerun:
     )
     comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # As above.
 
+Run checks: another section may leave "<name>-check.json" files in a comparison
+folder (Training writes serving-check.json), each a JSON object with a string
+"status". load_comparison, rescore_comparison and compare(resume=True) refuse a
+folder whose checks did not pass; read_run_checks lists them. See
+tunecheck.sandbox.run_checks.
+
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
@@ -123,6 +129,7 @@ from tunecheck.sandbox.prompts import (
     system_prompt,
 )
 from tunecheck.sandbox.rescore import ScoreChange, rescore_comparison, rescore_run
+from tunecheck.sandbox.run_checks import RUN_CHECK_SUFFIX, read_run_checks
 from tunecheck.sandbox.runner import RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import load_draft_suite
@@ -140,6 +147,7 @@ __all__ = [
     "EXPECTED_VERSION",
     "SCORER_VERSION",
     "ChatModel",
+    "RUN_CHECK_SUFFIX",
     "Comparison",
     "DecisionPoint",
     "SavedComparison",
@@ -171,6 +179,7 @@ __all__ = [
     "load_workflow",
     "prefix",
     "read_comparison_unchecked",
+    "read_run_checks",
     "read_decision_points",
     "register_prompt_variant",
     "run_decision_points",
