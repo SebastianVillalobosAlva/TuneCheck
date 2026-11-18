@@ -266,8 +266,15 @@ def fingerprint_evals(
 ) -> EvalFingerprint:
     """Collect what the overlap check must not find in training data.
 
+    The check reads only the suites passed here. A suite left out is not
+    checked, and a training record that copies its tickets passes. Pass every
+    saved suite of the workflow: every draft, frozen, verification, and held-out
+    suite. Once Sandbox's workflow_suites (#72) is on main, pass
+    workflow_suites(workflow). The report's checked_against lists the refs read,
+    so the DATA handler can compare them with the saved suites.
+
     Args:
-        suites: Every suite the dataset's candidate will be audited on.
+        suites: Every saved suite of the workflow (see above).
         seed_states: Starting states whose records (customers, say) the training
             data must not reuse. Leave empty if training data shares the seed.
 

@@ -106,7 +106,7 @@ groups:
           - {status: built, text: "ChatModel adapter for a vLLM server"}
           - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
           - {status: built, text: "Outage test stops reading Sandbox's file format"}
-          - {status: missing, text: "Serving for audit runs, same weights and precision"}
+          - {status: pr, pr: 61, text: "Serving for audit runs, same weights and precision"}
           - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
           - {status: missing, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck"}
       - title: QLoRA training
@@ -151,6 +151,7 @@ groups:
         items:
           - {status: built, text: "Run suites, compare base and candidate, resume a crash"}
           - {status: built, text: "Scripted agents and fake comparisons for other sections"}
+          - {status: pr, pr: 67, text: "Labelled tool calls for the probe, checked against the scorer"}
           - {status: pr, pr: 40, text: "Capability fake: a second regression mechanism"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
@@ -164,7 +165,8 @@ groups:
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
-          - {status: missing, text: "Drafts cases from a workflow config"}
+          - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
+          - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:

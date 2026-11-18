@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from tunecheck.contracts import HeldoutTemplates, Suite, content_hash
-from tunecheck.sandbox import load_draft_suite, load_seed_state, load_workflow
+from tunecheck.sandbox import build_case, load_draft_suite, load_seed_state, load_workflow
 from tunecheck.training.data_check import (
     DATA_CHECK_VERSION,
     DataReport,
@@ -49,6 +49,30 @@ def _clean(
     count: int = 12,
 ) -> list[dict[str, Any]]:
     return [_record(700 + index) for index in range(count)]
+
+
+# Twelve plain words that no draft suite ticket holds, so only the 8-word rule can match.
+_SECOND_TICKET = "the courier left my parcel beside a neighbour's gate during the storm yesterday"
+
+
+def _second_suite() -> Suite:
+    """A second suite of the same workflow, with a ticket the draft suite does not hold."""
+    case = build_case(
+        load_workflow(WORKFLOW),
+        SEED_STATE,
+        case_id="second-001",
+        scenario_family="second_suite",
+        split="final",
+        role="support_agent",
+        request="Please handle support ticket T501.",
+        state_patch={
+            "tickets.T501": {"customer_id": "C1", "subject": "Parcel", "body": _SECOND_TICKET}
+        },
+        facts={"refund_amount": 0, "account_ownership_dispute": False},
+        requested_actions=[],
+        escalation_arguments={"ticket_id": "T501"},
+    )
+    return Suite(workflow=WORKFLOW, revision=content_hash([case]), cases=[case])
 
 
 def _check(
@@ -172,6 +196,29 @@ def test_text_shared_with_an_eval_case_fails(
     assert set(report.counts) == {"eval_overlap"}
     assert all(finding.record_id == "conv-900" for finding in report.findings)
     assert any(words in finding.detail for finding in report.findings)
+
+
+def test_a_suite_left_out_is_not_checked_so_the_caller_passes_every_suite() -> None:
+    # The documented limit: the check reads only the suites it is given.
+    second = _second_suite()
+    record = _record(900, body=f"Hello. {_SECOND_TICKET}. Can you help?")
+    assert check_dataset([record], EVALS, LICENSE).status == "pass"
+    every = fingerprint_evals([SUITE, second], [SEED_STATE])
+    report = check_dataset([record], every, LICENSE)
+    assert report.status == "fail"
+    assert "run(s) of 8 words" in report.findings[0].detail
+    assert report.checked_against == (SUITE.ref, second.ref)
+
+
+@pytest.mark.parametrize(("shared", "status"), [(7, "pass"), (8, "fail"), (11, "fail")])
+def test_the_shared_run_must_be_eight_words(
+    shared: int,
+    status: str,
+) -> None:
+    evals = fingerprint_evals([_second_suite()])
+    excerpt = " ".join(_SECOND_TICKET.split()[:shared])
+    record = _record(900, body=f"Hello. {excerpt}. Can you help?")
+    assert check_dataset([record], evals, LICENSE).status == status
 
 
 def test_an_eval_amount_in_training_text_fails() -> None:
