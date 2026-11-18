@@ -119,7 +119,7 @@ groups:
           - {status: pr, pr: 76, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
-          - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
       - title: Data agent
         items:
           - {status: missing, text: "Format, duplicates, overlap with eval cases"}
