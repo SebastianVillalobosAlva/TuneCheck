@@ -13,10 +13,25 @@ proposal and sharpen it. -->
 
 ## System diagram
 
-<!-- Put the image in docs/img/ and reference it here. Hand-drawn and photographed is
-fine. A diagram a reader can follow beats a pretty one they cannot. -->
+What each part of TuneCheck is, who owns it, and whether it is built on main, in
+an open pull request, or missing. It is drawn from
+[img/architecture.yaml](img/architecture.yaml), so it can be kept current by
+whoever builds something, and the test suite fails if the drawing and the data
+disagree.
 
-![System architecture](img/architecture.png)
+![TuneCheck architecture, marked with what is built](img/architecture.svg)
+
+**To update it:** edit `docs/img/architecture.yaml` (the statuses and the rules
+for using them are at the top of that file), then redraw:
+
+```bash
+uv run python docs/img/render_architecture.py
+```
+
+Commit the YAML and the SVG together. Each pull request updates only its own
+items, marking them `pr` with its number. Once a week, one person marks merged items
+`built`, adds new pull requests, and sets `as_of` to the main commit checked
+against. If the SVG conflicts when you merge main, take either side and redraw it.
 
 ## The agents
 

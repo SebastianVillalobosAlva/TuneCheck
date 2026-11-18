@@ -63,11 +63,19 @@ Example usage:
     uv run python -m evals.baseline --limit 20
 """,
     )
-    parser.add_argument("--dataset", type=Path, default=DATASET_PATH,
-                        help=f"Path to the eval set (default: {DATASET_PATH})")
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=DATASET_PATH,
+        help=f"Path to the eval set (default: {DATASET_PATH})",
+    )
     parser.add_argument("--limit", type=int, help="Only run this many examples")
-    parser.add_argument("--confidence", type=float, default=DEFAULT_CONFIDENCE,
-                        help=f"Confidence level (default: {DEFAULT_CONFIDENCE})")
+    parser.add_argument(
+        "--confidence",
+        type=float,
+        default=DEFAULT_CONFIDENCE,
+        help=f"Confidence level (default: {DEFAULT_CONFIDENCE})",
+    )
     parser.add_argument("--out", type=Path, help="Write results here")
     args = parser.parse_args()
 

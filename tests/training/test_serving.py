@@ -479,7 +479,7 @@ def test_malformed_text_keeps_raw_sibling_calls_without_executing(
     assert model.raw_turns == [reply]
 
 
-@pytest.mark.parametrize("status", [500, 503])
+@pytest.mark.parametrize("status", [404, 500, 503])
 def test_server_outage_escapes_runner_with_original_http_error(status: int) -> None:
     client = httpx.Client(
         transport=httpx.MockTransport(lambda _: httpx.Response(status, text="worker unavailable"))
@@ -731,7 +731,9 @@ def test_real_adapter_outage_can_resume_a_suite_without_an_error_episode(tmp_pat
 
         with pytest.raises(ModelServerError, match="worker unavailable"):
             run_suite(config, suite, seed, factory, settings, "outage", partial_path=partial)
-        assert len(partial.read_text().splitlines()) == 1  # Header only, no failed model episode.
+        # The partial file's line format belongs to Sandbox, so it is not read here.
+        # Resume keeps every saved case, so a failed model episode saved by the
+        # outage would show up below as an error episode.
         available[0] = True
         resumed = run_suite(
             config, suite, seed, factory, settings, "outage", partial_path=partial, resume=True
