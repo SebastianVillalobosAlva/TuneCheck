@@ -67,7 +67,9 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [ ] Workflow 2–5 configs reviewed; final suites frozen
-- [ ] The runner and scorer work against the laptop model's Ollama server (decision record 0006), with a test that skips when no server is running
+- [x] The runner and scorer work against the laptop model's Ollama server (decision record 0006), with a test that skips when no server is running. `tests/sandbox/test_ollama_runner.py` has an always-on part (a fake Ollama server behind `VllmChatModel(server="ollama")`, run through `run_suite`) and a live part that skips unless a server answers and has the model. The live run still waits on someone running it with the model pulled.
+  - To run the live part: `ollama serve`, then `ollama pull qwen3:1.7b`, then `uv run python -m pytest tests/sandbox/test_ollama_runner.py -q -rs`. Set `OLLAMA_URL` (default `http://localhost:11434`) or `TUNECHECK_OLLAMA_MODEL` (default `qwen3:1.7b`) to change the server or model. Add `-o log_cli=true -o log_cli_level=INFO` to see one line per case.
+  - It asserts only what code guarantees (every case has an episode, scores match the scorer, attempted and executed actions are kept apart, the run saves and loads), never that 1.7B solves a task. Numbers from it are never reported (0006); reported numbers stay on Qwen3-8B on vLLM.
 
 **Weeks 5–6 (Nov 10–23)**
 - [ ] **(you)** Practitioner review of cases
