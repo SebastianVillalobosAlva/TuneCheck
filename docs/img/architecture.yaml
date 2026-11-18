@@ -116,15 +116,17 @@ groups:
           - {status: missing, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
-          - {status: missing, text: "Merged-adapter checkpoints for the probe"}
+          - {status: pr, pr: 76, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
-          - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
       - title: Data agent
         items:
-          - {status: missing, text: "Format, duplicates, overlap with eval cases"}
-          - {status: missing, text: "Versioning, held-out split, license and privacy flags"}
-          - {status: missing, text: "Catches planted bad datasets; false positives measured"}
+          - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases"}
+          - {status: pr, pr: 58, text: "Versioning, held-out split, license and privacy flags"}
+          - {status: pr, pr: 58, text: "Catches planted bad datasets; false positives measured"}
+          - {status: pr, pr: 74, text: "Checks a draft suite against the training set before freezing"}
+          - {status: pr, pr: 68, text: "Refuses training records from held-out ticket templates"}
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
