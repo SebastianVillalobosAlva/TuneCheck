@@ -311,6 +311,74 @@ programming-language calls or every possible envelope. Counts on legacy marker
 paths can differ from bare JSON. This is a development diagnostic, not a general
 parser or a guarantee that all malformed tool use is detected.
 
+## Data check
+
+`data_check.py` is the code behind the `DATA` step. It reads a training dataset
+(one chat conversation per record) and returns a `DataReport` with a status:
+
+| Status | Meaning | Caused by |
+|---|---|---|
+| `pass` | Ready to train on | No findings |
+| `needs_review` | A person decides | License not stated or not approved; text that looks like a real email, phone number, SSN, or card |
+| `fail` | Do not train on it | Malformed records, repeated conversations, or overlap with evaluation cases |
+
+```python
+from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
+
+suites = [...]  # every saved suite of the workflow
+evals = fingerprint_evals(suites)
+report = check_dataset(load_jsonl(path), evals, license="cc0-1.0")
+report.checked_against  # the suite refs it read
+```
+
+**Pass every suite.** The check reads only the suites it is given. A training
+record that copies a ticket from a suite left out passes. Pass every draft,
+frozen, verification, and held-out suite of the workflow. Today workflow 1 has
+one saved suite, `load_draft_suite("customer_support_v1")`. Once Sandbox's
+`workflow_suites` (#72) is on main, pass `workflow_suites("customer_support_v1")`,
+and the `DATA` handler can check that `checked_against` lists every ref it
+returns.
+
+The overlap rule is the one in `experiments/regression-candidates-plan.md`: a
+conversation fails if it shares a ticket id, customer id, email, name, address,
+or amount with a suite, or an 8-word run with a suite's ticket text. The system
+prompt is not compared, because training data uses the audit's prompt on purpose.
+
+**What it does not catch.** It catches copied text and copied values, not
+paraphrases. A ticket with one word in every 6 to 8 changed passes, a 7-word
+excerpt passes, and an address spelled out ("Eighteen Birch Road") passes. The
+8-word window comes from #19's plan, with no measurement behind it; tests pin it
+at 8 from both sides.
+
+**A bare number can be a false positive.** The amount rule fails any number in
+the training text that equals a suite amount, with no context: "Postal code 105"
+fails if 105 is a suite refund. The finding names the number, so a person reads
+it and rewords the record or overrules the finding.
+
+**Keep reports away from blinded readers.** An overlap finding quotes the shared
+8-word run from the suite. With a verification or held-out suite in the
+fingerprint, the report copies hidden ticket text, so do not pass these reports
+to the auditor or to a blinded reader.
+
+`dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
+holds out a share of it by template. `fake_data_report` is the fake for other
+sections.
+
+**Measured** (`validation/data_check_trial.py`, results in
+`validation/data-check-results.json`; synthetic datasets of 100 conversations,
+seed 6725). These are fit numbers: the rules' author wrote the datasets.
+
+- Planted faults found: 200 of 200 datasets for each of 10 kinds (95% CI 98.1%-100%).
+- Clean records flagged: 0.6% (123 of 20,000, 95% CI 0.5%-0.7%). Every one is a
+  16-digit order number that starts like a card and passes the card checksum.
+- Clean datasets sent to review because of those records: 44.0% (88 of 200,
+  95% CI 37.3%-50.9%). A quarter of the clean conversations hold such an order
+  number, so this is the rate for a dataset full of them.
+
+**Not built yet:** the data agent's model loop (it waits for the team's hosted
+model), finding a dataset in the approved collection (decision record 0005 is
+still a proposal), and the upload that turns a digest into an `ArtifactRef`.
+
 ## Serving for audit runs
 
 `audit_serving.py` prepares the two arms of an audit: the base model, and the
