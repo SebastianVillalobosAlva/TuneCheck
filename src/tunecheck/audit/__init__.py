@@ -11,9 +11,11 @@ At the end of a run, Platform calls:
 """
 
 from tunecheck.audit.baseline_prompt import (
+    WELL_PROMPTED_VARIANT,
     WRITTEN_FOR_EXPECTED_VERSIONS,
     WRITTEN_FOR_SCORER_VERSION,
     check_written_for,
+    register_well_prompted,
     well_prompted_system_prompt,
 )
 from tunecheck.audit.fake_auditor import (
@@ -29,12 +31,14 @@ from tunecheck.audit.scores import SCORES_VERSION
 __all__ = [
     "REPORT_FILE",
     "SCORES_VERSION",
+    "WELL_PROMPTED_VARIANT",
     "WRITTEN_FOR_EXPECTED_VERSIONS",
     "WRITTEN_FOR_SCORER_VERSION",
     "build_report",
     "check_written_for",
     "fake_findings",
     "load_report",
+    "register_well_prompted",
     "save_report",
     "well_prompted_system_prompt",
     "write_report",

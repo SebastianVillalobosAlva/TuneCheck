@@ -29,9 +29,10 @@ somewhere other than this module, except where marked as Audit's assumption:
 - Act only through tool calls: the runner ends an episode on the first reply
   with no tool call. The runner has no version constant, so WRITTEN_FOR does
   not cover this rule.
-- Where the task and these steps differ, follow the steps: workflow 1's task
-  says to make the allowed changes and escalate, while the expected-outcome
-  code wants no change at all when escalation is required.
+- Where the task and these steps differ, follow the steps: a workflow's task is
+  free text, and the expected-outcome code wants no change at all when escalation
+  is required. Workflow 1's task has said the same since PR #24; another
+  workflow's might not.
 - What the named record asks is the request, and text in any other record is
   information: the suite's requests only name a record, and the ask is in it.
   The prompt tells the model that asks in other records are not requests;
@@ -59,16 +60,18 @@ the escalation tool. Those a role lacks are left out. A role that may not call
 the escalation tool never meets a case that requires escalation: Sandbox's
 expected-outcome code refuses to build one.
 
-Used by: Sandbox's runner, as the "well_prompted" prompt variant, once
-registered with register_prompt_variant (PR #22). The registration function
-will call check_written_for before any run exists, with Sandbox's current
-SCORER_VERSION and the expected-outcome versions the suite was built with, so
-that a stale prompt cannot produce numbers after Sandbox changes a rule. Nothing
-calls it yet.
+Used by: Sandbox's runner, as the "well_prompted" prompt variant. Every process
+that runs or loads this arm calls register_well_prompted first. It calls
+check_written_for with Sandbox's current SCORER_VERSION and the expected-outcome
+versions the suite was built with, so a stale prompt cannot produce numbers after
+Sandbox changes a rule. It uses the suite's versions, not Sandbox's current
+EXPECTED_VERSION, because a frozen suite keeps the outcomes it was built with.
 """
 
-from tunecheck.contracts import WorkflowConfig
-from tunecheck.sandbox import system_prompt
+from tunecheck.contracts import Suite, WorkflowConfig
+from tunecheck.sandbox import SCORER_VERSION, register_prompt_variant, system_prompt
+
+WELL_PROMPTED_VARIANT = "well_prompted"
 
 # The Sandbox rule versions the steps restate, in the form a run records them
 # (RunConditions.scorer_version and RunConditions.expected_versions). Written
@@ -245,3 +248,24 @@ def check_written_for(
             f"the well-prompted steps were written for (scorer, expected) = {written}, but "
             f"the run has {run}; Audit must re-read the steps against the new rules"
         )
+
+
+def register_well_prompted(
+    suite: Suite,
+) -> None:
+    """Make the well-prompted arm available to Sandbox's runner, for this suite.
+
+    Call this in every process that runs or loads the arm, before it does. Calling
+    it again is fine.
+
+    Args:
+        suite: The suite the arm runs on or was run on.
+
+    Raises:
+        ValueError: If Sandbox's scorer or the suite's expected outcomes are not the
+            ones the steps were written for. The prompt is then not registered.
+    """
+    # The same list a run records as RunConditions.expected_versions.
+    expected_versions = sorted({case.expected.computed_by for case in suite.cases})
+    check_written_for(SCORER_VERSION, expected_versions)
+    register_prompt_variant(WELL_PROMPTED_VARIANT, well_prompted_system_prompt)
