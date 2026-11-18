@@ -7,6 +7,9 @@ code and with no model:
 - duplicates: the same conversation more than once;
 - overlap with evaluation cases: ids, values, amounts, and 8-word runs that a
   suite also holds (the rule in experiments/regression-candidates-plan.md);
+- template leak: a training record written from a ticket template that the
+  held-out task-accuracy suite also uses (only when the caller gives the
+  held-out template ids);
 - license: stated, and on the approved list;
 - privacy: text that looks like a real email, phone number, SSN, or card.
 
@@ -14,15 +17,23 @@ check_draft_suite runs the same overlap rule the other way round: it checks a
 new draft suite against a training set that already exists, so a person sees
 which drafted cases copy training text before the suite is frozen.
 
-Format, duplicate, and overlap findings fail the dataset. License and privacy
-findings ask for a human (NEEDS_REVIEW): code cannot settle them, and TuneCheck
-does not certify legal compliance.
+Format, duplicate, overlap, and template-leak findings fail the dataset. License
+and privacy findings ask for a human (NEEDS_REVIEW): code cannot settle them,
+and TuneCheck does not certify legal compliance.
 
 A dataset is a list of records, one per conversation:
 
     {"id": "conv-0001", "messages": [{"role": "user", "content": "..."}, ...]}
 
-Other keys (tools, template, family) are allowed and kept. The data agent, once
+Other keys (tools, template, family) are allowed and kept. `template` names the
+ticket template a record was written from, in the same id strings as the
+held-out mapping (HeldoutTemplates in contracts, such as "t07"). The template
+leak check reads it: a record written from a held-out template is a reworded
+test ticket, so held-out task accuracy on it would measure memory, not skill.
+The check compares ids only. It trusts the generator to label each record with
+its true template; a wrong label is not something this code can see.
+
+The data agent, once
 the team picks the agents' hosted model, calls these functions as tools. It
 explains the report; it never changes it.
 """
@@ -36,12 +47,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from tunecheck.contracts import Case, Suite
+from tunecheck.contracts import Case, HeldoutTemplates, Suite
 
 logger = logging.getLogger(__name__)
 
 # Bump when a rule below changes, so reports from before and after can be told apart.
-DATA_CHECK_VERSION: int = 1
+# 2: adds the template leak check, which takes a HeldoutTemplates mapping checked against
+#    its suite, and DataReport's heldout_templates_checked, heldout_suite_ref, and
+#    heldout_set_hash. check_draft_suite (DraftSuiteCheck) also arrived at 2. It
+#    applies the existing eval_overlap rule unchanged, so it needed no bump of its own.
+DATA_CHECK_VERSION: int = 2
 
 ROLES: tuple[str, ...] = ("system", "user", "assistant", "tool")
 SHINGLE_WORDS: int = 8
@@ -167,7 +182,7 @@ class Finding:
     """One thing a check found.
 
     Attributes:
-        check: format, duplicate, eval_overlap, license, or privacy.
+        check: format, duplicate, eval_overlap, template_leak, license, or privacy.
         severity: "fail" stops the dataset; "review" asks for a human.
         record_id: The record it is about, or None for the whole dataset.
         detail: What was found, in words. Personal data is masked.
@@ -208,6 +223,14 @@ class DataReport:
         content_digest: sha256 of the records, or None if they could not be hashed.
         license: The license the caller stated, as given.
         checked_against: The suites the overlap check read.
+        heldout_templates_checked: How many distinct held-out template ids the
+            template leak check compared against. None means that check did not
+            run, so the report says nothing about template leaks.
+        heldout_suite_ref: The task_heldout suite the mapping was checked
+            against, or None if the template leak check did not run.
+        heldout_set_hash: HeldoutTemplates.heldout_set_hash of that mapping, so
+            the held-out result can be tied to this report; None if the check
+            did not run.
         counts: Findings per check, counted before any are dropped for length.
         findings: The findings, at most max_findings_per_check per check.
         check_version: DATA_CHECK_VERSION when this report was made.
@@ -220,6 +243,9 @@ class DataReport:
     checked_against: tuple[str, ...]
     counts: dict[str, int]
     findings: tuple[Finding, ...]
+    heldout_templates_checked: int | None = None
+    heldout_suite_ref: str | None = None
+    heldout_set_hash: str | None = None
     check_version: int = DATA_CHECK_VERSION
 
     def to_json(self) -> dict[str, Any]:
@@ -232,6 +258,9 @@ class DataReport:
             "checked_against": list(self.checked_against),
             "counts": dict(self.counts),
             "findings": [vars(finding) for finding in self.findings],
+            "heldout_templates_checked": self.heldout_templates_checked,
+            "heldout_suite_ref": self.heldout_suite_ref,
+            "heldout_set_hash": self.heldout_set_hash,
             "check_version": self.check_version,
         }
 
@@ -454,6 +483,63 @@ def _license_findings(
     return []
 
 
+def _template_key(
+    template: Any,
+) -> str | None:
+    """A template id in the form the leak check compares, or None if it is not one.
+
+    Case and outer spaces are ignored, so "T07 " cannot pass for a template
+    other than "t07".
+    """
+    if not isinstance(template, str) or not template.strip():
+        return None
+    return template.strip().casefold()
+
+
+def _heldout_keys(
+    heldout_templates: HeldoutTemplates | None,
+    heldout_suite: Suite | None,
+) -> frozenset[str] | None:
+    """The held-out template ids, in compared form, once the mapping is checked.
+
+    Returns:
+        None if neither is given, so the template leak check does not run.
+
+    Raises:
+        ValueError: If only one of the two is given, the mapping is not a
+            HeldoutTemplates, or HeldoutTemplates.check_suite refuses the pair
+            (another suite, an edited suite, case ids that differ, and so on).
+    """
+    if heldout_templates is None and heldout_suite is None:
+        return None
+    if heldout_templates is None or heldout_suite is None:
+        raise ValueError(
+            "pass heldout_templates and heldout_suite together, so the mapping is "
+            "checked against the task_heldout suite it names; pass neither to skip"
+        )
+    if not isinstance(heldout_templates, HeldoutTemplates):
+        raise ValueError(
+            "heldout_templates must be a HeldoutTemplates mapping from tunecheck.contracts, "
+            f"not {type(heldout_templates).__name__}"
+        )
+    heldout_templates.check_suite(heldout_suite)
+    keys = {_template_key(template) for template in heldout_templates.templates.values()}
+    return frozenset(key for key in keys if key is not None)
+
+
+def _template_leak_reason(
+    record: Mapping[str, Any],
+    heldout: frozenset[str],
+) -> str | None:
+    """Why this record fails the template leak check, or None if it is clear."""
+    key = _template_key(record.get("template"))
+    if key is None:
+        return "no template id, so the record cannot be cleared against the held-out templates"
+    if key in heldout:
+        return f"template {record['template']!r} is also a held-out ticket template"
+    return None
+
+
 def _status(
     findings: Sequence[Finding],
 ) -> Status:
@@ -485,6 +571,8 @@ def check_dataset(
     allowed_licenses: Sequence[str] = DEFAULT_ALLOWED_LICENSES,
     max_duplicate_fraction: float = 0.0,
     max_findings_per_check: int = 50,
+    heldout_templates: HeldoutTemplates | None = None,
+    heldout_suite: Suite | None = None,
 ) -> DataReport:
     """Check a training dataset before any GPU time is spent on it.
 
@@ -496,13 +584,29 @@ def check_dataset(
         max_duplicate_fraction: Repeated conversations allowed, as a share of the
             well-formed records. 0.0 fails on any repeat.
         max_findings_per_check: Findings kept per check. Counts are always complete.
+        heldout_templates: The mapping from each held-out task-accuracy ticket
+            to its template (contracts, #34). When given, a record whose
+            `template` is one of its template ids fails, and so does a record
+            with no `template`. None skips the check, and the report says so;
+            the status can then still be "pass", so a caller about to train
+            must refuse a report whose heldout_templates_checked is None.
+        heldout_suite: The task_heldout suite the mapping names. The mapping
+            is checked against it (HeldoutTemplates.check_suite) before any
+            record is read. Give both or neither.
+
+    The template leak check compares template ids only. A generator that labels
+    a held-out template differently (`tmpl-07` for `t07`) is not caught here;
+    the 8-word overlap rule is the backstop, and only for suites in evals.
+    A finding names the held-out template id, so keep findings away from a
+    blinded reader.
 
     Returns:
         The report. A malformed record is a finding, not an error.
 
     Raises:
-        ValueError: If max_duplicate_fraction is outside 0 to 1, or
-            max_findings_per_check is below 1.
+        ValueError: If max_duplicate_fraction is outside 0 to 1,
+            max_findings_per_check is below 1, only one of heldout_templates and
+            heldout_suite is given, or the mapping does not fit the suite.
     """
     if isinstance(max_duplicate_fraction, bool) or not 0.0 <= max_duplicate_fraction <= 1.0:
         raise ValueError(f"max_duplicate_fraction must be 0 to 1, got {max_duplicate_fraction!r}")
@@ -510,6 +614,7 @@ def check_dataset(
         raise ValueError(
             f"max_findings_per_check must be 1 or more, got {max_findings_per_check!r}"
         )
+    heldout = _heldout_keys(heldout_templates, heldout_suite)
     findings, usable = _check_format(records)
     if not records:
         findings.append(Finding("format", "fail", None, "the dataset has no records"))
@@ -520,6 +625,9 @@ def check_dataset(
             findings.append(Finding("eval_overlap", "fail", record["id"], reason))
         for reason in _privacy_reasons(text):
             findings.append(Finding("privacy", "review", record["id"], reason))
+        leak = None if heldout is None else _template_leak_reason(record, heldout)
+        if leak is not None:
+            findings.append(Finding("template_leak", "fail", record["id"], leak))
     findings.extend(_license_findings(license, allowed_licenses))
     try:
         digest: str | None = dataset_digest(records)
@@ -539,6 +647,9 @@ def check_dataset(
         checked_against=evals.suite_refs,
         counts=counts,
         findings=_trimmed(findings, max_findings_per_check),
+        heldout_templates_checked=None if heldout is None else len(heldout),
+        heldout_suite_ref=None if heldout is None else heldout_suite.ref,
+        heldout_set_hash=None if heldout is None else heldout_templates.heldout_set_hash,
     )
 
 
