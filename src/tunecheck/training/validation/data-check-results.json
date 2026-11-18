@@ -1,6 +1,8 @@
 {
-  "check_version": 1,
+  "check_version": 2,
   "suite_ref": "customer_support_v1@0a5812b0b54d",
+  "heldout_suite_ref": "customer_support_v1@dda040f125de",
+  "heldout_set_hash": "e516d428d5c1",
   "seed": 6725,
   "datasets_per_kind": 200,
   "dataset_size": 100,
@@ -119,6 +121,26 @@
     {
       "kind": "planted: no license",
       "check": "license",
+      "hits": 200,
+      "n": 200,
+      "ci95": [
+        0.981153994081679,
+        0.9999999999999999
+      ]
+    },
+    {
+      "kind": "planted: held-out template",
+      "check": "template_leak",
+      "hits": 200,
+      "n": 200,
+      "ci95": [
+        0.981153994081679,
+        0.9999999999999999
+      ]
+    },
+    {
+      "kind": "planted: missing template",
+      "check": "template_leak",
       "hits": 200,
       "n": 200,
       "ci95": [

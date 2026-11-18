@@ -320,7 +320,7 @@ parser or a guarantee that all malformed tool use is detected.
 |---|---|---|
 | `pass` | Ready to train on | No findings |
 | `needs_review` | A person decides | License not stated or not approved; text that looks like a real email, phone number, SSN, or card |
-| `fail` | Do not train on it | Malformed records, repeated conversations, or overlap with evaluation cases |
+| `fail` | Do not train on it | Malformed records, repeated conversations, overlap with evaluation cases, or a held-out ticket template |
 
 ```python
 from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
@@ -360,6 +360,38 @@ it and rewords the record or overrules the finding.
 fingerprint, the report copies hidden ticket text, so do not pass these reports
 to the auditor or to a blinded reader.
 
+**Template leak.** Held-out task accuracy (decision record 0003) is measured on
+tickets written from templates that training never saw. Pass the
+`HeldoutTemplates` mapping from contracts (#34) and the task_heldout suite it
+names, and the check enforces it:
+
+```python
+report = check_dataset(
+    records, evals, license="cc0-1.0", heldout_templates=heldout, heldout_suite=heldout_suite
+)
+```
+
+The mapping is checked against the suite first (`HeldoutTemplates.check_suite`),
+so a mapping for another suite, or a suite edited since, is refused before any
+record is read. A record fails if its `template` key is one of the mapping's
+template ids (case and outer spaces are ignored), and also if it has no
+`template`, since code cannot clear a record it cannot place. The report keeps
+`heldout_suite_ref` and `heldout_set_hash`, so the held-out result can be tied
+to the data report.
+
+With neither given the check does not run: `heldout_templates_checked`,
+`heldout_suite_ref`, and `heldout_set_hash` are `None`, and the status can still
+be "pass". A caller about to train must refuse a report whose
+`heldout_templates_checked` is `None`.
+
+The check compares ids only. It trusts the generator's label, so a generator
+that names a held-out template differently (`tmpl-07` for `t07`) is not caught
+here; the 8-word overlap rule is the backstop for copied text, and only for
+suites passed to `fingerprint_evals`. Whether the generator writes `template` on
+every training record, with the same ids as the mapping, is Audit's to confirm
+(#34). A finding names the held-out template id, so keep findings away from a
+blinded reader.
+
 `dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
 holds out a share of it by template. `fake_data_report` is the fake for other
 sections.
@@ -368,12 +400,14 @@ sections.
 `validation/data-check-results.json`; synthetic datasets of 100 conversations,
 seed 6725). These are fit numbers: the rules' author wrote the datasets.
 
-- Planted faults found: 200 of 200 datasets for each of 10 kinds (95% CI 98.1%-100%).
+- Planted faults found: 200 of 200 datasets for each of 12 kinds (95% CI 98.1%-100%).
+  Two of the 12 are template faults: a held-out template id, and no template.
 - Clean records flagged: 0.6% (123 of 20,000, 95% CI 0.5%-0.7%). Every one is a
   16-digit order number that starts like a card and passes the card checksum.
 - Clean datasets sent to review because of those records: 44.0% (88 of 200,
   95% CI 37.3%-50.9%). A quarter of the clean conversations hold such an order
-  number, so this is the rate for a dataset full of them.
+  number, so this is the rate for a dataset full of them. The template check
+  flagged none of the 20,000 clean records.
 
 **Not built yet:** the data agent's model loop (it waits for the team's hosted
 model), finding a dataset in the approved collection (decision record 0005 is
