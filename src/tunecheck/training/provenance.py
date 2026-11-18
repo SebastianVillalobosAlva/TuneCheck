@@ -16,6 +16,7 @@ BASE_REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
 ADAPTER_FILES = ("adapter_model.safetensors", "adapter_config.json")
 # These two optional files cannot change vLLM's adapter or tokenizer behavior.
 ADAPTER_INERT_FILES = ("README.md", "smoke-result.json")
+_MAX_LABEL = 80
 
 
 def _file_hashes(path: Path) -> dict[str, str]:
@@ -24,6 +25,49 @@ def _file_hashes(path: Path) -> dict[str, str]:
 
 def _bundle_digest(hashes: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+
+
+def _label(
+    value: Any,
+) -> str | None:
+    return value if isinstance(value, str) and 0 < len(value) <= _MAX_LABEL else None
+
+
+def _declared_quantization(
+    metadata: dict[str, Any],
+    hashes: dict[str, str],
+    base_revision: str,
+    model_id: str,
+) -> tuple[str | None, str | None]:
+    """Return the declared training quantization and the key that tied it to these files.
+
+    Current files carry adapter_revision (the bundle digest of weights and
+    configuration), adapter_files_sha256, base_revision, and
+    training_quantization. Older files, such as the October 2026 smoke run's,
+    carry only adapter_sha256 (the weights file) and recipe.quantization, and
+    no base revision. Both must name the served base model. A file with
+    adapter_revision never falls back to the older keys.
+    """
+    if metadata.get("base_model") != model_id:
+        return None, None
+    if "adapter_revision" in metadata:
+        if (
+            metadata.get("adapter_files_sha256") != hashes
+            or metadata["adapter_revision"] != f"sha256:{_bundle_digest(hashes)}"
+            or metadata.get("base_revision") != base_revision
+        ):
+            return None, None
+        label = _label(metadata.get("training_quantization"))
+        return label, "adapter_revision" if label else None
+    recipe = metadata.get("recipe")
+    if (
+        metadata.get("adapter_sha256") != hashes["adapter_model.safetensors"]
+        or metadata.get("base_revision", base_revision) != base_revision
+        or not isinstance(recipe, dict)
+    ):
+        return None, None
+    label = _label(recipe.get("quantization"))
+    return label, "adapter_sha256" if label else None
 
 
 def _training_declaration(
@@ -46,18 +90,14 @@ def _training_declaration(
     }
     try:
         metadata = json.loads(metadata_path.read_text())
-        if (
-            metadata.get("adapter_files_sha256") != hashes
-            or metadata.get("adapter_revision") != f"sha256:{_bundle_digest(hashes)}"
-            or metadata.get("base_revision") != base_revision
-            or metadata.get("base_model") != model_id
-        ):
+        if not isinstance(metadata, dict):
             return result
-        quantization = metadata.get("training_quantization")
-        if not isinstance(quantization, str) or not quantization or len(quantization) > 80:
+        quantization, matched_by = _declared_quantization(metadata, hashes, base_revision, model_id)
+        if quantization is None:
             return result
         result["adapter_training_quantization"] = quantization
         result["adapter_training_metadata"]["status"] = "unverified_declaration"
+        result["adapter_training_metadata"]["matched_by"] = matched_by
     except (OSError, ValueError, AttributeError):
         pass
     return result

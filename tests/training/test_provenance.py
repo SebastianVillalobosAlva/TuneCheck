@@ -309,6 +309,116 @@ def test_training_declaration_is_bound_to_artifacts_and_cannot_override_server(t
     if tamper is None:
         assert evidence["adapter_training_quantization"] == "nf4+double-quant"
         assert evidence["adapter_training_metadata"]["status"] == "unverified_declaration"
+        assert evidence["adapter_training_metadata"]["matched_by"] == "adapter_revision"
     else:
         assert evidence["adapter_training_quantization"] is None
         assert evidence["adapter_training_metadata"]["status"] == "rejected"
+
+
+def _october_adapter(tmp_path):
+    """An adapter folder with the October 2026 smoke-result.json key layout."""
+    import hashlib
+
+    (tmp_path / "adapter_model.safetensors").write_bytes(b"weights")
+    (tmp_path / "adapter_config.json").write_text(json.dumps({"base_model_name_or_path": MODEL}))
+    weights = hashlib.sha256(b"weights").hexdigest()
+    return {
+        "base_model": MODEL,
+        "steps": 4,
+        "losses": [5.82, 5.81, 5.23, 4.20],
+        "elapsed_s": 5.24,
+        "peak_gpu_memory_mib": 8394,
+        "adapter_sha256": weights,
+        "recipe": {"quantization": "nf4+double-quant", "compute_dtype": "bf16", "lora_r": 8},
+    }
+
+
+def _collect_adapter(tmp_path, metadata_text):
+    from tunecheck.training.provenance import adapter_digest
+
+    (tmp_path / "smoke-result.json").write_text(metadata_text)
+    models = {
+        "data": [
+            {"id": MODEL, "root": MODEL, "parent": None},
+            {"id": "candidate", "root": str(tmp_path), "parent": MODEL},
+        ]
+    }
+    identity = f"sha256:{adapter_digest(tmp_path)}"
+    with _client({"/v1/models": models}) as client:
+        return _collect(
+            client, candidate_model_id="candidate", adapter_path=tmp_path, adapter_revision=identity
+        )
+
+
+def test_an_october_smoke_result_declares_its_recipe_quantization(tmp_path):
+    result = _collect_adapter(tmp_path, json.dumps(_october_adapter(tmp_path)))
+    evidence = result["evidence"]
+    assert result["verified"] is True
+    assert evidence["adapter_training_quantization"] == "nf4+double-quant"
+    assert evidence["adapter_training_metadata"] == {
+        "source": "smoke-result.json",
+        "status": "unverified_declaration",
+        "verified": False,
+        "matched_by": "adapter_sha256",
+    }
+
+
+def _october_tamper(metadata, tamper):
+    if tamper == "other weights":
+        metadata["adapter_sha256"] = "0" * 64
+    elif tamper == "other base model":
+        metadata["base_model"] = "Qwen/Qwen3-4B"
+    elif tamper == "no base model":
+        del metadata["base_model"]
+    elif tamper == "other base revision":
+        metadata["base_revision"] = "c" * 40
+    elif tamper == "recipe not a dict":
+        metadata["recipe"] = "nf4+double-quant"
+    elif tamper == "no recipe":
+        del metadata["recipe"]
+    elif tamper == "quantization not a string":
+        metadata["recipe"]["quantization"] = 4
+    elif tamper == "empty quantization":
+        metadata["recipe"]["quantization"] = ""
+    elif tamper == "quantization too long":
+        metadata["recipe"]["quantization"] = "n" * 81
+    elif tamper == "wrong adapter_revision":
+        metadata["adapter_revision"] = "sha256:" + "0" * 64
+    elif tamper == "null adapter_revision":
+        metadata["adapter_revision"] = None
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        "other weights",
+        "other base model",
+        "no base model",
+        "other base revision",
+        "recipe not a dict",
+        "no recipe",
+        "quantization not a string",
+        "empty quantization",
+        "quantization too long",
+        "wrong adapter_revision",
+        "null adapter_revision",
+    ],
+)
+def test_older_keys_that_do_not_tie_to_the_served_adapter_are_rejected(tmp_path, tamper):
+    metadata = _october_adapter(tmp_path)
+    _october_tamper(metadata, tamper)
+    result = _collect_adapter(tmp_path, json.dumps(metadata))
+    evidence = result["evidence"]
+    assert result["verified"] is True  # Serving evidence is independent of training declarations.
+    assert evidence["adapter_training_quantization"] is None
+    assert evidence["adapter_training_metadata"]["status"] == "rejected"
+    assert "matched_by" not in evidence["adapter_training_metadata"]
+
+
+@pytest.mark.parametrize("text", ["[]", '"nf4+double-quant"', "null", "4"])
+def test_a_smoke_result_that_is_not_an_object_is_rejected(tmp_path, text):
+    _october_adapter(tmp_path)
+    result = _collect_adapter(tmp_path, text)
+    assert result["verified"] is True
+    assert result["evidence"]["adapter_training_quantization"] is None
+    assert result["evidence"]["adapter_training_metadata"]["status"] == "rejected"
