@@ -155,7 +155,7 @@ groups:
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
           - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
-          - {status: pr, pr: 0, text: "Comparisons refuse a run whose server check failed"}
+          - {status: pr, pr: 78, text: "Comparisons refuse a run whose server check failed"}
           - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:
