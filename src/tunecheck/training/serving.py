@@ -370,7 +370,8 @@ class VllmChatModel:
     ) -> ModelTurn:
         """Return a turn, retaining invalid attempts for the Sandbox to score.
 
-        Server outages raise ModelServerError so the caller can resume the run.
+        Server outages, and a 404 for a model id the server stopped serving,
+        raise ModelServerError so the caller can resume the run.
         Invalid or incomplete responses raise ordinary errors immediately. Their
         raw payloads remain available without executing partial tool calls or
         adding actions that the model never attempted.
@@ -430,7 +431,8 @@ class VllmChatModel:
             try:
                 response.raise_for_status()
             except httpx.HTTPStatusError as exc:
-                if response.status_code >= 500:
+                # 404: the server no longer serves this model id. The model did nothing wrong.
+                if response.status_code >= 500 or response.status_code == 404:
                     raise ModelServerError(detail) from exc
                 raise ValueError(detail) from exc
         try:
