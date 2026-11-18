@@ -4,7 +4,7 @@ The schemas every section builds against. **No single owner.** Changes need a pu
 
 ## Rules
 
-- Contracts are data definitions only: no business logic, no I/O, no model calls.
+- Contracts are data definitions only: no business logic, no I/O, no model calls. One exception: `report.py` holds the metric table (`METRICS`) and the flag's signals (`case_signals`), because the Report's validators need them to check its rows and flag against the case records. Each table carries a version (`METRICS_VERSION`, `SIGNALS_VERSION`) that every report records; how k is chosen stays in `tunecheck.audit`.
 - Every schema carries a version field. Breaking changes bump the version.
 - Never change a contract to make one section's code pass. Raise it with the team instead.
 - Every schema has a test that builds a valid example and rejects an invalid one.
@@ -22,6 +22,7 @@ The schemas every section builds against. **No single owner.** Changes need a pu
 | `ScoreRecord`: per-episode scores computed by code | Sandbox | Audit, Platform |
 | `ArtifactRef`: dataset revision, adapter hash, model ID, where it is stored | Training | All |
 | `Report`: findings, each linked to episodes; versions of everything used | Audit | Platform |
+| `HeldoutTemplates`: the ticket template of each held-out task ticket (decision record 0003) | Audit | Training |
 
 Agree on field names together on day 1–2, then stub them here so every section can start.
 
