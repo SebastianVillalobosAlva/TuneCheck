@@ -107,7 +107,22 @@ def test_content_digest_must_be_sha256(adapter_data: dict[str, Any], digest: str
         ArtifactRef.model_validate(adapter_data)
 
 
-@pytest.mark.parametrize("repo_id", ["no-owner", "a/b/c", "owner/", "/name", "owner/na me"])
+@pytest.mark.parametrize(
+    "repo_id",
+    [
+        "no-owner",
+        "a/b/c",
+        "owner/",
+        "/name",
+        "owner/na me",
+        "o/n.git",
+        "owner/" + "n" * 97,
+        "owner/a--b",
+        "owner/a..b",
+        "owner/name-",
+        "owner./name",
+    ],
+)
 def test_repo_id_must_be_owner_slash_name(adapter_data: dict[str, Any], repo_id: str) -> None:
     adapter_data["repo_id"] = repo_id
     with pytest.raises(ValidationError):
@@ -137,3 +152,13 @@ def test_is_frozen(adapter_data: dict[str, Any]) -> None:
     ref = ArtifactRef.model_validate(adapter_data)
     with pytest.raises(ValidationError):
         ref.revision = "1" * 40  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("repo_id", ["owner/" + "n" * 96, "Qwen/Qwen3-8B", "o/n.gitx", "a-b/c_d.e"])
+def test_hub_names_at_the_limits_build(adapter_data: dict[str, Any], repo_id: str) -> None:
+    assert ArtifactRef.model_validate(adapter_data | {"repo_id": repo_id}).repo_id == repo_id
+
+
+def test_base_model_follows_the_same_name_rules(adapter_data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        ArtifactRef.model_validate(adapter_data | {"base_model": "Qwen/Qwen3-8B.git"})

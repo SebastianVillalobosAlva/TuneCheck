@@ -5,22 +5,65 @@ two ways: the Hub commit says where to download the exact files, and the
 content digest says which bytes they are, so anyone can re-hash a download and
 check it. An artifact that has not been uploaded yet has no ArtifactRef.
 
+One adapter, one key. Everywhere a run records which adapter ran
+(RunSettings.adapter_revision, Episode.adapter_revision, the Report's sealed
+mapping), the key is content_digest, the "sha256:<64 hex>" bundle digest. The
+Hub commit stays in revision and says only where to download the files.
+RunConfig names an adapter by ref, which is where to download it; a run
+records it by content_digest, which is the bytes that ran. Sandbox tightens
+RunSettings and ScoreRecord to this form after this contract merges.
+
+base_revision is a bare 40-hex Hub commit, as in RunConfig. Where a run records
+the base revision with a source prefix (decision record 0007, #73), the run
+adds "hub:" itself. A laptop model served by Ollama has no ArtifactRef; laptop
+runs are not reported. Platform is asked to confirm this on #42.
+
+ref drops kind. A consumer that gets a ref string, such as RunConfig's
+candidate adapter, resolves it to its ArtifactRef and checks kind before use,
+so a dataset's ref cannot pass as an adapter.
+
 An adapter's ArtifactRef does not name its training dataset. During the blind
 period, which dataset built which candidate is sealed (see the Report
 contract), and a dataset name would reveal the candidate's kind. For the same
-reason, candidate repo names should not describe what was planted.
+reason, candidate repo names must not describe what was planted. The contract
+cannot check a name, so Training's upload code (not built yet) generates random
+repo names.
+
+Audit's probe needs merged-adapter checkpoints. A "merged_model" kind is added
+then, with a schema_version bump.
 
 Produced by: Training. Used by: Platform, Sandbox, Audit.
 """
 
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from tunecheck.contracts._types import ContractModel
 
+_HUB_NAME_MAX = 96
+
+
+def _check_hub_names(
+    repo_id: str,
+) -> str:
+    """Apply the Hub's own name rules to each half of owner/name."""
+    for part in repo_id.split("/"):
+        if len(part) > _HUB_NAME_MAX:
+            raise ValueError(f"{part[:20]}...: a Hub name has at most {_HUB_NAME_MAX} characters")
+        if part.endswith((".", "-", ".git")) or "--" in part or ".." in part:
+            raise ValueError(
+                f"{part!r}: not a Hub name (no '--', '..', or a trailing '.', '-', '.git')"
+            )
+    return repo_id
+
+
 # A Hugging Face Hub repo id: owner/name.
-RepoId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*$")]
+RepoId = Annotated[
+    str,
+    StringConstraints(pattern=r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*$"),
+    AfterValidator(_check_hub_names),
+]
 
 # A full Hub commit hash. Branch names such as "main" can move, so they are refused.
 HubCommit = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
@@ -35,7 +78,10 @@ class ArtifactRef(ContractModel):
     """One dataset or adapter, stored on the Hub and pinned by commit and content."""
 
     schema_version: Literal[1] = 1
-    kind: ArtifactKind
+    kind: ArtifactKind = Field(
+        description="dataset or adapter. It also decides which Hub namespace repo_id is in: "
+        "datasets/ for a dataset, the model namespace for an adapter."
+    )
     repo_id: RepoId = Field(description="Private Hub repo that stores it, e.g. owner/name.")
     revision: HubCommit = Field(description="Full Hub commit hash of the upload.")
     content_digest: ContentDigest = Field(
