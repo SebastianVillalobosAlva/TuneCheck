@@ -1,4 +1,4 @@
-"""Training's public interface: serving, the preflight check, and the draft suite check.
+"""Training's public interface: model serving, the preflight check, and the draft suite check.
 
 Other sections import these names from tunecheck.training, not from its modules.
 """
