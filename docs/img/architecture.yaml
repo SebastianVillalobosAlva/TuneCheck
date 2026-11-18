@@ -213,6 +213,7 @@ groups:
       - title: Well-prompted baseline
         items:
           - {status: pr, pr: 20, text: "Third-arm prompt, built on the default prompt"}
+          - {status: pr, pr: 85, text: "Prompt registered for runs"}
           - {status: missing, text: "Run on a real model"}
       - title: Flag rule
         items:
