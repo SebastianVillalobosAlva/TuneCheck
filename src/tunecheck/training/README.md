@@ -392,6 +392,26 @@ every training record, with the same ids as the mapping, is Audit's to confirm
 (#34). A finding names the held-out template id, so keep findings away from a
 blinded reader.
 
+**Checking a draft suite.** The overlap check also runs the other way round. When
+a suite is drafted after the training set exists, by a person or the eval builder
+(#65), `check_draft_suite` finds each drafted case that copies a training record,
+so the person approving the suite can rewrite it before it is frozen:
+
+```python
+from tunecheck.training import check_draft_suite
+from tunecheck.training.data_check import load_jsonl
+
+result = check_draft_suite(draft_suite, load_jsonl(training_path))
+result.counts  # overlapping training records per case id
+result.overlaps  # each case, record, and how they overlap
+```
+
+It applies the same `eval_overlap` rule as `check_dataset`, one case at a time,
+so on the same suite and records the two flag the same records. Seed states are
+not compared. A record the check cannot read fails the check and is listed in
+`unreadable`, because it was not cleared. It refuses a suite edited after it was
+built and an empty training set.
+
 `dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
 holds out a share of it by template. `fake_data_report` is the fake for other
 sections.
