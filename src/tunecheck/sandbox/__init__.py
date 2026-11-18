@@ -56,6 +56,11 @@ A prompt-only baseline is then paired with the candidate, not the base:
 
     check_same_conditions(baseline, comparison.candidate, allow_prompt_difference=True)
 
+Labelled tool calls for the Audit probe (one point per call; see decision_points.py):
+
+    points = run_decision_points(run, suite)
+    write_decision_points(points, Path("runs") / run_id / "decision_points.jsonl")
+
 Every candidate against one base run saved once (eval 2), the base never rerun:
 
     save_run(base_path, run_suite(config, suite, seed, base_for_case, base_settings, "base"))
@@ -84,6 +89,25 @@ from tunecheck.sandbox.comparison import (
     read_comparison_unchecked,
     run_suite,
     save_run,
+)
+from tunecheck.sandbox.decision_points import (
+    DecisionPoint,
+    episode_decision_points,
+    prefix,
+    read_decision_points,
+    run_decision_points,
+    write_decision_points,
+)
+from tunecheck.sandbox.eval_builder import (
+    BUILDER_PROMPT_VERSION,
+    BuilderCall,
+    BuilderModel,
+    BuilderTurn,
+    DraftRun,
+    ScriptedBuilderModel,
+    draft_suite,
+    pipeline_check_builder,
+    possible_kinds,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.families import check_final_families, check_suites_dir, workflow_suites
@@ -119,10 +143,20 @@ from tunecheck.sandbox.suites import (
 )
 
 __all__ = [
+    "BUILDER_PROMPT_VERSION",
+    "BuilderCall",
+    "BuilderModel",
+    "BuilderTurn",
+    "DraftRun",
+    "ScriptedBuilderModel",
+    "draft_suite",
+    "pipeline_check_builder",
+    "possible_kinds",
     "EXPECTED_VERSION",
     "SCORER_VERSION",
     "ChatModel",
     "Comparison",
+    "DecisionPoint",
     "SavedComparison",
     "GenericCaseDraft",
     "GenericDraftFile",
@@ -147,13 +181,17 @@ __all__ = [
     "compare",
     "compare_with_saved_base",
     "compute_expected",
+    "episode_decision_points",
     "load_comparison",
     "load_draft_suite",
     "load_run",
     "load_seed_state",
     "load_workflow",
+    "prefix",
     "read_comparison_unchecked",
+    "read_decision_points",
     "register_prompt_variant",
+    "run_decision_points",
     "rescore_comparison",
     "rescore_run",
     "run_episode",
@@ -171,4 +209,5 @@ __all__ = [
     "ticket_drafts_to_generic",
     "to_openai_tools",
     "workflow_suites",
+    "write_decision_points",
 ]
