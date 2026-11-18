@@ -116,7 +116,7 @@ groups:
           - {status: missing, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
-          - {status: missing, text: "Merged-adapter checkpoints for the probe"}
+          - {status: pr, pr: 76, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
           - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
