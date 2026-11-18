@@ -26,9 +26,8 @@ from tunecheck.sandbox import (
     run_episode,
     score_episode,
 )
-from tunecheck.training import VllmChatModel
 from tunecheck.training.provenance import BASE_REVISION, collect_provenance
-from tunecheck.training.serving import _validate_base_url
+from tunecheck.training.serving import VllmChatModel, _validate_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +38,8 @@ _REQUIRED_TOOLS = {
 
 
 PILOT_VERSION = "training-pilot-6"
+PILOT_WORKFLOW = "customer_support_v1"
+PILOT_CASE_IDS = tuple(_REQUIRED_TOOLS)
 
 
 def _gpu_snapshot() -> list[dict[str, str | int | None]]:
@@ -373,6 +374,32 @@ def _run_case(
     return result
 
 
+def check_limits(
+    limits: dict[str, int | float],
+) -> None:
+    """Refuse pilot caps that are not finite and positive, before any request.
+
+    Args:
+        limits: max_tokens, max_turns, max_tool_calls, max_output_tokens (integers),
+            and timeout_s, max_elapsed_s (seconds).
+
+    Raises:
+        ValueError: A cap is a bool, not a number, not finite, zero or negative, a
+            count is not an integer, or timeout_s exceeds max_elapsed_s.
+    """
+    for name, value in limits.items():
+        integer = name in {"max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"}
+        if (
+            type(value) not in {int, float}
+            or not math.isfinite(value)
+            or value <= 0
+            or (integer and type(value) is not int)
+        ):
+            raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
+    if limits["timeout_s"] > limits["max_elapsed_s"]:
+        raise ValueError("timeout_s must not exceed max_elapsed_s")
+
+
 def _validate(
     base_url: str,
     model_id: str,
@@ -393,18 +420,7 @@ def _validate(
         raise ValueError("candidate pilot requires a distinct served adapter model ID")
     if served_model_id and served_model_id != model_id and adapter_revision is None:
         raise ValueError("an adapter model ID requires an adapter revision")
-    for name, value in limits.items():
-        integer = name in {"max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"}
-        if (
-            type(value) not in {int, float}
-            or not math.isfinite(value)
-            or value <= 0
-            or (integer and type(value) is not int)
-        ):
-            raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
-
-    if limits["timeout_s"] > limits["max_elapsed_s"]:
-        raise ValueError("timeout_s must not exceed max_elapsed_s")
+    check_limits(limits)
 
 
 def _code_commit() -> str | None:
@@ -567,7 +583,7 @@ def _execute_pilot(
     if report["gpu_before"] is None:
         report["status"] = "blocked"
         return
-    config = load_workflow("customer_support_v1")
+    config = load_workflow(PILOT_WORKFLOW)
     seed = load_seed_state(config)
     report["workflow_sha256"] = hashlib.sha256(
         json.dumps(config.model_dump(mode="json"), sort_keys=True).encode()
