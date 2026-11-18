@@ -12,8 +12,8 @@ cannot misstate it, and code adds what the run did not record to `untested`.
 The loop is capped by max_steps and max_tokens, which the caller sets. The
 model is told both at the start and how much of each is left before every
 later turn, since each turn's input repeats the conversation so far. A turn
-that reports no token use stops the audit, since the budget could not be
-enforced. If the audit stops before findings are accepted,
+that reports no usable token counts stops the audit, since the budget could not
+be enforced. If the audit stops before findings are accepted,
 the report still gets findings: the fake auditor's restatement of the metric
 changes, with a line in `untested` saying why the auditor stopped. That failure
 is recorded, never silent.
@@ -135,8 +135,10 @@ class AuditorCall:
 class AuditorTurn:
     """One model response: text, tool calls, and the tokens the request used.
 
-    An adapter must report both token counts. None means the provider did not
-    report them, and stops the audit, because the budget could not be enforced.
+    An adapter must report both token counts, each a whole number of 0 or more.
+    None means the provider did not report them. None or any other value stops
+    the audit and adds nothing to its totals, because the budget could not be
+    enforced.
     """
 
     text: str = ""
@@ -376,6 +378,17 @@ def _check_caps(
         )
 
 
+def _usable_count(
+    count: Any,
+) -> bool:
+    """Whether a reported token count can be added to the budget.
+
+    A negative count would give budget back, so the cap might never fire. bool is
+    refused by name because Python treats it as an int.
+    """
+    return isinstance(count, int) and not isinstance(count, bool) and count >= 0
+
+
 def _answer(
     summary: ScoreSummary,
     comparison: Comparison,
@@ -487,7 +500,7 @@ def investigate(
             messages.append({"role": "user", "content": status})
         tally.steps += 1
         turn = model.respond(messages, tools)
-        if turn.input_tokens is None or turn.output_tokens is None:
+        if not (_usable_count(turn.input_tokens) and _usable_count(turn.output_tokens)):
             reason = "the model did not report its token use, so the budget could not be enforced"
             return tally.run(_fallback(summary, model.name, reason), False, reason)
         tally.input_tokens += turn.input_tokens

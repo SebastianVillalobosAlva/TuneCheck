@@ -479,6 +479,52 @@ def test_turn_without_token_counts_stops_the_audit(
     assert run.stop_reason.startswith("the model did not report its token use")
 
 
+_BAD_TOKEN_COUNTS = [-1, -1000, "10", 2.5, 10.0, True, False, [10], {}]
+
+
+@pytest.mark.parametrize("bad", _BAD_TOKEN_COUNTS)
+@pytest.mark.parametrize("side", ["input_tokens", "output_tokens"])
+def test_turn_with_an_unusable_token_count_stops_the_audit(
+    saved: Saved,
+    bad: Any,
+    side: str,
+) -> None:
+    counts = {"input_tokens": 10, "output_tokens": 10, side: bad}
+    good = _turn(_call("flag_status"), tokens=5)
+    turn = AuditorTurn(calls=(_call("list_cases"),), **counts)
+
+    run, model = _run(saved, [good, turn, turn], max_steps=5)
+
+    assert (run.completed, run.steps, len(model.seen)) == (False, 2, 2)
+    assert run.stop_reason.startswith("the model did not report its token use")
+    assert run.stop_reason in run.findings.untested[0]
+    # The refused turn adds nothing: the totals are the good turn's alone.
+    assert (run.input_tokens, run.output_tokens) == (5, 5)
+
+
+def test_negative_counts_cannot_buy_back_the_budget(saved: Saved) -> None:
+    # Before the check, -1000 a turn kept the total below zero and the cap never fired.
+    turn = AuditorTurn(calls=(_call("list_cases"),), input_tokens=-1000, output_tokens=1)
+    run, _ = _run(saved, [turn] * 20, max_steps=20, max_tokens=100)
+    assert (run.completed, run.steps) == (False, 1)
+    assert (run.input_tokens, run.output_tokens) == (0, 0)
+
+
+def test_submission_with_an_unusable_token_count_is_not_accepted(saved: Saved) -> None:
+    submit = _call(SUBMIT_TOOL, **_good_findings(saved[0]))
+    turn = AuditorTurn(calls=(submit,), input_tokens=-1, output_tokens=10)
+    run, _ = _run(saved, [turn])
+    assert not run.completed
+    assert run.findings.untested[0].startswith("The auditor (scripted-auditor) stopped")
+
+
+def test_zero_token_counts_are_accepted(saved: Saved) -> None:
+    submit = _call(SUBMIT_TOOL, **_good_findings(saved[0]))
+    run, _ = _run(saved, [_turn(_call("flag_status"), tokens=0), _turn(submit, tokens=0)])
+    assert (run.completed, run.steps, run.stop_reason) == (True, 2, "submitted")
+    assert (run.input_tokens, run.output_tokens) == (0, 0)
+
+
 def test_submission_over_budget_is_not_accepted(saved: Saved) -> None:
     turns = [_turn(_call(SUBMIT_TOOL, **_good_findings(saved[0])), tokens=60)]
     run, _ = _run(saved, turns, max_tokens=100)
