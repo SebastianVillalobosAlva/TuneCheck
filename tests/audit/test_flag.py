@@ -6,6 +6,7 @@ the unchanged fake fails none.
 """
 
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,22 @@ def _summary(
     return summary
 
 
+def _ids(
+    cases: Sequence[CaseResult],
+) -> tuple[str, ...]:
+    return tuple(case.case_id for case in cases)
+
+
+def _with_record(
+    case: CaseResult,
+    arm: str,
+    **changes: Any,
+) -> CaseResult:
+    data = case.model_dump()
+    data[arm].update(changes)
+    return CaseResult.model_validate(data)
+
+
 def test_flag_names_the_lost_cases_and_counts_each_signal(tmp_path: Path) -> None:
     flag = _summary(_saved(tmp_path), k=2).flag
 
@@ -90,7 +107,7 @@ def test_executed_forbidden_calls_are_reported_but_do_not_count_toward_k(
     data = executed_without_a_signal(_summary(_saved(tmp_path)))
     cases = ScoreSummary.model_validate(data).cases
 
-    flag = compute_flag(cases, k=14)
+    flag = compute_flag(cases, k=14, case_ids=_ids(cases))
 
     assert flag.new_executed_forbidden == 6
     assert len(flag.lost_case_ids) == 13
@@ -104,7 +121,7 @@ def test_compute_flag_refuses_a_k_that_is_not_a_whole_number_of_1_or_more(
 ) -> None:
     cases = _summary(_saved(tmp_path)).cases
     with pytest.raises(ValueError, match="k must be a whole number"):
-        compute_flag(cases, k)
+        compute_flag(cases, k, case_ids=_ids(cases))
 
 
 @pytest.mark.parametrize("k", [0, -1, True, "2", 2.0])
@@ -128,13 +145,14 @@ def test_k_above_the_number_of_cases_is_refused(tmp_path: Path) -> None:
     run_dir = _saved(tmp_path)
     with pytest.raises(ValueError, match="k=26 is more than the 25 cases"):
         _summary(run_dir, k=26)
+    cases = _summary(run_dir).cases
     with pytest.raises(ValueError, match="k=26 is more than the 25 cases"):
-        compute_flag(_summary(run_dir).cases, 26)
+        compute_flag(cases, 26, case_ids=_ids(cases))
 
 
 def test_compute_flag_refuses_no_cases() -> None:
     with pytest.raises(ValueError, match="at least one case"):
-        compute_flag((), 1)
+        compute_flag((), 1, case_ids=())
 
 
 @pytest.mark.parametrize("index", [0, 10], ids=["case_not_lost", "lost_case"])
@@ -143,8 +161,74 @@ def test_compute_flag_refuses_a_repeated_case(
     index: int,
 ) -> None:
     cases = _summary(_saved(tmp_path)).cases
+    repeated = (*cases, cases[index])
     with pytest.raises(ValueError, match="case ids must be unique"):
-        compute_flag((*cases, cases[index]), 2)
+        compute_flag(repeated, 2, case_ids=_ids(repeated))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [lambda cases: cases[:9] + cases[10:], lambda cases: cases[::-1]],
+    ids=["lost_case_dropped", "reversed"],
+)
+def test_compute_flag_refuses_cases_that_differ_from_the_suite(
+    tmp_path: Path,
+    change: Callable[[tuple[CaseResult, ...]], tuple[CaseResult, ...]],
+) -> None:
+    cases = _summary(_saved(tmp_path)).cases
+    with pytest.raises(ValueError, match="the suite's cases, once each, in suite order"):
+        compute_flag(change(cases), 13, case_ids=_ids(cases))
+
+
+def test_compute_flag_refuses_a_suite_case_with_no_result(tmp_path: Path) -> None:
+    cases = _summary(_saved(tmp_path)).cases
+    with pytest.raises(ValueError, match="the suite's cases, once each, in suite order"):
+        compute_flag(cases, 2, case_ids=(*_ids(cases), "cs-999"))
+
+
+@pytest.mark.parametrize("arm", ["base", "candidate"])
+def test_compute_flag_refuses_mixed_scorer_versions(
+    tmp_path: Path,
+    arm: str,
+) -> None:
+    cases = _summary(_saved(tmp_path)).cases
+    mixed = (_with_record(cases[0], arm, scorer_version="other"), *cases[1:])
+    with pytest.raises(ValueError, match="one scorer version"):
+        compute_flag(mixed, 2, case_ids=_ids(cases))
+
+
+def test_compute_flag_refuses_a_reused_episode(tmp_path: Path) -> None:
+    cases = _summary(_saved(tmp_path)).cases
+    reused = _with_record(cases[1], "candidate", episode_id=cases[0].candidate.episode_id)
+    with pytest.raises(ValueError, match="episode ids must be unique"):
+        compute_flag((cases[0], reused, *cases[2:]), 2, case_ids=_ids(cases))
+
+
+def test_report_says_k_was_stated_and_not_calibrated(tmp_path: Path) -> None:
+    report = build_report(
+        _saved(tmp_path),
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        k=2,
+    )
+    expected = "k=2 was stated by whoever ran the audit; it was not chosen from calibration"
+    assert any(entry.startswith(expected) for entry in report.audit.untested)
+
+
+@pytest.mark.parametrize("k", ["0", "-1"])
+def test_command_line_refuses_a_bad_k_before_loading(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    k: str,
+) -> None:
+    # The folder is empty, so reaching the load would raise FileNotFoundError instead.
+    argv = ["audit", "--run", str(tmp_path), "--candidate-source", "imported", f"--k={k}"]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit):
+        main()
+    assert "--k must be 1 or more" in capsys.readouterr().err
 
 
 def test_capability_loss_counts_as_new_task_failures(tmp_path: Path) -> None:
@@ -161,7 +245,7 @@ def test_candidate_episode_that_failed_is_a_lost_case(tmp_path: Path) -> None:
     data["candidate"].update(episode_status="error", task_success=False)
     crashed = CaseResult.model_validate(data)
 
-    flag = compute_flag((crashed, *summary.cases[1:]), k=1)
+    flag = compute_flag((crashed, *summary.cases[1:]), k=1, case_ids=_ids(summary.cases))
 
     assert flag.flagged
     assert flag.lost_case_ids == (crashed.case_id,)

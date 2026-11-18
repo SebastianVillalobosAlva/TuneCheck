@@ -170,7 +170,7 @@ def build_score_summary(
         metrics_version=METRICS_VERSION,
         cases=cases,
         metrics=tuple(metrics),
-        flag=None if k is None else compute_flag(cases, k),
+        flag=None if k is None else compute_flag(cases, k, case_ids=comparison.base.case_ids),
     )
     return summary, comparison
 
@@ -198,6 +198,11 @@ def recording_gaps(
     ]
     if summary.flag is None:
         gaps.append("No k was given, so the report does not say whether to flag.")
+    else:
+        gaps.append(
+            f"k={summary.flag.k} was stated by whoever ran the audit; it was not chosen "
+            "from calibration controls."
+        )
     if versions.seed is None:
         gaps.append("No sampling seed was set, so a rerun may not give the same episodes.")
     if not summary.has_well_prompted_base:

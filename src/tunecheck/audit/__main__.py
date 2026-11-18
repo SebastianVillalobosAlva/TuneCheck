@@ -50,6 +50,8 @@ def main() -> None:
         parser.error("--dataset-revision is required for a trained candidate, and only then")
     if (args.candidate_source == "sealed") != (args.sealed_mapping_sha256 is not None):
         parser.error("--sealed-mapping-sha256 is required for a sealed candidate, and only then")
+    if args.k is not None and args.k < 1:
+        parser.error("--k must be 1 or more")
 
     path = write_report(
         args.run,
