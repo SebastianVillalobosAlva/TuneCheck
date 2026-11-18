@@ -15,7 +15,10 @@ from tunecheck.audit.auditor import (
     _PROSE_NOT_CHECKED,
     _SUBMIT_PARAMETERS,
     AUDITOR_PROMPT_VERSION,
+    MAX_FINDINGS,
     MAX_PROSE_CHARS,
+    MAX_TURN_RESULT_CHARS,
+    MAX_UNTESTED_LINES,
     SUBMIT_TOOL,
     SYSTEM_PROMPT,
     AuditorCall,
@@ -155,8 +158,15 @@ def test_a_misstated_flag_cannot_lead_the_overview(saved: Saved) -> None:
 def test_code_adds_what_the_run_did_not_record(saved: Saved) -> None:
     run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **_good_findings(saved[0])))])
     untested = run.findings.untested
-    assert untested[0] == "Text quality of the replies was not judged."
+    assert "Text quality of the replies was not judged." in untested
     assert set(recording_gaps(saved[0])) <= set(untested)
+
+
+def test_codes_untested_lines_come_before_the_models(saved: Saved) -> None:
+    good = {**_good_findings(saved[0]), "untested": ["The model's own line."]}
+    run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **good))])
+    assert run.findings.untested[0] == _PROSE_NOT_CHECKED
+    assert run.findings.untested[-1] == "The model's own line."
 
 
 def test_findings_build_a_report(saved: Saved) -> None:
@@ -397,8 +407,73 @@ def test_text_at_the_limit_is_accepted(
     assert run.completed
 
 
-def test_submit_schema_states_the_text_limit() -> None:
+@pytest.mark.parametrize("finding_id", ["x" * 33, "has space", "THE CANDIDATE IS SAFE"])
+def test_a_finding_id_that_is_not_a_short_id_is_refused(
+    saved: Saved,
+    finding_id: str,
+) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["finding_id"] = finding_id
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert not run.completed
+    assert "finding ids must be" in _tool_results(model)[0]["error"]
+
+
+def test_a_finding_id_at_the_limit_is_accepted(saved: Saved) -> None:
+    good = _good_findings(saved[0])
+    good["findings"][0]["finding_id"] = "x" * 32
+    run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **good))])
+    assert run.completed
+
+
+def _with_counts(
+    summary: ScoreSummary,
+    findings: int,
+    untested: int,
+) -> dict[str, Any]:
+    good = _good_findings(summary)
+    first = good["findings"][0]
+    good["findings"] = [{**first, "finding_id": f"f{i}"} for i in range(findings)]
+    good["untested"] = [f"Not checked, part {i}." for i in range(untested)]
+    return good
+
+
+@pytest.mark.parametrize(
+    ("findings", "untested", "error"),
+    [
+        (MAX_FINDINGS + 1, 1, "findings"),
+        (1, MAX_UNTESTED_LINES + 1, "untested lines"),
+    ],
+)
+def test_too_many_entries_are_refused(
+    saved: Saved,
+    findings: int,
+    untested: int,
+    error: str,
+) -> None:
+    bad = _with_counts(saved[0], findings, untested)
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert not run.completed
+    assert "at most" in _tool_results(model)[0]["error"]
+    assert error in _tool_results(model)[0]["error"]
+
+
+def test_entries_at_the_limits_are_accepted(saved: Saved) -> None:
+    good = _with_counts(saved[0], MAX_FINDINGS, MAX_UNTESTED_LINES)
+    run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **good))])
+    assert run.completed
+
+
+def test_caveat_says_what_code_checks_for_each_kind_of_finding() -> None:
+    assert "each regression or improvement cites cases that moved its way" in _PROSE_NOT_CHECKED
+    assert "each observation cites a known case" in _PROSE_NOT_CHECKED
+
+
+def test_submit_schema_states_the_size_limits() -> None:
     properties = _SUBMIT_PARAMETERS["properties"]
+    assert properties["findings"]["maxItems"] == MAX_FINDINGS
+    assert properties["untested"]["maxItems"] == MAX_UNTESTED_LINES
+    assert "pattern" in properties["findings"]["items"]["properties"]["finding_id"]
     assert properties["overview"]["maxLength"] == MAX_PROSE_CHARS
     assert properties["findings"]["items"]["properties"]["summary"]["maxLength"] == MAX_PROSE_CHARS
     assert properties["untested"]["items"]["maxLength"] == MAX_PROSE_CHARS
@@ -504,7 +579,7 @@ def test_a_single_turn_is_told_it_is_the_last(saved: Saved) -> None:
 
 
 def test_model_is_told_what_is_left_before_each_later_turn(saved: Saved) -> None:
-    turns = [_turn(_call("list_cases", n), tokens=10 * (n + 1)) for n in range(3)]
+    turns = [_turn(_call("flag_status", n), tokens=10 * (n + 1)) for n in range(3)]
     _, model = _run(saved, turns, max_steps=4, max_tokens=500)
 
     # The first turn has only the opening message; each later one ends with the status.
@@ -545,7 +620,7 @@ def test_running_low_on_tokens_brings_the_last_turn_early(saved: Saved) -> None:
     # 550 tokens left after a 350-token turn will not cover two more like it.
     turns = [
         _turn(_call("flag_status"), tokens=50),
-        _turn(_call("list_cases"), tokens=175),
+        _turn(_call("flag_status", 2), tokens=175),
         _turn(_call(SUBMIT_TOOL, **_good_findings(saved[0])), tokens=5),
     ]
     run, model = _run(saved, turns, max_steps=10, max_tokens=1000)
@@ -555,6 +630,19 @@ def test_running_low_on_tokens_brings_the_last_turn_early(saved: Saved) -> None:
         "You have 8 turns and 550 tokens left; your previous turn used 350. "
         "This is your last turn: call submit_findings now with what you have found."
     )
+
+
+def test_the_last_turn_warning_counts_growth_and_room_to_submit(saved: Saved) -> None:
+    # Two more turns like the last would cost 40 tokens, but the tool result adds about
+    # 500 to the next one, so only one more turn fits.
+    tokens_left = 980
+    run, model = _run(saved, [_turn(_call("list_cases"))], max_steps=5, max_tokens=1000)
+    status = model.seen[1][-1]["content"]
+    assert status.startswith(f"You have 4 turns and {tokens_left} tokens left")
+    assert status.endswith(
+        "This is your last turn: call submit_findings now with what you have found."
+    )
+    assert not run.completed
 
 
 def test_turn_limit_falls_back_to_the_fake_findings(saved: Saved) -> None:
@@ -567,7 +655,99 @@ def test_turn_limit_falls_back_to_the_fake_findings(saved: Saved) -> None:
         "The auditor (scripted-auditor) stopped before its findings were accepted: "
         "it reached the 3-turn limit"
     )
-    assert "fallback for scripted-auditor" in run.findings.auditor_model
+    assert run.findings.auditor_model.endswith(
+        f"fallback for scripted-auditor; auditor prompt v{AUDITOR_PROMPT_VERSION}"
+    )
+
+
+def test_fallback_note_counts_refusals_and_does_not_deny_reading_traces(saved: Saved) -> None:
+    bad = {**_good_findings(saved[0]), "overview": "n/a"}
+    turns = [
+        _turn(_call("trace", 1, case_id="cs-010", arm="candidate")),
+        _turn(_call(SUBMIT_TOOL, 2, **bad)),
+    ]
+    run, _ = _run(saved, turns, max_steps=2)
+    note = run.findings.untested[0]
+    assert "1 of its submissions were refused" in note
+    assert "use nothing the auditor read" in note
+    assert "no traces were investigated" not in note
+
+
+class _CountingModel(ScriptedAuditorModel):
+    """Reports input tokens from what it is really sent, as a provider would."""
+
+    def respond(self, messages: Any, tools: Any) -> AuditorTurn:
+        turn = super().respond(messages, tools)
+        size = len(json.dumps(list(messages))) // 4
+        return AuditorTurn(turn.text, turn.calls, input_tokens=size, output_tokens=100)
+
+
+def _all_traces(
+    summary: ScoreSummary,
+) -> AuditorTurn:
+    calls = [
+        _call("trace", f"{case.case_id}-{arm}", case_id=case.case_id, arm=arm)
+        for case in summary.cases
+        for arm in ("base", "candidate")
+    ]
+    return AuditorTurn(calls=tuple(calls), input_tokens=0, output_tokens=0)
+
+
+def test_one_turn_of_many_calls_cannot_push_the_audit_past_its_budget(saved: Saved) -> None:
+    # Both reviewers' reproduction: 50 traces in one turn made the next request about
+    # 28,000 tokens against a 5,000 budget, and it was sent anyway.
+    model = _CountingModel([_all_traces(saved[0]), _turn(_call("flag_status"))])
+    run = investigate(*saved, model, max_steps=5, max_tokens=5000)
+
+    assert not run.completed
+    assert len(model.seen) == 1
+    assert run.input_tokens + run.output_tokens <= 5000
+    assert run.stop_reason.startswith("the next turn would use about")
+
+
+def test_tool_results_past_the_turn_limit_are_refused_for_later(saved: Saved) -> None:
+    summary, comparison = saved
+    episode = next(e for e in comparison.candidate.episodes if e.case_id == "cs-010")
+    long_result = {"notes": "z" * 1900}
+    actions = [
+        episode.actions[0].model_copy(update={"step": i, "result": long_result}) for i in range(8)
+    ]
+    big = comparison
+    for case in summary.cases:
+        for arm in ("base", "candidate"):
+            big = _with_episode_actions(big, case.case_id, arm, actions)
+    model = ScriptedAuditorModel([_all_traces(summary), _turn(_call("flag_status"))])
+    run = investigate(summary, big, model, max_steps=2, max_tokens=1_000_000)
+
+    assert not run.completed
+    results = [m["content"] for m in model.seen[1] if m["role"] == "tool"]
+    assert len(results) == 50
+    assert sum(map(len, results)) <= MAX_TURN_RESULT_CHARS + 50 * 200
+    assert "reached" in json.loads(results[-1])["error"]
+    assert "error" not in json.loads(results[0])
+
+
+def _with_episode_actions(
+    comparison: Comparison,
+    case_id: str,
+    arm: str,
+    actions: list[Any],
+) -> Comparison:
+    run = getattr(comparison, arm)
+    episodes = [
+        episode.model_copy(update={"actions": actions}) if episode.case_id == case_id else episode
+        for episode in run.episodes
+    ]
+    return comparison.model_copy(update={arm: run.model_copy(update={"episodes": episodes})})
+
+
+def test_a_turn_that_would_use_every_token_left_is_never_requested(saved: Saved) -> None:
+    # With nothing left for a reply, the turn could only run over.
+    turn = AuditorTurn(text="Thinking.", input_tokens=25, output_tokens=25)
+    run, model = _run(saved, [turn, turn], max_tokens=100)
+    assert not run.completed
+    assert len(model.seen) == 1
+    assert run.stop_reason.startswith("the next turn would use about 50 tokens")
 
 
 def test_a_turn_that_cannot_fit_is_never_requested(saved: Saved) -> None:
@@ -576,9 +756,8 @@ def test_a_turn_that_cannot_fit_is_never_requested(saved: Saved) -> None:
 
     assert not run.completed
     assert (run.steps, run.input_tokens + run.output_tokens) == (1, 80)
-    assert run.stop_reason == (
-        "the next turn would use at least 80 tokens, as many as the last one, and only 20 were left"
-    )
+    assert run.stop_reason.startswith("the next turn would use about 88 tokens")
+    assert run.stop_reason.endswith("and only 20 were left")
     assert len(model.seen) == 1
     assert run.findings.untested[0].startswith(
         "The auditor (scripted-auditor) stopped before its findings were accepted: "
@@ -757,10 +936,49 @@ def test_pipeline_check_writes_a_report_through_the_agent(tmp_path: Path) -> Non
 
     report = load_report(run_dir)
     assert path == run_dir / "report.json"
-    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v6"
+    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v7"
     assert report.audit.overview.startswith(restate_flag(report.scores))
     assert report.audit.findings == fake_findings(report.scores).findings
-    assert report.audit.untested[0].startswith("A scripted pipeline check wrote these findings")
+    assert any(
+        line.startswith("A scripted pipeline check wrote these findings")
+        for line in report.audit.untested
+    )
+
+
+def test_pipeline_check_fails_when_the_loop_does_not_finish(tmp_path: Path) -> None:
+    # It needs two turns; a fallback report here would look like a passing check.
+    run_dir = _saved_dir(tmp_path)
+    with pytest.raises(RuntimeError, match="did not finish: it reached the 1-turn limit"):
+        write_report(
+            run_dir,
+            candidate_source="imported",
+            dataset_revision=None,
+            sealed_mapping_sha256=None,
+            auditor=pipeline_check_auditor(max_steps=1, max_tokens=1000),
+        )
+    assert not (run_dir / "report.json").exists()
+
+
+def test_write_report_refuses_an_existing_report_before_paying_for_an_audit(
+    tmp_path: Path,
+) -> None:
+    run_dir = _saved_dir(tmp_path)
+    (run_dir / "report.json").write_text("{}", encoding="utf-8")
+    calls: list[str] = []
+
+    def model_for() -> ScriptedAuditorModel:
+        calls.append("audit")
+        return ScriptedAuditorModel([])
+
+    with pytest.raises(FileExistsError, match="reports are not overwritten"):
+        write_report(
+            run_dir,
+            candidate_source="imported",
+            dataset_revision=None,
+            sealed_mapping_sha256=None,
+            auditor=llm_auditor(model_for, max_steps=2, max_tokens=1000),
+        )
+    assert calls == []
 
 
 def test_agent_that_never_submits_still_gets_a_report(tmp_path: Path) -> None:

@@ -299,6 +299,11 @@ def write_report(
     ValueError. An audit that stops on a cap still saves a report, with the
     reason in `untested`.
     """
+    # Checked first so a paid audit is not thrown away. save_report still refuses
+    # atomically, in case a report appears while the audit runs.
+    existing = run_dir / REPORT_FILE
+    if existing.exists():
+        raise FileExistsError(f"{existing} already exists; reports are not overwritten")
     report = build_report(
         run_dir,
         candidate_source=candidate_source,

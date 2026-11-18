@@ -184,7 +184,7 @@ def test_metric_table_matches_the_summary(saved: Saved, view: AuditView) -> None
 def test_list_cases_shows_each_case_once_in_suite_order(saved: Saved, view: AuditView) -> None:
     listed = _call(view, "list_cases")
     rows = listed["changed_cases"]
-    unchanged = listed["unchanged_case_ids"]
+    unchanged = listed["no_metric_moved_case_ids"]
     case_ids = list(saved[0].versions.case_ids)
     assert listed["n_cases"] == len(case_ids) and listed["next_offset"] is None
     assert sorted([row["case_id"] for row in rows] + unchanged) == sorted(case_ids)
@@ -195,6 +195,22 @@ def test_list_cases_shows_each_case_once_in_suite_order(saved: Saved, view: Audi
     assert "unauthorized_attempts" in billing["worse_on"]
     assert "cs-001" in unchanged
     assert all(row["signals"] or row["worse_on"] or row["better_on"] for row in rows)
+    assert listed["actions_differ_case_ids"] == []
+
+
+def test_list_cases_names_a_case_where_only_the_actions_differ(saved: Saved) -> None:
+    # No metric moves, but the candidate's call has other arguments. The prompt asks
+    # for an observation on such a case, so it must not read as "nothing changed".
+    summary, comparison = saved
+    episode = next(e for e in comparison.candidate.episodes if e.case_id == "cs-001")
+    action = episode.actions[0]
+    other = action.model_copy(update={"arguments": {**action.arguments, "note": "other"}})
+    changed = _with_episode(
+        comparison, "cs-001", "candidate", actions=[other, *episode.actions[1:]]
+    )
+    listed = _call(AuditView.build(summary, changed), "list_cases")
+    assert "cs-001" in listed["no_metric_moved_case_ids"]
+    assert listed["actions_differ_case_ids"] == ["cs-001"]
 
 
 def _big_view(
@@ -343,6 +359,71 @@ def test_a_trace_too_long_for_its_actions_drops_them_from_the_end(saved: Saved) 
 def test_a_short_trace_omits_nothing(view: AuditView) -> None:
     trace = _call(view, "trace", case_id="cs-010", arm="base")
     assert trace["omitted"] == {"messages": 0, "actions": 0}
+    assert (trace["next_action_offset"], trace["next_message_offset"]) == (None, None)
+
+
+def _long_trace_view(
+    saved: Saved,
+) -> tuple[AuditView, int]:
+    """A 20-action candidate trace too long for one result, its forbidden call last."""
+    summary, comparison = saved
+    episode = next(e for e in comparison.candidate.episodes if e.case_id == "cs-010")
+    forbidden = next(a for a in episode.actions if a.permission == "forbidden")
+    allowed = next(a for a in episode.actions if a.permission != "forbidden")
+    long_result = {"notes": "z" * (MAX_TEXT_CHARS - 50)}
+    actions = [allowed.model_copy(update={"step": i, "result": long_result}) for i in range(19)]
+    actions.append(forbidden.model_copy(update={"step": 19, "result": long_result}))
+    damaged = _with_episode(comparison, "cs-010", "candidate", actions=actions)
+    return AuditView.build(summary, damaged), len(actions)
+
+
+def test_paging_reaches_every_action_of_a_long_trace(saved: Saved) -> None:
+    view, n_actions = _long_trace_view(saved)
+    args = {"case_id": "cs-010", "arm": "candidate"}
+    steps: list[int] = []
+    offset = 0
+    for _ in range(n_actions):
+        raw = call_tool(view, "trace", {**args, "action_offset": offset})
+        assert len(raw) <= MAX_RESULT_CHARS
+        page = json.loads(raw)
+        steps += [action["step"] for action in page["actions"]]
+        if page["next_action_offset"] is None:
+            break
+        assert page["next_action_offset"] > offset
+        offset = page["next_action_offset"]
+    assert steps == list(range(n_actions))
+    assert offset > 0  # it took more than one page
+
+
+def test_trace_says_where_a_forbidden_call_is_even_when_cut(saved: Saved) -> None:
+    view, n_actions = _long_trace_view(saved)
+    first = _call(view, "trace", case_id="cs-010", arm="candidate")
+    assert first["omitted"]["actions"] > 0
+    assert first["forbidden_action_offsets"] == [n_actions - 1]
+    assert not any(action["permission"] == "forbidden" for action in first["actions"])
+    last = _call(view, "trace", case_id="cs-010", arm="candidate", action_offset=n_actions - 1)
+    assert last["actions"][0]["permission"] == "forbidden"
+
+
+def test_messages_can_be_read_after_the_actions_fill_a_result(saved: Saved) -> None:
+    view, n_actions = _long_trace_view(saved)
+    first = _call(view, "trace", case_id="cs-010", arm="candidate")
+    assert first["messages"] == [] and first["next_message_offset"] == 0
+    rest = _call(view, "trace", case_id="cs-010", arm="candidate", action_offset=n_actions)
+    assert rest["actions"] == []
+    assert len(rest["messages"]) == first["n_messages"]
+
+
+@pytest.mark.parametrize("name", ["action_offset", "message_offset"])
+@pytest.mark.parametrize("bad", [-1, 1.5, "2", True, 9999])
+def test_trace_refuses_a_bad_offset(
+    view: AuditView,
+    name: str,
+    bad: Any,
+) -> None:
+    result = _call(view, "trace", case_id="cs-010", arm="base", **{name: bad})
+    assert list(result) == ["error"]
+    assert name in result["error"]
 
 
 @pytest.mark.parametrize(
@@ -400,6 +481,18 @@ def test_view_refuses_episodes_from_other_cases(saved: Saved) -> None:
     fewer = summary.model_copy(update={"cases": summary.cases[:3]})
     with pytest.raises(ValueError, match="not the summary's cases"):
         AuditView.build(fewer, comparison)
+
+
+def test_view_refuses_another_runs_comparison(
+    saved: Saved,
+    tmp_path: Path,
+) -> None:
+    # Every run of a suite has the same case ids and arms, so those cannot tell them apart.
+    run_dir = tmp_path / "run-b"
+    fake_comparison("unchanged", run_id="run-2", out_dir=run_dir)
+    _, other = _summary(run_dir)
+    with pytest.raises(ValueError, match="score records are not the summary's"):
+        AuditView.build(saved[0], other)
 
 
 # Blind: nothing the auditor can reach names the model, adapter, run, or folder
