@@ -1,7 +1,7 @@
 # 0007. Four changes to land before the scorer and saved runs freeze
 
 Date: 2026-11-17
-Status: proposed
+Status: accepted on 2026-11-17 by Sandbox and Training, with Audit's and Platform's acceptance pending
 
 Proposed by Sandbox (`@sv642-hub`). Changes 1 and 2 touch the `ScoreRecord` and
 `Report` contracts, so they need every section's approval, and the signals are
