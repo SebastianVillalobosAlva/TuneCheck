@@ -46,7 +46,7 @@ from tunecheck.training.provenance import ADAPTER_FILES, BASE_REVISION, adapter_
 logger = logging.getLogger(__name__)
 
 # Bump when a check below or the manifest's meaning changes.
-MERGE_VERSION = "training-merge-1"
+MERGE_VERSION = "training-merge-2"
 MANIFEST_FILE = "merge-manifest.json"
 BASE_MODEL = "Qwen/Qwen3-8B"
 DTYPES = ("bf16", "fp32")
@@ -54,6 +54,7 @@ _TRAINING_RESULT = "smoke-result.json"
 _HUB_COMMIT = re.compile(r"[0-9a-f]{40}")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _PROBE_TOKENS = 16
+_MAX_LABEL = 80
 
 
 def _torch_dtype(
@@ -101,18 +102,56 @@ def _check_lora_changes_weights(
     return len(lora_b)
 
 
+def _label(
+    value: Any,
+) -> str | None:
+    return value if isinstance(value, str) and 0 < len(value) <= _MAX_LABEL else None
+
+
+def _read_training_result(
+    path: Path,
+) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        result = json.loads(path.read_text())
+    except ValueError:
+        logger.warning("%s is not valid JSON; training quantization not recorded", path)
+        return None
+    return result if isinstance(result, dict) else None
+
+
 def _training_quantization(
     adapter_dir: Path,
     digest: str,
-) -> str | None:
-    path = adapter_dir / _TRAINING_RESULT
-    if not path.exists():
-        return None
-    result = json.loads(path.read_text())
-    if result.get("adapter_revision") != digest:
-        return None
-    quantization = result.get("training_quantization")
-    return quantization if isinstance(quantization, str) else None
+    base_model: str,
+) -> tuple[str | None, str | None]:
+    """Return the training quantization and the key that tied it to this adapter.
+
+    Current files name the adapter by its bundle digest (adapter_revision) and
+    give training_quantization. Older files, such as the October 2026 smoke
+    run's, name only the weights file (adapter_sha256) and give
+    recipe.quantization, so they must also name the same base model. A file
+    with adapter_revision never falls back to the older keys.
+    """
+    result = _read_training_result(adapter_dir / _TRAINING_RESULT)
+    if result is None:
+        return None, None
+    if "adapter_revision" in result:
+        if result["adapter_revision"] != digest:
+            return None, None
+        label = _label(result.get("training_quantization"))
+        return label, "adapter_revision" if label else None
+    weights = (adapter_dir / "adapter_model.safetensors").read_bytes()
+    recipe = result.get("recipe")
+    if (
+        result.get("adapter_sha256") != hashlib.sha256(weights).hexdigest()
+        or result.get("base_model") != base_model
+        or not isinstance(recipe, dict)
+    ):
+        return None, None
+    label = _label(recipe.get("quantization"))
+    return label, "adapter_sha256" if label else None
 
 
 def _logits(
@@ -190,6 +229,7 @@ def _manifest(
     checks: dict[str, Any],
 ) -> dict[str, Any]:
     files = _file_digests(staging)
+    quantization, matched_by = _training_quantization(adapter_dir, digest, base_model)
     merged_digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
     return {
         "merge_version": MERGE_VERSION,
@@ -198,7 +238,8 @@ def _manifest(
         "base_model": base_model,
         "base_revision": base_revision,
         "adapter_digest": digest,
-        "adapter_training_quantization": _training_quantization(adapter_dir, digest),
+        "adapter_training_quantization": quantization,
+        "adapter_training_quantization_matched_by": matched_by,
         "adapter_merged": True,
         "merged_dtype": dtype,
         "merged_files_sha256": files,
