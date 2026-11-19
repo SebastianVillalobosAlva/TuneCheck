@@ -7,11 +7,17 @@ check it. An artifact that has not been uploaded yet has no ArtifactRef.
 
 One adapter, one key. Everywhere a run records which adapter ran
 (RunSettings.adapter_revision, Episode.adapter_revision, the Report's sealed
-mapping), the key is content_digest, the "sha256:<64 hex>" bundle digest. The
-Hub commit stays in revision and says only where to download the files.
-RunConfig names an adapter by ref, which is where to download it; a run
-records it by content_digest, which is the bytes that ran. Sandbox tightens
-RunSettings and ScoreRecord to this form after this contract merges.
+mapping), the key should be content_digest, the "sha256:<64 hex>" bundle
+digest. The Hub commit stays in revision and says only where to download the
+files. RunConfig names an adapter by ref, which is where to download it; a run
+records it by content_digest, which is the bytes that ran.
+
+The other contracts do not enforce this yet. Episode.adapter_revision accepts
+any string, including a ref, and the Report's sealed-mapping key
+(ReportVersions.adapter_revision) also accepts a 40-hex Hub commit, so one
+adapter can be recorded under two keys. Sandbox tightens RunSettings,
+ScoreRecord, and Episode, and Audit tightens the Report, after this contract
+merges.
 
 base_revision is a bare 40-hex Hub commit, as in RunConfig. Where a run records
 the base revision with a source prefix (decision record 0007, #73), the run
@@ -60,10 +66,11 @@ def _check_hub_names(
     return repo_id
 
 
-# A Hugging Face Hub repo id: owner/name.
+# A Hugging Face Hub repo id: owner/name. ASCII only: in pydantic's regex engine
+# \w also matches non-ASCII letters, digits, and zero-width joiners.
 RepoId = Annotated[
     str,
-    StringConstraints(pattern=r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*$"),
+    StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$"),
     AfterValidator(_check_hub_names),
 ]
 

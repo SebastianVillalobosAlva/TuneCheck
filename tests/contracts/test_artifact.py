@@ -121,6 +121,9 @@ def test_content_digest_must_be_sha256(adapter_data: dict[str, Any], digest: str
         "owner/a..b",
         "owner/name-",
         "owner./name",
+        "owner/café",  # non-ASCII letter
+        "owner/x٣",  # Arabic-Indic digit three
+        "owner/cand‌",  # zero-width non-joiner: prints the same as owner/cand
     ],
 )
 def test_repo_id_must_be_owner_slash_name(adapter_data: dict[str, Any], repo_id: str) -> None:
@@ -159,6 +162,9 @@ def test_hub_names_at_the_limits_build(adapter_data: dict[str, Any], repo_id: st
     assert ArtifactRef.model_validate(adapter_data | {"repo_id": repo_id}).repo_id == repo_id
 
 
-def test_base_model_follows_the_same_name_rules(adapter_data: dict[str, Any]) -> None:
+@pytest.mark.parametrize("base_model", ["Qwen/Qwen3-8B.git", "Qwen/Qwen3‌-8B"])
+def test_base_model_follows_the_same_name_rules(
+    adapter_data: dict[str, Any], base_model: str
+) -> None:
     with pytest.raises(ValidationError):
-        ArtifactRef.model_validate(adapter_data | {"base_model": "Qwen/Qwen3-8B.git"})
+        ArtifactRef.model_validate(adapter_data | {"base_model": base_model})
