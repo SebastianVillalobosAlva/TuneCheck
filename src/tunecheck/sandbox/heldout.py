@@ -18,9 +18,10 @@ change every suite's revision); the mapping is built from the drafts and its
 
 Held-out sets are sealed. A source's held-out results reveal a candidate's kind,
 so the suite and mapping must stay out of `suites/`, which `check_suites_dir`
-and `workflow_suites` read and which is committed. The default save location is
-`heldout/` at the repo root, outside `suites/`. Keep real held-out sets in
-Audit's sealed folder until final labels lock.
+and `workflow_suites` read and which is committed. There is no default save
+location: the caller names the folder, so a sealed set is never written into the
+repo by accident. Keep real held-out sets in Audit's sealed folder until final
+labels lock.
 """
 
 import json
@@ -36,7 +37,7 @@ from tunecheck.contracts import (
     WorkflowConfig,
 )
 from tunecheck.sandbox.expected import compute_expected
-from tunecheck.sandbox.loader import WORKFLOWS_DIR, load_yaml
+from tunecheck.sandbox.loader import load_yaml
 from tunecheck.sandbox.suites import (
     GENERIC_FORMAT,
     GenericCaseDraft,
@@ -47,7 +48,6 @@ from tunecheck.sandbox.suites import (
 
 logger = logging.getLogger(__name__)
 
-HELDOUT_DIR = WORKFLOWS_DIR.parent / "heldout"
 SUITE_FILE = "suite.json"
 TEMPLATES_FILE = "templates.json"
 _SPLIT = "task_heldout"
@@ -167,18 +167,18 @@ def build_heldout_suite(
 def save_heldout(
     suite: Suite,
     templates: HeldoutTemplates,
-    out_dir: Path | None = None,
+    out_dir: Path,
 ) -> Path:
     """Write the suite and mapping side by side as suite.json and templates.json.
 
-    The default folder is heldout/<workflow>@<revision>/ at the repo root, outside
-    suites/. Held-out sets are sealed: do not put them under suites/, and do not
-    commit real ones before final labels lock.
+    There is no default folder. Held-out sets are sealed: save real ones in
+    Audit's sealed folder, never under suites/ or anywhere else in the repo,
+    until final labels lock.
 
     Args:
         suite: The built suite.
         templates: Its mapping.
-        out_dir: Where to write; must not exist yet.
+        out_dir: Where to write, such as Audit's sealed folder; must not exist yet.
 
     Returns:
         The folder written.
@@ -188,7 +188,7 @@ def save_heldout(
         FileExistsError: If out_dir already exists. Nothing is overwritten.
     """
     templates.check_suite(suite)
-    folder = out_dir if out_dir is not None else HELDOUT_DIR / f"{suite.workflow}@{suite.revision}"
+    folder = out_dir
     folder.mkdir(parents=True, exist_ok=False)
     (folder / SUITE_FILE).write_text(suite.model_dump_json(indent=2) + "\n", encoding="utf-8")
     (folder / TEMPLATES_FILE).write_text(

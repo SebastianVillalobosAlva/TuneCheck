@@ -13,7 +13,6 @@ import pytest
 
 from tunecheck.contracts import Case, HeldoutTemplates, WorkflowConfig, content_hash
 from tunecheck.sandbox import (
-    HELDOUT_DIR,
     HeldoutDraftFile,
     build_heldout_suite,
     check_final_families,
@@ -29,7 +28,6 @@ from tunecheck.sandbox import (
     workflow_suites,
 )
 from tunecheck.sandbox.fakes import FAKE_BASE, ideal_calls, naive_calls, scripted_agent
-from tunecheck.sandbox.suites import SUITES_DIR
 
 WORKFLOW = "customer_support_v1"
 FACTS = {"refund_amount": 0, "account_ownership_dispute": False}
@@ -356,9 +354,11 @@ def test_saving_a_mismatched_mapping_is_refused(cfg: WorkflowConfig, tmp_path: P
     assert not (tmp_path / "set").exists()
 
 
-def test_the_default_location_is_outside_suites() -> None:
-    assert SUITES_DIR not in HELDOUT_DIR.parents
-    assert HELDOUT_DIR != SUITES_DIR
+def test_there_is_no_default_location(cfg: WorkflowConfig) -> None:
+    """A sealed set is saved only where the caller says, never into the repo by default."""
+    suite, templates = _build(cfg, _data())
+    with pytest.raises(TypeError):
+        save_heldout(suite, templates)  # type: ignore[call-arg]
 
 
 def test_suite_readers_and_family_check_ignore_a_sealed_folder_and_held_out_splits(

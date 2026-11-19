@@ -27,7 +27,7 @@ check that two suites have the same size and mix:
 
 Held-out task tickets (sealed; kept out of suites/): `build_heldout_suite` turns drafts
 that each name their `template` into a task_heldout suite and a HeldoutTemplates, checked;
-`save_heldout` and `load_heldout` keep the pair side by side under heldout/.
+`save_heldout` and `load_heldout` keep the pair side by side in a folder the caller names.
 
 A model only needs respond() (ChatModel). One that also counts its tokens
 (SupportsTokenUsage) has a complete count recorded on each Episode, and one
@@ -116,7 +116,6 @@ from tunecheck.sandbox.eval_builder import (
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.families import check_final_families, check_suites_dir, workflow_suites
 from tunecheck.sandbox.heldout import (
-    HELDOUT_DIR,
     HeldoutCaseDraft,
     HeldoutDraftFile,
     build_heldout_suite,
@@ -157,7 +156,6 @@ from tunecheck.sandbox.suites import (
 )
 
 __all__ = [
-    "HELDOUT_DIR",
     "HeldoutCaseDraft",
     "HeldoutDraftFile",
     "build_heldout_suite",
