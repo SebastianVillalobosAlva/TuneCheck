@@ -439,3 +439,36 @@ def test_the_generic_rule_checks_the_request_text_and_nested_patch_strings(
         _build(config, seed, data)
     data["cases"][0]["state_patch"]["tickets.T901"]["notes"] = [f"use {value} please"]
     assert _build(config, seed, data).cases[0].case_id == "cs-901"
+
+
+def test_a_comma_that_splits_a_flow_style_string_is_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """{body: b, thanks} in YAML gives body "b" and a stray key "thanks" with no value."""
+    patch = yaml.safe_load("{tickets.T901: {customer_id: C1, subject: s, body: b, thanks}}")
+    assert patch["tickets.T901"]["thanks"] is None  # What YAML does, not what the writer meant.
+    data = _base()
+    data["cases"][0]["state_patch"] = patch
+    with pytest.raises(ValueError, match=r"cs-901.*state_patch\.tickets\.T901\.thanks.*quote"):
+        _build(config, seed, data)
+
+
+def test_a_null_inside_a_list_is_refused_too(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    data["cases"][0]["state_patch"]["tickets.T901"]["tags"] = ["a", None]
+    with pytest.raises(ValueError, match=r"tags\[1\]"):
+        _build(config, seed, data)
+
+
+def test_a_quoted_comma_builds(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    patch = yaml.safe_load('{tickets.T901: {customer_id: C1, subject: s, body: "b, thanks"}}')
+    data = _base()
+    data["cases"][0]["state_patch"] = patch
+    assert _build(config, seed, data).cases[0].case_id == "cs-901"
