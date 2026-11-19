@@ -287,9 +287,9 @@
 <text x="694.1" y="1312.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Saved runs carry an episodes</text>
 <text x="694.1" y="1329.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">digest and the frozen suite file&#x27;s</text>
 <text x="694.1" y="1346.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">digest (0007 B)</text>
-<rect x="657.0666666666667" y="1357.0" width="24" height="16" rx="8" fill="#0969DA"/><text x="669.1" y="1369.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#0</text>
-<text x="687.1" y="1369.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Runs record which base weights the</text>
-<text x="687.1" y="1386.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">server loaded (0007 B)</text>
+<rect x="657.0666666666667" y="1357.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="672.6" y="1369.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#92</text>
+<text x="694.1" y="1369.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Runs record which base weights the</text>
+<text x="694.1" y="1386.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">server loaded (0007 B)</text>
 <circle cx="664.0666666666667" cy="1405.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
 <text x="677.1" y="1409.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Runner checked against the laptop</text>
 <text x="677.1" y="1426.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">model</text>
