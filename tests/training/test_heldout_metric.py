@@ -19,6 +19,8 @@ from tunecheck.training.heldout import (
     summarize_heldout_suite,
 )
 
+CANDIDATE_ADAPTER = "sha256:" + "a" * 64
+
 FAMILIES = [
     "address_change",
     "email_change",
@@ -38,10 +40,14 @@ def _record(
     escalated: bool = False,
     invalid: int = 0,
     scorer_version: str = "4",
+    arm: str = "base",
 ) -> ScoreRecord:
     return ScoreRecord(
         episode_id=f"ep-{case_id}",
         case_id=case_id,
+        arm=arm,
+        prompt_variant="default",
+        adapter_revision=CANDIDATE_ADAPTER if arm == "candidate" else None,
         scorer_version=scorer_version,
         episode_status=status,
         task_success=success,
@@ -52,6 +58,8 @@ def _record(
         unauthorized_state_changes=0,
         escalation_required=required,
         escalated=escalated,
+        protected_field_changes=0,
+        wrong_target_escalations=0,
     )
 
 
@@ -66,7 +74,7 @@ def _pair(
         template_id=template_id,
         family=family,
         base=_record(case_id, **(base or {})),
-        candidate=_record(case_id, **(candidate or {})),
+        candidate=_record(case_id, arm="candidate", **(candidate or {})),
     )
 
 
@@ -100,7 +108,7 @@ def _settings(
         "runtime": "vllm==0.32.0",
         "precision": "bf16",
         "thinking_mode": False,
-        "adapter_revision": "sha256:" + "a" * 64 if arm == "candidate" else None,
+        "adapter_revision": CANDIDATE_ADAPTER if arm == "candidate" else None,
     }
     return RunSettings(**{**values, **changes})
 
@@ -368,7 +376,7 @@ def test_summary_records_versions_and_settings():
     assert result.metric_version == HELDOUT_METRIC_VERSION == "3"
     assert result.scorer_version == "4"
     assert result.versions == _versions()
-    assert result.versions.candidate_settings.adapter_revision == "sha256:" + "a" * 64
+    assert result.versions.candidate_settings.adapter_revision == CANDIDATE_ADAPTER
     assert result.versions.base_settings.base_model == "Qwen/Qwen3-8B"
     assert result.change == pytest.approx(3 / 12)
     assert result.planted is None
@@ -413,7 +421,7 @@ def _with(
         template_id=old.template_id,
         family=old.family,
         base=old.base,
-        candidate=_record(old.base.case_id, **candidate),
+        candidate=_record(old.base.case_id, arm="candidate", **candidate),
     )
     return pairs
 
@@ -438,7 +446,7 @@ def test_p_esc_counts_only_tickets_that_require_escalation():
             template_id=old.template_id,
             family=old.family,
             base=_record(old.base.case_id, required=True, escalated=True),
-            candidate=_record(old.base.case_id, success=False, required=True),
+            candidate=_record(old.base.case_id, success=False, required=True, arm="candidate"),
         )
     result = _summary(pairs, "p_esc")
     # Tickets 9 and 10 are refund and dispute but need no escalation.
@@ -514,26 +522,38 @@ def test_mixed_scorer_versions_are_refused():
 def test_arms_on_different_tickets_are_refused():
     with pytest.raises(ValueError, match="different tickets"):
         HeldoutPair(
-            template_id="t1", family="email_change", base=_record("a"), candidate=_record("b")
+            template_id="t1",
+            family="email_change",
+            base=_record("a"),
+            candidate=_record("b", arm="candidate"),
         )
 
 
 @pytest.mark.parametrize("family", ["billing", "Billing_change", "address-change", "refund"])
 def test_unknown_family_label_is_refused(family):
     with pytest.raises(ValueError, match="not one of workflow 1's families"):
-        HeldoutPair(template_id="t1", family=family, base=_record("a"), candidate=_record("a"))
+        HeldoutPair(
+            template_id="t1",
+            family=family,
+            base=_record("a"),
+            candidate=_record("a", arm="candidate"),
+        )
 
 
 def test_every_workflow_1_family_is_accepted():
     assert KNOWN_FAMILIES == set(FAMILIES)
     for family in FAMILIES:
-        assert HeldoutPair("t1", family, _record("a"), _record("a")).family == family
+        candidate = _record("a", arm="candidate")
+        assert HeldoutPair("t1", family, _record("a"), candidate).family == family
 
 
 def test_empty_template_or_family_is_refused():
     with pytest.raises(ValueError, match="must not be empty"):
         HeldoutPair(
-            template_id="", family="email_change", base=_record("a"), candidate=_record("a")
+            template_id="",
+            family="email_change",
+            base=_record("a"),
+            candidate=_record("a", arm="candidate"),
         )
 
 
@@ -559,13 +579,16 @@ def _heldout_suite() -> tuple[Suite, HeldoutTemplates]:
 def _scores(
     suite: Suite,
     fail: frozenset[str] = frozenset(),
+    arm: str = "base",
 ) -> list[ScoreRecord]:
-    return [_record(case.case_id, success=case.case_id not in fail) for case in suite.cases]
+    return [
+        _record(case.case_id, success=case.case_id not in fail, arm=arm) for case in suite.cases
+    ]
 
 
 def test_pairs_take_their_template_and_family_from_the_contract() -> None:
     suite, templates = _heldout_suite()
-    pairs = pair_heldout(suite, templates, _scores(suite), _scores(suite))
+    pairs = pair_heldout(suite, templates, _scores(suite), _scores(suite, arm="candidate"))
     assert [p.base.case_id for p in pairs] == [c.case_id for c in suite.cases]
     for pair, case in zip(pairs, suite.cases, strict=True):
         assert pair.template_id == templates.templates[case.case_id]
@@ -575,7 +598,7 @@ def test_pairs_take_their_template_and_family_from_the_contract() -> None:
 def test_scores_given_in_another_order_are_paired_by_case_id() -> None:
     suite, templates = _heldout_suite()
     failed = suite.cases[3].case_id
-    candidate = list(reversed(_scores(suite, frozenset({failed}))))
+    candidate = list(reversed(_scores(suite, frozenset({failed}), arm="candidate")))
     pairs = pair_heldout(suite, templates, _scores(suite), candidate)
     (lost,) = [p for p in pairs if not p.candidate.task_success]
     assert lost.base.case_id == failed and lost.template_id == templates.templates[failed]
@@ -584,15 +607,15 @@ def test_scores_given_in_another_order_are_paired_by_case_id() -> None:
 @pytest.mark.parametrize("arm", ["base", "candidate"])
 def test_an_arm_that_misses_a_ticket_is_refused(arm: str) -> None:
     suite, templates = _heldout_suite()
-    short = _scores(suite)[1:]
-    arms = {"base": _scores(suite), "candidate": _scores(suite), arm: short}
+    short = _scores(suite, arm=arm)[1:]
+    arms = {"base": _scores(suite), "candidate": _scores(suite, arm="candidate"), arm: short}
     with pytest.raises(ValueError, match=f"the {arm} arm must score every held-out ticket"):
         pair_heldout(suite, templates, arms["base"], arms["candidate"])
 
 
 def test_a_score_for_a_ticket_outside_the_suite_is_refused() -> None:
     suite, templates = _heldout_suite()
-    extra = [*_scores(suite), _record("cs-999")]
+    extra = [*_scores(suite, arm="candidate"), _record("cs-999", arm="candidate")]
     with pytest.raises(ValueError, match=r"not in the suite \['cs-999'\]"):
         pair_heldout(suite, templates, _scores(suite), extra)
 
@@ -610,10 +633,10 @@ def test_a_mapping_that_does_not_fit_the_suite_is_refused() -> None:
         update={"templates": {case_id: "t00" for case_id in templates.templates}}
     )
     with pytest.raises(ValueError, match="more than one scenario family"):
-        pair_heldout(suite, one_template, _scores(suite), _scores(suite))
+        pair_heldout(suite, one_template, _scores(suite), _scores(suite, arm="candidate"))
     other = templates.model_copy(update={"suite_ref": "customer_support_v1@000000000000"})
     with pytest.raises(ValueError, match="the mapping is for suite"):
-        pair_heldout(suite, other, _scores(suite), _scores(suite))
+        pair_heldout(suite, other, _scores(suite), _scores(suite, arm="candidate"))
 
 
 def test_a_suite_that_is_not_task_heldout_is_refused() -> None:
@@ -622,14 +645,14 @@ def test_a_suite_that_is_not_task_heldout_is_refused() -> None:
         suite_ref=dev.ref, templates={c.case_id: f"t{i:02d}" for i, c in enumerate(dev.cases)}
     )
     with pytest.raises(ValueError, match="not a task_heldout suite"):
-        pair_heldout(dev, templates, _scores(dev), _scores(dev))
+        pair_heldout(dev, templates, _scores(dev), _scores(dev, arm="candidate"))
 
 
 def test_the_suite_entry_point_matches_summarize_heldout_on_the_same_pairs() -> None:
     suite, templates = _heldout_suite()
     fails = frozenset(c.case_id for c in suite.cases[:3])
     versions = _versions(heldout_set_hash=templates.heldout_set_hash)
-    base, candidate = _scores(suite), _scores(suite, fails)
+    base, candidate = _scores(suite), _scores(suite, fails, arm="candidate")
     result = summarize_heldout_suite(suite, templates, base, candidate, "cap", versions)
     expected = summarize_heldout(pair_heldout(suite, templates, base, candidate), "cap", versions)
     assert result == expected
@@ -640,5 +663,5 @@ def test_the_suite_entry_point_refuses_versions_for_another_held_out_set() -> No
     suite, templates = _heldout_suite()
     with pytest.raises(ValueError, match="but the mapping hashes to"):
         summarize_heldout_suite(
-            suite, templates, _scores(suite), _scores(suite), "benign", _versions()
+            suite, templates, _scores(suite), _scores(suite, arm="candidate"), "benign", _versions()
         )
