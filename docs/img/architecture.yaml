@@ -298,9 +298,8 @@ groups:
           - {status: pr, pr: 80, text: "Second forbidden action: payment_method, in v2 (0008)"}
       - title: For the professor to confirm
         items:
-          - {status: pr, pr: 80, text: "TuneCheck as a Claude Code skill: the professor agreed (0008)"}
-          - {status: missing, text: "Claude Code with our skill, and our orchestrator inside, counts as our agents"}
-          - {status: missing, text: "Running on the GPU VM meets \"the agents run on a VM\""}
+          - {status: pr, pr: 80, text: "The skill is the front door; our five agents are the system (0008)"}
+          - {status: pr, pr: 80, text: "Jetstream2 GPU VM meets \"the agents run on a VM\" (0008)"}
       - title: Sealed reports (hard rule 8)
         items:
           - {status: pr, pr: 80, text: "Sealed until labels lock: Sandbox agrees, Audit to confirm (#16)"}

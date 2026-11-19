@@ -26,7 +26,9 @@ These are the items in the diagram's "Team decisions still open" box and in the 
 4. The hosted model for the five agents (plan section 5): one pinned model.
 5. Sealed reports (#16): Evaluation Reports hold back the dataset revision until final
    labels lock, then are rebuilt unsealed. The code is on main (#15, #16).
-6. Two questions for the professor (decision record 0006).
+6. Two questions for the professor (decision record 0006): does Claude Code with our
+   skill, and our orchestrator inside, count as our multi-agent design, and does
+   running on the GPU VM meet "the agents run on a VM".
 
 ## Options considered
 
@@ -68,11 +70,20 @@ These are the items in the diagram's "Team decisions still open" box and in the 
    person's job, not code's.
 5. **Sealed reports are accepted by Sandbox**, as #15 and #16 built them. Audit
    (`@saiatl2354`) confirms, since this one is Sandbox's and Audit's to agree.
-6. **The professor's answer, as Sebastian reports it:** TuneCheck can be a skill,
-   since people will likely want to use it in Claude Code. That confirms decision
-   record 0006's front door. Still to ask: whether Claude Code with our skill, and
-   our orchestrator inside, counts as our multi-agent design, and whether running on
-   the GPU VM meets "the agents run on a VM".
+6. **The professor's answers, as Sebastian reports them.** Both questions from decision
+   record 0006 are settled:
+   - **The skill is the way to call TuneCheck, not an agent.** The professor meant that
+     the whole workflow can be started from a skill in Claude Code, instead of a chat
+     interface or web UI we would build. Claude Code is the front door. Our five
+     agents (orchestrator, data, training, eval builder, auditor), running on our
+     state machine, are the multi-agent system the paper describes.
+   - **Jetstream2 meets "the agents run on a VM".** TuneCheck and its agents run on
+     the Jetstream2 GPU VM. The small local model on Ollama was the professor's own
+     suggestion, for trying TuneCheck without a GPU; no reported run uses it.
+
+   This closes 0006's "Confirm with the professor" item. The demo and the paper
+   still show our agents' decisions, such as the orchestrator recovering from a
+   failure, not Claude Code's.
 
 ## Consequences
 
