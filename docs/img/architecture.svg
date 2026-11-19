@@ -300,9 +300,9 @@
 <rect x="56.0" y="1506.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="71.5" y="1518.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#39</text>
 <text x="93.0" y="1518.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Final families kept apart across</text>
 <text x="93.0" y="1535.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">separate suites</text>
-<rect x="56.0" y="1546.0" width="24" height="16" rx="8" fill="#0969DA"/><text x="68.0" y="1558.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#0</text>
-<text x="86.0" y="1558.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Builder for held-out task suites</text>
-<text x="86.0" y="1575.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">and their template mapping</text>
+<rect x="56.0" y="1546.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="71.5" y="1558.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#89</text>
+<text x="93.0" y="1558.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Builder for held-out task suites</text>
+<text x="93.0" y="1575.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">and their template mapping</text>
 <circle cx="63.0" cy="1594.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
 <text x="76.0" y="1598.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Suite frozen, with a person&#x27;s</text>
 <text x="76.0" y="1615.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">approval</text>
