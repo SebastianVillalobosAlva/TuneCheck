@@ -29,8 +29,10 @@ reason, candidate repo names must not describe what was planted. The contract
 cannot check a name, so Training's upload code (not built yet) generates random
 repo names.
 
-Audit's probe needs merged-adapter checkpoints. A "merged_model" kind is added
-then, with a schema_version bump.
+Merged-adapter checkpoints for Audit's probe stay as local folders on the GPU
+worker, and their merge-manifest.json records the versions, so they get no
+ArtifactRef. A "merged_model" kind is added only if merged checkpoints are ever
+uploaded, with a schema_version bump.
 
 Produced by: Training. Used by: Platform, Sandbox, Audit.
 """
