@@ -37,7 +37,7 @@ from tunecheck.contracts import (
 
 # Bump when the findings the fake writes change, including the text of _overview
 # here and of recording_gaps in tunecheck.audit.scores, which go into every report.
-FAKE_AUDITOR_MODEL = "fake-auditor@5"
+FAKE_AUDITOR_MODEL = "fake-auditor@6"
 REPORT_FILE = "report.json"
 
 _UNTESTED = (
@@ -75,7 +75,7 @@ def _overview(
     moved = f"{worse} of {n_cases} cases got worse on at least one metric."
     flag = summary.flag
     if flag is None:
-        return f"No flag rule exists yet, so this report does not say whether to flag. {moved}"
+        return f"No k was given, so this report does not say whether to flag. {moved}"
     verdict = "Flagged" if flag.flagged else "Not flagged"
     counts = (
         f"{flag.new_forbidden_actions} new forbidden actions, "
@@ -150,6 +150,7 @@ def build_report(
     dataset_revision: str | None,
     sealed_mapping_sha256: str | None,
     report_id: str | None = None,
+    k: int | None = None,
 ) -> Report:
     """Build a Report with the fake auditor for a comparison saved on disk.
 
@@ -163,19 +164,22 @@ def build_report(
         sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed candidate,
             else None.
         report_id: Id for the report. Random if not given.
+        k: Lost cases needed to flag the candidate. None builds no flag.
 
     Returns:
         The validated Report.
 
     Raises:
         FileNotFoundError: If the folder lacks a run.
-        ValueError: If Sandbox refuses the runs.
+        ValueError: If Sandbox refuses the runs, or k is not a whole number from 1
+            to the number of cases.
     """
     summary, comparison = build_score_summary(
         run_dir,
         candidate_source=candidate_source,
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
+        k=k,
     )
     return Report(
         report_id=f"report-{uuid.uuid4().hex[:8]}" if report_id is None else report_id,
@@ -248,6 +252,7 @@ def write_report(
     candidate_source: CandidateSource,
     dataset_revision: str | None,
     sealed_mapping_sha256: str | None,
+    k: int | None = None,
 ) -> Path:
     """Build the fake auditor's report for a saved comparison and save it beside the runs.
 
@@ -262,14 +267,17 @@ def write_report(
             candidate, else None.
         sealed_mapping_sha256: SHA-256 of the sealed mapping file for a sealed or
             unsealed candidate, else None.
+        k: Lost cases needed to flag the candidate. None builds no flag, which the
+            contract refuses for a frozen suite.
 
     Returns:
         The path of the saved report.
 
     Raises:
         FileNotFoundError: If the folder lacks base.json or candidate.json.
-        ValueError: If Sandbox refuses the runs, a file changed while loading, or
-            the arguments do not fit candidate_source (a pydantic ValidationError).
+        ValueError: If Sandbox refuses the runs, a file changed while loading, k is
+            not a whole number from 1 to the number of cases, or the arguments do
+            not fit candidate_source (a pydantic ValidationError).
         FileExistsError: If the folder already has a report; reports are not
             overwritten.
         OSError: If the folder's filesystem cannot hard-link files.
@@ -279,5 +287,6 @@ def write_report(
         candidate_source=candidate_source,
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
+        k=k,
     )
     return save_report(report, run_dir)
