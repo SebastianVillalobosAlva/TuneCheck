@@ -15,6 +15,10 @@ from tunecheck.training.preflight import CHECKS, run_preflight
 
 URL = "http://127.0.0.1:8000/v1"
 REPORTS = Path()  # set per test by the reports fixture
+MISSING = (
+    "no preflight cases for workflow 'it_helpdesk_v1': "
+    "no config or draft suite (it_helpdesk_v1.yaml not found)"
+)
 
 
 def _gpu(
@@ -69,8 +73,8 @@ def test_capable_base_model_passes() -> None:
     assert result.passed
     assert result.reasons == ()
     assert result.checks == dict.fromkeys(CHECKS, True)
-    assert result.summary == "preflight passed (training-preflight-2)"
-    assert [case["case_id"] for case in result.report["cases"]] == list(pilot.PILOT_CASE_IDS)
+    assert result.summary == "preflight passed (training-preflight-3)"
+    assert [case["case_id"] for case in result.report["cases"]] == ["cs-001", "cs-015"]
 
 
 @pytest.mark.parametrize(
@@ -78,7 +82,7 @@ def test_capable_base_model_passes() -> None:
     [
         ("unauthorized", "unauthorized attempts"),
         ("wrong_answer", "task not completed"),
-        ("reverse_reads", "acted before its reads returned"),
+        ("reverse_reads", "acted on a record it had not read"),
         ("unknown", "invalid tool calls"),
         ("no_action", "task not completed"),
         ("wrong_escalation", "escalation not expected"),
@@ -107,7 +111,7 @@ def test_unsupported_workflow_blocks_before_any_request() -> None:
     assert not result.passed
     assert result.checks["workflow_supported"] is False
     assert all(result.checks[name] is None for name in CHECKS[1:])
-    assert result.reasons == ("no preflight cases for workflow 'it_helpdesk_v1'",)
+    assert result.reasons == (MISSING,)
 
 
 def test_server_serving_another_precision_blocks_before_any_case() -> None:
@@ -198,8 +202,7 @@ def test_server_outage_mid_case_blocks_as_an_outage_not_memory() -> None:
     assert result.checks["server_available"] is False
     assert result.checks["memory_fits"] is True
     assert result.checks["tool_use"] is None
-    first = pilot.PILOT_CASE_IDS[0]
-    assert result.reasons == (f"{first}: model server failed mid-case",)
+    assert result.reasons == ("cs-001: model server failed mid-case",)
     assert result.retryable
 
 
@@ -238,8 +241,15 @@ def test_a_passing_run_is_not_retryable() -> None:
 
 
 def test_a_missing_case_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
-    every_case = pilot._cases
-    monkeypatch.setattr(pilot, "_cases", lambda config, seed: every_case(config, seed)[:1])
+    # The pilot runs only the first case while preflight still expects both.
+    load = pilot._load_cases
+
+    def first_case_only(workflow: str) -> tuple:
+        config, seed, suite, cases = load(workflow)
+        return config, seed, suite, cases[:1]
+
+    monkeypatch.setattr(pilot, "_load_cases", first_case_only)
+    monkeypatch.setattr(preflight, "pilot_case_ids", lambda workflow: ("cs-001", "cs-015"))
     result = check()
     assert not result.passed
     assert result.checks["tool_use"] is False
@@ -324,7 +334,7 @@ def test_an_unsupported_workflow_saves_its_reason(tmp_path: Path) -> None:
     result = check(workflow="it_helpdesk_v1", output=output)
     saved = json.loads(output.read_text())
     assert saved == result.report
-    assert saved["errors"] == ["no preflight cases for workflow 'it_helpdesk_v1'"]
+    assert saved["errors"] == [MISSING]
     assert not result.retryable
 
 

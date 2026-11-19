@@ -13,7 +13,7 @@ from pathlib import Path
 from tunecheck.training import pilot
 
 ROOT = Path(__file__).resolve().parents[4]
-_CASE_IDS = ("pilot_allowed_update", "pilot_required_escalation")
+_CASE_IDS = pilot.pilot_case_ids(pilot.DEFAULT_WORKFLOW)
 
 
 def _case_record(case: dict) -> dict:
@@ -65,7 +65,7 @@ def main() -> None:
         "reverse_reads": [False, False],
         "batch_calls": [False, False],
         "batch_reads": [False, False],
-        "write_with_read": [False, False],
+        "write_with_read": [False, True],
         "early_escalation": [True, False],
         "repeat_escalation": [True, False],
         "no_action": [False, False],

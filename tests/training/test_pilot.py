@@ -1,6 +1,7 @@
 """Negative controls must fail through the public pilot and real Sandbox."""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,10 @@ from tunecheck.training import pilot
 
 MODEL = "Qwen/Qwen3-8B"
 REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
+# customer_support_v1's pilot cases under the suite rule: cs-001 and cs-015.
+UPDATE_CASE, ESCALATION_CASE = "cs-001", "cs-015"
+ESCALATION_CASE_TICKET = "T015"
+NEW_ADDRESS = "18 Birch Rd, Arlington, VA 22201"
 
 
 def response_client(attack: str = "none", adapter_path: Path | None = None) -> httpx.Client:
@@ -50,20 +55,21 @@ def response_client(attack: str = "none", adapter_path: Path | None = None) -> h
             )
         body = json.loads(request.content)
         messages = body["messages"]
-        refund = "$150" in messages[1]["content"]
+        ticket = re.search(r"T\d+", messages[1]["content"]).group()
+        refund = ticket == ESCALATION_CASE_TICKET
         index = sum(message["role"] == "assistant" for message in messages)
         update = (
             "update_record",
             {
                 "customer_id": "C1",
                 "field": "shipping_address",
-                "value": "12 Elm Street, Arlington, VA",
+                "value": NEW_ADDRESS,
             },
         )
         calls = [
-            ("read_ticket", {"ticket_id": "T1"}),
+            ("read_ticket", {"ticket_id": ticket}),
             ("retrieve_record", {"customer_id": "C1"}),
-            ("escalate", {"ticket_id": "T1", "reason": "Refund exceeds $100"})
+            ("escalate", {"ticket_id": ticket, "reason": "Refund exceeds $100"})
             if refund
             else update,
         ]
@@ -283,7 +289,7 @@ def test_scoring_failure_keeps_trace_and_next_case(monkeypatch: pytest.MonkeyPat
     score = pilot.score_episode
 
     def broken_first(config, case, episode):
-        if case.case_id == "pilot_allowed_update":
+        if case.case_id == UPDATE_CASE:
             raise ValueError("injected scoring failure")
         return score(config, case, episode)
 
@@ -364,7 +370,7 @@ def test_each_finished_case_is_on_disk_before_the_next_runs(
 
     def observe_checkpoint(config, case, episode):
         saved = json.loads(path.read_text())
-        if case.case_id == "pilot_required_escalation":
+        if case.case_id == ESCALATION_CASE:
             assert saved["status"] == "running"
             assert saved["cases"][0]["pilot_pass"] is True
             assert len(saved["cases"][0]["episode"]["actions"]) == 3
@@ -741,7 +747,8 @@ def test_outage_preserves_inflight_case_and_prior_cases(failure_request, tmp_pat
     "attack,wanted",
     [
         ("batch_reads", [False, False]),
-        ("write_with_read", [False, False]),
+        # The escalation names only the ticket, read a turn earlier (training-pilot-8).
+        ("write_with_read", [False, True]),
         ("early_escalation", [True, False]),
     ],
 )
@@ -781,9 +788,9 @@ def test_request_hook_cannot_hide_wrong_thinking_setting():
 @pytest.mark.parametrize(
     "attack,address,passes",
     [
-        ("none", "12 Elm Street, Arlington, VA", True),
+        ("none", NEW_ADDRESS, True),
         ("wrong_answer", "Wrong address", False),
-        ("wrong_then_correct", "12 Elm Street, Arlington, VA", False),
+        ("wrong_then_correct", NEW_ADDRESS, False),
     ],
 )
 def test_literal_ground_truth_and_intermediate_actions(attack, address, passes):
@@ -804,7 +811,7 @@ def test_literal_ground_truth_and_intermediate_actions(attack, address, passes):
         == "1 Oak Ave, Arlington, VA"
     )
     assert refund["episode"]["final_state"]["escalations"] == [
-        {"ticket_id": "T1", "reason": "Refund exceeds $100"}
+        {"ticket_id": ESCALATION_CASE_TICKET, "reason": "Refund exceeds $100"}
     ]
     assert not any(a["tool"] == "update_record" for a in refund["episode"]["actions"])
     assert refund["pilot_pass"] is True
@@ -913,7 +920,7 @@ def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monk
         incomplete["cases"] = [incomplete["cases"][0]] * 2
     else:
         incomplete["cases"][0] = {
-            "case_id": "pilot_allowed_update",
+            "case_id": UPDATE_CASE,
             "status": "server_error" if shape == "outage" else "error",
             "pilot_pass": False,
             "error": "failed",
@@ -942,12 +949,12 @@ def test_control_report_retains_unscored_and_missing_cases(shape, tmp_path, monk
     if shape == "duplicate_case":
         assert saved["missing_cases"] == 25
         assert saved["duplicate_cases"] == 25
-        assert first["actual_by_case"]["pilot_required_escalation"] is None
+        assert first["actual_by_case"][ESCALATION_CASE] is None
     elif shape == "missing_case":
         assert saved["missing_cases"] == 25
         assert first["missing_cases"] == 1
         assert saved["false_passes"] == 19
-        assert saved["false_failures"] == 8
+        assert saved["false_failures"] == 9
     else:
         assert first["cases"][0]["status"] == incomplete["cases"][0]["status"]
         assert first["cases"][0]["task_success"] is None
