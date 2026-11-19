@@ -328,9 +328,9 @@
 <text x="694.1" y="1478.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Hand-written cases for any</text>
 <text x="694.1" y="1495.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">workflow; same size and mix</text>
 <text x="694.1" y="1512.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">checked</text>
-<rect x="657.0666666666667" y="1523.0" width="24" height="16" rx="8" fill="#0969DA"/><text x="669.1" y="1535.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#0</text>
-<text x="687.1" y="1535.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Workflow 2: IT access requests,</text>
-<text x="687.1" y="1552.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">config and draft suite</text>
+<rect x="657.0666666666667" y="1523.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="672.6" y="1535.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#87</text>
+<text x="694.1" y="1535.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Workflow 2: IT access requests,</text>
+<text x="694.1" y="1552.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">config and draft suite</text>
 <circle cx="664.0666666666667" cy="1571.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
 <text x="677.1" y="1575.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Configs reviewed, once the team picks</text>
 <text x="677.1" y="1592.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">them</text>
