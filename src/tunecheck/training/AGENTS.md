@@ -73,7 +73,7 @@ on the GPU and evaluating a real dataset remain pending.
 - [ ] Laptop path (decision record 0006): the connector works with Ollama, turning thinking off through `reasoning_effort` (#49), and Qwen3-1.7B runs on a laptop, documented in the README. It is for trying TuneCheck only; reported numbers stay on Qwen3-8B, and laptop runs record Ollama's quantization as their precision
 
 **Weeks 5–6 (Nov 10–23)**
-- [x] Merged-adapter checkpoints for the probe. The smoke adapter was merged into Qwen3-8B in bf16 on the GPU worker on November 18, 2026 (#76 has the manifest). The merge's bf16 rounding is about the size of the smoke adapter's own effect on the logits, so Audit should read #76 before comparing activations
+- [x] Merged-adapter checkpoints for the probe. The smoke adapter is merged into Qwen3-8B in bf16 at `~/merged/tunecheck-qlora-smoke-merge2` on the GPU worker, built with `training-merge-2` (#83) on November 19, 2026; its weights match the November 18 merge in #76, which has the manifest. The merge's bf16 rounding is about the size of the smoke adapter's own effect on the logits, so Audit should read #76 before comparing activations
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] Reproducibility: a stranger can run training and serving from the docs
