@@ -147,7 +147,7 @@ from tunecheck.sandbox.prompts import (
     system_prompt,
 )
 from tunecheck.sandbox.rescore import ScoreChange, rescore_comparison, rescore_run
-from tunecheck.sandbox.runner import RunSettings, run_episode
+from tunecheck.sandbox.runner import FAKE_BASE_REVISION, RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import load_draft_suite
 
@@ -171,6 +171,7 @@ __all__ = [
     "ModelServerError",
     "ModelTurn",
     "PromptBuilder",
+    "FAKE_BASE_REVISION",
     "RunSettings",
     "ScriptedModel",
     "ServerErrorLimitReached",

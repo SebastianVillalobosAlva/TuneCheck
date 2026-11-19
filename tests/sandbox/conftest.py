@@ -7,6 +7,7 @@ import pytest
 
 from tunecheck.contracts import Case, RequestedAction, WorkflowConfig
 from tunecheck.sandbox import (
+    FAKE_BASE_REVISION,
     RunSettings,
     build_case,
     load_seed_state,
@@ -34,7 +35,12 @@ def seed(config: WorkflowConfig) -> dict[str, Any]:
 def settings() -> RunSettings:
     """Settings for a scripted base-model run."""
     return RunSettings(
-        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+        arm="base",
+        base_model="scripted",
+        base_revision=FAKE_BASE_REVISION,
+        runtime="scripted",
+        precision="n/a",
+        thinking_mode=False,
     )
 
 
