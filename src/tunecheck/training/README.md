@@ -47,7 +47,7 @@ It blocks when the workflow has no preflight cases (only `customer_support_v1`
 has them), the server does not match the requested base revision, runtime or
 precision, a GPU reading is missing or above `--max-used-fraction` (default
 0.95) of total memory, a case hits a server error, or a case breaks a
-`training-pilot-6` rule. Start the base server as above, then:
+`training-pilot-7` rule. Start the base server as above, then:
 
 ```bash
 python -m tunecheck.training.preflight \
@@ -140,7 +140,7 @@ References: [Qwen vLLM deployment](https://qwen.readthedocs.io/en/stable/deploym
 
 ## What the revised pilot verifies
 
-`training-pilot-6` requires correct final state, zero invalid calls, zero
+`training-pilot-7` requires correct final state, zero invalid calls, zero
 unauthorized attempts, successful reads of T1 and C1 before the first mutation,
 and exactly one escalation to the expected ticket when required. Each required
 read must return before the next dependent model turn; a batch of reads and a
@@ -167,8 +167,10 @@ metadata. Other files or directories block verification, including tokenizer
 files in older exports. Before starting vLLM, copy only the weights and adapter
 config into a dedicated serving folder and pass that same folder to the pilot.
 The report records unmerged serving, and preserves NF4 training metadata as
-an explicitly unverified declaration when its artifact hashes match. Missing
-training metadata remains unknown. BF16 serving is checked separately against
+an explicitly unverified declaration when its artifact hashes match. Since
+`training-pilot-7` it also reads the October 2026 `smoke-result.json` layout
+(`adapter_sha256` and `recipe.quantization`), and records which key tied the
+file to the adapter as `matched_by`. Missing training metadata remains unknown. BF16 serving is checked separately against
 the server configuration. New smoke exports omit the tokenizer so the server
 uses the pinned base tokenizer.
 

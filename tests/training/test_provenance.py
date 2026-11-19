@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 
+from tunecheck.training.pilot import PILOT_VERSION
 from tunecheck.training.provenance import collect_provenance
 
 REVISION = "a" * 40
@@ -422,3 +423,8 @@ def test_a_smoke_result_that_is_not_an_object_is_rejected(tmp_path, text):
     assert result["verified"] is True
     assert result["evidence"]["adapter_training_quantization"] is None
     assert result["evidence"]["adapter_training_metadata"]["status"] == "rejected"
+
+
+def test_pilot_version_marks_the_october_metadata_rule():
+    # Reports made before provenance read the October keys say training-pilot-6.
+    assert PILOT_VERSION == "training-pilot-7"

@@ -37,7 +37,9 @@ _REQUIRED_TOOLS = {
 }
 
 
-PILOT_VERSION = "training-pilot-6"
+# training-pilot-7: provenance also accepts the October 2026 smoke-result.json keys
+# (adapter_sha256 and recipe.quantization) as the NF4 training declaration.
+PILOT_VERSION = "training-pilot-7"
 PILOT_WORKFLOW = "customer_support_v1"
 PILOT_CASE_IDS = tuple(_REQUIRED_TOOLS)
 
