@@ -120,6 +120,7 @@ groups:
       - title: Preflight check
         items:
           - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 93, text: "Runs on any workflow, with cases from its dev suite"}
       - title: Data agent
         items:
           - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases"}
