@@ -4,6 +4,7 @@ Every test uses a tiny random Qwen3 model built on the spot, so nothing is
 downloaded and no GPU is needed.
 """
 
+import hashlib
 import json
 import shutil
 import sys
@@ -245,10 +246,111 @@ def test_the_training_quantization_is_read_only_from_a_matching_result(
     digest = f"sha256:{adapter_digest(adapter)}"
     result = {"adapter_revision": digest, "training_quantization": "nf4"}
     (adapter / "smoke-result.json").write_text(json.dumps(result))
-    assert _merge(tiny, adapter, tmp_path / "a")["adapter_training_quantization"] == "nf4"
+    manifest = _merge(tiny, adapter, tmp_path / "a")
+    assert manifest["adapter_training_quantization"] == "nf4"
+    assert manifest["adapter_training_quantization_matched_by"] == "adapter_revision"
     result["adapter_revision"] = "sha256:" + "0" * 64
     (adapter / "smoke-result.json").write_text(json.dumps(result))
-    assert _merge(tiny, adapter, tmp_path / "b")["adapter_training_quantization"] is None
+    manifest = _merge(tiny, adapter, tmp_path / "b")
+    assert manifest["adapter_training_quantization"] is None
+    assert manifest["adapter_training_quantization_matched_by"] is None
+
+
+def _october_result(
+    adapter: Path,
+    base_model: str,
+) -> dict[str, Any]:
+    """The key layout of the October 2026 smoke-result.json, tied to this adapter."""
+    weights = hashlib.sha256((adapter / "adapter_model.safetensors").read_bytes()).hexdigest()
+    return {
+        "base_model": base_model,
+        "steps": 4,
+        "losses": [5.82, 5.81, 5.23, 4.20],
+        "elapsed_s": 5.24,
+        "peak_gpu_memory_mib": 8394,
+        "adapter_sha256": weights,
+        "recipe": {"quantization": "nf4+double-quant", "compute_dtype": "bf16", "lora_r": 8},
+    }
+
+
+def test_an_october_smoke_result_gives_its_recipe_quantization(
+    tiny: tuple[Path, Path],
+    adapter: Path,
+    tmp_path: Path,
+) -> None:
+    result = _october_result(adapter, str(tiny[0]))
+    (adapter / "smoke-result.json").write_text(json.dumps(result))
+    manifest = _merge(tiny, adapter, tmp_path / "merged")
+    assert manifest["adapter_training_quantization"] == "nf4+double-quant"
+    assert manifest["adapter_training_quantization_matched_by"] == "adapter_sha256"
+    assert manifest["merge_version"] == "training-merge-2"
+
+
+def _october_case(
+    result: dict[str, Any],
+    case: str,
+) -> None:
+    if case == "other weights":
+        result["adapter_sha256"] = "0" * 64
+    elif case == "other base model":
+        result["base_model"] = "Qwen/Qwen3-4B"
+    elif case == "no base model":
+        del result["base_model"]
+    elif case == "recipe not a dict":
+        result["recipe"] = "nf4+double-quant"
+    elif case == "no recipe":
+        del result["recipe"]
+    elif case == "quantization not a string":
+        result["recipe"]["quantization"] = 4
+    elif case == "empty quantization":
+        result["recipe"]["quantization"] = ""
+    elif case == "quantization too long":
+        result["recipe"]["quantization"] = "n" * 81
+    elif case == "wrong adapter_revision":
+        result["adapter_revision"] = "sha256:" + "0" * 64
+    elif case == "null adapter_revision":
+        result["adapter_revision"] = None
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "other weights",
+        "other base model",
+        "no base model",
+        "recipe not a dict",
+        "no recipe",
+        "quantization not a string",
+        "empty quantization",
+        "quantization too long",
+        "wrong adapter_revision",
+        "null adapter_revision",
+    ],
+)
+def test_older_keys_that_do_not_tie_to_this_adapter_give_nothing(
+    tiny: tuple[Path, Path],
+    adapter: Path,
+    case: str,
+) -> None:
+    result = _october_result(adapter, str(tiny[0]))
+    _october_case(result, case)
+    (adapter / "smoke-result.json").write_text(json.dumps(result))
+    digest = f"sha256:{adapter_digest(adapter)}"
+    assert merging._training_quantization(adapter, digest, str(tiny[0])) == (None, None)
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '"nf4"', "null"])
+def test_an_unreadable_smoke_result_records_nothing_and_the_merge_still_runs(
+    tiny: tuple[Path, Path],
+    adapter: Path,
+    tmp_path: Path,
+    text: str,
+) -> None:
+    (adapter / "smoke-result.json").write_text(text)
+    manifest = _merge(tiny, adapter, tmp_path / "merged")
+    assert manifest["adapter_training_quantization"] is None
+    assert manifest["adapter_training_quantization_matched_by"] is None
+    assert (tmp_path / "merged" / MANIFEST_FILE).exists()
 
 
 def test_the_fake_checkpoint_has_the_real_layout(tmp_path: Path) -> None:
