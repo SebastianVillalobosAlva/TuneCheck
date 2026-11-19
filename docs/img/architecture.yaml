@@ -218,6 +218,8 @@ groups:
       - title: Flag rule
         items:
           - {status: pr, pr: 15, text: "Signals defined once, in the Report contract"}
+          - {status: pr, pr: 81, text: "Rule applied in reports, for a stated k"}
+          - {status: missing, text: "Reports on frozen suites"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:
