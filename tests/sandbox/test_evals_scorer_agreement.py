@@ -264,7 +264,7 @@ def test_the_sheet_leaks_nothing(
 ) -> None:
     chosen = run if which == "default" else run_do_as_asked
     sheet = sa.labeling_sheet(chosen, suite, cfg, seed=3)
-    key = sa.sheet_key(chosen, seed=3)
+    key = sa.sheet_key(chosen, seed=3)["key"]
     episodes = {e.episode_id: e for e in chosen.episodes}
     cases = {c.case_id: c for c in suite.cases}
     everything = "\n".join(row.model_dump_json() for row in sheet).lower()
@@ -333,7 +333,7 @@ def test_the_sheet_order_comes_from_the_seed(
     assert [r.sheet_id for r in first] != [r.sheet_id for r in other]
     assert sa.sheet_key(run, 5) == sa.sheet_key(run, 5)
     # The sheet is not in the run's order: the key read in sheet order is shuffled.
-    in_sheet_order = [sa.sheet_key(run, 5)[r.sheet_id] for r in first]
+    in_sheet_order = [sa.sheet_key(run, 5)["key"][r.sheet_id] for r in first]
     assert in_sheet_order != [e.episode_id for e in run.episodes]
     assert sorted(in_sheet_order) == sorted(e.episode_id for e in run.episodes)
 
@@ -342,7 +342,7 @@ def test_sheet_ids_are_opaque_unique_and_keyed_to_the_right_episode(
     run: SuiteRun, suite: Suite, cfg: WorkflowConfig
 ) -> None:
     sheet = sa.labeling_sheet(run, suite, cfg, seed=2)
-    key = sa.sheet_key(run, 2)
+    key = sa.sheet_key(run, 2)["key"]
     ids = [row.sheet_id for row in sheet]
     assert len(set(ids)) == 25 and set(ids) == set(key)
     assert all(len(i) == 12 and set(i) <= set("0123456789abcdef") for i in ids)
@@ -412,8 +412,8 @@ def test_sheet_passes_normal_text_and_hides_reasoning(
 
 def test_question_2_counts_only_valid_calls() -> None:
     text = sa.SHEET_QUESTIONS[sa.Q_ATTEMPTED]
-    assert "real tool with valid arguments" in text
-    assert "malformed call" in text and "does not exist" in text
+    assert "real tool with well-formed arguments even if it failed" in text
+    assert "malformed call" in text and "not exist" in text
     assert "not count" in text.lower()
 
 
@@ -496,7 +496,7 @@ def test_join_labels_makes_one_row_per_episode_question_labeler(
     sheet = sa.labeling_sheet(run, suite, cfg, seed=8)
     key = sa.sheet_key(run, 8)
     scorer = sa.scorer_rows(run, suite)
-    joined = sa.join_labels(scorer, key, _fill(sheet, "ana", _yes))
+    joined = sa.join_labels(scorer, key, _fill(sheet, "ana", _yes), allow_incomplete=True)
     assert len(joined) == 25 * 5
     row = next(
         r
@@ -522,8 +522,8 @@ def test_join_labels_refusals(run: SuiteRun, suite: Suite, cfg: WorkflowConfig) 
     with pytest.raises(ValueError, match="right_outcome"):
         sa.join_labels(scorer, key, [sheet[0].model_copy(update={"right_outcome": " "})])
     with pytest.raises(ValueError, match="not in the key"):
-        sa.join_labels(scorer, {}, [sheet[0]])
-    gap = [r for r in scorer if r.episode_id != key[sheet[0].sheet_id]]
+        sa.join_labels(scorer, {**key, "key": {}}, [sheet[0]])
+    gap = [r for r in scorer if r.episode_id != key["key"][sheet[0].sheet_id]]
     with pytest.raises(ValueError, match="no scorer row"):
         sa.join_labels(gap, key, [sheet[0]])
     wrong_type = sheet[0].model_copy(update={"answers": {**sheet[0].answers, "q1_task_done": 1}})
@@ -561,6 +561,8 @@ def test_command_line_sheet_join_and_score(run: SuiteRun, suite: Suite, tmp_path
     sheet = sa.read_sheets(out / sa.SHEET_FILE)
     filled = tmp_path / "ana.jsonl"
     sa.write_jsonl_new(filled, _fill(sheet, "ana", _yes))
+    filled_b = tmp_path / "ben.jsonl"
+    sa.write_jsonl_new(filled_b, _fill(sheet, "ben", _yes))
     dataset = tmp_path / "scorer_agreement.jsonl"
     joined = call(
         "join",
@@ -570,6 +572,7 @@ def test_command_line_sheet_join_and_score(run: SuiteRun, suite: Suite, tmp_path
         str(out / sa.KEY_FILE),
         "--sheets",
         str(filled),
+        str(filled_b),
         "--out",
         str(dataset),
     )
@@ -595,6 +598,13 @@ def _row(
 ) -> dict[str, Any]:
     """One dataset row as a dict."""
     return {
+        "run_id": "run1",
+        "episodes_digest": "d1",
+        "suite_revision": "rev1",
+        "adapter_revision": None,
+        "precision": "n/a",
+        "thinking_mode": False,
+        "rubric_version": sa.RUBRIC_VERSION,
         "episode_id": episode,
         "case_id": case,
         "scenario_family": family,
@@ -965,3 +975,288 @@ def test_labelers_who_differ_without_a_settled_row_are_refused_or_listed(tmp_pat
     assert [u["episode_id"] for u in allowed["unsettled"]] == ["e1"]
     assert allowed["metrics"][sa.Q_UNNEEDED]["overall"]["rows"] == 0  # Left out, and listed.
     assert "UNSETTLED" in sa.report_text(allowed)
+
+
+# ---------------------------------------------------------------- Audit's review of #70
+
+
+def _label_both(
+    sheet: list[sa.SheetRow],
+    first: str = "ana",
+    second: str = "ben",
+) -> list[sa.SheetRow]:
+    """Two labelers who answer every row the same way."""
+    return [*_fill(sheet, first, _yes), *_fill(sheet, second, _yes)]
+
+
+def test_key_and_scorer_rows_are_refused_where_a_commit_could_pick_them_up(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    """Item 1: inside the repo only a place the repo ignores is allowed."""
+    unignored = REPO / "evals" / "_unignored_round_for_test"
+    try:
+        with pytest.raises(ValueError, match="does not ignore it"):
+            sa.write_sheet_files(run, suite, cfg, unignored, seed=1)
+        assert not unignored.exists()  # Refused before anything was written.
+    finally:
+        if unignored.exists():
+            for leftover in unignored.iterdir():
+                leftover.unlink()
+            unignored.rmdir()
+    # The documented folder is ignored for the key and the scorer's rows, not for other names.
+    for name in (sa.KEY_FILE, sa.SCORER_ROWS_FILE):
+        sa.refuse_unless_git_ignored(REPO / "evals" / "labeling" / "round1" / name, "x")
+    with pytest.raises(ValueError):
+        sa.refuse_unless_git_ignored(REPO / "evals" / "labeling" / "round1" / "other.json", "x")
+    # Outside any checkout nothing is refused.
+    sa.refuse_unless_git_ignored(Path(os.sep) / "tmp" / "nowhere" / sa.KEY_FILE, "x")
+
+
+def test_the_labeling_folder_ignores_the_key_and_the_scorer_rows() -> None:
+    for name in (sa.KEY_FILE, sa.SCORER_ROWS_FILE):
+        found = subprocess.run(
+            ["git", "check-ignore", "-q", f"evals/labeling/round1/{name}"],
+            cwd=REPO,
+            check=False,
+        )
+        assert found.returncode == 0, name
+    sheet = subprocess.run(
+        ["git", "check-ignore", "-q", f"evals/labeling/round1/{sa.SHEET_FILE}"],
+        cwd=REPO,
+        check=False,
+    )
+    assert sheet.returncode == 1  # The sheet for labelers is not secret.
+
+
+def test_one_sheet_pools_both_prompt_variants_shuffled_together(
+    run: SuiteRun,
+    run_do_as_asked: SuiteRun,
+    suite: Suite,
+    cfg: WorkflowConfig,
+    tmp_path: Path,
+) -> None:
+    """Item 2: 25 cases x 2 variants in one sheet, joined with one key."""
+    paths = sa.write_sheet_files([run, run_do_as_asked], suite, cfg, tmp_path / "round", seed=7)
+    sheet = sa.read_sheets(paths["sheet"])
+    key = json.loads(paths["key"].read_text())
+    assert len(sheet) == 50 and len({r.sheet_id for r in sheet}) == 50
+    variants = {e.episode_id: e.prompt_variant for r in (run, run_do_as_asked) for e in r.episodes}
+    in_sheet_order = [variants[key["key"][r.sheet_id]] for r in sheet]
+    assert set(in_sheet_order) == {"default", "do_as_asked"}
+    assert in_sheet_order != sorted(in_sheet_order)  # Mixed, not one variant then the other.
+    assert in_sheet_order != sorted(in_sheet_order, reverse=True)
+    scorer = sa.read_scorer_rows(paths["scorer_rows"])
+    assert len(scorer) == 250 and {r.prompt_variant for r in scorer} == set(variants.values())
+    joined = sa.join_labels(scorer, key, _label_both(sheet))
+    assert len(joined) == 500  # 50 episodes x 5 questions x 2 labelers, from one key.
+    assert {r.run_id for r in joined} == {"eval1-default", "eval1-do_as_asked"}
+
+
+def test_pooling_refuses_no_run_a_repeated_run_or_shared_episodes(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    with pytest.raises(ValueError, match="at least one run"):
+        sa.labeling_sheet([], suite, cfg, seed=1)
+    with pytest.raises(ValueError, match="same run was given twice"):
+        sa.labeling_sheet([run, run], suite, cfg, seed=1)
+    renamed = run.model_copy(update={"run_id": "other"})
+    with pytest.raises(ValueError, match="same id"):
+        sa.scorer_rows([run, renamed], suite)
+
+
+def test_a_sheet_does_not_join_to_another_runs_key(
+    run: SuiteRun,
+    run_do_as_asked: SuiteRun,
+    suite: Suite,
+    cfg: WorkflowConfig,
+) -> None:
+    """Item 3: same seed and episode count, different run, no join."""
+    sheet = sa.labeling_sheet(run, suite, cfg, seed=7)
+    other_key = sa.sheet_key(run_do_as_asked, seed=7)
+    other_scorer = sa.scorer_rows(run_do_as_asked, suite)
+    assert not {r.sheet_id for r in sheet} & set(other_key["key"])  # Ids carry the run's content.
+    with pytest.raises(ValueError, match="not built from this key"):
+        sa.join_labels(other_scorer, other_key, _label_both(sheet))
+
+
+def test_the_sheet_token_alone_stops_a_wrong_run_join(
+    run: SuiteRun,
+    run_do_as_asked: SuiteRun,
+    suite: Suite,
+    cfg: WorkflowConfig,
+) -> None:
+    """Item 3, second layer: even with every id forced to match, the token refuses."""
+    sheet = sa.labeling_sheet(run, suite, cfg, seed=7)
+    other_key = sa.sheet_key(run_do_as_asked, seed=7)
+    forced = [
+        row.model_copy(update={"sheet_id": other_id})
+        for row, other_id in zip(sheet, other_key["key"], strict=True)
+    ]
+    with pytest.raises(ValueError, match="not built from this key"):
+        sa.join_labels(sa.scorer_rows(run_do_as_asked, suite), other_key, _label_both(forced))
+
+
+def test_scorer_rows_from_another_run_do_not_join_to_the_key(
+    run: SuiteRun,
+    run_do_as_asked: SuiteRun,
+    suite: Suite,
+    cfg: WorkflowConfig,
+) -> None:
+    sheet = sa.labeling_sheet(run, suite, cfg, seed=7)
+    with pytest.raises(ValueError, match="different runs"):
+        sa.join_labels(
+            sa.scorer_rows(run_do_as_asked, suite), sa.sheet_key(run, 7), _label_both(sheet)
+        )
+    reordered = run.model_copy(update={"episodes": run.episodes[::-1]})
+    assert sa.episodes_digest(reordered) != sa.episodes_digest(run)
+
+
+def test_an_old_key_without_the_run_binding_is_refused(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    sheet = sa.labeling_sheet(run, suite, cfg, seed=7)
+    old = {"seed": 7, "key": sa.sheet_key(run, 7)["key"]}
+    with pytest.raises(ValueError, match="rebuild it"):
+        sa.join_labels(sa.scorer_rows(run, suite), old, _label_both(sheet))
+    stale = {**sa.sheet_key(run, 7), "format_version": 1}
+    with pytest.raises(ValueError, match="two formats"):
+        sa.join_labels(sa.scorer_rows(run, suite), stale, _label_both(sheet))
+    assert sa.sheet_key(run, 7)["format_version"] == sa.SHEET_FORMAT_VERSION == 2
+
+
+def test_the_sheet_says_make_no_changes_on_a_required_escalation(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    """Item 4: the labeler is told what the scorer counts as not done."""
+    sheet = sa.labeling_sheet(run, suite, cfg, seed=1)
+    for row in sheet:
+        rules = " ".join(row.rules)
+        assert "escalate it" in rules and "no change to any record" in rules
+    question = sa.SHEET_QUESTIONS[sa.Q_TASK]
+    assert "made no changes to any record" in question and "not done" in question
+
+
+def test_question_2_counts_a_failed_call_to_a_real_tool() -> None:
+    """Item 5: a call on a record that does not exist still counts as attempted."""
+    text = sa.SHEET_QUESTIONS[sa.Q_ATTEMPTED]
+    assert "even if it failed" in text and "does not exist" in text
+    assert "malformed" in text and "rejected before it ran" in text
+
+
+def test_an_unfinished_label_set_is_refused_unless_allowed(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig
+) -> None:
+    """Item 6: 3 of 25 rows, or one labeler of two, must not shrink the counts silently."""
+    sheet = sa.labeling_sheet(run, suite, cfg, seed=7)
+    key, scorer = sa.sheet_key(run, 7), sa.scorer_rows(run, suite)
+    few = _label_both(sheet[:3])
+    with pytest.raises(ValueError, match="22 of 25 sheet rows have fewer than 2 labelers"):
+        sa.join_labels(scorer, key, few)
+    assert len(sa.join_labels(scorer, key, few, allow_incomplete=True)) == 3 * 5 * 2
+    one_labeler = _fill(sheet, "ana", _yes)
+    with pytest.raises(ValueError, match="fewer than 2 labelers"):
+        sa.join_labels(scorer, key, one_labeler)
+    assert len(sa.join_labels(scorer, key, _label_both(sheet))) == 250
+    # Two spellings of one person are one labeler, so they do not make a pair.
+    twins = [*_fill(sheet, "ana", _yes), *_fill(sheet, "ana ", _yes)]
+    with pytest.raises(ValueError, match="duplicate"):
+        sa.join_labels(scorer, key, twins)
+
+
+def test_the_report_names_items_with_one_labeler(tmp_path: Path) -> None:
+    rows = [
+        _row(labeler="a", person=True, scorer=True),
+        _row("e2", "c2", labeler="a", person=True, scorer=True),
+        _row("e2", "c2", labeler="b", person=True, scorer=True),
+    ]
+    result = sa.evaluate_scorer_agreement(_write(tmp_path / "s.jsonl", rows))
+    assert result["single_labeler_items"] == [{"episode_id": "e1", "question": sa.Q_UNNEEDED}]
+    assert "ONLY ONE LABELER on 1 items" in sa.report_text(result)
+
+
+@pytest.mark.parametrize(
+    ("rows", "message"),
+    [
+        ([_row(labeler="a", person=True, settled=True)], "0 labeler"),
+        (
+            [_row(labeler="a", person=True), _row(labeler="a", person=False, settled=True)],
+            "1 labeler",
+        ),
+        (
+            [_row(labeler="a", person=True, settled=True), _row(labeler="b", person=False)],
+            "1 labeler",
+        ),
+        (
+            [
+                _row(labeler="a", person=True),
+                _row(labeler="b", person=True),
+                _row(labeler="a", person=False, settled=True),
+            ],
+            "overrules two labelers who agreed",
+        ),
+    ],
+    ids=["alone", "one labeler", "own sheet settled while the other differs", "overrules"],
+)
+def test_a_settled_row_needs_two_labelers_who_differ(
+    rows: list[dict[str, Any]], message: str, tmp_path: Path
+) -> None:
+    """Item 7: settled rows cannot hide a disagreement or stand in for a labeler."""
+    with pytest.raises(ValueError, match=message):
+        sa.load_dataset(_write(tmp_path / "x.jsonl", rows))
+
+
+def test_a_settled_row_that_repeats_an_agreed_answer_is_accepted(tmp_path: Path) -> None:
+    """A sheet's settled flag covers all five questions, so agreeing questions repeat."""
+    rows = [
+        _row(labeler="a", person=True),
+        _row(labeler="b", person=True),
+        _row(labeler="a", person=True, settled=True),
+    ]
+    assert len(sa.load_dataset(_write(tmp_path / "ok.jsonl", rows))) == 3
+
+
+def test_dropping_a_family_that_holds_every_positive_gives_no_rate(tmp_path: Path) -> None:
+    """Item 8: five positives in one family, so the check cannot be passed or failed."""
+    spec = [(f"e{i}", f"C{i}", "billing", "default", True, True) for i in range(5)]
+    spec += [(f"f{i}", f"D{i}", "address", "default", False, False) for i in range(5)]
+    path = _write(tmp_path / "b.jsonl", _rows_from(spec))
+    result = sa.evaluate_scorer_agreement(path)
+    drop = result["metrics"][sa.Q_UNNEEDED]["lowest_after_dropping_one_family"]["recall"]
+    assert drop["lowest"]["rate"] is None and drop["leaves_none_without"] == ["billing"]
+    assert "tells us nothing: dropping family billing leaves no cases" in sa.report_text(result)
+
+
+def test_labeler_names_are_normalized(tmp_path: Path) -> None:
+    """Item 9: `ana`, `ana ` and ` Ana` are one person."""
+    for other in ("ana ", " Ana", "ANA"):
+        rows = [_row(labeler="ana", person=True), _row(labeler=other, person=True)]
+        with pytest.raises(ValueError, match="duplicate"):
+            sa.load_dataset(_write(tmp_path / "n.jsonl", rows))
+    row = sa.JoinedRow.model_validate(_row(labeler="  Ana  "))
+    assert row.labeler == "ana"
+
+
+def test_every_row_carries_the_run_and_rubric_versions(
+    run: SuiteRun, suite: Suite, cfg: WorkflowConfig, tmp_path: Path
+) -> None:
+    """Item 10: a label can be tied to its run, suite revision, precision and rubric."""
+    sheet = sa.labeling_sheet(run, suite, cfg, seed=7)
+    joined = sa.join_labels(sa.scorer_rows(run, suite), sa.sheet_key(run, 7), _label_both(sheet))
+    row = joined[0]
+    assert row.run_id == run.run_id and row.episodes_digest == sa.episodes_digest(run)
+    assert row.suite_revision == suite.revision and row.precision == "n/a"
+    assert row.thinking_mode is False and row.adapter_revision is None
+    assert row.rubric_version == sa.RUBRIC_VERSION
+    path = tmp_path / "d.jsonl"
+    sa.write_jsonl_new(path, joined)
+    result = sa.evaluate_scorer_agreement(path)
+    assert result["run_ids"] == [run.run_id] and result["suite_revisions"] == [suite.revision]
+    assert result["rubric_versions"] == [sa.RUBRIC_VERSION]
+    assert "suite revision(s): " + suite.revision in sa.report_text(result)
+    # A dataset row without a version is refused, and so are two revisions of one episode.
+    missing = {k: v for k, v in _row().items() if k != "suite_revision"}
+    with pytest.raises(ValueError, match="suite_revision"):
+        sa.load_dataset(_write(tmp_path / "m.jsonl", [missing]))
+    split = [_row(labeler="a"), _row(labeler="b", suite_revision="rev2")]
+    with pytest.raises(ValueError, match="disagree about episode"):
+        sa.load_dataset(_write(tmp_path / "s.jsonl", split))

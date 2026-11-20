@@ -6,6 +6,7 @@ one place so both evals count the same way.
 
 import hashlib
 import json
+import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,52 @@ from evals.harness import _wilson_interval
 CONFIDENCE = 0.95
 # Two people label an item (evals/DESIGN.md, "Who labels"); a settled row is a third entry.
 MAX_LABELERS = 2
+
+
+def normalize_labeler(name: str) -> str:
+    """Make one person's name the same however it was typed: trimmed, one space, lowercase.
+
+    `ana`, `ana ` and `Ana` are one labeler. Without this they would count as two people
+    and fake an agreement.
+    """
+    return " ".join(name.split()).casefold()
+
+
+def refuse_unless_git_ignored(
+    path: Path,
+    what: str,
+) -> None:
+    """Refuse a path inside a git checkout unless git ignores it.
+
+    For files that must stay out of the repo until labels lock (a key, the scorer's
+    answers, a signals file). A path outside any checkout passes. A path inside one passes
+    only if `git check-ignore` matches it, so a routine `git add` cannot commit it.
+
+    Args:
+        path: Where the file would be written. It need not exist yet.
+        what: What the file is, for the message.
+
+    Raises:
+        ValueError: If the path is inside a git checkout and not ignored.
+    """
+    resolved = path.resolve()
+    anchor = next((p for p in (resolved, *resolved.parents) if p.is_dir()), Path("/"))
+    try:
+        found = subprocess.run(
+            ["git", "-C", str(anchor), "check-ignore", "-q", "--", str(resolved)],
+            capture_output=True,
+            check=False,
+        ).returncode
+    except OSError:
+        found = 128
+    if found == 0:
+        return
+    in_checkout = found == 1 or any((p / ".git").exists() for p in (resolved, *resolved.parents))
+    if in_checkout:
+        raise ValueError(
+            f"{path} is inside a git checkout and git does not ignore it, so `git add` could "
+            f"commit {what}; write it outside the repo, or add a .gitignore line for it first"
+        )
 
 
 def sha256_file(path: Path) -> str:
