@@ -6,7 +6,8 @@ When a training job fails, the orchestrator picks one legal next step:
   Never after out_of_memory (the same model would run out again) or
   not_retryable (it would fail the same way).
 - smaller_model: switch to the next smaller supported model and go back to
-  PREFLIGHT, which must pass again (hard rule 1). Only for a candidate trained
+  PREFLIGHT, which must pass again (hard rule 1). The new config takes the
+  smaller model's pinned revision from MODEL_REVISIONS. Only for a candidate trained
   in this run, since an existing adapter belongs to its own base model. Never
   after not_retryable: a smaller model does not fix the input.
 - stop: end the run in FAILED, with the reason saved.
@@ -42,7 +43,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from tunecheck.contracts import RunConfig
-from tunecheck.platform.database import MODELS_BY_SIZE, Usage
+from tunecheck.platform.database import MODEL_REVISIONS, MODELS_BY_SIZE, Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step
 from tunecheck.platform.states import State
 
@@ -237,7 +238,11 @@ def _step_for(
         reason = f"retry {outputs['retries_used']} of {failure.max_retries} on "
         reason += f"{failure.base_model} after {failure.failure_kind}"
     elif choice == "smaller_model":
-        smaller = config.model_dump(mode="json") | {"base_model": failure.smaller_model}
+        # The smaller model's own pinned weights, not the failed model's revision.
+        smaller = config.model_dump(mode="json") | {
+            "base_model": failure.smaller_model,
+            "base_revision": MODEL_REVISIONS[failure.smaller_model],
+        }
         outputs[CONFIG_KEY] = RunConfig.model_validate(smaller).model_dump(mode="json")
         reason = (
             f"switched from {failure.base_model} to {failure.smaller_model} after "

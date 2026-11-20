@@ -13,7 +13,7 @@ import pytest
 
 from tunecheck import main as cli
 from tunecheck.contracts import CandidateConfig, RunConfig
-from tunecheck.platform.database import RunDatabase, Usage
+from tunecheck.platform.database import MODEL_REVISIONS, RunDatabase, Usage
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
 from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
@@ -156,14 +156,17 @@ def test_out_of_memory_switches_to_the_next_smaller_model() -> None:
     assert "switched from Qwen/Qwen3-8B to Qwen/Qwen3-4B" in step.reason
     assert "preflight must pass again" in step.reason
     new = RunConfig.model_validate(step.outputs[CONFIG_KEY])
-    assert new == _with_model("Qwen/Qwen3-4B")
+    pinned = MODEL_REVISIONS["Qwen/Qwen3-4B"]
+    assert new == _with_model("Qwen/Qwen3-4B").model_copy(update={"base_revision": pinned})
     assert step.outputs["base_model"] == "Qwen/Qwen3-8B"  # The model that failed.
 
 
 def test_out_of_memory_on_14b_goes_to_8b() -> None:
     run = _at_training_failed(_with_model("Qwen/Qwen3-14B"), failure_kind=OUT_OF_MEMORY)
     step = training_failed_handler(2)(run)
-    assert RunConfig.model_validate(step.outputs[CONFIG_KEY]).base_model == "Qwen/Qwen3-8B"
+    new = RunConfig.model_validate(step.outputs[CONFIG_KEY])
+    assert new.base_model == "Qwen/Qwen3-8B"
+    assert new.base_revision == MODEL_REVISIONS["Qwen/Qwen3-8B"]
 
 
 def test_out_of_memory_on_the_smallest_model_stops() -> None:

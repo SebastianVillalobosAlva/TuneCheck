@@ -71,6 +71,17 @@ _SWITCHES_MODEL: State = State.TRAINING_FAILED
 # this lists exactly the contract's models, so adding one fails loudly.
 MODELS_BY_SIZE: tuple[str, ...] = ("Qwen/Qwen3-4B", "Qwen/Qwen3-8B", "Qwen/Qwen3-14B")
 
+# The Hub commit each supported model is pinned to (hard rule 8). A switch to a
+# smaller model takes its base_revision from here: the run's own base_revision
+# names the larger model's weights, so keeping it would record the wrong version.
+# Read from each repo's main branch on the Hub on 2026-11-20. The 8B entry is the
+# same commit Training pins as BASE_REVISION in training/provenance.py.
+MODEL_REVISIONS: dict[str, str] = {
+    "Qwen/Qwen3-4B": "1cfa9a7208912126459214e8b04321603b3df60c",
+    "Qwen/Qwen3-8B": "b968826d9c46dd6066d109eabc6255188de91218",
+    "Qwen/Qwen3-14B": "40c069824f4251a91eefaf281ebe4c544efd3e18",
+}
+
 _TERMINAL_SQL = ", ".join(f"'{state}'" for state in sorted(TERMINAL_STATES))
 
 # One entry per schema version, each a list of statements. Never edit a shipped
@@ -343,15 +354,23 @@ def _check_model_switch(
     current: RunConfig,
     to_state: State,
 ) -> None:
-    """Raise unless config is current with a smaller base model, on the way to PREFLIGHT."""
+    """Raise unless config is current with a smaller base model, on the way to PREFLIGHT.
+
+    The smaller model must carry its own pinned revision from MODEL_REVISIONS.
+    """
     fields = RunConfig.model_fields
     changed = {name for name in fields if getattr(config, name) != getattr(current, name)}
     if not changed:
         return
-    if changed != {"base_model"}:
+    allowed = {"base_model", "base_revision"}
+    if not changed <= allowed:
         raise MoveRefusedError(
-            f"bad outputs: {_SWITCHES_MODEL} may change only ['base_model'] in the run "
-            f"config, not {sorted(changed - {'base_model'})}"
+            f"bad outputs: {_SWITCHES_MODEL} may change only {sorted(allowed)} in the run "
+            f"config, not {sorted(changed - allowed)}"
+        )
+    if "base_model" not in changed:
+        raise MoveRefusedError(
+            "bad outputs: base_revision may change only with base_model, in a model switch"
         )
     if to_state is not State.PREFLIGHT:
         raise MoveRefusedError(
@@ -365,6 +384,12 @@ def _check_model_switch(
         raise MoveRefusedError(
             f"bad outputs: may switch only to a smaller model, not from "
             f"{current.base_model} to {config.base_model}"
+        )
+    pinned = MODEL_REVISIONS[config.base_model]
+    if config.base_revision != pinned:
+        raise MoveRefusedError(
+            f"bad outputs: {config.base_model} must use its pinned revision {pinned}, "
+            f"not {config.base_revision}"
         )
 
 
