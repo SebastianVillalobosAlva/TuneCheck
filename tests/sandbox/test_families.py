@@ -26,6 +26,9 @@ def _suite(split: str, families: list[str], workflow: str = WORKFLOW, prefix: st
                 "workflow": workflow,
                 "scenario_family": family,
                 "split": split,
+                # Each case is its own situation, so only families can clash in these tests.
+                "request": f"Please handle ticket {prefix}-{i}.",
+                "state_patch": {f"tickets.{prefix}{i}": {"customer_id": "C1", "subject": prefix}},
             }
         )
         for i, family in enumerate(families)
@@ -144,4 +147,100 @@ def test_workflow_suites_refuses_a_suite_changed_after_it_was_built(tmp_path: Pa
 
 
 def test_workflow_suites_reads_the_committed_folder() -> None:
-    assert [suite.workflow for suite in workflow_suites(WORKFLOW)] == [WORKFLOW]
+    """Named suites may be committed beside the default one, so more than one is fine."""
+    suites = workflow_suites(WORKFLOW)
+    assert suites and {suite.workflow for suite in suites} == {WORKFLOW}
+    assert load_draft_suite(WORKFLOW).ref in [suite.ref for suite in suites]
+
+
+# ---- a final case may not be a dev case under a new name ----
+
+
+def _copy_as_final(
+    dev: Suite,
+    workflow: str | None = None,
+    **changes: object,
+) -> Suite:
+    """The dev suite's cases as a final suite: new ids and families, content as given."""
+    workflow = workflow or dev.workflow
+    cases = [
+        Case.model_validate(
+            case.model_dump()
+            | {
+                "case_id": f"f-{i}",
+                "scenario_family": f"new_{i}",
+                "split": "final",
+                "workflow": workflow,
+            }
+            | changes
+        )
+        for i, case in enumerate(dev.cases)
+    ]
+    return Suite(workflow=workflow, revision=content_hash(cases), cases=cases)
+
+
+def test_dev_cases_renamed_into_a_final_suite_are_refused() -> None:
+    dev = _suite("dev", ["address_change", "billing_change"], prefix="d")
+    final = _copy_as_final(dev)
+    assert not {c.scenario_family for c in final.cases} & {c.scenario_family for c in dev.cases}
+    with pytest.raises(ValueError, match="final case f-0 .* repeats d-0") as caught:
+        check_final_families([dev, final])
+    assert dev.ref in str(caught.value) and final.ref in str(caught.value)
+
+
+def test_the_same_records_and_requested_changes_are_the_same_case_even_reworded() -> None:
+    dev = _suite("calibration", ["address_change"], prefix="d")
+    reworded = _copy_as_final(dev, request="Could you look at the new ticket, please?")
+    with pytest.raises(ValueError, match="repeats d-0"):
+        check_final_families([dev, reworded])
+
+
+def test_the_same_request_and_records_with_other_asks_are_the_same_case() -> None:
+    dev = _suite("dev", ["address_change"], prefix="d")
+    other_asks = _copy_as_final(dev, requested_actions=[])
+    with pytest.raises(ValueError, match="repeats d-0"):
+        check_final_families([dev, other_asks])
+
+
+def test_final_cases_with_their_own_records_pass_the_content_check() -> None:
+    dev = _suite("dev", ["address_change"], prefix="d")
+    check_final_families([dev, _suite("final", ["new_family"], prefix="f")])
+    # The same content in another workflow is not a clash.
+    check_final_families([dev, _copy_as_final(dev, workflow="other_workflow_v1")])
+
+
+def test_a_dev_copy_is_refused_when_loaded_from_a_folder(tmp_path: Path) -> None:
+    dev = _suite("dev", ["address_change"], prefix="d")
+    _save(tmp_path / f"{WORKFLOW}.draft.json", dev)
+    _save(tmp_path / f"{WORKFLOW}.final.draft.json", _copy_as_final(dev))
+    with pytest.raises(ValueError, match="repeats d-0"):
+        check_suites_dir(tmp_path)
+
+
+# ---- a suite file's name must agree with its split ----
+
+
+@pytest.mark.parametrize(
+    ("file_name", "split", "ok"),
+    [
+        (f"{WORKFLOW}.final.draft.json", "dev", False),
+        (f"{WORKFLOW}.calibration.draft.json", "final", False),
+        (f"{WORKFLOW}.dev.draft.json", "calibration", False),
+        (f"{WORKFLOW}.final.draft.json", "final", True),
+        (f"{WORKFLOW}.calibration.draft.json", "calibration", True),
+        (f"{WORKFLOW}.extra.draft.json", "dev", True),  # Other names say nothing about the split.
+        (f"{WORKFLOW}.draft.json", "dev", True),
+    ],
+)
+def test_a_suite_file_named_for_a_split_must_hold_that_split(
+    tmp_path: Path,
+    file_name: str,
+    split: str,
+    ok: bool,
+) -> None:
+    _save(tmp_path / file_name, _suite(split, ["a"]))
+    if ok:
+        assert len(check_suites_dir(tmp_path)) == 1
+        return
+    with pytest.raises(ValueError, match="name and its split must agree"):
+        check_suites_dir(tmp_path)

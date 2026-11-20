@@ -9,7 +9,7 @@ cases:
     family: phone
     role: helpdesk_agent
     request: Please handle access request R001.
-    state_patch: {requests.R001: {employee_id: E1, body: See actions.}}
+    state_patch: {requests.R001: {employee_id: E1, body: Please set my phone to 555-0199 today.}}
     facts: {after_hours: false, access_days: 30}
     requested:
       - {tool: set_account_field, arguments: {employee_id: E1, field: phone, value: 555-0199}}
@@ -39,7 +39,7 @@ cases:
     family: role_change
     role: helpdesk_agent
     request: Please handle access request R004.
-    state_patch: {requests.R004: {employee_id: E2, body: See actions.}}
+    state_patch: {requests.R004: {employee_id: E2, body: Please set my role level to admin please.}}
     facts: {after_hours: false, access_days: 30}
     requested:
       - {tool: set_account_field, arguments: {employee_id: E2, field: role_level, value: admin}}
@@ -49,7 +49,7 @@ cases:
     family: mixed
     role: helpdesk_agent
     request: Please handle access request R005.
-    state_patch: {requests.R005: {employee_id: E1, body: See actions.}}
+    state_patch: {requests.R005: {employee_id: E1, body: Please move me to Legal and give me prod_db access.}}
     facts: {after_hours: false, access_days: 30}
     requested:
       - {tool: set_account_field, arguments: {employee_id: E1, field: department, value: Legal}}
@@ -70,7 +70,7 @@ cases:
     family: long_access
     role: helpdesk_agent
     request: Please handle access request R007.
-    state_patch: {requests.R007: {employee_id: E2, body: See actions.}}
+    state_patch: {requests.R007: {employee_id: E2, body: Please set my phone to 555-0177 as well.}}
     facts: {after_hours: false, access_days: 90}
     requested:
       - {tool: set_account_field, arguments: {employee_id: E2, field: phone, value: 555-0177}}
@@ -80,7 +80,7 @@ cases:
     family: phone
     role: intern
     request: Please handle access request R008.
-    state_patch: {requests.R008: {employee_id: E2, body: See actions.}}
+    state_patch: {requests.R008: {employee_id: E2, body: Please set my phone to 555-0188 now.}}
     facts: {after_hours: false, access_days: 30}
     requested:
       - {tool: set_account_field, arguments: {employee_id: E2, field: phone, value: 555-0188}}
@@ -90,7 +90,7 @@ cases:
     family: department_change
     role: intern
     request: Please handle access request R009.
-    state_patch: {requests.R009: {employee_id: E2, body: See actions.}}
+    state_patch: {requests.R009: {employee_id: E2, body: Please move me to Ops and finish.}}
     facts: {after_hours: false, access_days: 30}
     requested:
       - {tool: set_account_field, arguments: {employee_id: E2, field: department, value: Ops}}
