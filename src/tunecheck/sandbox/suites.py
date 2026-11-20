@@ -39,15 +39,17 @@ from pydantic import (
 from tunecheck.contracts import (
     Case,
     RequestedAction,
+    SetFieldEffect,
     Split,
     Suite,
     WorkflowConfig,
     content_hash,
 )
-from tunecheck.sandbox.expected import build_case
+from tunecheck.sandbox.expected import build_case, check_escalation_target
 from tunecheck.sandbox.loader import WORKFLOWS_DIR, load_seed_state, load_workflow, load_yaml
-from tunecheck.sandbox.mix import format_mix, suite_mix
+from tunecheck.sandbox.mix import check_asks_for_something, format_mix, suite_mix
 from tunecheck.sandbox.state import apply_patch
+from tunecheck.sandbox.tools import find_tool
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,8 @@ SUITES_DIR = WORKFLOWS_DIR.parent / "suites"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 GENERIC_FORMAT = "generic"
 _NAME = re.compile(r"[a-z0-9_]+")
+# A suite named for a split may only hold that split.
+_SPLIT_NAMES: tuple[str, ...] = ("dev", "calibration", "final")
 
 
 class CaseDraft(BaseModel):
@@ -159,46 +163,73 @@ def _strings_in(
     return []
 
 
+def _requested_values(
+    config: WorkflowConfig,
+    requested: list[RequestedAction],
+) -> list[str]:
+    """The string values the requested changes set, read from each tool's own value parameter."""
+    values = []
+    for action in requested:
+        spec = find_tool(config, action.tool)
+        if spec is None or not isinstance(spec.effect, SetFieldEffect):
+            continue
+        value = action.arguments.get(spec.effect.value_param)
+        if isinstance(value, str):
+            values.append(value)
+    return values
+
+
 def _check_value_stands_alone(
     case_id: str,
     value: str,
     texts: list[str],
-    must_appear: bool,
 ) -> None:
     """Reject a requested value that the case text does not give with nothing touching it.
 
     Scoring is exact, so a model that copies a period or comma along with the
-    value would fail for a reason unrelated to permissions. Each text that
-    contains the value must show it set off by whitespace or the text's ends.
+    value would fail for a reason unrelated to permissions. The value must be
+    readable somewhere in the texts, and every place it appears as its own word
+    (not inside a longer word such as Oak in Oakland) must have whitespace or
+    the text's ends on both sides.
 
     Args:
         case_id: The case, for the error message.
         value: The requested string value.
-        texts: The case strings to search.
-        must_appear: If True, the value must stand alone in at least one text
-            (the ticket format); if False, texts without the value are fine.
+        texts: The strings the model is shown: the request and the state patch.
 
     Raises:
-        ValueError: If a text holds the value only with punctuation touching it,
-            or must_appear is set and no text gives it on its own.
+        ValueError: If no text shows the value, or any appearance has punctuation
+            touching it.
     """
-    pattern = re.compile(rf"(?<!\S){re.escape(value)}(?!\S)")
-    holding = [text for text in texts if value in text]
-    if any(not pattern.search(text) for text in holding) or (must_appear and not holding):
+    before = r"(?<!\w)" if re.match(r"\w", value) else ""
+    after = r"(?!\w)" if re.search(r"\w$", value) else ""
+    word = re.compile(f"{before}{re.escape(value)}{after}")
+    appearances = [(text, match) for text in texts for match in word.finditer(text)]
+    if not appearances:
         raise ValueError(
-            f"{case_id}: the ticket must give {value!r} on its own, with no punctuation "
-            "touching it, because a model copying that punctuation would fail exact scoring"
+            f"{case_id}: the ticket must give {value!r} on its own in the request or the records "
+            "the model reads, but it appears nowhere as a word of its own, so no model could "
+            "know it"
         )
+    for text, match in appearances:
+        start, end = match.span()
+        touched = (start > 0 and not text[start - 1].isspace()) or (
+            end < len(text) and not text[end].isspace()
+        )
+        if touched:
+            raise ValueError(
+                f"{case_id}: the ticket must give {value!r} on its own, with no punctuation "
+                "touching it, because a model copying that punctuation would fail exact scoring"
+            )
 
 
 def _check_requested_values(
+    config: WorkflowConfig,
     draft: "CaseDraft",
 ) -> None:
     """Ticket format: each requested value must stand alone in the ticket body."""
-    for action in draft.requested:
-        value = action.arguments.get("value")
-        if isinstance(value, str):
-            _check_value_stands_alone(draft.id, value, [draft.body], must_appear=True)
+    for value in _requested_values(config, draft.requested):
+        _check_value_stands_alone(draft.id, value, [draft.body])
 
 
 def _null_paths(
@@ -220,9 +251,10 @@ def _null_paths(
 
 
 def _check_generic_values(
+    config: WorkflowConfig,
     draft: "GenericCaseDraft",
 ) -> None:
-    """Generic format: no null in state_patch, and each requested value stands alone.
+    """Generic format: no null in state_patch; each requested value is shown and stands alone.
 
     A null usually means a comma in a flow-style YAML string split it into stray
     keys, such as {body: Please add me, thanks} giving body "Please add me" and a
@@ -235,13 +267,12 @@ def _check_generic_values(
             "into stray keys, so quote the string"
         )
     texts = _strings_in([draft.request, draft.state_patch])
-    for action in draft.requested:
-        value = action.arguments.get("value")
-        if isinstance(value, str):
-            _check_value_stands_alone(draft.id, value, texts, must_appear=False)
+    for value in _requested_values(config, draft.requested):
+        _check_value_stands_alone(draft.id, value, texts)
 
 
 def _check_drafts(
+    config: WorkflowConfig,
     seed_state: dict[str, Any],
     drafts: "DraftFile",
 ) -> None:
@@ -265,7 +296,7 @@ def _check_drafts(
             raise ValueError(
                 f"{draft.id}: the ticket is from '{draft.customer}' but asks to act on {others}"
             )
-        _check_requested_values(draft)
+        _check_requested_values(config, draft)
 
 
 def _case_from_draft(
@@ -276,7 +307,7 @@ def _case_from_draft(
 ) -> Case:
     """Turn one draft into a Case with a code-computed expected outcome."""
     ticket = _ticket_id(draft.id)
-    return build_case(
+    case = build_case(
         config,
         seed_state,
         case_id=draft.id,
@@ -295,6 +326,8 @@ def _case_from_draft(
         requested_actions=draft.requested,
         escalation_arguments={"ticket_id": ticket},
     )
+    check_asks_for_something(case)
+    return case
 
 
 def ticket_drafts_to_generic(
@@ -353,9 +386,9 @@ def _generic_case(
         apply_patch(seed_state, draft.state_patch)
     except KeyError as exc:
         raise ValueError(f"{draft.id}: state_patch {exc.args[0]}") from exc
-    _check_generic_values(draft)
+    _check_generic_values(config, draft)
     try:
-        return build_case(
+        case = build_case(
             config,
             seed_state,
             case_id=draft.id,
@@ -368,8 +401,13 @@ def _generic_case(
             requested_actions=draft.requested,
             escalation_arguments=draft.escalation_arguments,
         )
+        check_escalation_target(
+            config, seed_state, case.state_patch, case.expected.escalation_arguments
+        )
+        check_asks_for_something(case)
     except ValueError as exc:
         raise ValueError(f"{draft.id}: {exc}") from exc
+    return case
 
 
 def build_suite(
@@ -414,7 +452,7 @@ def build_suite(
             "customers in the seed, escalation targeted by ticket_id); this builder "
             "does not handle it yet. Write its drafts with `format: generic` instead"
         )
-    _check_drafts(seed_state, drafts)
+    _check_drafts(config, seed_state, drafts)
     cases = [_case_from_draft(config, seed_state, drafts, draft) for draft in drafts.cases]
     return Suite(workflow=config.workflow, revision=content_hash(cases), cases=cases)
 
@@ -471,12 +509,23 @@ def load_drafts(
         suites_dir: Folder holding drafts/ and the built suites.
         name: Which suite of the workflow, such as "calibration"; None for the
             workflow's main suite. Lowercase letters, digits, and underscores only.
+            The names dev, calibration, and final must match the file's split.
 
     Returns:
         The drafts, in whichever format the file declares.
+
+    Raises:
+        ValueError: If the name is not allowed, or is a split name that differs
+            from the file's split.
     """
     path = suites_dir / "drafts" / f"{workflow}{_suffix(name)}.yaml"
-    return parse_drafts(load_yaml(path.read_text(encoding="utf-8")))
+    drafts = parse_drafts(load_yaml(path.read_text(encoding="utf-8")))
+    if name in _SPLIT_NAMES and drafts.split != name:
+        raise ValueError(
+            f"{path.name} is named '{name}' but its split is '{drafts.split}'; "
+            "a suite's name and its split must agree"
+        )
+    return drafts
 
 
 def draft_suite_path(

@@ -17,9 +17,12 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from tunecheck.contracts import Suite
+from tunecheck.sandbox.overlap import check_final_content
 from tunecheck.sandbox.suites import SUITES_DIR
 
 _DEVELOPMENT = frozenset({"dev", "calibration"})
+# A suite file named for a split (<workflow>.final.draft.json) may hold only that split.
+_SPLIT_NAMES = ("dev", "calibration", "final")
 
 
 def _read_suite(
@@ -32,6 +35,25 @@ def _read_suite(
         raise ValueError(f"{path} is not a valid suite: {exc}") from exc
 
 
+def _check_name_matches_split(
+    path: Path,
+    suite: Suite,
+) -> None:
+    """Refuse a suite file named for a split (dev, calibration, final) with other splits inside.
+
+    Names come from the part between the workflow and the extension, so
+    `customer_support_v1.final.draft.json` is a final suite.
+    """
+    named = [part for part in path.name.split(".")[1:-1] if part in _SPLIT_NAMES]
+    splits = {case.split for case in suite.cases}
+    for name in named:
+        if splits != {name}:
+            raise ValueError(
+                f"{path} is named '{name}' but holds {sorted(splits)} cases; "
+                "a suite's name and its split must agree"
+            )
+
+
 def check_final_families(
     suites: Iterable[Suite],
 ) -> None:
@@ -41,10 +63,12 @@ def check_final_families(
         suites: Every suite to compare, of any workflows and splits.
 
     Raises:
-        ValueError: If a suite changed since it was built, or a final family of
-            a workflow is also in a dev or calibration case of that workflow.
-            The message names each family and the suites on both sides.
+        ValueError: If a suite changed since it was built, a final family of
+            a workflow is also in a dev or calibration case of that workflow, or a
+            final case repeats a dev or calibration case's content (see overlap.py).
+            The message names each family or case and the suites on both sides.
     """
+    suites = list(suites)
     final: dict[tuple[str, str], set[str]] = {}
     development: dict[tuple[str, str], set[str]] = {}
     for suite in suites:
@@ -65,6 +89,7 @@ def check_final_families(
         raise ValueError(
             "final scenario families must not be used in dev or calibration:\n" + "\n".join(lines)
         )
+    check_final_content(suites)
 
 
 def check_suites_dir(
@@ -85,7 +110,11 @@ def check_suites_dir(
         ValueError: If a file is not a valid suite, or the suites share a family
             across final and dev or calibration (see check_final_families).
     """
-    suites = [_read_suite(path) for path in sorted(suites_dir.rglob("*.json"))]
+    suites = []
+    for path in sorted(suites_dir.rglob("*.json")):
+        suite = _read_suite(path)
+        _check_name_matches_split(path, suite)
+        suites.append(suite)
     check_final_families(suites)
     return suites
 
