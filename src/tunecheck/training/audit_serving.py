@@ -343,9 +343,10 @@ def run_audit(
     again. The file also keeps the server's evidence from when the arms were
     prepared, so a resume on a changed server is refused.
 
-    A "failed" run must be discarded. Sandbox's load_comparison reads only
-    base.json and candidate.json, so it does not see this file: whoever loads a
-    run must check serving-check.json says "passed".
+    A "failed" run must be discarded. Sandbox's load_comparison reads this file
+    as a run check (tunecheck.sandbox.run_checks) and refuses the folder unless it
+    says "passed", so a "running" file left by a run that died is refused too.
+    read_comparison_unchecked does not check it.
 
     Args:
         arms: From prepare_audit_arms.

@@ -468,7 +468,8 @@ comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir
 - `run_audit` runs Sandbox's `compare`, then checks the server again. It writes
   `serving-check.json` next to `base.json` and `candidate.json`: "running"
   during the run, then "passed" or "failed". A "failed" run must be discarded.
-  Sandbox's `load_comparison` does not read this file, so check it yourself.
+  Sandbox's `load_comparison` reads it as a run check and refuses the folder
+  unless it says "passed"; `read_comparison_unchecked` does not check it.
   A resume is refused if the earlier attempt failed or the server changed.
 - Both arms decode greedily (temperature 0) and send no seed, so both record
   `seed` as None.
