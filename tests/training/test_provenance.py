@@ -426,5 +426,5 @@ def test_a_smoke_result_that_is_not_an_object_is_rejected(tmp_path, text):
 
 
 def test_pilot_version_marks_the_october_metadata_rule():
-    # Reports made before provenance read the October keys say training-pilot-6.
-    assert PILOT_VERSION == "training-pilot-7"
+    # Reports made before provenance read the October keys say training-pilot-8 or earlier.
+    assert PILOT_VERSION == "training-pilot-9"
