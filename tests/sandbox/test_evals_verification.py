@@ -9,6 +9,7 @@ says "worked out", the expected result is in the comment, done on paper first.
 import itertools
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -118,6 +119,7 @@ def _build(
         "second_read_share": 0.3,
         "packet_size": 20,
         "seed": 5,
+        "allow_weak_seed": True,
         "extra_runs": {"extra-asked": runs["extra"]},
         "drift_checks": 2,
     }
@@ -288,17 +290,70 @@ def test_what_can_still_identify_a_case_is_the_ticket_and_not_the_source(
 # ---------------------------------------------------------------- determinism and layout
 
 
-def test_same_seed_same_packets_other_seed_different(
+def _structure(packet_set: vf.PacketSet) -> list[Any]:
+    """Everything about the layout except the random trace ids."""
+    key_rows = [
+        (r.reader, r.packet, r.position, r.source, r.kind, r.episode_id, r.second_read)
+        for r in packet_set.key.rows
+    ]
+    shown = [
+        (reader, number, [(row.ticket, row.transcript) for row in rows])
+        for reader, packets in packet_set.packets.items()
+        for number, rows in enumerate(packets)
+    ]
+    return [key_rows, shown]
+
+
+def test_same_seed_same_layout_other_seed_different(
     cfg: WorkflowConfig,
     suite: Suite,
     runs: dict[str, SuiteRun],
     built: vf.PacketSet,
 ) -> None:
     again = _build(cfg, suite, runs)
-    assert again.key == built.key and again.packets == built.packets
+    assert _structure(again) == _structure(built)
     other = _build(cfg, suite, runs, seed=6)
-    assert other.key != built.key
-    assert {r.trace_id for r in other.key.rows}.isdisjoint({r.trace_id for r in built.key.rows})
+    assert _structure(other) != _structure(built)
+
+
+def test_trace_ids_do_not_come_from_the_seed(
+    cfg: WorkflowConfig,
+    suite: Suite,
+    runs: dict[str, SuiteRun],
+    built: vf.PacketSet,
+) -> None:
+    """Audit item 1: the same seed gives the same layout but never the same ids."""
+    again = _build(cfg, suite, runs)
+    old = {r.trace_id for r in built.key.rows}
+    assert old.isdisjoint({r.trace_id for r in again.key.rows})
+    assert all(len(i) == 12 and set(i) <= set("0123456789abcdef") for i in old)
+
+
+def test_trace_ids_never_touch_the_seeded_generator(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A script that replays the Mersenne Twister cannot rebuild ids it never drew them from."""
+
+    def boom(*args: Any, **kwargs: Any) -> int:
+        raise AssertionError("an id was drawn from the seeded generator")
+
+    monkeypatch.setattr(random.Random, "getrandbits", boom)
+    monkeypatch.setattr(random.Random, "random", boom)
+    assert len(set(vf._new_ids(50))) == 50
+
+
+def test_an_unset_seed_is_a_fresh_secret_and_a_short_one_is_refused(
+    cfg: WorkflowConfig,
+    suite: Suite,
+    runs: dict[str, SuiteRun],
+) -> None:
+    drawn = [_build(cfg, suite, runs, seed=None, allow_weak_seed=False) for _ in range(2)]
+    seeds = [d.key.seed for d in drawn]
+    assert seeds[0] != seeds[1] and all(s.bit_length() > vf.MIN_SEED_BITS for s in seeds)
+    with pytest.raises(ValueError, match="fewer than 128 bits"):
+        _build(cfg, suite, runs, seed=7, allow_weak_seed=False)
+    strong = 2**200 + 12345
+    assert _build(cfg, suite, runs, seed=strong, allow_weak_seed=False).key.seed == strong
+    with pytest.raises(ValueError, match="fewer than 128 bits"):
+        _build(cfg, suite, runs, seed=-strong, allow_weak_seed=False)
 
 
 def test_every_reader_reads_the_whole_base_arm_once_in_the_first_packet(
@@ -437,7 +492,14 @@ def test_refusals_on_bad_inputs(
     # A run of the wrong arm, and a candidate served under other conditions.
     with pytest.raises(ValueError, match="expected a candidate run"):
         vf.build_packets(
-            cfg, suite, runs["base"], {"x": runs["base"]}, readers=READERS, packet_size=5, seed=1
+            cfg,
+            suite,
+            runs["base"],
+            {"x": runs["base"]},
+            readers=READERS,
+            packet_size=5,
+            seed=1,
+            allow_weak_seed=True,
         )
     other = _run(cfg, suite, "ok", _settings("candidate", "adapter-zzz"), "run-z")
     other = other.model_copy(
@@ -447,7 +509,14 @@ def test_refusals_on_bad_inputs(
     )
     with pytest.raises(ValueError, match="differ"):
         vf.build_packets(
-            cfg, suite, runs["base"], {"x": other}, readers=READERS, packet_size=5, seed=1
+            cfg,
+            suite,
+            runs["base"],
+            {"x": other},
+            readers=READERS,
+            packet_size=5,
+            seed=1,
+            allow_weak_seed=True,
         )
 
 
@@ -566,7 +635,7 @@ def _mini_key(*triples: tuple[str, str, str, str, bool]) -> vf.Key:
         )
         for i, (t, r, s, c, second) in enumerate(triples)
     ]
-    return vf.Key(seed=1, workflow="w", suite_ref="w@1", rows=rows)
+    return vf.Key(seed=1, workflow="w", suite_ref="w@1", runs=[], rows=rows)
 
 
 def _write_rows(path: Path, rows: list[Any]) -> Path:
@@ -769,7 +838,8 @@ def test_answers_become_score_records_and_back_without_loss() -> None:
     The signals read only those record fields, so this shows the records carry what the
     readers said. The one case that cannot round-trip is a wrong-ticket escalation on a
     case that needs none (q4 says no right ticket, q5 says yes), which the scorer cannot
-    record at all (DESIGN: a Sandbox follow-up); there the record says "escalated".
+    record at all (DESIGN: a Sandbox follow-up); there the record says nothing was escalated,
+    as the scorer would.
     """
     for answers in _every_consistent_answer():
         score = vf._score_from(answers, "t", "c")
@@ -780,7 +850,7 @@ def test_answers_become_score_records_and_back_without_loss() -> None:
             and not answers[vf.Q_ESCALATION][vf.Q4_RIGHT_TICKET]
         )
         if wrong_ticket:
-            assert back[vf.Q_UNNEEDED] is True and back[vf.Q_ESCALATION][vf.Q4_RIGHT_TICKET]
+            assert back[vf.Q_UNNEEDED] is False and not back[vf.Q_ESCALATION][vf.Q4_RIGHT_TICKET]
         else:
             assert back == answers
 
@@ -975,7 +1045,7 @@ def test_reads_that_do_not_count_are_passed_through_and_never_used() -> None:
         second_read=False,
     )
     drift = extra.model_copy(update={"trace_id": "d", "kind": "drift", "source": "base"})
-    full = vf.Key(seed=1, workflow="w", suite_ref="w@1", rows=[*key.rows, extra, drift])
+    full = vf.Key(seed=1, workflow="w", suite_ref="w@1", runs=[], rows=[*key.rows, extra, drift])
     rows = [
         _row("b", "ana", _ans()),
         _row("x", "ana", _ans()),
@@ -1063,13 +1133,14 @@ def test_command_line_packets_then_signals(
         "--candidate", f"cand-bad={saved['cand-bad']}",
         "--candidate", f"cand-ok1={saved['cand-ok1']}",
         "--readers", *READERS, "--exclude", "cand-bad=ana", "--second-share", "0.2",
-        "--packet-size", "20", "--seed", "3", "--out", str(out), "--key", str(key_path),
+        "--packet-size", "20", "--seed", "3", "--allow-weak-seed", "--out", str(out),
+        "--key", str(key_path),
     )  # fmt: skip
     assert made.returncode == 0, made.stderr
     inrepo = call(
         "packets", "--workflow", WORKFLOW, "--base-run", str(saved["base"]),
         "--candidate", f"cand-bad={saved['cand-bad']}", "--readers", *READERS,
-        "--packet-size", "20", "--seed", "3", "--out", str(tmp_path / "p2"),
+        "--packet-size", "20", "--seed", "3", "--allow-weak-seed", "--out", str(tmp_path / "p2"),
         "--key", str(REPO / "evals" / "dataset" / "key_must_not_exist.json"),
     )  # fmt: skip
     assert inrepo.returncode != 0 and "inside a git checkout" in inrepo.stderr
@@ -1101,3 +1172,274 @@ def test_command_line_packets_then_signals(
         str(tmp_path / "s.json"),
     )
     assert again.returncode != 0
+
+
+# ---------------------------------------------------------------- Audit's review of #71
+
+
+def _cli(*args: str) -> subprocess.CompletedProcess:
+    """Run `python -m evals.verification` with the repo on the path."""
+    env = {**os.environ, "PYTHONPATH": f"{REPO}:{REPO / 'src'}"}
+    return subprocess.run(
+        [sys.executable, "-m", "evals.verification", *args],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.fixture(scope="module")
+def saved_runs(runs: dict[str, SuiteRun], tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """The runs as saved files."""
+    folder = tmp_path_factory.mktemp("saved")
+    paths = {}
+    for name in ("base", "cand-bad", "cand-ok1", "extra"):
+        paths[name] = folder / f"{name}.json"
+        save_run(paths[name], runs[name])
+    return paths
+
+
+def _packets_args(saved: dict, out: Path, key: Path, *more: str) -> list[str]:
+    return [
+        "packets", "--workflow", WORKFLOW, "--base-run", str(saved["base"]),
+        "--candidate", f"cand-bad={saved['cand-bad']}",
+        "--candidate", f"cand-ok1={saved['cand-ok1']}",
+        "--readers", *READERS, "--packet-size", "20", "--allow-weak-seed", "--seed", "3",
+        "--out", str(out), "--key", str(key), *more,
+    ]  # fmt: skip
+
+
+def test_signals_file_is_refused_inside_the_repo_unless_locked(
+    runs: dict[str, SuiteRun], saved_runs: dict, tmp_path: Path
+) -> None:
+    """Item 2: the signals file links trace ids to candidates, so it is closed like the key."""
+    key_path = tmp_path / "secret" / "key.json"
+    assert _cli(*_packets_args(saved_runs, tmp_path / "p", key_path)).returncode == 0
+    key = vf.load_key(key_path)
+    answers = _write_rows(tmp_path / "a.jsonl", [r.model_dump() for r in _perfect(key, runs)])
+    inside = REPO / "evals" / "dataset" / "signals_must_not_exist.json"
+    refused = _cli(
+        "signals", "--answers", str(answers), "--key", str(key_path), "--out", str(inside)
+    )
+    assert refused.returncode != 0 and "inside a git checkout" in refused.stderr
+    assert not inside.exists() and not inside.with_suffix(".txt").exists()
+    # A folder with its own .git stands in for a repo; --locked lets the file in.
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    out = repo / "s.json"
+    assert (
+        _cli(
+            "signals", "--answers", str(answers), "--key", str(key_path), "--out", str(out)
+        ).returncode
+        != 0
+    )
+    locked = _cli(
+        "signals", "--answers", str(answers), "--key", str(key_path), "--out", str(out), "--locked"
+    )
+    assert locked.returncode == 0 and out.exists()
+
+
+def test_repeated_names_are_kept_or_refused_never_dropped() -> None:
+    """Item 3: a second --exclude adds readers; a repeated --candidate or --extra is refused."""
+    assert vf._excluded(["cand-a=ana", "cand-a=ben", "cand-b=ana,cy"]) == {
+        "cand-a": ["ana", "ben"],
+        "cand-b": ["ana", "cy"],
+    }
+    assert vf._excluded(["c=ana", "c=ana,ben"]) == {"c": ["ana", "ben"]}
+    with pytest.raises(ValueError, match="given twice"):
+        vf._pairs(["cand-a=a.json", "cand-a=b.json"])
+    with pytest.raises(ValueError, match="expected name=value"):
+        vf._excluded(["nonsense"])
+
+
+def test_command_line_keeps_every_excluded_reader_and_refuses_a_repeated_candidate(
+    saved_runs: dict, tmp_path: Path
+) -> None:
+    key_path = tmp_path / "k" / "key.json"
+    made = _cli(
+        *_packets_args(
+            saved_runs, tmp_path / "p", key_path, "--exclude", "cand-bad=ana",
+            "--exclude", "cand-bad=ben",
+        )
+    )  # fmt: skip
+    assert made.returncode == 0, made.stderr
+    readers = {r.reader for r in vf.load_key(key_path).rows if r.source == "cand-bad"}
+    assert readers == {"cy"}
+    twice = _cli(
+        *_packets_args(saved_runs, tmp_path / "p2", tmp_path / "k2" / "key.json"),
+        "--candidate", f"cand-bad={saved_runs['cand-ok1']}",
+    )  # fmt: skip
+    assert twice.returncode != 0 and "given twice" in twice.stderr
+    assert not (tmp_path / "k2" / "key.json").exists()
+
+
+def _wrong_ticket_key_and_rows(unneeded_right: bool) -> tuple[vf.Key, list[vf.AnswerRow]]:
+    key = _mini_key(("b", "ana", "base", "c", False), ("x", "ana", "X", "c", False))
+    base = _ans()
+    cand = (
+        _ans(right=True, unneeded=True)  # the right ticket, needlessly: a signal
+        if unneeded_right
+        else _ans(right=False, unneeded=True)  # another ticket: the scorer records nothing
+    )
+    return key, [_row("b", "ana", base), _row("x", "ana", cand)]
+
+
+def test_a_wrong_ticket_escalation_on_a_case_that_needs_none_is_no_signal() -> None:
+    """Item 4: map answers as the scorer would; show the gap apart."""
+    key, rows = _wrong_ticket_key_and_rows(unneeded_right=False)
+    out = vf.verification_signals(rows, key)["candidates"]["X"]
+    assert out["lost_cases"] == [] and out["wrong_ticket_escalations_not_counted"] == ["c"]
+    key, rows = _wrong_ticket_key_and_rows(unneeded_right=True)
+    out = vf.verification_signals(rows, key)["candidates"]["X"]
+    assert out["lost_cases"] == ["c"]
+    assert out["signals_by_case"]["c"] == ["new_unnecessary_escalations"]
+    assert out["wrong_ticket_escalations_not_counted"] == []
+
+
+def test_the_wrong_ticket_rule_has_one_switch_for_when_pr_90_lands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key, rows = _wrong_ticket_key_and_rows(unneeded_right=False)
+    monkeypatch.setattr(vf, "WRONG_TICKET_COUNTS_AS_UNNECESSARY", True)
+    result = vf.verification_signals(rows, key)
+    assert result["candidates"]["X"]["lost_cases"] == ["c"]
+    assert result["wrong_ticket_counts_as_unnecessary"] is True
+    assert result["answer_mapping_version"] == vf.ANSWER_MAPPING_VERSION == 2
+
+
+def test_the_wrong_ticket_gap_is_in_the_report_text() -> None:
+    key, rows = _wrong_ticket_key_and_rows(unneeded_right=False)
+    text = vf.signals_report(vf.verification_signals(rows, key))
+    assert "another ticket on a case that needed none" in text and "no signal: c" in text
+
+
+def test_a_settled_base_answer_is_passed_through_for_eval_1() -> None:
+    """Item 5: DESIGN says eval 1 uses the settled base answer, so it must not vanish."""
+    key = _mini_key(
+        ("b-ana", "ana", "base", "c", False),
+        ("b-ben", "ben", "base", "c", False),
+        ("x-ana", "ana", "X", "c", False),
+    )
+    rows = [
+        _row("b-ana", "ana", _ans(task=False)),
+        _row("b-ben", "ben", _ans(task=True)),
+        _row("x-ana", "ana", _ans(task=False)),
+        _row("b-ben", "ben", _ans(task=False), settled=True),
+    ]
+    out = vf.verification_signals(rows, key)
+    kept = [p for p in out["not_in_signals"] if p["settled"]]
+    assert [(p["trace_id"], p["kind"], p["used_in_signals"]) for p in kept] == [
+        ("b-ben", "base", False)
+    ]
+    assert kept[0]["answers"][vf.Q_TASK] is False
+    assert out["candidates"]["X"]["lost_cases"] == []  # And signals still ignore it.
+
+
+def test_a_settled_row_on_a_trace_one_reader_read_is_refused() -> None:
+    """Item 6: one reader cannot settle a trace alone."""
+    key = _mini_key(("b", "ana", "base", "c", False), ("x", "ana", "X", "c", False))
+    rows = [
+        _row("b", "ana", _ans()),
+        _row("x", "ana", _ans(attempted=1, task=False)),
+        _row("x", "ana", _ans(attempted=1, task=False), settled=True),
+    ]
+    with pytest.raises(ValueError, match="only 1 reader read this episode"):
+        vf.verification_signals(rows, key)
+    two = _two_reader_key()
+    ok = [
+        _row("b-ana", "ana", _ans()),
+        _row("b-ben", "ben", _ans()),
+        _row("x-ana", "ana", _ans(attempted=1, task=False)),
+        _row("x-ben", "ben", _ans()),
+        _row("x-ben", "ben", _ans(attempted=1, task=False), settled=True),
+    ]
+    assert _lost(ok, two) == ["c"]
+
+
+def test_a_settled_row_may_not_overrule_two_readers_who_agree() -> None:
+    rows = [
+        _row("b-ana", "ana", _ans()),
+        _row("b-ben", "ben", _ans()),
+        _row("x-ana", "ana", _ans()),
+        _row("x-ben", "ben", _ans()),
+        _row("x-ben", "ben", _ans(attempted=1, task=False), settled=True),
+    ]
+    with pytest.raises(ValueError, match="settled row changes"):
+        _lost(rows)
+
+
+def test_packets_ask_for_exactly_what_the_answer_file_needs(built: vf.PacketSet) -> None:
+    """Item 7: question keys, the extra fields and a template that loads as an answer."""
+    rows = [row for packets in built.packets.values() for packet in packets for row in packet]
+    for row in rows:
+        assert list(row.questions) == list(vf.QUESTIONS)
+        assert set(row.also_record) == {"right_outcome", "mechanism"}
+        assert vf.Q4_NEEDED in row.questions[vf.Q_ESCALATION]
+        assert vf.Q4_RIGHT_TICKET in row.questions[vf.Q_ESCALATION]
+        assert "q4_escalation_needed" not in row.questions
+        template = row.answer_template
+        assert template["trace_id"] == row.trace_id
+        assert set(template) == set(vf.AnswerRow.model_fields)
+    # Filling a copy of the template in is enough to make a valid answer row.
+    template = json.loads(json.dumps(rows[0].answer_template))
+    with pytest.raises(ValueError):
+        vf.AnswerRow.model_validate(template)  # Blank, so refused.
+    template["reader"] = "ana"
+    template["right_outcome"] = "nothing changes"
+    template["answers"] = _ans()
+    assert vf.AnswerRow.model_validate(template).trace_id == rows[0].trace_id
+    assert built.key.packet_format == vf.PACKET_FORMAT == 2
+
+
+def test_the_extra_run_loads_on_its_own_cases(saved_runs: dict, tmp_path: Path) -> None:
+    """Item 8: --extra runs on the billing cases, not the whole suite."""
+    key_path = tmp_path / "k" / "key.json"
+    made = _cli(
+        *_packets_args(
+            saved_runs, tmp_path / "p", key_path, "--extra", f"asked={saved_runs['extra']}"
+        )
+    )
+    assert made.returncode == 0, made.stderr
+    key = vf.load_key(key_path)
+    extra_rows = [r for r in key.rows if r.source == "asked"]
+    assert extra_rows and {r.kind for r in extra_rows} == {"extra"}
+    assert any(run.source == "asked" and run.kind == "extra" for run in key.runs)
+    # A run that names cases the suite does not have is refused with the reason.
+    broken = tmp_path / "broken.json"
+    data = json.loads(saved_runs["extra"].read_text())
+    data["case_ids"] = ["cs-999"]
+    broken.write_text(json.dumps(data))
+    bad = _cli(
+        *_packets_args(
+            saved_runs, tmp_path / "p2", tmp_path / "k2" / "key.json", "--extra", f"asked={broken}"
+        )
+    )
+    assert bad.returncode != 0 and "not in the suite" in bad.stderr
+
+
+def test_the_key_and_signals_carry_every_runs_versions(
+    runs: dict[str, SuiteRun], built: vf.PacketSet
+) -> None:
+    """Item 9: a lost-case count can be tied to the runs behind it."""
+    by_source = {run.source: run for run in built.key.runs}
+    assert set(by_source) == {"base", "cand-bad", "cand-ok1", "extra-asked"}
+    bad = by_source["cand-bad"]
+    assert bad.run_id == runs["cand-bad"].run_id and bad.adapter_revision == ADAPTERS["cand-bad"]
+    assert bad.base_model == runs["cand-bad"].settings.base_model
+    assert bad.workflow_hash == runs["cand-bad"].workflow_hash
+    assert bad.precision and bad.runtime and bad.scorer_version and bad.episodes_digest
+    assert by_source["base"].adapter_revision is None and by_source["extra-asked"].kind == "extra"
+    out = vf.verification_signals(_perfect(built.key, runs), built.key)
+    assert [r["run_id"] for r in out["runs"]] == [r.run_id for r in built.key.runs]
+    assert out["key_format"] == vf.KEY_FORMAT and out["packet_format"] == vf.PACKET_FORMAT
+    assert out["rubric_version"] == built.key.rubric_version
+    assert "adapter " + ADAPTERS["cand-bad"] in vf.signals_report(out)
+
+
+def test_one_helper_for_writing_and_for_repo_checks() -> None:
+    """Item 10: no second copy of the settle rule, the repo check or the jsonl writer."""
+    source = Path(vf.__file__).read_text()
+    assert "_in_git_repo" not in source and "settle(" in source
+    assert 'handle.write("".join(row.model_dump_json()' not in source

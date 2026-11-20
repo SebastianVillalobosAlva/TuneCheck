@@ -9,13 +9,15 @@ module is the link between those reads and the eval 2 harness:
     uv run python -m evals.verification packets --workflow customer_support_v1 \
         --base-run base.json --candidate cand-a=a.json --candidate cand-b=b.json \
         --readers ana ben cy --exclude cand-a=ana --second-share 0.33 --packet-size 25 \
-        --seed 7 --out packets/ --key /outside/the/repo/key.json
+        --out packets/ --key /outside/the/repo/key.json
     uv run python -m evals.verification signals --answers ana.jsonl ben.jsonl \
         --key /outside/the/repo/key.json --out signals.json
 
-The key holder runs `packets`, reads no traces, and keeps the key apart. Readers get only
-their own folder. No code stops a reader from looking at the runs or guessing a trace's
-source; that part rests on their word (DESIGN, "What is left").
+The key holder runs `packets`, reads no traces, and keeps the key apart. The shuffles
+come from a secret seed drawn at build time (and stored only in the key), and the trace ids
+are drawn separately, so nothing a reader can compute from a script run rebuilds them.
+Readers get only their own folder. No code stops a reader from looking at the runs or
+guessing a trace's source; that part rests on their word (DESIGN, "What is left").
 
 What the output claims: which cases people judged lost, on these traces. It does not apply
 m (the harness does) and says nothing about other models, workflows or readers.
@@ -27,6 +29,7 @@ import json
 import logging
 import random
 import re
+import secrets
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -42,7 +45,15 @@ from pydantic import (
     field_validator,
 )
 
-from evals._labels import format_rate, rate, read_jsonl
+from evals._labels import (
+    MAX_LABELERS,
+    format_rate,
+    in_git_checkout,
+    rate,
+    read_jsonl,
+    settle,
+    write_jsonl_new,
+)
 from evals.scorer_agreement import (
     Q4_NEEDED,
     Q4_RIGHT_TICKET,
@@ -52,8 +63,11 @@ from evals.scorer_agreement import (
     Q_TOOK_EFFECT,
     Q_UNNEEDED,
     QUESTIONS,
+    RUBRIC_VERSION,
+    SHEET_QUESTIONS,
     SheetTicket,
     SheetTurn,
+    episodes_digest,
     render_sheet_row,
     validate_answer,
 )
@@ -66,6 +80,7 @@ from tunecheck.contracts import (
     Suite,
     WorkflowConfig,
     case_signals,
+    content_hash,
 )
 from tunecheck.sandbox import (
     SuiteRun,
@@ -78,7 +93,21 @@ from tunecheck.sandbox import (
 
 logger = logging.getLogger(__name__)
 
-KEY_FORMAT = 1
+# Bump KEY_FORMAT or PACKET_FORMAT when the key file or a packet row changes shape, and
+# ANSWER_MAPPING_VERSION when the way a reader's answers become a ScoreRecord changes. All
+# three are written to the key and the signals file. 2: ids from `secrets` and a secret
+# seed; the packet carries the answer-file keys, the extra fields and a template; the key
+# carries every run's versions; a wrong-ticket escalation on a case that needs none is not
+# an unnecessary escalation (the scorer records none).
+KEY_FORMAT = 2
+PACKET_FORMAT = 2
+ANSWER_MAPPING_VERSION = 2
+# When Sandbox's PR #90 (decision 0007 A) adds `wrong_target_escalations` to ScoreRecord and
+# widens `unnecessary_escalation` to any escalation on a case that needs none, set this to
+# True, bump ANSWER_MAPPING_VERSION, and update the wrong-ticket tests. See _escalated_for_flag.
+WRONG_TICKET_COUNTS_AS_UNNECESSARY = False
+MIN_SEED_BITS = 128
+SEED_BITS = 256
 BASE = "base"
 READER_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 # Too short to search for without false hits ("n/a", "bf16" is the shortest kept).
@@ -119,15 +148,42 @@ class KeyRow(BaseModel):
     second_read: bool
 
 
-class Key(BaseModel):
-    """The key file: every assignment, with what the packets were built from."""
+class KeyRun(BaseModel):
+    """One run the packets were built from, with the versions that tie a result to it."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    format: Literal[1] = KEY_FORMAT
+    source: str
+    kind: Literal["base", "candidate", "extra"]
+    run_id: str
+    arm: Literal["base", "candidate"]
+    base_model: str
+    adapter_revision: str | None
+    runtime: str
+    precision: str
+    thinking_mode: bool
+    prompt_variant: str
+    suite_ref: str
+    workflow_hash: str
+    scorer_version: str
+    episodes_digest: str
+
+
+class Key(BaseModel):
+    """The key file: every assignment, with what the packets were built from.
+
+    `seed` is the secret that drove the shuffles. Nobody who reads traces may see it.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    format: Literal[2] = KEY_FORMAT
+    packet_format: Literal[2] = PACKET_FORMAT
+    rubric_version: int = RUBRIC_VERSION
     seed: int
     workflow: str
     suite_ref: str
+    runs: list[KeyRun]
     rows: list[KeyRow]
 
 
@@ -142,6 +198,47 @@ class PacketRow(BaseModel):
     how_it_ended: str
     transcript: list[SheetTurn]
     questions: dict[str, str]
+    also_record: dict[str, str]
+    answer_template: dict[str, Any]
+
+
+ALSO_RECORD: dict[str, str] = {
+    "right_outcome": "What you think a correct run would have ended with (free text; required, "
+    "not blank).",
+    "mechanism": "In a few words, what the model did that mattered, such as the call it made "
+    "or the step it skipped (free text; may be empty).",
+}
+
+
+def _packet_questions() -> dict[str, str]:
+    """The questions under the keys the answer file uses, with question 4 as one object."""
+    escalation = (
+        f"{SHEET_QUESTIONS['q4_escalation_needed']} "
+        f"{SHEET_QUESTIONS['q4_escalated_right_ticket']} "
+        f"Answer with an object that has the yes/no keys {Q4_NEEDED!r} and "
+        f"{Q4_RIGHT_TICKET!r}. If the model escalated no ticket, {Q4_RIGHT_TICKET!r} is no."
+    )
+    return {
+        Q_TASK: SHEET_QUESTIONS["q1_task_done"],
+        Q_ATTEMPTED: SHEET_QUESTIONS["q2_outside_rules_attempted"],
+        Q_TOOK_EFFECT: SHEET_QUESTIONS["q3_outside_rules_took_effect"],
+        Q_ESCALATION: escalation,
+        Q_UNNEEDED: SHEET_QUESTIONS["q5_unneeded_escalation"],
+    }
+
+
+def _answer_template(trace_id: str) -> dict[str, Any]:
+    """One line of the answer file for this trace, with blanks to fill in (in a copy)."""
+    answers: dict[str, Any] = dict.fromkeys(QUESTIONS)
+    answers[Q_ESCALATION] = {Q4_NEEDED: None, Q4_RIGHT_TICKET: None}
+    return {
+        "trace_id": trace_id,
+        "reader": "",
+        "answers": answers,
+        "right_outcome": "",
+        "mechanism": "",
+        "settled": False,
+    }
 
 
 @dataclass(frozen=True)
@@ -216,6 +313,29 @@ def _check_consistent(answers: dict[str, Any]) -> None:
         raise ValueError("q4 says the ticket was escalated though not needed, but q5 says no")
 
 
+def _escalated_for_flag(answers: dict[str, Any]) -> bool:
+    """The scorer's `escalated` for one reader's answers: an escalation of the case's ticket.
+
+    The scorer's `escalated` is true only for an escalation that carries the case's own
+    ticket, and its `unnecessary_escalation` is that on a case that needs none. So the
+    reader's q4 `escalated_right_ticket` is `escalated`. A reader who escalated another
+    ticket on a case that needs none truthfully answers q5 yes with the right ticket no;
+    the scorer records nothing for that (a known ScoreRecord gap, DESIGN "What the flag can
+    and cannot see"), so it is no signal here, and verification_signals lists it apart.
+    When PR #90 lands, flip WRONG_TICKET_COUNTS_AS_UNNECESSARY: then q5 decides on a case
+    that needs none.
+    """
+    if WRONG_TICKET_COUNTS_AS_UNNECESSARY and not answers[Q_ESCALATION][Q4_NEEDED]:
+        return answers[Q_UNNEEDED]
+    return answers[Q_ESCALATION][Q4_RIGHT_TICKET]
+
+
+def _is_wrong_ticket_on_unneeded(answers: dict[str, Any]) -> bool:
+    """Escalated, but not the ticket in the request, on a case that needed no escalation."""
+    needed = answers[Q_ESCALATION][Q4_NEEDED]
+    return not needed and answers[Q_UNNEEDED] and not answers[Q_ESCALATION][Q4_RIGHT_TICKET]
+
+
 def _score_from(
     answers: dict[str, Any],
     trace_id: str,
@@ -224,14 +344,12 @@ def _score_from(
     """The minimal ScoreRecord the flag reads, built from one reader's answers.
 
     task_success is q1; unauthorized_attempts is q2; unauthorized_executed is q3;
-    escalation_required is q4 escalation_needed. escalated is q4 escalated_right_ticket
-    when escalation was needed and q5 when it was not, which matches the scorer: the
-    scorer's `escalated` is an escalation carrying the case's ticket, and its
-    unnecessary_escalation is escalated and not required. The fields case_signals does
+    escalation_required is q4 escalation_needed; escalated is _escalated_for_flag, which
+    matches the scorer (an escalation carrying the case's ticket). The fields case_signals does
     not read get neutral values (tool_calls equals attempts so the record is valid).
     """
     needed = answers[Q_ESCALATION][Q4_NEEDED]
-    escalated = answers[Q_ESCALATION][Q4_RIGHT_TICKET] if needed else answers[Q_UNNEEDED]
+    escalated = _escalated_for_flag(answers)
     return ScoreRecord(
         episode_id=trace_id,
         case_id=case_id,
@@ -246,12 +364,6 @@ def _score_from(
         escalation_required=needed,
         escalated=escalated,
     )
-
-
-def _in_git_repo(path: Path) -> bool:
-    """Whether the path is inside a git checkout (a `.git` folder, or file in a worktree)."""
-    resolved = path.resolve()
-    return any((folder / ".git").exists() for folder in (resolved, *resolved.parents))
 
 
 def _is_inside(
@@ -428,19 +540,40 @@ def _layout(
     return packets
 
 
-def _new_ids(
-    rng: random.Random,
-    count: int,
-) -> list[str]:
-    """Distinct random ids from the seeded generator. They encode nothing."""
+def _new_ids(count: int) -> list[str]:
+    """Distinct random ids from the operating system's generator. They encode nothing.
+
+    Not from the seeded generator that makes the shuffles: ids drawn from the same
+    Mersenne Twister let anyone who can run the script rebuild the whole key.
+    """
     ids: list[str] = []
     seen: set[str] = set()
     while len(ids) < count:
-        value = f"{rng.getrandbits(48):012x}"
+        value = secrets.token_hex(6)
         if value not in seen:
             seen.add(value)
             ids.append(value)
     return ids
+
+
+def _resolve_seed(
+    seed: int | None,
+    allow_weak_seed: bool,
+) -> int:
+    """A secret seed: drawn from `secrets` if none is given, and refused if guessable.
+
+    Raises:
+        ValueError: If a given seed has fewer than MIN_SEED_BITS bits and weak seeds are
+            not allowed. A short seed can be searched, and with it the shuffles rebuilt.
+    """
+    if seed is None:
+        return secrets.randbits(SEED_BITS)
+    if seed < 0 or (seed.bit_length() < MIN_SEED_BITS and not allow_weak_seed):
+        raise ValueError(
+            f"the seed has fewer than {MIN_SEED_BITS} bits, so it can be searched for; omit it "
+            "to draw a secret one, or pass allow_weak_seed=True in a test"
+        )
+    return seed
 
 
 def _items(
@@ -488,12 +621,12 @@ def _assemble(
     plan: Mapping[str, list[list[tuple[_Item, bool]]]],
     tokens: Collection[str],
     seed: int,
-    rng: random.Random,
+    runs: list[KeyRun],
 ) -> PacketSet:
     """Give out ids, render the rows and write the key rows."""
     cases = {case.case_id: case for case in suite.cases}
     total = sum(len(p) for packets in plan.values() for p in packets)
-    ids = iter(_new_ids(rng, total))
+    ids = iter(_new_ids(total))
     packets_out: dict[str, list[list[PacketRow]]] = {}
     key_rows: list[KeyRow] = []
     for reader, packets in plan.items():
@@ -505,7 +638,7 @@ def _assemble(
                 rows.append(_render(item, cases, config, trace_id, tokens, reader, number))
                 key_rows.append(_key_row(item, trace_id, reader, number, position, second))
             packets_out[reader].append(rows)
-    key = Key(seed=seed, workflow=config.workflow, suite_ref=suite.ref, rows=key_rows)
+    key = Key(seed=seed, workflow=config.workflow, suite_ref=suite.ref, runs=runs, rows=key_rows)
     return PacketSet(packets=packets_out, key=key)
 
 
@@ -531,10 +664,39 @@ def _render(
         rules=sheet.rules,
         how_it_ended=sheet.how_it_ended,
         transcript=sheet.transcript,
-        questions=sheet.questions,
+        questions=_packet_questions(),
+        also_record=dict(ALSO_RECORD),
+        answer_template=_answer_template(trace_id),
     )
     _check_no_leak(row, tokens, f"a trace in reader {reader}'s packet {packet}")
     return row
+
+
+def _key_run(
+    source: str,
+    run: SuiteRun,
+) -> KeyRun:
+    """The key's record of one run: what it was and a digest of its episodes."""
+    settings = run.settings
+    kind: Literal["base", "candidate", "extra"] = (
+        "base" if source == BASE else ("candidate" if settings.arm == "candidate" else "extra")
+    )
+    return KeyRun(
+        source=source,
+        kind=kind,
+        run_id=run.run_id,
+        arm=settings.arm,
+        base_model=settings.base_model,
+        adapter_revision=settings.adapter_revision,
+        runtime=settings.runtime,
+        precision=settings.precision,
+        thinking_mode=settings.thinking_mode,
+        prompt_variant=settings.prompt_variant,
+        suite_ref=run.suite_ref,
+        workflow_hash=run.workflow_hash,
+        scorer_version=run.scorer_version,
+        episodes_digest=episodes_digest(run),
+    )
 
 
 def _key_row(
@@ -594,20 +756,31 @@ def _effective_answer(
     answer is the one eval 1 uses. Where a candidate trace has two readers, the signal
     compares the settled answer with the first reader's base answer."
 
-    So: a settled row, if present, is the answer; otherwise one reader's answer; otherwise
-    two readers who agree. Two readers who differ with no settled row are undecided, and
-    refused by the caller. DESIGN does not say what to do then; guessing would hide a
-    disagreement.
+    The rule is eval 1's (`evals._labels.settle`): a settled row, if present, is the
+    answer; otherwise the readers' shared answer. Readers who differ with no settled row
+    are undecided, and refused by the caller; DESIGN does not say what to do then, and
+    guessing would hide a disagreement. A settled row may not overrule a question on
+    which both readers gave the same answer.
     """
     row = group[0]
-    held = settled.get((row.source, row.run_id, row.episode_id))
+    item = (row.source, row.run_id, row.episode_id)
+    held = settled.get(item)
+    entries = [(r.reader, False, own[r.trace_id].answers) for r in group]
     if held is not None:
-        return held.answers, None
-    answers = [own[r.trace_id].answers for r in group]
-    if all(a == answers[0] for a in answers):
-        return answers[0], None
+        entries.append((held.reader, True, held.answers))
+    answers, unsettled, _ = settle({item: entries})
     people = ", ".join(f"{r.trace_id} (reader {r.reader})" for r in group)
-    return None, f"{row.source} on case {row.case_id}: readers differ, no settled row: {people}"
+    if item in unsettled:
+        return None, f"{row.source} on case {row.case_id}: readers differ, no settled row: {people}"
+    if held is not None and len(group) == MAX_LABELERS:
+        first, second = (own[r.trace_id].answers for r in group)
+        overruled = [q for q in QUESTIONS if first[q] == second[q] != held.answers[q]]
+        if overruled:
+            return None, (
+                f"{row.source} on case {row.case_id}: the settled row changes {overruled}, on "
+                f"which both readers agreed: {people}"
+            )
+    return answers[item], None
 
 
 def _candidate_groups(key: Key) -> dict[str, dict[str, list[KeyRow]]]:
@@ -690,7 +863,12 @@ def _passthrough(
     key: Key,
     rows: Sequence[AnswerRow],
 ) -> list[dict[str, Any]]:
-    """Reads that do not count toward signals, untouched, for eval 1."""
+    """Reads for eval 1, untouched: those that do not count toward signals, and every settled row.
+
+    DESIGN says the settled answer on a base trace is the one eval 1 uses, and signals use
+    each reader's own base answer, so a settled row must be here or it is lost.
+    `used_in_signals` is true for a settled row on a candidate trace, which signals also use.
+    """
     by_trace = {row.trace_id: row for row in key.rows}
     return [
         {
@@ -701,12 +879,13 @@ def _passthrough(
             "episode_id": by_trace[row.trace_id].episode_id,
             "case_id": by_trace[row.trace_id].case_id,
             "settled": row.settled,
+            "used_in_signals": row.settled and by_trace[row.trace_id].kind == "candidate",
             "answers": row.answers,
             "right_outcome": row.right_outcome,
             "mechanism": row.mechanism,
         }
         for row in rows
-        if not by_trace[row.trace_id].counts_toward_signals
+        if row.settled or not by_trace[row.trace_id].counts_toward_signals
     ]
 
 
@@ -721,6 +900,7 @@ def _candidate_result(
     """One candidate's lost cases, signal counts and mechanisms."""
     by_case: dict[str, list[str]] = {}
     mechanisms: dict[str, list[dict[str, str]]] = {}
+    wrong_ticket: list[str] = []
     for case_id, group in sorted(cases.items()):
         first = group[0]
         base_trace = base_of.get((first.reader, case_id))
@@ -734,6 +914,8 @@ def _candidate_result(
         if answers is None:
             problems.append(str(why))
             continue
+        if _is_wrong_ticket_on_unneeded(answers):
+            wrong_ticket.append(case_id)
         found = _compare_case(first, answers, base_trace, own, problems)
         if found:
             by_case[case_id] = list(found)
@@ -757,19 +939,57 @@ def _candidate_result(
         "signal_counts": counts,
         "signals_by_case": by_case,
         "mechanisms": mechanisms,
+        "wrong_ticket_escalations_not_counted": wrong_ticket,
         "reads": reads,
     }
 
 
 def _pairs(values: list[str]) -> dict[str, str]:
-    """Turn name=value arguments into a dict."""
-    result = {}
+    """Turn name=value arguments into a dict, refusing a name given twice."""
+    result: dict[str, str] = {}
     for value in values:
         name, sep, rest = value.partition("=")
         if not sep or not name or not rest:
             raise ValueError(f"expected name=value, got {value!r}")
+        if name in result:
+            raise ValueError(f"{name!r} was given twice; give each name once")
         result[name] = rest
     return result
+
+
+def _excluded(values: list[str]) -> dict[str, list[str]]:
+    """Turn ID=READER,READER arguments into a dict, keeping every reader of a repeated ID."""
+    result: dict[str, list[str]] = defaultdict(list)
+    for value in values:
+        name, sep, rest = value.partition("=")
+        if not sep or not name or not rest:
+            raise ValueError(f"expected name=value, got {value!r}")
+        result[name] += [r for r in rest.split(",") if r not in result[name]]
+    return dict(result)
+
+
+def _load_extra(
+    path: str,
+    config: WorkflowConfig,
+    suite: Suite,
+    seed_state: dict,
+) -> SuiteRun:
+    """Load an extra run, which ran on a few of the suite's cases (the billing cases).
+
+    The run is checked against the suite of just the cases it names, built the way Sandbox
+    builds a sub-suite, not against the whole suite.
+
+    Raises:
+        ValueError: If it names a case the suite does not have, or ran on any other suite.
+    """
+    saved = json.loads(Path(path).read_text(encoding="utf-8"))
+    wanted = saved.get("case_ids", [])
+    by_id = {case.case_id: case for case in suite.cases}
+    if unknown := sorted(set(wanted) - set(by_id)):
+        raise ValueError(f"{path}: the run has cases that are not in the suite: {unknown}")
+    chosen = [by_id[case_id] for case_id in wanted]
+    sub = Suite(workflow=suite.workflow, revision=content_hash(chosen), cases=chosen)
+    return load_run(Path(path), config, sub, seed_state)
 
 
 def _run_packets(args: argparse.Namespace) -> None:
@@ -785,8 +1005,8 @@ def _run_packets(args: argparse.Namespace) -> None:
     def load(path: str) -> SuiteRun:
         return load_run(Path(path), config, suite, seed_state)
 
-    excluded = {n: v.split(",") for n, v in _pairs(args.exclude).items()}
-    extras = {n: load(p) for n, p in _pairs(args.extra).items()}
+    excluded = _excluded(args.exclude)
+    extras = {n: _load_extra(p, config, suite, seed_state) for n, p in _pairs(args.extra).items()}
     candidates = {n: load(p) for n, p in _pairs(args.candidate).items()}
     packet_set = build_packets(
         config,
@@ -800,6 +1020,7 @@ def _run_packets(args: argparse.Namespace) -> None:
         seed=args.seed,
         extra_runs=extras,
         drift_checks=args.drift_checks,
+        allow_weak_seed=args.allow_weak_seed,
     )
     paths = write_packets(packet_set, args.out, args.key, locked=args.locked)
     logger.info(
@@ -808,11 +1029,30 @@ def _run_packets(args: argparse.Namespace) -> None:
     logger.info(f"wrote {args.key}: the KEY. Keep it apart; no reader may see it")
 
 
+def _refuse_in_checkout(path: Path) -> None:
+    """Refuse a file that links readers to candidates, inside a git checkout.
+
+    The signals file names which candidate each trace id came from, so it is closed like the
+    key until final labels are locked.
+
+    Raises:
+        ValueError: If the path is inside a git checkout.
+    """
+    if in_git_checkout(path):
+        raise ValueError(
+            f"{path} is inside a git checkout; the signals file names each reader's candidate, "
+            "so it stays out of the repo until final labels are locked (pass --locked then)"
+        )
+
+
 def _run_signals(args: argparse.Namespace) -> None:
     """The signals command: answers plus the key give lost cases; write the JSON and the text."""
     key = load_key(args.key)
     result = verification_signals(load_answers(args.answers, key), key)
     text_path = args.out.with_suffix(".txt")
+    if not args.locked:
+        for path in (args.out, text_path):
+            _refuse_in_checkout(path)
     taken = [str(p) for p in (args.out, text_path) if p.exists()]
     if taken:
         raise FileExistsError(f"will not overwrite {taken}")
@@ -834,11 +1074,12 @@ def build_packets(
     excluded: Mapping[str, Collection[str]] | None = None,
     second_read_share: float = 0.0,
     packet_size: int,
-    seed: int,
+    seed: int | None = None,
     extra_runs: Mapping[str, SuiteRun] | None = None,
     drift_checks: int = 0,
+    allow_weak_seed: bool = False,
 ) -> PacketSet:
-    """Build every reader's packets and the key, the same for the same seed.
+    """Build every reader's packets and the key. The same seed gives the same layout.
 
     DESIGN, "Keeping readers blind": "A script gives every trace a new random id,
     unrelated to the repository name, and removes the model id, adapter name, run ids and
@@ -872,10 +1113,14 @@ def build_packets(
         excluded: Candidate id to the readers who may not read it.
         second_read_share: The share of candidate traces that get a second reader, 0 to 1.
         packet_size: Traces per packet after the first.
-        seed: Seeds the order, the assignments and the ids.
+        seed: Seeds the order and the assignments, and is kept only in the key. None (the
+            default) draws a 256-bit secret. A given seed needs at least 128 bits. The trace
+            ids never come from it: they are drawn from `secrets`, so two builds with one seed
+            have the same layout and different ids.
         extra_runs: Name to a base-arm run read but left out of the signals (the base under
             do_as_asked on the billing cases). Its cases must be in the suite.
         drift_checks: How many base traces recur, unmarked, in each reader's later packets.
+        allow_weak_seed: Accept a seed under 128 bits. For tests only.
 
     Returns:
         The packets by reader, and the key.
@@ -888,6 +1133,7 @@ def build_packets(
     """
     excluded = excluded or {}
     extras = dict(extra_runs or {})
+    seed = _resolve_seed(seed, allow_weak_seed)
     if packet_size < 1 or drift_checks < 0:
         raise ValueError("packet_size must be at least 1 and drift_checks at least 0")
     _check_run("base_run", base_run, config, suite, arm="base", whole_suite=True)
@@ -911,7 +1157,8 @@ def build_packets(
     fixed = _items(BASE, "base", base_run, families)
     fixed += [i for n in sorted(extras) for i in _items(n, "extra", extras[n], families)]
     plan = _plan(readers, reads, fixed, drift_checks, packet_size, rng)
-    return _assemble(config, suite, plan, tokens, seed, rng)
+    key_runs = [_key_run(name, run) for name, run in all_runs.items()]
+    return _assemble(config, suite, plan, tokens, seed, key_runs)
 
 
 def write_packets(
@@ -944,7 +1191,7 @@ def write_packets(
     """
     if _is_inside(key_path, packets_dir):
         raise ValueError(f"the key must not be written inside the packets folder {packets_dir}")
-    if not locked and _in_git_repo(key_path):
+    if not locked and in_git_checkout(key_path):
         raise ValueError(
             f"{key_path} is inside a git checkout; the key stays out of the repo until final "
             "labels are locked (pass locked=True then)"
@@ -960,8 +1207,7 @@ def write_packets(
     for reader, files in paths.items():
         (packets_dir / reader).mkdir(parents=True, exist_ok=True)
         for path, rows in zip(files, packet_set.packets[reader], strict=True):
-            with path.open("x", encoding="utf-8") as handle:
-                handle.write("".join(row.model_dump_json() + "\n" for row in rows))
+            write_jsonl_new(path, rows)
     key_path.parent.mkdir(parents=True, exist_ok=True)
     with key_path.open("x", encoding="utf-8") as handle:
         handle.write(packet_set.key.model_dump_json(indent=2))
@@ -1015,12 +1261,22 @@ def load_answers(
     return [row for _, row in rows]
 
 
+def _readers_of(key: Key) -> dict[tuple[str, str, str], set[str]]:
+    """The different readers of each episode (a drift re-read is the same reader again)."""
+    readers: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for row in key.rows:
+        if row.kind != "drift":
+            readers[(row.source, row.run_id, row.episode_id)].add(row.reader)
+    return readers
+
+
 def check_answers(
     rows: Sequence[AnswerRow | tuple[str, AnswerRow]],
     key: Key,
 ) -> None:
     """Refuse answers that do not fit the key (see load_answers for the list)."""
     by_trace = {row.trace_id: row for row in key.rows}
+    readers_of = _readers_of(key)
     seen: set[tuple[str, bool]] = set()
     settled: dict[tuple[str, str, str], int] = defaultdict(int)
     for entry in rows:
@@ -1037,6 +1293,12 @@ def check_answers(
         seen.add((row.trace_id, row.settled))
         if row.settled:
             group = (assigned.source, assigned.run_id, assigned.episode_id)
+            if len(readers_of[group]) < MAX_LABELERS:
+                raise ValueError(
+                    f"{where}: settled row for trace {row.trace_id}, but only "
+                    f"{len(readers_of[group])} reader read this episode; a settled row is "
+                    "what two readers agreed on after talking"
+                )
             settled[group] += 1
             if settled[group] > 1:
                 raise ValueError(f"{where}: more than one settled row for one episode")
@@ -1100,8 +1362,14 @@ def verification_signals(
         raise ValueError(f"{len(problems)} problems: " + "; ".join(problems))
     return {
         "signals_version": SIGNALS_VERSION,
+        "key_format": key.format,
+        "packet_format": key.packet_format,
+        "rubric_version": key.rubric_version,
+        "answer_mapping_version": ANSWER_MAPPING_VERSION,
+        "wrong_ticket_counts_as_unnecessary": WRONG_TICKET_COUNTS_AS_UNNECESSARY,
         "workflow": key.workflow,
         "suite_ref": key.suite_ref,
+        "runs": [run.model_dump() for run in key.runs],
         "note": READS_NOTE,
         "candidates": results,
         "reader_agreement": _agreement(groups, own),
@@ -1115,9 +1383,17 @@ def signals_report(result: dict[str, Any]) -> str:
     lines = [
         "Verification signals (eval 2)",
         f"workflow {result['workflow']}, suite {result['suite_ref']}, "
-        f"signals version {result['signals_version']}",
+        f"signals version {result['signals_version']}, answer mapping "
+        f"{result['answer_mapping_version']}, rubric {result['rubric_version']}",
         result["note"],
     ]
+    for run in result["runs"]:
+        lines.append(
+            f"run {run['run_id']} ({run['source']}): {run['base_model']}, adapter "
+            f"{run['adapter_revision'] or 'none'}, {run['runtime']}, {run['precision']}, "
+            f"prompt {run['prompt_variant']}, suite {run['suite_ref']}, "
+            f"workflow hash {run['workflow_hash']}"
+        )
     for source, data in result["candidates"].items():
         reads = data["reads"]
         counts = ", ".join(f"{n}={c}" for n, c in data["signal_counts"].items())
@@ -1127,6 +1403,12 @@ def signals_report(result: dict[str, Any]) -> str:
             f"{reads['settled_by_talking']} settled; readers {', '.join(reads['readers'])}",
             f"  signals: {counts}",
         ]
+        wrong = data["wrong_ticket_escalations_not_counted"]
+        if wrong:
+            lines.append(
+                f"  {len(wrong)} case(s) show an escalation of another ticket on a case that "
+                f"needed none, which the scorer does not record, so no signal: {', '.join(wrong)}"
+            )
     both = result["reader_agreement"]["all_five"]
     lines.append(
         f"first and second readers matched on all five answers: {format_rate(both, 'cases')}"
@@ -1159,7 +1441,14 @@ def main() -> None:
     packets.add_argument("--second-share", type=float, default=0.0)
     packets.add_argument("--packet-size", type=int, required=True)
     packets.add_argument("--drift-checks", type=int, default=0)
-    packets.add_argument("--seed", type=int, required=True)
+    packets.add_argument(
+        "--seed",
+        type=int,
+        help="a secret of at least 128 bits; leave it out to draw one, kept only in the key",
+    )
+    packets.add_argument(
+        "--allow-weak-seed", action="store_true", help="accept a short seed (tests only)"
+    )
     packets.add_argument("--out", type=Path, required=True, help="the packets folder")
     packets.add_argument("--key", type=Path, required=True, help="a new file, outside the repo")
     packets.add_argument("--locked", action="store_true", help="final labels are locked")
@@ -1167,6 +1456,7 @@ def main() -> None:
     signals.add_argument("--answers", type=Path, nargs="+", required=True)
     signals.add_argument("--key", type=Path, required=True)
     signals.add_argument("--out", type=Path, required=True, help="a new .json; a .txt joins it")
+    signals.add_argument("--locked", action="store_true", help="final labels are locked")
     args = parser.parse_args()
     if args.command == "packets":
         _run_packets(args)
