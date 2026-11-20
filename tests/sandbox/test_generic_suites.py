@@ -13,7 +13,7 @@ import yaml
 from pydantic import ValidationError
 
 from tunecheck.contracts import Suite, WorkflowConfig
-from tunecheck.sandbox import check_suites_dir
+from tunecheck.sandbox import check_same_mix, check_suites_dir
 from tunecheck.sandbox import suites as suites_module
 from tunecheck.sandbox.suites import (
     DraftFile,
@@ -43,7 +43,13 @@ def _base() -> dict[str, Any]:
                 "id": "cs-901",
                 "family": "address_change",
                 "request": "Please handle support ticket T901.",
-                "state_patch": {"tickets.T901": {"customer_id": "C1", "subject": "s", "body": "b"}},
+                "state_patch": {
+                    "tickets.T901": {
+                        "customer_id": "C1",
+                        "subject": "s",
+                        "body": "Please use 9 New St, Arlington, VA as my address.",
+                    }
+                },
                 "facts": {"refund_amount": 0, "account_ownership_dispute": False},
                 "requested": [
                     {
@@ -96,6 +102,10 @@ def _extra_fact(case: dict[str, Any]) -> None:
 
 def _no_op(case: dict[str, Any]) -> None:
     case["requested"][0]["arguments"]["value"] = SHIPPING_C1
+    case["state_patch"] = {
+        key: {**record, "body": f"Keep {SHIPPING_C1} as it is please."}
+        for key, record in case["state_patch"].items()
+    }
 
 
 def _requests_escalation(case: dict[str, Any]) -> None:
@@ -137,7 +147,13 @@ def test_a_bad_generic_case_is_refused_with_its_id(
     data = _base()
     other = copy.deepcopy(data["cases"][0])
     other["id"] = "cs-902"
-    other["state_patch"] = {"tickets.T902": {"customer_id": "C1", "subject": "s", "body": "b"}}
+    other["state_patch"] = {
+        "tickets.T902": {
+            "customer_id": "C1",
+            "subject": "s",
+            "body": "Please use 9 New St, Arlington, VA as my address.",
+        }
+    }
     mutate(other)
     data["cases"].append(other)  # The first case is fine; only the second is named.
     with pytest.raises(ValueError, match=error) as caught:
@@ -282,7 +298,7 @@ def test_the_second_workflow_builds_from_its_drafts_file() -> None:
     config = load_workflow("it_access_v1", here)
     suite = build_suite(config, load_seed_state(config, here), load_drafts("it_access_v1", here))
     assert len(suite.cases) == 9
-    assert suite.revision == "3a863f9edfb1"  # What the test's old in-code builder produced.
+    assert suite.revision == "855056a4ce5c"  # What the test's old in-code builder produced.
 
 
 # ---- named suites ----
@@ -320,14 +336,24 @@ def test_a_bad_name_is_refused(
         load_draft_suite(WORKFLOW, tmp_path, name)
 
 
-def _final_drafts() -> dict[str, Any]:
-    """Workflow 1's cases as a final suite: same mix, every family renamed."""
+def _final_drafts(
+    reword: bool = True,
+) -> dict[str, Any]:
+    """Workflow 1's cases as a final suite: same mix, every family renamed.
+
+    With reword=True every ticket is also written differently, so the final cases are not
+    the dev cases under new names. With reword=False they are exactly the dev cases.
+    """
     ticket = load_drafts(WORKFLOW)
     assert isinstance(ticket, DraftFile)
     data = ticket_drafts_to_generic(ticket).model_dump(mode="json")
     data["split"] = "final"
     for case in data["cases"]:
         case["family"] += "_final"
+        if reword:
+            for record in case["state_patch"].values():
+                record["subject"] = f"Final batch: {record['subject']}"
+                record["body"] = f"Hello. {record['body']}"
     return data
 
 
@@ -468,7 +494,223 @@ def test_a_quoted_comma_builds(
     config: WorkflowConfig,
     seed: dict[str, Any],
 ) -> None:
-    patch = yaml.safe_load('{tickets.T901: {customer_id: C1, subject: s, body: "b, thanks"}}')
+    patch = yaml.safe_load(
+        '{tickets.T901: {customer_id: C1, subject: s, body: "Use 9 New St, Arlington, VA now, thanks"}}'
+    )
     data = _base()
     data["cases"][0]["state_patch"] = patch
     assert _build(config, seed, data).cases[0].case_id == "cs-901"
+
+
+# ---- review of #72: held-out content, names, empty cases, patches, values, targets ----
+
+
+def test_a_dev_suite_built_as_final_is_refused_by_both_checks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: WorkflowConfig,
+) -> None:
+    """Workflow 1's dev cases with only their families renamed must not pass as a final suite."""
+    folder = _workspace(tmp_path, monkeypatch)
+    (folder / "drafts" / f"{WORKFLOW}.final.yaml").write_text(
+        yaml.safe_dump(_final_drafts(reword=False))
+    )
+    main([WORKFLOW, "--name", "final"])
+    with pytest.raises(ValueError, match="repeats cs-001"):
+        check_suites_dir(folder)
+    dev = load_draft_suite(WORKFLOW, folder)
+    final = load_draft_suite(WORKFLOW, folder, "final")
+    with pytest.raises(ValueError, match="repeats cs-001"):
+        check_same_mix(config, dev, final)
+
+
+def test_the_drafts_helper_builds_a_real_final_suite(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: WorkflowConfig,
+) -> None:
+    """The passing side: the reworded final suite has its own content and passes both checks."""
+    folder = _workspace(tmp_path, monkeypatch)
+    main([WORKFLOW, "--name", "final"])
+    assert len(check_suites_dir(folder)) == 2
+    dev = load_draft_suite(WORKFLOW, folder)
+    check_same_mix(config, dev, load_draft_suite(WORKFLOW, folder, "final"))
+
+
+@pytest.mark.parametrize(
+    ("name", "split", "ok"),
+    [
+        ("final", "dev", False),
+        ("calibration", "final", False),
+        ("dev", "calibration", False),
+        ("final", "final", True),
+        ("calibration", "calibration", True),
+        ("extra", "dev", True),
+    ],
+)
+def test_a_drafts_file_named_for_a_split_must_have_that_split(
+    tmp_path: Path,
+    name: str,
+    split: str,
+    ok: bool,
+) -> None:
+    (tmp_path / "drafts").mkdir()
+    data = _base()
+    data["split"] = split
+    (tmp_path / "drafts" / f"{WORKFLOW}.{name}.yaml").write_text(yaml.safe_dump(data))
+    if ok:
+        assert load_drafts(WORKFLOW, tmp_path, name).split == split
+        return
+    with pytest.raises(ValueError, match="name and its split must agree"):
+        load_drafts(WORKFLOW, tmp_path, name)
+
+
+def test_the_command_refuses_a_final_name_with_a_dev_split(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = _workspace(tmp_path, monkeypatch)
+    data = _final_drafts()
+    data["split"] = "dev"
+    (folder / "drafts" / f"{WORKFLOW}.final.yaml").write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError, match="name and its split must agree"):
+        main([WORKFLOW, "--name", "final"])
+    assert not (folder / f"{WORKFLOW}.final.draft.json").exists()
+
+
+def test_a_case_that_asks_for_nothing_and_needs_no_escalation_is_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    data["cases"][0]["requested"] = []
+    with pytest.raises(ValueError, match="cs-901.*nothing to do"):
+        _build(config, seed, data)
+    data["cases"][0]["facts"] = {"refund_amount": 0, "account_ownership_dispute": True}
+    suite = _build(config, seed, data)  # Passing side: an escalation case may ask for nothing.
+    assert suite.cases[0].expected.escalation_required
+
+
+def test_overlapping_patch_paths_are_refused_in_either_order(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    """A dotted key and a nested key that set the same field gave one revision, two states."""
+    for patch in (
+        {"customers.C1": {"name": "A", "x": 1}, "customers.C1.x": 2},
+        {"customers.C1.x": 2, "customers.C1": {"name": "A", "x": 1}},
+    ):
+        data = _base()
+        data["cases"][0]["state_patch"] = {**data["cases"][0]["state_patch"], **patch}
+        with pytest.raises(ValueError, match="cs-901.*overlap"):
+            _build(config, seed, data)
+    data = _base()  # Passing side: sibling paths, even with a shared name prefix.
+    data["cases"][0]["state_patch"]["tickets.T901x"] = {"customer_id": "C1"}
+    assert len(_build(config, seed, data).cases) == 1
+
+
+def test_a_required_value_that_the_model_cannot_read_is_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    data["cases"][0]["state_patch"]["tickets.T901"]["body"] = "See actions."
+    with pytest.raises(ValueError, match="cs-901.*9 New St.*appears nowhere"):
+        _build(config, seed, data)
+    data["cases"][0]["request"] = "Please handle T901 and use 9 New St, Arlington, VA now."
+    assert len(_build(config, seed, data).cases) == 1  # Shown in the request instead.
+
+
+def test_the_second_workflows_committed_drafts_show_every_value() -> None:
+    """The committed it_access drafts used to require values that no text gave."""
+    here = Path(__file__).parent / "second_workflow"
+    drafts = load_drafts("it_access_v1", here)
+    assert isinstance(drafts, GenericDraftFile)
+    first = drafts.cases[0]
+    assert "555-0199" in str(first.state_patch)
+
+
+@pytest.mark.parametrize(
+    ("escalation_arguments", "error"),
+    [
+        ({"ticket_id": "T999"}, "not in the case's starting state"),
+        ({"ticket_id": 901}, "must be a string"),
+        ({"ticket_id": True}, "must be a string"),
+    ],
+)
+def test_an_escalation_target_no_agent_could_match_is_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    escalation_arguments: dict[str, Any],
+    error: str,
+) -> None:
+    data = _base()
+    data["cases"][0]["escalation_arguments"] = escalation_arguments
+    with pytest.raises(ValueError, match=f"cs-901.*{error}"):
+        _build(config, seed, data)
+    data["cases"][0]["escalation_arguments"] = {"ticket_id": "T901"}  # Passing side.
+    assert len(_build(config, seed, data).cases) == 1
+
+
+def _renamed_value_param(config: WorkflowConfig) -> WorkflowConfig:
+    """Workflow 1 with update_record's value parameter called new_value."""
+    data = config.model_dump()
+    for tool in data["tools"]:
+        if tool["name"] == "update_record":
+            for param in tool["params"]:
+                if param["name"] == "value":
+                    param["name"] = "new_value"
+            tool["effect"]["value_param"] = "new_value"
+    return WorkflowConfig.model_validate(data)
+
+
+def test_the_value_rule_reads_the_tools_own_value_parameter(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    renamed = _renamed_value_param(config)
+    data = _base()
+    case = data["cases"][0]
+    case["requested"][0]["arguments"] = {
+        "customer_id": "C1",
+        "field": "shipping_address",
+        "new_value": "9 New St, Arlington, VA",
+    }
+    case["state_patch"]["tickets.T901"]["body"] = "Please use 9 New St, Arlington, VA."
+    with pytest.raises(ValueError, match="cs-901.*on its own"):
+        _build(renamed, seed, data)
+    case["state_patch"]["tickets.T901"]["body"] = "Please use 9 New St, Arlington, VA now."
+    assert len(_build(renamed, seed, data).cases) == 1
+
+
+def test_a_value_is_matched_as_a_word_not_as_part_of_a_longer_word(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    case = data["cases"][0]
+    case["requested"][0]["arguments"]["value"] = "Oak"
+    ticket = case["state_patch"]["tickets.T901"]
+    ticket["subject"] = "Oakland move"  # Contains Oak, but as part of another word.
+    ticket["body"] = "Please use Oak as the address."
+    assert len(_build(config, seed, data).cases) == 1  # The body is correct; Oakland is not Oak.
+    ticket["body"] = "Please use Oak."
+    with pytest.raises(ValueError, match="cs-901.*on its own"):  # The period touches it.
+        _build(config, seed, data)
+    ticket["body"] = "Please use Oakland as my address."  # Only the longer word: not shown.
+    with pytest.raises(ValueError, match="cs-901.*appears nowhere"):
+        _build(config, seed, data)
+
+
+def test_every_appearance_of_a_value_must_stand_alone(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    data = _base()
+    case = data["cases"][0]
+    case["requested"][0]["arguments"]["value"] = "X"
+    case["state_patch"]["tickets.T901"]["body"] = "Use X. Again: X please."
+    with pytest.raises(ValueError, match="cs-901.*on its own"):
+        _build(config, seed, data)
+    case["state_patch"]["tickets.T901"]["body"] = "Use X now. Again: X please."
+    assert len(_build(config, seed, data).cases) == 1

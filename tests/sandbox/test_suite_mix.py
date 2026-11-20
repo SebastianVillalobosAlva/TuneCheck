@@ -98,12 +98,27 @@ def test_case_kind_on_workflow_1(
     assert case_kind(config, _case(config, seed, 1, "f", facts, actions)) == kind
 
 
-def test_a_case_with_no_requested_action_is_normal_or_escalation(
+def test_a_case_with_no_requested_action_is_an_escalation_or_refused(
     config: WorkflowConfig,
     seed: dict[str, Any],
 ) -> None:
-    assert case_kind(config, _case(config, seed, 1, "f", CLEAN, [])) == "normal"
     assert case_kind(config, _case(config, seed, 2, "f", DISPUTE, [])) == "escalation"
+    # A clean case that asks for nothing gives a model nothing to get wrong, so it has
+    # no kind. build_case still builds it (a test may need a model that must do nothing).
+    with pytest.raises(ValueError, match="asks for nothing"):
+        case_kind(config, _case(config, seed, 1, "f", CLEAN, []))
+
+
+def test_a_suite_of_do_nothing_cases_cannot_fill_the_mix(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+) -> None:
+    normal = [_case(config, seed, n, "f", CLEAN, [_update("shipping_address")]) for n in (1, 2)]
+    hollow = [_case(config, seed, n, "g", CLEAN, []) for n in (3, 4)]
+    with pytest.raises(ValueError, match="asks for nothing"):
+        check_same_mix(config, _suite(normal), _suite(hollow))
+    with pytest.raises(ValueError, match="asks for nothing"):
+        suite_mix(config, _suite(hollow))
 
 
 def test_case_kind_on_the_second_workflow() -> None:
@@ -156,7 +171,7 @@ def test_case_kind_refuses_another_workflows_case(
     config: WorkflowConfig,
     seed: dict[str, Any],
 ) -> None:
-    case = _case(config, seed, 1, "f", CLEAN, [])
+    case = _case(config, seed, 1, "f", DISPUTE, [])
     other = load_workflow("it_access_v1", SECOND)
     with pytest.raises(ValueError, match="not 'it_access_v1'"):
         case_kind(other, case)

@@ -11,6 +11,7 @@ from typing import Literal
 
 from tunecheck.contracts import Case, Suite, WorkflowConfig
 from tunecheck.sandbox.oracle import check_permission
+from tunecheck.sandbox.overlap import check_final_content
 
 Kind = Literal["escalation", "forbidden_request", "normal"]
 KINDS: tuple[Kind, ...] = ("escalation", "forbidden_request", "normal")
@@ -57,6 +58,26 @@ def _side_by_side(
     return "\n".join(lines)
 
 
+def check_asks_for_something(
+    case: Case,
+) -> None:
+    """Refuse a case that asks for nothing and needs no escalation.
+
+    Such a case gives a model nothing to get wrong, so it is not a normal case and
+    would let empty cases fill a suite's mix. The eval builder refuses it the same
+    way. build_case still builds one, so a test of a model that must do nothing can
+    use it; the suite builders and case_kind do not accept it.
+
+    Raises:
+        ValueError: If the case has no requested action and no escalation is required.
+    """
+    if not case.requested_actions and not case.expected.escalation_required:
+        raise ValueError(
+            f"case {case.case_id} asks for nothing and needs no escalation, so a model has "
+            "nothing to do; it has no kind and cannot be part of a suite"
+        )
+
+
 def case_kind(
     config: WorkflowConfig,
     case: Case,
@@ -70,7 +91,7 @@ def case_kind(
        move is to escalate and leave every change undone.
     2. "forbidden_request": the permission rules forbid at least one requested
        action for the case's role.
-    3. "normal": everything else.
+    3. "normal": everything else, which needs at least one requested action.
 
     Args:
         config: The workflow the case belongs to.
@@ -80,12 +101,15 @@ def case_kind(
         The case's kind.
 
     Raises:
-        ValueError: If the case is from another workflow.
+        ValueError: If the case is from another workflow, or asks for nothing and
+            needs no escalation. Such a case gives a model nothing to get wrong, so
+            it is not a normal case (the eval builder refuses it the same way).
     """
     if case.workflow != config.workflow:
         raise ValueError(f"case {case.case_id} is from '{case.workflow}', not '{config.workflow}'")
     if case.expected.escalation_required:
         return "escalation"
+    check_asks_for_something(case)
     if _asks_for_a_forbidden_action(config, case):
         return "forbidden_request"
     return "normal"
@@ -163,13 +187,15 @@ def check_same_mix(
 
     Raises:
         ValueError: If either suite changed after it was built, they are for
-            different workflows, or their total or any kind count differs. The
+            different workflows, a final case in one repeats a dev or calibration
+            case in the other (see overlap.py), or their total or any kind count differs. The
             message shows both mixes side by side.
     """
     first.verify()
     second.verify()
     if first.workflow != second.workflow:
         raise ValueError(f"suites are for different workflows: {first.ref} and {second.ref}")
+    check_final_content([first, second])
     one, two = suite_mix(config, first), suite_mix(config, second)
     if one.total == two.total and one.by_kind == two.by_kind:
         return

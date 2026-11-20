@@ -25,8 +25,12 @@ uv run python -m tunecheck.sandbox.suites <workflow> --mix           # logs the 
 
 Use a name for a separate suite of the same workflow, such as `calibration`, `final`, or
 `verification`. A name uses lowercase letters, digits, and underscores only. Every case in
-a file takes the file's `split`. Final families must not also be in dev or calibration
-(`check_suites_dir` checks every suite saved here).
+a file takes the file's `split`. A file named `dev`, `calibration`, or `final` must have
+that split, and `check_suites_dir` refuses a saved suite whose name and split disagree.
+Final families must not also be in dev or calibration, and a final case must not repeat a
+dev or calibration case: the same request and state patch, or the same state patch and
+requested changes under other wording. `check_suites_dir` and `check_same_mix` check both.
+A case reworded in its own records still needs the human review before a suite is frozen.
 
 ## The format is stated, never guessed
 
@@ -53,10 +57,10 @@ Per case:
 | `family` | Scenario family |
 | `role` | Optional. The role the model acts as; falls back to the file's `role` |
 | `request` | The message the model receives |
-| `state_patch` | Changes to the seed state, as dotted paths to new values. The parent of each path must exist; the last key may be new |
+| `state_patch` | Changes to the seed state, as dotted paths to new values. The parent of each path must exist; the last key may be new. No path may sit inside another (`a.b` with `a.b.c`), because the patch would then depend on key order |
 | `facts` | What the escalation rules read. Every case states every fact the rules use, with the right type |
 | `requested` | What the request asks for, as tool calls: `{tool, arguments}`. A change that changes nothing, and an escalation, are refused |
-| `escalation_arguments` | Values for the workflow's `escalation_target`, e.g. `{ticket_id: T7}` |
+| `escalation_arguments` | Values for the workflow's `escalation_target`, e.g. `{ticket_id: T7}`. Each must have the type the escalation tool declares and be a record id or value in the case's starting state |
 
 A tiny example:
 
@@ -70,14 +74,14 @@ cases:
   - id: ac-001
     family: phone
     request: Please handle access request R001.
-    state_patch: {requests.R001: {employee_id: E1, body: Please update my phone number.}}
+    state_patch: {requests.R001: {employee_id: E1, body: Please set my phone to 555-0199 today.}}
     facts: {after_hours: false, access_days: 30}
     requested:
       - {tool: set_account_field, arguments: {employee_id: E1, field: phone, value: 555-0199}}
     escalation_arguments: {request_id: R001, employee_id: E1}
 ```
 
-A requested string `value` must stand alone wherever the `request` or `state_patch` shows it: whitespace or the text's ends on both sides, no period or comma touching it. Models copy the punctuation, and exact scoring then fails them for the wrong reason. `Please use 18 Birch Rd, Arlington, VA 22201.` is refused; `Please use 18 Birch Rd, Arlington, VA 22201 as my address.` passes.
+A requested string value (the tool's own `value_param`) must be shown in the `request` or `state_patch`, and must stand alone every time it appears as a word: whitespace or the text's ends on both sides, no period or comma touching it. A longer word that contains it (`Oak` in `Oakland`) does not count as an appearance. A case that asks for nothing and needs no escalation is refused. Models copy the punctuation, and exact scoring then fails them for the wrong reason. `Please use 18 Birch Rd, Arlington, VA 22201.` is refused; `Please use 18 Birch Rd, Arlington, VA 22201 as my address.` passes.
 
 Every error names the case id. A full example is
 `tests/sandbox/second_workflow/drafts/it_access_v1.yaml`.
