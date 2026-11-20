@@ -22,9 +22,11 @@ Whole suites, and base vs candidate:
 Freezing a suite after a person approves it, and reading it back checked:
 
     frozen = freeze_suite(config, seed, suite, approved_by="Name", approved_at=when)
-    path = save_frozen_suite(frozen)
-    frozen = load_frozen_suite(config, seed, suite.revision)
-    review = review_suite(draft, frozen, reviewer="Name", reviewed_at=when, drafted_by="...")
+    path = save_frozen_suite(frozen, config, seed)  # Also records the config and seed hashes.
+    frozen = load_frozen_suite(config, seed, suite.revision)  # Refused if either changed.
+    save_builder_draft(draft_run)  # Right after draft_suite, before any edit.
+    review = review_suite(draft_run.suite, frozen, reviewer="Name", reviewed_at=when,
+                          drafted_by=draft_run.drafted_by)
     review.summary()  # "19 of 25 drafted cases accepted without changes (76.0%, n=25)"
 
 A model only needs respond() (ChatModel). One that also counts its tokens
@@ -126,6 +128,7 @@ from tunecheck.sandbox.freeze import (
     load_frozen_suite_with_digest,
     load_review,
     review_suite,
+    save_builder_draft,
     save_frozen_suite,
     save_review,
 )
@@ -214,6 +217,7 @@ __all__ = [
     "rescore_run",
     "run_episode",
     "run_suite",
+    "save_builder_draft",
     "save_frozen_suite",
     "save_review",
     "save_run",
