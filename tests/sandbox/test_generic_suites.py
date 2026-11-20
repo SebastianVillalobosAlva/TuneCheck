@@ -495,7 +495,8 @@ def test_a_quoted_comma_builds(
     seed: dict[str, Any],
 ) -> None:
     patch = yaml.safe_load(
-        '{tickets.T901: {customer_id: C1, subject: s, body: "Use 9 New St, Arlington, VA now, thanks"}}'
+        "{tickets.T901: {customer_id: C1, subject: s, "
+        'body: "Use 9 New St, Arlington, VA now, thanks"}}'
     )
     data = _base()
     data["cases"][0]["state_patch"] = patch
