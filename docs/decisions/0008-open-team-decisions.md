@@ -1,7 +1,7 @@
 # 0008. Held out within workflows, a second forbidden action, three workflows, and the agents' model
 
 Date: 2026-11-18
-Status: accepted by Sandbox on 2026-11-18. It becomes the team's decision on 2026-11-20 unless a section objects on the pull request. Decision 5 needs Audit's yes.
+Status: accepted on 2026-11-20 by all four sections. Sandbox decided on 2026-11-18; Audit accepted decision 5 on 2026-11-18, and Training and Platform gave their views on the pull request with no objection, by the 2026-11-20 deadline. Their requested edits are in this version.
 
 Decided by Sandbox (`@sv642-hub`), so work can start. It is week 6 of 8, and every item
 here has blocked work since week 3: the final suites, the verification set, the
@@ -68,8 +68,14 @@ These are the items in the diagram's "Team decisions still open" box and in the 
    first" is one run of the eval builder and one auditor report on each model, with
    the result added here. Someone has to own the API key and the budget; that is a
    person's job, not code's.
-5. **Sealed reports are accepted by Sandbox**, as #15 and #16 built them. Audit
-   (`@saiatl2354`) confirms, since this one is Sandbox's and Audit's to agree.
+5. **Sealed reports are accepted by Sandbox and Audit**, as #15 and #16 define them.
+   Until final labels lock, an evaluation Report has an empty `dataset_revision`,
+   and `sealed_mapping_sha256` pins the commitment file written before the batch
+   trains. The contract and `Report.check_unsealed` are on main. The step that
+   rebuilds a sealed report as unsealed is not written yet; Audit builds it before
+   the lock. Holding back the dataset revision is only half of the blinding: the
+   reports and run records also stay with the key holder (Audit) until the lock,
+   never committed or synced before then (decision record 0004).
 6. **The professor's answers, as Sebastian reports them.** Both questions from decision
    record 0006 are settled:
    - **The skill is the way to call TuneCheck, not an agent.** The professor meant that
@@ -90,9 +96,9 @@ These are the items in the diagram's "Team decisions still open" box and in the 
 | Who | What changes |
 |---|---|
 | Sandbox | Builds `customer_support_v2` with `payment_method`, and its dev, calibration and final suites; moves `it_access_v1` into `workflows/`; writes the airline config; writes the agents' model into the eval builder's settings once a key exists |
-| Training | Training data for workflows 2 and 3 (synthetic for IT access, APIGen-MT for airline); reruns the data check against the new suites |
+| Training | Training data for workflows 2 and 3 (synthetic for IT access, APIGen-MT for airline, pending its license question); reruns the data check against the new suites. Preflight cases for v2, IT access and airline, taken from each workflow's dev suite rather than written in Training code (#93), since today's preflight supports only `customer_support_v1` and would block every new workflow at `PREFLIGHT`. The pilot and `data_check_trial.py` move from v1 to v2 (#86 lists the lines) |
 | Audit | Nothing in its plan changes under option A. The regression candidates and the verification set are built on `customer_support_v2` |
-| Platform | The orchestrator and guardrail use the pinned agents' model |
+| Platform | The orchestrator and guardrail use the pinned agents' model, and Platform logs the spend. Platform confirmed on 2026-11-20 the front end of decision records 0004 and 0006: an MCP server over SSH to the GPU VM and a skill, approvals typed by a person, no web UI and no separate service VM, and Qwen3-1.7B on Ollama for laptop trials. That settles #46 and #47 |
 | Everyone | The plan's "five workflows", "held out" and "all five agents" lines change; one person updates `docs/tunecheck-project.md` and the root `AGENTS.md` "Open decisions" list once this is accepted |
 
 - **Easier:** the final suite, the verification set and the regression candidates can
@@ -102,6 +108,11 @@ These are the items in the diagram's "Team decisions still open" box and in the 
   exist today, and neither is reported.
 - **Honest limits:** three workflows and option A make a narrower claim than the plan's
   five workflows and option B. The paper says so.
-- **Revisit** if a section objects by 2026-11-20, if workflow 2 or 3 cannot get
-  training data, or if the comparison in decision 4 shows Haiku is as good for much
-  less.
+- **Open, for a person:** who owns the agents' API key and budget. The team names
+  someone; Platform logs the spend either way.
+- **Revisit** if workflow 2 or 3 cannot get training data, or if the comparison in
+  decision 4 shows Haiku is as good for much less. Workflow 3 in particular depends
+  on an open license question: APIGen-MT's card says "for research purposes only"
+  and carries an OpenAI terms clause (decision record 0005, #45). If an adapter
+  trained on it cannot be shared, workflow 3 needs another data source, such as
+  synthetic data.
