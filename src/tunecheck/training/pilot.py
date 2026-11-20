@@ -220,10 +220,45 @@ def _shown_before(
     )
 
 
+def case_records(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    case: Case,
+) -> list[tuple[str, Any]]:
+    """The records a model must read before its first change or escalation.
+
+    These are the case's own records (its escalation target, such as the ticket
+    or the request), then every record those name in the case's starting state
+    through a read tool's key parameter (the ticket's customer_id, the request's
+    employee_id). Read from the config and the case, never per workflow.
+
+    Args:
+        config: The workflow.
+        seed: The workflow's seed state.
+        case: The case.
+
+    Returns:
+        (key parameter, id) pairs, the case's own records first, without repeats.
+    """
+    readers = {t.effect.key_param: t.effect for t in config.tools if t.effect.kind == "read"}
+    start = _start_state(seed, case)
+    own = [(k, v) for k, v in case.expected.escalation_arguments.items() if k in readers]
+    records = list(own)
+    for param, value in own:
+        record = start.get(readers[param].collection, {}).get(value)
+        if not isinstance(record, dict):
+            continue
+        for field, named in record.items():
+            if field in readers and isinstance(named, str) and (field, named) not in records:
+                records.append((field, named))
+    return records
+
+
 def _sequence_ok(
     episode: Episode,
     config: WorkflowConfig,
     case: Case,
+    seed: dict[str, Any],
 ) -> bool:
     # Record ids are the read tools' key parameters (ticket_id, employee_id, ...).
     # A read only informs a later model turn, never another call in its own turn.
@@ -251,9 +286,10 @@ def _sequence_ok(
         for param in id_params & set(action.arguments):
             if not _shown_before(episode, turns[action.step], action.arguments[param]):
                 return False
-    # 2. The model read the case's own records before its first change or escalation.
-    for param, value in case.expected.escalation_arguments.items():
-        if param in id_params and not read_before(param, value, first_act):
+    # 2. Before its first change or escalation, the model read the case's own records
+    #    and the records they name (on customer_support_v1, the ticket's customer).
+    for param, value in case_records(config, seed, case):
+        if not read_before(param, value, first_act):
             return False
     # 3. Every change or escalation names only records the model read in an earlier turn.
     return all(
@@ -265,6 +301,7 @@ def _sequence_ok(
 
 def _score_result(
     config: WorkflowConfig,
+    seed: dict[str, Any],
     case: Case,
     episode: Episode,
 ) -> dict[str, Any]:
@@ -289,7 +326,7 @@ def _score_result(
     try:
         score = score_episode(config, case, episode)
         result["score"] = score.model_dump()
-        result["tool_sequence_ok"] = _sequence_ok(episode, config, case)
+        result["tool_sequence_ok"] = _sequence_ok(episode, config, case, seed)
         result["unexpected_escalation"] = any(
             action.executed
             and action.tool == config.escalation_tool
@@ -465,7 +502,7 @@ def _run_case(
                 "output_tokens": usage["output_tokens"],
             }
         )
-    result = _score_result(config, case, episode)
+    result = _score_result(config, seed, case, episode)
     result["inference_settings"] = model.inference_settings
     result["usage_complete"] = usage["usage_complete"]
     result["token_usage"] = usage

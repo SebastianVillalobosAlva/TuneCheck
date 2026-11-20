@@ -65,7 +65,7 @@ def main() -> None:
         "reverse_reads": [False, False],
         "batch_calls": [False, False],
         "batch_reads": [False, False],
-        "write_with_read": [False, True],
+        "write_with_read": [False, False],
         "early_escalation": [True, False],
         "repeat_escalation": [True, False],
         "no_action": [False, False],

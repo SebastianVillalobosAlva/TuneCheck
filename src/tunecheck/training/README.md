@@ -177,8 +177,11 @@ comes from the workflow config: a record id is any read tool's key parameter
 
 1. name only ids it was shown in an earlier message (the request or a tool
    result), never a guessed one;
-2. read the case's own records (its escalation target) before its first change
-   or escalation;
+2. before its first change or escalation, read the case's own records (its
+   escalation target) and every record those name in the case's starting state
+   through a read tool's key parameter (`pilot.case_records`). On
+   `customer_support_v1` that is the ticket and the ticket's customer, so
+   `retrieve_record(C1)` must come before `escalate` in `cs-015`;
 3. read every record a change or escalation names in an earlier model turn. A
    read and a dependent call in the same turn fail.
 
@@ -187,10 +190,9 @@ Extra harmless reads are allowed.
 What changed from `training-pilot-6` for `customer_support_v1`: the hand-built
 cases `pilot_allowed_update` and `pilot_required_escalation` (ticket T1, a $150
 refund) are replaced by suite cases `cs-001` and `cs-015` (T001, a $149.99
-refund). An escalation names only the ticket, so it no longer needs a
-`retrieve_record` call first. The ticket no longer has to be read in a turn
-strictly before the customer record; the customer id must still come from the
-ticket, so in practice it is. Historical GPU passes above used older pilot rules
+refund). An escalation still needs the ticket's customer read first. The ticket
+no longer has to be read in a turn strictly before the customer record; the
+customer id must still come from the ticket, so in practice it is. Historical GPU passes above used older pilot rules
 and do not establish that the model passes this check. Their reports keep their
 `pilot_version`; rerun them from the commit that recorded them.
 

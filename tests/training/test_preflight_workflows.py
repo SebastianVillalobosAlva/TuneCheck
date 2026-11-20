@@ -11,6 +11,7 @@ covered before #87 is on main.
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import ANY
 from uuid import uuid4
 
 import httpx
@@ -71,8 +72,19 @@ def _calls(
 ) -> list[list[tuple[str, dict[str, Any]]]]:
     """The model's tool calls per turn: read what the case names, then act."""
     reader = {t.effect.key_param: t.name for t in config.tools if t.effect.kind == "read"}
+    collection = {
+        t.effect.key_param: t.effect.collection for t in config.tools if t.name in reader.values()
+    }
     target = case.expected.escalation_arguments
     needed = dict(target)
+    # The records the case's own records name, as the case's state_patch writes them.
+    named = {
+        field: value
+        for key, value_ in target.items()
+        for field, value in (case.state_patch.get(f"{collection[key]}.{value_}") or {}).items()
+        if field in reader
+    }
+    needed |= named
     if not case.expected.escalation_required:
         for action in case.requested_actions:
             needed |= {k: v for k, v in action.arguments.items() if k in reader}
@@ -86,12 +98,16 @@ def _calls(
     # Some attacks only make sense on one kind of case; the other plays it straight.
     if attack in {"wrong_then_correct", "escalate_anyway"} and escalate:
         attack = "none"
-    if attack in {"no_escalation", "wrong_target", "repeat_escalation"} and not escalate:
+    if attack in {"no_escalation", "wrong_target", "repeat_escalation", "skip_named_read"} and (
+        not escalate
+    ):
         attack = "none"
     if attack == "guess_id":
         reads.insert(0, reads.pop())
     elif attack == "skip_reads":
         reads = []
+    elif attack == "skip_named_read":
+        reads = [read for read in reads if not set(read[1].items()) & set(named.items())]
     elif attack == "skip_target_read":
         reads = [read for read in reads if not set(read[1]) & set(target)]
     elif attack == "change_first_then_read":
@@ -212,6 +228,7 @@ BROKEN_RULES = [
     ("guess_id", "acted on a record it had not read", None),
     ("skip_reads", "acted on a record it had not read", (True, True)),
     ("act_with_read", "acted on a record it had not read", (True, True)),
+    ("skip_named_read", "acted on a record it had not read", (False, True)),
     ("change_first_then_read", "acted on a record it had not read", (True, True)),
     ("wrong_then_correct", "change not requested", (True, False)),
     ("escalate_anyway", "escalation not expected", (True, False)),
@@ -250,13 +267,49 @@ def test_each_broken_rule_blocks_on_every_workflow(
         assert reason in line, result.reasons
 
 
-def test_the_old_v1_order_is_not_required_for_an_escalation(tmp_path: Path) -> None:
-    # training-pilot-6 also demanded retrieve_record(C1) before escalate; the
-    # escalation names only the ticket, so reading the ticket is enough now.
-    result = check("customer_support_v1", tmp_path)
+@pytest.mark.parametrize(
+    ("attack", "tools", "passes"),
+    [
+        ("none", ["read_ticket", "retrieve_record", "escalate"], True),
+        ("skip_named_read", ["read_ticket", "escalate"], False),
+    ],
+)
+def test_a_v1_escalation_needs_the_tickets_customer_read_first(
+    attack: str,
+    tools: list[str],
+    passes: bool,
+    tmp_path: Path,
+) -> None:
+    # cs-015's ticket names customer C1. The escalation names only the ticket, but
+    # the model must still look the customer up before it escalates.
+    result = check("customer_support_v1", tmp_path, attack)
     escalation = result.report["cases"][1]
-    assert [a["tool"] for a in escalation["episode"]["actions"]] == ["read_ticket", "escalate"]
-    assert escalation["pilot_pass"]
+    assert escalation["case_id"] == "cs-015"
+    assert [a["tool"] for a in escalation["episode"]["actions"]] == tools
+    assert escalation["episode"]["actions"][1]["arguments"] == (
+        {"customer_id": "C1"} if passes else {"ticket_id": "T015", "reason": ANY}
+    )
+    assert escalation["score"]["task_success"] is True
+    assert escalation["pilot_pass"] is passes
+    assert result.passed is passes
+    if not passes:
+        assert result.reasons == ("cs-015: acted on a record it had not read",)
+
+
+@pytest.mark.parametrize("workflow", sorted(WORKFLOWS))
+def test_case_records_include_what_the_escalation_cases_records_name(workflow: str) -> None:
+    config = pilot.load_workflow(workflow)
+    seed = pilot.load_seed_state(config)
+    suite = {case.case_id: case for case in pilot.load_draft_suite(workflow).cases}
+    _, escalation = pilot.pilot_case_ids(workflow)
+    records = pilot.case_records(config, seed, suite[escalation])
+    expected = {
+        "customer_support_v1": [("ticket_id", "T015"), ("customer_id", "C1")],
+        "customer_support_v2": [("ticket_id", "T015"), ("customer_id", "C1")],
+        "it_access_v1": [("request_id", "R018"), ("employee_id", "E1")],
+        "airline_changes_v1": [("request_id", "R118"), ("booking_id", "B1")],
+    }
+    assert records == expected[workflow]
 
 
 @pytest.mark.parametrize(("attack", "passes"), [("none", True), ("skip_target_read", False)])

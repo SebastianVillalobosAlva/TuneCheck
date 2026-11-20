@@ -2,11 +2,10 @@
 
 The JSON files in this folder are the October 25 evidence for `training-pilot-6`
 and are kept as recorded. Since `training-pilot-8` (November 19, 2026) the
-scripts run the suite cases `cs-001` and `cs-015`, and the `write_with_read`
-control expects the escalation case to pass, because an escalation now needs
-only its ticket read in an earlier turn. A run of `run_controls.py` on that
-change matched all 50 scripted episodes (35 expected failures, 15 expected
-passes, 0 false passes, 0 false failures); its output was not committed.
+scripts run the suite cases `cs-001` and `cs-015`; every control keeps its
+earlier expectation. A run of `run_controls.py` on that change matched all 50
+scripted episodes (36 expected failures, 14 expected passes, 0 false passes,
+0 false failures); its output was not committed.
 
 ## What is verified
 

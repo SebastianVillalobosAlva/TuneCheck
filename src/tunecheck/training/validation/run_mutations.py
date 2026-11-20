@@ -67,7 +67,7 @@ def _mutations() -> list[_Mutation]:
             "pilot.py",
             [
                 (
-                    'result["tool_sequence_ok"] = _sequence_ok(episode, config, case)',
+                    'result["tool_sequence_ok"] = _sequence_ok(episode, config, case, seed)',
                     'result["tool_sequence_ok"] = True',
                     1,
                 ),
