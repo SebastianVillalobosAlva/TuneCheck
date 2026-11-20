@@ -55,15 +55,25 @@ _HUB_NAME_MAX = 96
 def _check_hub_names(
     repo_id: str,
 ) -> str:
-    """Apply the Hub's own name rules to each half of owner/name."""
+    """Apply the Hub's own name rules to owner/name, as huggingface_hub does."""
+    # The Hub checks ".git" on the whole id, so an owner such as "foo.git" is allowed.
+    if repo_id.endswith(".git"):
+        raise ValueError(f"{repo_id!r}: a Hub repo id cannot end in '.git'")
     for part in repo_id.split("/"):
         if len(part) > _HUB_NAME_MAX:
             raise ValueError(f"{part[:20]}...: a Hub name has at most {_HUB_NAME_MAX} characters")
-        if part.endswith((".", "-", ".git")) or "--" in part or ".." in part:
-            raise ValueError(
-                f"{part!r}: not a Hub name (no '--', '..', or a trailing '.', '-', '.git')"
-            )
+        if part.endswith((".", "-")) or "--" in part or ".." in part:
+            raise ValueError(f"{part!r}: not a Hub name (no '--', '..', or a trailing '.' or '-')")
     return repo_id
+
+
+def _not_all_zero(
+    value: str,
+) -> str:
+    """Refuse all zeros: git's null commit and a placeholder digest name no artifact."""
+    if set(value.removeprefix("sha256:")) == {"0"}:
+        raise ValueError(f"{value!r}: all zeros is a placeholder, not a real commit or digest")
+    return value
 
 
 # A Hugging Face Hub repo id: owner/name. ASCII only: in pydantic's regex engine
@@ -75,10 +85,14 @@ RepoId = Annotated[
 ]
 
 # A full Hub commit hash. Branch names such as "main" can move, so they are refused.
-HubCommit = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
+HubCommit = Annotated[
+    str, StringConstraints(pattern=r"^[0-9a-f]{40}$"), AfterValidator(_not_all_zero)
+]
 
 # The same "sha256:<64 hex>" form the Report contract uses as an adapter key.
-ContentDigest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+ContentDigest = Annotated[
+    str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$"), AfterValidator(_not_all_zero)
+]
 
 ArtifactKind = Literal["dataset", "adapter"]
 

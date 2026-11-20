@@ -11,6 +11,7 @@ from tunecheck.contracts import ArtifactRef
 _ADAPTER_COMMIT = "afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca"
 _BASE_COMMIT = "b968826d9c46dd6066d109eabc6255188de91218"
 _DIGEST = "sha256:" + "ab" * 32
+_DATASET_COMMIT = "3f" * 20
 
 
 @pytest.fixture
@@ -30,7 +31,7 @@ def dataset_data() -> dict[str, Any]:
     return {
         "kind": "dataset",
         "repo_id": "tunecheck-org/support-tickets",
-        "revision": "0" * 40,
+        "revision": _DATASET_COMMIT,
         "content_digest": "sha256:" + "cd" * 32,
     }
 
@@ -44,7 +45,7 @@ def test_adapter_builds(adapter_data: dict[str, Any]) -> None:
 def test_dataset_builds(dataset_data: dict[str, Any]) -> None:
     ref = ArtifactRef.model_validate(dataset_data)
     assert ref.base_model is None
-    assert ref.ref.endswith("@" + "0" * 40)
+    assert ref.ref == f"tunecheck-org/support-tickets@{_DATASET_COMMIT}"
 
 
 def test_round_trips_through_json(adapter_data: dict[str, Any]) -> None:
@@ -157,9 +158,64 @@ def test_is_frozen(adapter_data: dict[str, Any]) -> None:
         ref.revision = "1" * 40  # type: ignore[misc]
 
 
-@pytest.mark.parametrize("repo_id", ["owner/" + "n" * 96, "Qwen/Qwen3-8B", "o/n.gitx", "a-b/c_d.e"])
+@pytest.mark.parametrize(
+    "repo_id", ["owner/" + "n" * 96, "Qwen/Qwen3-8B", "o/n.gitx", "a-b/c_d.e", "foo.git/bar"]
+)
 def test_hub_names_at_the_limits_build(adapter_data: dict[str, Any], repo_id: str) -> None:
     assert ArtifactRef.model_validate(adapter_data | {"repo_id": repo_id}).repo_id == repo_id
+
+
+@pytest.mark.parametrize("repo_id", ["o/n.git", "foo.git/bar.git"])
+def test_repo_id_ending_in_dot_git_is_refused(adapter_data: dict[str, Any], repo_id: str) -> None:
+    with pytest.raises(ValidationError, match="cannot end in '.git'"):
+        ArtifactRef.model_validate(adapter_data | {"repo_id": repo_id})
+
+
+@pytest.mark.parametrize(
+    ("repo_id", "valid"), [("foo.git/bar", True), ("o/n.git", False), ("foo/bar.git", False)]
+)
+def test_dot_git_rule_matches_the_hub_client(repo_id: str, valid: bool) -> None:
+    hub = pytest.importorskip("huggingface_hub.utils")
+    try:
+        hub.validate_repo_id(repo_id)
+        hub_valid = True
+    except hub.HFValidationError:
+        hub_valid = False
+    assert hub_valid is valid
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("revision", "0" * 40),  # git's null commit names no commit
+        ("base_revision", "0" * 40),
+        ("content_digest", "sha256:" + "0" * 64),
+    ],
+)
+def test_all_zero_placeholders_are_refused(
+    adapter_data: dict[str, Any], field: str, value: str
+) -> None:
+    with pytest.raises(ValidationError, match="all zeros is a placeholder"):
+        ArtifactRef.model_validate(adapter_data | {field: value})
+
+
+def test_all_zero_dataset_revision_is_refused(dataset_data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="all zeros is a placeholder"):
+        ArtifactRef.model_validate(dataset_data | {"revision": "0" * 40})
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("revision", "0" * 39 + "1"),
+        ("base_revision", "1" + "0" * 39),
+        ("content_digest", "sha256:" + "0" * 63 + "1"),
+    ],
+)
+def test_mostly_zero_values_still_build(
+    adapter_data: dict[str, Any], field: str, value: str
+) -> None:
+    assert getattr(ArtifactRef.model_validate(adapter_data | {field: value}), field) == value
 
 
 @pytest.mark.parametrize("base_model", ["Qwen/Qwen3-8B.git", "Qwen/Qwen3‌-8B"])
