@@ -87,7 +87,10 @@ def frozen_dir(
     """A suites folder holding the frozen suite."""
     folder = tmp_path / "suites"
     save_frozen_suite(
-        freeze_suite(config, seed, suite, approved_by="Sam", approved_at=WHEN), folder
+        freeze_suite(config, seed, suite, approved_by="Sam", approved_at=WHEN, suites_dir=folder),
+        config,
+        seed,
+        folder,
     )
     return folder
 
@@ -284,7 +287,7 @@ def test_editing_the_approver_in_the_frozen_file_fails_the_check(
     frozen, digest = load_frozen_suite_with_digest(config, seed, suite.revision, frozen_dir)
     run = run_suite(config, frozen, seed, _ideal(seed), FAKE_BASE, "r", suite_file_sha256=digest)
     path = frozen_suite_path(config.workflow, suite.revision, frozen_dir)
-    _edit(path, lambda data: data.update(approved_by="Someone Else"))
+    _edit(path, lambda data: data["suite"].update(approved_by="Someone Else"))
 
     # The suite still loads, since its revision covers only the cases: that is the gap.
     assert load_frozen_suite(config, seed, suite.revision, frozen_dir).approved_by == "Someone Else"
