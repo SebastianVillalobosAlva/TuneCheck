@@ -12,12 +12,14 @@ from tunecheck.contracts import Suite, content_hash
 from tunecheck.sandbox import (
     ModelServerError,
     compare,
+    load_comparison,
     load_draft_suite,
     load_seed_state,
     load_workflow,
 )
 from tunecheck.training.audit_serving import (
     SERVING_CHECK_FILE,
+    SERVING_CHECK_VERSION,
     ServingEvidenceUnavailableError,
     ServingNotVerifiedError,
     prepare_audit_arms,
@@ -53,12 +55,16 @@ class FakeServer:
         # Called with the server just before it answers its nth chat request (1-based).
         self.at_chat_request: dict[int, Callable[[FakeServer], None]] = {}
         self.chat_status = 200
+        # When True, the config endpoints refuse connections; chat still answers.
+        self.config_down = False
         self.client = httpx.Client(transport=httpx.MockTransport(self._respond))
 
     def _respond(
         self,
         request: httpx.Request,
     ) -> httpx.Response:
+        if self.config_down and not request.url.path.endswith("/chat/completions"):
+            raise httpx.ConnectError("connection refused")
         if request.url.path == "/version":
             return httpx.Response(200, json={"version": self.version})
         if request.url.path == "/v1/models":
@@ -426,7 +432,7 @@ def test_a_server_restarted_mid_run_marks_the_run_failed(
     assert check["errors"]
     # A failed run cannot be resumed into a passing one, even with the server put back.
     server.model_config["revision"] = REVISION
-    with pytest.raises(ServingNotVerifiedError, match="failed its serving check"):
+    with pytest.raises(ServingNotVerifiedError, match="says status 'failed'"):
         _run(_prepare(server, adapter_dir), out_dir, resume=True)
 
 
@@ -484,3 +490,151 @@ def test_a_folder_run_audit_did_not_start_is_not_resumed_or_overwritten(
     with pytest.raises(ServingNotVerifiedError, match="has no serving-check.json"):
         _run(arms, out_dir, resume=True)
     assert list(out_dir.iterdir()) == []
+
+
+def _died_mid_run(
+    server: FakeServer,
+    adapter_dir: Path,
+    out_dir: Path,
+) -> None:
+    """Leave out_dir as a run that died mid-run: serving-check.json says "running"."""
+    server.chat_status = 503
+    with pytest.raises(ModelServerError):
+        _run(_prepare(server, adapter_dir), out_dir)
+    server.chat_status = 200
+    assert _check(out_dir)["status"] == "running"
+
+
+def _with_status(
+    status: Any,
+) -> Callable[[dict[str, Any]], str]:
+    return lambda saved: json.dumps(saved | {"status": status})
+
+
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        _with_status("failed"),
+        _with_status("Failed"),
+        _with_status(" failed"),
+        _with_status("aborted"),
+        _with_status(None),
+        _with_status(["running"]),
+        lambda saved: json.dumps({k: v for k, v in saved.items() if k != "status"}),
+        lambda saved: json.dumps([saved]),
+        lambda saved: "not json {",
+        lambda saved: "",
+    ],
+    ids=[
+        "failed",
+        "Failed",
+        "space-failed",
+        "aborted",
+        "null",
+        "list-status",
+        "no-status-key",
+        "json-list",
+        "not-json",
+        "empty",
+    ],
+)
+def test_a_resume_refuses_any_status_sandbox_would_refuse(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+    rewrite: Callable[[dict[str, Any]], str],
+) -> None:
+    out_dir = tmp_path / "run"
+    _died_mid_run(server, adapter_dir, out_dir)
+    path = out_dir / SERVING_CHECK_FILE
+    path.write_text(rewrite(_check(out_dir)))
+    before = path.read_bytes()
+    requests = len(server.chat_requests)
+    with pytest.raises(ServingNotVerifiedError) as refused:
+        _run(_prepare(server, adapter_dir), out_dir, resume=True)
+    assert not isinstance(refused.value, ServingEvidenceUnavailableError)
+    assert path.read_bytes() == before  # The refused file is not overwritten with "running".
+    assert len(server.chat_requests) == requests  # No episode ran.
+
+
+def test_a_resume_continues_a_running_folder_and_marks_it_passed(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    _died_mid_run(server, adapter_dir, out_dir)
+    _run(_prepare(server, adapter_dir), out_dir, resume=True)
+    check = _check(out_dir)
+    assert (check["status"], check["errors"]) == ("passed", [])
+    assert check["check_version"] == SERVING_CHECK_VERSION
+
+
+def _config_goes_down(
+    server: FakeServer,
+) -> None:
+    server.config_down = True
+
+
+def test_a_server_unreadable_at_the_second_check_leaves_the_run_resumable(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    config, suite, seed_state = _suite()
+    arms = _prepare(server, adapter_dir)
+    server.at_chat_request[1] = _config_goes_down
+    with pytest.raises(ServingEvidenceUnavailableError):
+        _run(arms, out_dir)
+    check = _check(out_dir)
+    assert check["status"] == "running"  # Not "failed": nothing is known to have changed.
+    assert check["errors"]
+    with pytest.raises(ValueError, match="running"):
+        load_comparison(out_dir, config, suite, seed_state)
+    # Once the server can be read again, a resume checks it and the run passes
+    # without running any episode again.
+    server.config_down = False
+    requests = len(server.chat_requests)
+    _run(_prepare(server, adapter_dir), out_dir, resume=True)
+    assert len(server.chat_requests) == requests
+    assert (_check(out_dir)["status"], _check(out_dir)["errors"]) == ("passed", [])
+    assert load_comparison(out_dir, config, suite, seed_state).run_checks == {"serving": "passed"}
+
+
+def test_a_server_unreadable_then_changed_is_still_refused_on_resume(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    arms = _prepare(server, adapter_dir)
+    server.at_chat_request[1] = _config_goes_down
+    with pytest.raises(ServingEvidenceUnavailableError):
+        _run(arms, out_dir)
+    server.config_down = False
+    _other_version(server)
+    with pytest.raises(ServingNotVerifiedError, match="changed since the earlier attempt"):
+        _run(_prepare(server, adapter_dir, runtime="vllm-0.33.0"), out_dir, resume=True)
+    assert _check(out_dir)["status"] == "running"
+
+
+def test_a_resume_of_a_passed_folder_is_refused_and_leaves_it_unchanged(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    arms = _prepare(server, adapter_dir)
+    _run(arms, out_dir)
+    path = out_dir / SERVING_CHECK_FILE
+    before = path.read_bytes()
+    requests = len(server.chat_requests)
+    with pytest.raises(FileExistsError, match="already passed"):
+        _run(arms, out_dir, resume=True)
+    # The case from the review: the server cannot be read at the would-be second check.
+    server.config_down = True
+    with pytest.raises(FileExistsError, match="already passed"):
+        _run(arms, out_dir, resume=True)
+    assert path.read_bytes() == before
+    assert len(server.chat_requests) == requests
