@@ -171,10 +171,29 @@ def test_repo_id_ending_in_dot_git_is_refused(adapter_data: dict[str, Any], repo
         ArtifactRef.model_validate(adapter_data | {"repo_id": repo_id})
 
 
+def _contract_accepts(
+    data: dict[str, Any],
+) -> bool:
+    try:
+        ArtifactRef.model_validate(data)
+    except ValidationError:
+        return False
+    return True
+
+
 @pytest.mark.parametrize(
-    ("repo_id", "valid"), [("foo.git/bar", True), ("o/n.git", False), ("foo/bar.git", False)]
+    ("repo_id", "valid"),
+    [
+        ("foo.git/bar", True),
+        ("o/n.GIT", True),  # the Hub's .git check is case-sensitive
+        ("o/n.git", False),
+        ("foo/bar.git", False),
+    ],
 )
-def test_dot_git_rule_matches_the_hub_client(repo_id: str, valid: bool) -> None:
+@pytest.mark.parametrize("field", ["repo_id", "base_model"])
+def test_dot_git_rule_matches_the_hub_client(
+    adapter_data: dict[str, Any], repo_id: str, valid: bool, field: str
+) -> None:
     hub = pytest.importorskip("huggingface_hub.utils")
     try:
         hub.validate_repo_id(repo_id)
@@ -182,6 +201,7 @@ def test_dot_git_rule_matches_the_hub_client(repo_id: str, valid: bool) -> None:
     except hub.HFValidationError:
         hub_valid = False
     assert hub_valid is valid
+    assert _contract_accepts(adapter_data | {field: repo_id}) is hub_valid
 
 
 @pytest.mark.parametrize(
