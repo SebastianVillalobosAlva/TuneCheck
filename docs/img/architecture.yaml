@@ -71,13 +71,14 @@ groups:
           - {status: built, text: "Every move saved to SQLite; illegal moves refused"}
           - {status: simulated, text: "CLI runs a request end to end, through stubs only"}
           - {status: pr, pr: 26, text: "Error paths, versions and schema hardened (draft)"}
+          - {status: pr, pr: 53, text: "Workflow 1 request runs every state on other sections' fakes"}
+          - {status: pr, pr: 75, text: "Run pauses at a person's step; decision saved with who and when; resume"}
           - {status: missing, text: "Real handlers from each section plugged in"}
-          - {status: missing, text: "Pause at a person's step and resume later"}
       - title: Orchestrator agent and guardrail
         items:
           - {status: missing, text: "Turns a request into a run config"}
-          - {status: missing, text: "On failure: retry, propose a smaller model, or stop"}
-          - {status: missing, text: "Request guardrail, with refusal rates measured"}
+          - {status: pr, pr: 54, text: "On failure: retry, propose a smaller model, or stop"}
+          - {status: pr, pr: 55, text: "Request guardrail, with refusal rates measured"}
       - title: MCP server and skill
         items:
           - {status: missing, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
@@ -86,6 +87,7 @@ groups:
       - title: Cost, latency and deployment
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
+          - {status: pr, pr: 64, text: "Cost and latency saved with every report; training apart"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
 
