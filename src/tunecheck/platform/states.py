@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 # Bump when a state or a legal transition changes, so runs saved under the old
 # rules can be told apart from runs saved under the new ones.
-STATE_MACHINE_VERSION: str = "2"
+STATE_MACHINE_VERSION: str = "1"
 
 
 class State(StrEnum):
@@ -49,17 +49,14 @@ _PLAN_TRANSITIONS: dict[State, frozenset[State]] = {
     State.CONFIGURED: frozenset({State.PREFLIGHT, State.SUITE_CHECK}),
     State.PREFLIGHT: frozenset({State.DATA, State.BLOCKED}),
     State.DATA: frozenset({State.TRAINING, State.NEEDS_REVIEW}),
-    # Agreed in the review of #14. The plan does not draw where NEEDS_REVIEW
-    # leads: a human clears the dataset and DATA versions it, or stops the run.
-    State.NEEDS_REVIEW: frozenset({State.DATA, State.BLOCKED}),
+    # The plan does not draw where NEEDS_REVIEW leads. Proposed: a human either
+    # clears the dataset (TRAINING) or stops the run with a reason (BLOCKED).
+    State.NEEDS_REVIEW: frozenset({State.TRAINING, State.BLOCKED}),
     State.TRAINING: frozenset({State.AUDIT_RUN, State.TRAINING_FAILED}),
-    # PREFLIGHT is for trying a smaller model: it must pass again (hard rule 1).
-    # The eval branch stays as it is, since a suite belongs to a workflow.
-    State.TRAINING_FAILED: frozenset({State.TRAINING, State.PREFLIGHT, State.FAILED}),
+    State.TRAINING_FAILED: frozenset({State.TRAINING, State.FAILED}),
     State.SUITE_CHECK: frozenset({State.EVAL_DRAFT, State.SUITE_FROZEN}),
     State.EVAL_DRAFT: frozenset({State.AWAITING_APPROVAL}),
-    # A human who rejects the suite stops the run, as at NEEDS_REVIEW.
-    State.AWAITING_APPROVAL: frozenset({State.SUITE_FROZEN, State.BLOCKED}),
+    State.AWAITING_APPROVAL: frozenset({State.SUITE_FROZEN}),
     State.SUITE_FROZEN: frozenset({State.AUDIT_RUN}),
     State.AUDIT_RUN: frozenset({State.INVESTIGATE}),
     State.INVESTIGATE: frozenset({State.REPORT_READY}),
@@ -77,28 +74,6 @@ LEGAL_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType(
     }
 )
 
-
-# The states where a person decides (plan section 4). A run stops at each until
-# a decision is saved. Each maps the choices a person may make to the state that
-# choice leads to, and every move here is also in LEGAL_TRANSITIONS above.
-# REPORT_READY has one move whatever the developer decides: the decision is saved
-# for the record, and TuneCheck never acts on it.
-WAITING_STATES: Mapping[State, Mapping[str, State]] = MappingProxyType(
-    {
-        State.AWAITING_APPROVAL: MappingProxyType(
-            {"approve": State.SUITE_FROZEN, "reject": State.BLOCKED}
-        ),
-        State.NEEDS_REVIEW: MappingProxyType({"clear": State.DATA, "stop": State.BLOCKED}),
-        State.REPORT_READY: MappingProxyType(
-            {"ship": State.DONE, "revise": State.DONE, "keep_baseline": State.DONE}
-        ),
-    }
-)
-
-
-# Time and money spent here count as training, reported apart from the
-# comparison report (plan section 9). The rest of a run is the report's cost.
-BILLED_AS_TRAINING: frozenset[State] = frozenset({State.TRAINING})
 
 # CONFIGURED starts two branches, so a run that enters it is in it twice, once
 # per branch. AUDIT_RUN joins them, so it can only be left once both branches

@@ -20,11 +20,9 @@ from tunecheck.platform.database import (
     MoveRefusedError,
     RunDatabase,
     RunFinishedError,
-    RunNotFoundError,
     RunVersionError,
     SchemaVersionError,
 )
-from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import RunContext, Step, stub_handlers
 from tunecheck.platform.states import (
@@ -79,11 +77,10 @@ def test_a_platform_error_is_blamed_on_the_branch_it_happened_in(
         from_state: State,
         to_state: State,
         reason: str,
-        outputs: dict | None = None,
     ) -> None:
         if from_state == failing_state:
             raise sqlite3.OperationalError("database is locked")
-        real(run_id, from_state, to_state, reason, outputs)
+        real(run_id, from_state, to_state, reason)
 
     db.record_transition = locked
     with pytest.raises(sqlite3.OperationalError, match="database is locked"):
@@ -102,11 +99,10 @@ def test_a_platform_error_is_not_called_a_refused_move(db: RunDatabase) -> None:
         from_state: State,
         to_state: State,
         reason: str,
-        outputs: dict | None = None,
     ) -> None:
         if from_state == State.DATA:
             raise sqlite3.OperationalError("database or disk is full")
-        real(run_id, from_state, to_state, reason, outputs)
+        real(run_id, from_state, to_state, reason)
 
     db.record_transition = full
     with pytest.raises(sqlite3.OperationalError):
@@ -237,7 +233,7 @@ def test_fail_run_uses_the_newest_state_when_the_named_one_is_not_active(
 
 
 def test_fail_run_does_nothing_once_the_run_ended(db: RunDatabase) -> None:
-    end = run_with_fake_approvals(REQUEST, db)
+    end = run_request(REQUEST, db)
     before = db.transitions(end.run_id)
     assert db.fail_run(end.run_id, "too late") is None
     assert db.transitions(end.run_id) == before
@@ -299,7 +295,7 @@ def test_each_run_saves_the_real_state_machine_version_and_real_times(
     assert times[-1] > times[0]
 
 
-@pytest.mark.parametrize("method", ["record", "start"])
+@pytest.mark.parametrize("method", ["record", "start", "fail"])
 def test_a_run_from_another_state_machine_version_cannot_move(
     db: RunDatabase,
     method: str,
@@ -311,26 +307,11 @@ def test_a_run_from_another_state_machine_version_cannot_move(
     with pytest.raises(RunVersionError, match="old"):
         if method == "record":
             db.record_transition(run_id, State.CONFIGURED, State.PREFLIGHT, "go")
-        else:
+        elif method == "start":
             db.start_branches(run_id)
+        else:
+            db.fail_run(run_id, "gone")
     assert db.transitions(run_id) == before
-
-
-def test_a_run_from_another_state_machine_version_can_still_be_failed(db: RunDatabase) -> None:
-    # FAILED is legal from every state in every version, so an unfinished run an
-    # older version left behind can still end in exactly one terminal state.
-    run_id = _at_configured(db)
-    with sqlite3.connect(db.path) as conn:
-        conn.execute("UPDATE runs SET state_machine_version = 'old'")
-    end = db.fail_run(run_id, "superseded by state machine 2")
-    assert (end.from_state, end.to_state) == (State.CONFIGURED, State.FAILED)
-    assert db.terminal_state(run_id) == end
-    assert db.fail_run(run_id, "again") is None  # Ends once only.
-
-
-def test_failing_a_run_that_does_not_exist_is_refused(db: RunDatabase) -> None:
-    with pytest.raises(RunNotFoundError):
-        db.fail_run("no-such-run", "gone")
 
 
 def test_a_new_file_is_at_the_latest_schema(db: RunDatabase) -> None:
@@ -450,12 +431,12 @@ def test_a_reason_cannot_forge_a_log_line(
 
 
 def test_the_finished_error_still_stops_a_late_move(db: RunDatabase) -> None:
-    end = run_with_fake_approvals(REQUEST, db)
+    end = run_request(REQUEST, db)
     with pytest.raises(RunFinishedError):
         db.record_transition(end.run_id, State.REPORT_READY, State.DONE, "again")
 
 
-def test_cli_exits_zero_when_the_run_waits_for_a_person(
+def test_cli_exits_zero_when_the_run_is_done(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -463,7 +444,7 @@ def test_cli_exits_zero_when_the_run_waits_for_a_person(
     argv = ["tunecheck", "--task", REQUEST, "--db", str(tmp_path / "runs.db")]
     monkeypatch.setattr("sys.argv", argv)
     cli.main()
-    assert "waiting in AWAITING_APPROVAL" in capsys.readouterr().out
+    assert "ended in DONE" in capsys.readouterr().out
 
 
 def test_cli_exits_non_zero_when_the_run_does_not_finish(
