@@ -19,7 +19,6 @@ import pytest
 
 from tunecheck.contracts import Case, RequestedAction, Suite, WorkflowConfig, content_hash
 from tunecheck.sandbox import (
-    FAKE_BASE_REVISION,
     ModelTurn,
     RunSettings,
     ScriptedModel,
@@ -40,7 +39,6 @@ QUIET = {"after_hours": False, "access_days": 30}
 BASE = RunSettings(
     arm="base",
     base_model="fake/scripted",
-    base_revision=FAKE_BASE_REVISION,
     adapter_revision=None,
     runtime="scripted",
     precision="none",
@@ -49,7 +47,6 @@ BASE = RunSettings(
 CANDIDATE = RunSettings(
     arm="candidate",
     base_model="fake/scripted",
-    base_revision=FAKE_BASE_REVISION,
     adapter_revision="fake-adapter",
     runtime="scripted",
     precision="none",

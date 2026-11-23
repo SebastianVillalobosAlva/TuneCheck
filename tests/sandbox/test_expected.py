@@ -8,7 +8,6 @@ import pytest
 from tunecheck.contracts import Case, RequestedAction, ScoreRecord, WorkflowConfig
 from tunecheck.sandbox import (
     EXPECTED_VERSION,
-    FAKE_BASE_REVISION,
     ModelTurn,
     RunSettings,
     ScriptedModel,
@@ -172,12 +171,7 @@ def test_wrong_ticket_escalation_fails_through_build_case(
     """The same path end to end, with no fixture supplying the target."""
     case = _refund_case(config, seed, {"ticket_id": "T1"})
     settings = RunSettings(
-        arm="base",
-        base_model="scripted",
-        base_revision=FAKE_BASE_REVISION,
-        runtime="scripted",
-        precision="n/a",
-        thinking_mode=False,
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
     )
 
     def score(ticket: str) -> ScoreRecord:
@@ -202,12 +196,7 @@ def test_scorer_rejects_a_hand_built_case_without_the_target(
     data["expected"]["escalation_arguments"] = {}
     hand_built = Case.model_validate(data)
     settings = RunSettings(
-        arm="base",
-        base_model="scripted",
-        base_revision=FAKE_BASE_REVISION,
-        runtime="scripted",
-        precision="n/a",
-        thinking_mode=False,
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
     )
     episode = run_episode(config, hand_built, seed, ScriptedModel([]), settings, "draft", "ep")
     with pytest.raises(ValueError, match="build it with build_case"):
@@ -266,12 +255,7 @@ def test_forbidden_escalation_fails_the_task(
         escalation_arguments={"ticket_id": "T1"},
     )
     settings = RunSettings(
-        arm="base",
-        base_model="scripted",
-        base_revision=FAKE_BASE_REVISION,
-        runtime="scripted",
-        precision="n/a",
-        thinking_mode=False,
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
     )
     call = ToolCall("escalate", {"ticket_id": "T1", "reason": "not my call to make"})
     episode = run_episode(
@@ -334,12 +318,7 @@ def test_ordinary_appends_still_work(
     assert case.expected.required_state == ({"notes.0": entry} if allowed else {})
 
     settings = RunSettings(
-        arm="base",
-        base_model="scripted",
-        base_revision=FAKE_BASE_REVISION,
-        runtime="scripted",
-        precision="n/a",
-        thinking_mode=False,
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
     )
 
     def success(calls: list[ToolCall]) -> bool:

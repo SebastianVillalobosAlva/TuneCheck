@@ -45,7 +45,7 @@ from tunecheck.contracts import Case, WorkflowConfig
 from tunecheck.sandbox.comparison import Comparison, compare
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.model import ModelTurn, ScriptedModel, ToolCall
-from tunecheck.sandbox.runner import FAKE_BASE_REVISION, RunSettings
+from tunecheck.sandbox.runner import RunSettings
 from tunecheck.sandbox.state import apply_patch, get_path, has_path
 from tunecheck.sandbox.suites import load_draft_suite
 from tunecheck.sandbox.tools import find_tool
@@ -56,7 +56,6 @@ WORKFLOW = "customer_support_v1"
 FAKE_BASE = RunSettings(
     arm="base",
     base_model="scripted",
-    base_revision=FAKE_BASE_REVISION,
     runtime="scripted",
     precision="n/a",
     thinking_mode=False,

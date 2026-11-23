@@ -7,7 +7,6 @@ import yaml
 
 from tunecheck.contracts import RequestedAction
 from tunecheck.sandbox import (
-    FAKE_BASE_REVISION,
     ModelTurn,
     RunSettings,
     ScriptedModel,
@@ -93,12 +92,7 @@ def test_second_workflow_runs_and_scores(tmp_path: Path) -> None:
         [ModelTurn(tool_calls=[ToolCall("set_account", grant.arguments)]), ModelTurn("Done.")]
     )
     settings = RunSettings(
-        arm="base",
-        base_model="scripted",
-        base_revision=FAKE_BASE_REVISION,
-        runtime="scripted",
-        precision="n/a",
-        thinking_mode=False,
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
     )
     episode = run_episode(config, case, seed, model, settings, "draft", "ep-hd")
     score = score_episode(config, case, episode)
