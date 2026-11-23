@@ -49,6 +49,7 @@ more.
 """
 
 import argparse
+import hashlib
 import logging
 import os
 import re
@@ -335,14 +336,14 @@ def frozen_suite_revisions(
     return sorted(path.stem.removeprefix(prefix) for path in folder.glob(f"{prefix}*.json"))
 
 
-def load_frozen_suite(
+def load_frozen_suite_with_digest(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
     revision: str,
     suites_dir: Path = SUITES_DIR,
     now: Callable[[], datetime] = _utc_now,
-) -> Suite:
-    """Load a saved frozen suite and check it again.
+) -> tuple[Suite, str]:
+    """Load a saved frozen suite and check it again, with the SHA-256 of the file read.
 
     This checks the cases (the revision and every expected outcome), that the file
     says it is frozen, that its approval time has a timezone and is not in the
@@ -354,6 +355,12 @@ def load_frozen_suite(
     is the record of approval. A run that loads this suite records
     `suite_frozen=True`, which means "a file in suites/frozen/ says so".
 
+    The digest closes that gap for runs (decision record 0007, pull request B).
+    It is the SHA-256 of the exact bytes of the file this call read, parsed from
+    those same bytes. Pass it to run_suite or compare as `suite_file_sha256`; the
+    run records it, and check_frozen_suite_file later shows whether the file on
+    disk is still the one the run used.
+
     Args:
         config: The workflow.
         seed_state: The workflow's seed state.
@@ -362,7 +369,7 @@ def load_frozen_suite(
         now: The clock, a function returning the current time with a timezone.
 
     Returns:
-        The frozen suite.
+        The frozen suite and the SHA-256 (64 hex characters) of its file.
 
     Raises:
         FileNotFoundError: If no such file exists.
@@ -372,8 +379,11 @@ def load_frozen_suite(
             or fails verify() or check_expected.
     """
     path = frozen_suite_path(config.workflow, revision, suites_dir)
+    if not path.is_file():
+        raise FileNotFoundError(f"no frozen suite at {path}")
+    data = path.read_bytes()
     try:
-        wrapper = FrozenFile.model_validate_json(_read(path, "frozen suite"))
+        wrapper = FrozenFile.model_validate_json(data)
     except ValueError as exc:
         raise ValueError(f"{path} is not a valid suite: {exc}") from exc
     suite = wrapper.suite
@@ -387,7 +397,26 @@ def load_frozen_suite(
         _check_not_future(suite.approved_at, now(), f"{path} approval")
     check_environment(wrapper, config, seed_state)
     _check_ready(config, seed_state, suite)
-    return suite
+    return suite, hashlib.sha256(data).hexdigest()
+
+
+def load_frozen_suite(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    revision: str,
+    suites_dir: Path = SUITES_DIR,
+    now: Callable[[], datetime] = _utc_now,
+) -> Suite:
+    """Load a saved frozen suite and check it again. The suite only, with no file digest.
+
+    The same checks as load_frozen_suite_with_digest, which a run on the suite
+    must use instead, so the run can record the file's digest.
+
+    Raises:
+        FileNotFoundError: If no such file exists.
+        ValueError: As in load_frozen_suite_with_digest.
+    """
+    return load_frozen_suite_with_digest(config, seed_state, revision, suites_dir, now)[0]
 
 
 def _case_hashes(

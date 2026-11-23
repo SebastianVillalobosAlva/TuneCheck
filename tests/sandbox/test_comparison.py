@@ -15,7 +15,15 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from tunecheck.contracts import Case, Message, Suite, ToolSpec, WorkflowConfig, content_hash
+from tunecheck.contracts import (
+    Case,
+    Episode,
+    Message,
+    Suite,
+    ToolSpec,
+    WorkflowConfig,
+    content_hash,
+)
 from tunecheck.sandbox import (
     EXPECTED_VERSION,
     SCORER_VERSION,
@@ -26,6 +34,7 @@ from tunecheck.sandbox import (
     ScriptedModel,
     SuiteRun,
     compare,
+    episodes_digest,
     load_comparison,
     load_draft_suite,
     read_comparison_unchecked,
@@ -43,6 +52,7 @@ SHARED = [
     "suite_ref",
     "case_ids",
     "suite_frozen",
+    "suite_file_sha256",
     "workflow",
     "workflow_hash",
     "seed_state_hash",
@@ -139,7 +149,7 @@ def test_fakes_do_not_reveal_which_kind_they_are() -> None:
     """The auditor must never see a planted label (audit/AGENTS.md)."""
     regressed = fake_comparison("regressed", run_id="r1")
     unchanged = fake_comparison("unchanged", run_id="r1")
-    per_run = {"episodes", "scores", "started_at", "finished_at"}
+    per_run = {"episodes", "scores", "started_at", "finished_at", "episodes_sha256"}
     for a, b in [(regressed.base, unchanged.base), (regressed.candidate, unchanged.candidate)]:
         assert a.model_dump(exclude=per_run) == b.model_dump(exclude=per_run)
     for comparison in (regressed, unchanged):
@@ -521,6 +531,16 @@ def _saved(tmp_path: Path) -> Path:
     return out
 
 
+def _resigned(data: dict[str, Any]) -> dict[str, Any]:
+    """Set episodes_sha256 from the episodes, as someone who edits a saved run and recomputes it.
+
+    The digest guards against a mistake, not this (0007): tests that edit a run on purpose
+    use it so the check they are about still fires, and the digest tests do not use it.
+    """
+    data["episodes_sha256"] = episodes_digest([Episode.model_validate(e) for e in data["episodes"]])
+    return data
+
+
 def _edit(
     path: Path,
     change: Callable[[dict[str, Any]], None],
@@ -528,6 +548,7 @@ def _edit(
     """Rewrite a saved run after applying change to its JSON."""
     data = json.loads(path.read_text(encoding="utf-8"))
     change(data)
+    _resigned(data)
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -565,11 +586,19 @@ def test_an_episode_or_score_that_disagrees_with_its_run_is_rejected(
     candidate = json.loads((_saved(tmp_path) / "candidate.json").read_text(encoding="utf-8"))
     candidate[part][0][field] = value
     with pytest.raises(ValidationError, match="disagrees with its run"):
-        SuiteRun.model_validate(candidate)
+        SuiteRun.model_validate(_resigned(candidate))
 
 
 def test_shared_fields_cover_every_field_not_kept_per_arm() -> None:
-    per_arm = {"schema_version", "settings", "started_at", "finished_at", "episodes", "scores"}
+    per_arm = {
+        "schema_version",
+        "settings",
+        "started_at",
+        "finished_at",
+        "episodes",
+        "scores",
+        "episodes_sha256",
+    }
     assert set(SuiteRun.model_fields) - set(SHARED) == per_arm
 
 
@@ -580,6 +609,7 @@ def test_arms_must_share_every_condition(field: str) -> None:
     value = getattr(comparison.candidate, field)
     changed = {
         bool: lambda v: not v,
+        type(None): lambda v: "0" * 64,
         int: lambda v: v + 1,
         list: lambda v: [*v, "x"],
         dict: lambda v: {**v, "x": "y"},
@@ -587,7 +617,9 @@ def test_arms_must_share_every_condition(field: str) -> None:
     candidate = comparison.candidate.model_copy(
         update={field: changed.get(type(value), lambda v: v + "x")(value)}
     )
-    with pytest.raises(ValidationError, match="differ in|disagrees with its run|its suite's cases"):
+    with pytest.raises(
+        ValidationError, match="differ in|disagrees with its run|its suite's cases|frozen suite"
+    ):
         Comparison(base=comparison.base, candidate=candidate)
 
 
@@ -612,7 +644,7 @@ def test_a_run_must_cover_its_suites_cases_once_each_in_order() -> None:
     empty = {**data, "episodes": [], "scores": []}
     for broken in (reordered, trimmed, empty):
         with pytest.raises(ValidationError, match="its suite's cases"):
-            SuiteRun.model_validate(broken)
+            SuiteRun.model_validate(_resigned(broken))
 
 
 def test_an_edited_score_is_caught_by_rescoring(
@@ -671,8 +703,10 @@ def test_load_checks_every_recorded_condition(
     """The same check as resume, so the next recorded condition cannot be missed."""
     out = _saved(tmp_path)
     for arm in ("base", "candidate"):
-        _edit(out / f"{arm}.json", lambda run: run.update({field: value}))
-    with pytest.raises(ValueError, match=rf"different conditions, in \['{field}'\]"):
+        # A run on a frozen suite must record the digest of its file, so set both together.
+        extra = {"suite_file_sha256": "a" * 64} if field == "suite_frozen" else {}
+        _edit(out / f"{arm}.json", lambda run, extra=extra: run.update({field: value, **extra}))
+    with pytest.raises(ValueError, match=rf"different conditions, in \['{field}'"):
         load_comparison(out, config, suite, seed)
 
 

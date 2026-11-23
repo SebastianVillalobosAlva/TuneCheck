@@ -160,6 +160,7 @@ groups:
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
           - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
+          - {status: pr, pr: 91, text: "Saved runs carry an episodes digest and the frozen suite file's digest (0007 B)"}
           - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:
