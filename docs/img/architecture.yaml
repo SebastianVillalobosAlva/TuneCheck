@@ -113,13 +113,14 @@ groups:
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
           - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
-          - {status: missing, text: "Resumable jobs with a retry limit"}
+          - {status: pr, pr: 59, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
           - {status: pr, pr: 76, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
           - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 93, text: "Runs on any workflow, with cases from its dev suite"}
       - title: Data agent
         items:
           - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases"}
@@ -245,6 +246,7 @@ groups:
           - {status: pr, pr: 31, text: "Held-out accuracy scoring code (draft)"}
       - title: "Eval 1: scorer agreement"
         items:
+          - {status: pr, pr: 70, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
           - {status: missing, text: "Rubric and labeling sheet"}
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"
@@ -253,6 +255,7 @@ groups:
           - {status: missing, text: "Calibration and final suites"}
       - title: Results
         items:
+          - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:

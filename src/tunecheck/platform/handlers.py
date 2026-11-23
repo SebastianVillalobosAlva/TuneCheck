@@ -9,6 +9,10 @@ Other sections plug in their code by replacing a stub:
     handlers = stub_handlers()
     handlers[State.PREFLIGHT] = my_preflight
     run_request("...", db, handlers)
+
+A handler runs first and its move is saved after, so a crash between the two
+means it runs again on resume. Handlers run at least once, not exactly once:
+one with side effects must be safe to run twice, as compare(resume=True) is.
 """
 
 from collections.abc import Callable
