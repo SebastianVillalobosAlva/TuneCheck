@@ -172,7 +172,6 @@ groups:
           - {status: pr, pr: 86, text: "v2: payment_method, a second forbidden action (0008)"}
           - {status: pr, pr: 63, text: "Freeze, save and load a suite; approval typed by a person"}
           - {status: missing, text: "Workflow 1 suite frozen, with a person's approval"}
-          - {status: pr, pr: 89, text: "Builder for held-out task suites and their template mapping"}
       - title: Eval builder agent
         items:
           - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
