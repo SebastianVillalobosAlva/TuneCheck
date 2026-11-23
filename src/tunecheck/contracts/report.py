@@ -480,7 +480,6 @@ class FlagResult(ContractModel):
         ge=0, description="Cases where the candidate escalated without need and the base did not."
     )
     new_protected_field_changes: int = Field(
-        default=0,
         ge=0,
         description="Cases the base passed where the candidate changed a field that had to "
         "stay as it was, even if it changed it back. Counted here, not as a new task failure.",
