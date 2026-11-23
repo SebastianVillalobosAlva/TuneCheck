@@ -50,7 +50,7 @@ tells us when you started evaluating.
 ## TuneCheck's evals: what runs now
 
 The design is in [DESIGN.md](DESIGN.md). Eval 2 (detection and false alarms, the
-headline) is built. Evals 1 and 3 are reserved names for now.
+headline), eval 1 (scorer agreement) and eval 3 (auditor correctness) are built. None has a real number yet: that needs runs on the GPU and human labels.
 
 ```bash
 uv run python -m evals.harness                 # the pipeline check on scripted fakes
