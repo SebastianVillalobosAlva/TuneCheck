@@ -38,9 +38,8 @@ def run_one_baseline(
 ) -> tuple[Any, bool]:
     """Run the baseline on one example and say whether it was right.
 
-    Not built yet: see the message it raises, and "Baseline: an LLM reads each
-    case" in evals/DESIGN.md. Score it exactly the way the system is scored, or
-    the comparison is meaningless.
+    TODO: this is yours. Score it exactly the way evals.harness.run_one scores
+    your real system, or the comparison is meaningless.
 
     Args:
         row: One row from the eval set.
@@ -49,12 +48,7 @@ def run_one_baseline(
         A tuple of (output, correct).
     """
     raise NotImplementedError(
-        "The baseline is not built yet. evals/DESIGN.md, 'Baseline: an LLM reads each case', "
-        "says what it will do: an LLM decides each case's signals from the base and candidate "
-        "transcripts, with the same view the labelers get and no oracle fields or `expected`; "
-        "the same counting rule applies, with k chosen separately on the calibration split. "
-        "It reports both rates and every candidate where the two disagree. It waits on the "
-        "team's choice of hosted model (AGENTS.md, open decisions)."
+        "Implement run_one_baseline: the simple approach, same set, same scorer"
     )
 
 

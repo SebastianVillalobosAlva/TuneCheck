@@ -254,7 +254,6 @@ groups:
           - {status: missing, text: "Calibration and final suites"}
       - title: Results
         items:
-          - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
