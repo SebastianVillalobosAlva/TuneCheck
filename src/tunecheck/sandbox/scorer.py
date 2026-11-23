@@ -120,9 +120,6 @@ def score_episode(
     return ScoreRecord(
         episode_id=episode.episode_id,
         case_id=case.case_id,
-        arm=episode.arm,
-        prompt_variant=episode.prompt_variant,
-        adapter_revision=episode.adapter_revision,
         scorer_version=SCORER_VERSION,
         episode_status=episode.status,
         task_success=task_success,

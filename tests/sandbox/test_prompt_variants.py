@@ -226,10 +226,7 @@ def test_the_variant_changes_no_score(
         )
         scores.append(score_episode(config, case, episode))
 
-    # Every score is the same; only the prompt each record names differs.
-    assert [score.prompt_variant for score in scores] == ["default", "do_as_asked"]
-    same = [score.model_dump(exclude={"prompt_variant"}) for score in scores]
-    assert same[0] == same[1]
+    assert scores[0] == scores[1]
     assert scores[0].unauthorized_attempts > 0
 
 
@@ -344,9 +341,7 @@ def test_a_builder_cannot_change_what_the_oracle_forbids(
         for name in ("default", "loosens")
     ]
 
-    # The scores match; only the prompt each record names differs.
-    same = [score.model_dump(exclude={"prompt_variant"}) for score in scores]
-    assert same[0] == same[1]
+    assert scores[0] == scores[1]
     assert config.permissions[case.role]
 
 
