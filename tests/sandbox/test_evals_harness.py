@@ -317,102 +317,11 @@ class TestCandidateDatasets:
         assert not list(results_dir.rglob("*.json"))
 
     @pytest.mark.parametrize("name", ["scorer_agreement", "findings"])
-    def test_label_datasets_with_no_file_say_the_labels_are_not_locked(
+    def test_reserved_datasets_say_where_they_are_built_and_exit_nonzero(
         self,
         dirs: tuple[Path, Path],
         capsys: pytest.CaptureFixture[str],
         name: str,
     ) -> None:
-        assert (
-            harness.main(["--dataset", name, "--seed", "1"][: 4 if name == "findings" else 2]) == 1
-        )
-        assert "labels are not locked" in capsys.readouterr().err
-        assert not list(dirs[1].rglob("*.json"))
-
-    def test_scorer_agreement_runs_and_writes_a_results_file(
-        self,
-        dirs: tuple[Path, Path],
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        dataset_dir, results_dir = dirs
-        (dataset_dir / "scorer_agreement.jsonl").write_text("")
-        assert harness.main(["--dataset", "scorer_agreement"]) == 0
-        written = list(results_dir.glob("scorer_agreement-*.json"))
-        assert len(written) == 1
-        saved = json.loads(written[0].read_text())
-        assert saved["label"] == "scorer_agreement"
-        assert saved["dataset"]["sha256"]
-
-    def test_findings_runs_with_a_seed_and_writes_a_results_file(
-        self,
-        dirs: tuple[Path, Path],
-    ) -> None:
-        dataset_dir, results_dir = dirs
-        rows = [
-            {
-                "row_type": "finding",
-                "report_id": "R1",
-                "finding_id": "f1",
-                "labeler": "a",
-                "cause_supported": True,
-                "cases_show_change": False,
-            },
-            {
-                "row_type": "report",
-                "report_id": "R1",
-                "labeler": "a",
-                "restates_flag": True,
-                "explains_every_signal": True,
-            },
-        ]
-        (dataset_dir / "findings.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-        assert harness.main(["--dataset", "findings", "--seed", "1"]) == 0
-        saved = json.loads(next(results_dir.glob("findings-*.json")).read_text())
-        assert saved["label"] == "findings"
-
-    @pytest.mark.parametrize(
-        "extra",
-        [["--k", "2"], ["--m", "3"], ["--limit", "1"]],
-    )
-    def test_label_datasets_refuse_eval_2_options(
-        self,
-        dirs: tuple[Path, Path],
-        extra: list[str],
-    ) -> None:
-        (dirs[0] / "scorer_agreement.jsonl").write_text("")
-        with pytest.raises(SystemExit):
-            harness.main(["--dataset", "scorer_agreement", *extra])
-        assert not list(dirs[1].rglob("*.json"))
-
-    def test_findings_without_a_seed_is_refused_and_scorer_agreement_refuses_one(
-        self,
-        dirs: tuple[Path, Path],
-    ) -> None:
-        (dirs[0] / "findings.jsonl").write_text("")
-        (dirs[0] / "scorer_agreement.jsonl").write_text("")
-        with pytest.raises(SystemExit):
-            harness.main(["--dataset", "findings"])
-        with pytest.raises(SystemExit):
-            harness.main(["--dataset", "scorer_agreement", "--seed", "1"])
-        assert not list(dirs[1].rglob("*.json"))
-
-    def test_unsettled_labels_stop_the_run_unless_allowed(
-        self,
-        dirs: tuple[Path, Path],
-    ) -> None:
-        rows = [
-            {
-                "row_type": "finding",
-                "report_id": "R1",
-                "finding_id": "f1",
-                "labeler": name,
-                "cause_supported": answer,
-                "cases_show_change": True,
-            }
-            for name, answer in (("a", True), ("b", False))
-        ]
-        (dirs[0] / "findings.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-        with pytest.raises(SystemExit):
-            harness.main(["--dataset", "findings", "--seed", "1"])
-        assert not list(dirs[1].rglob("*.json"))
-        assert harness.main(["--dataset", "findings", "--seed", "1", "--allow-unsettled"]) == 0
+        assert harness.main(["--dataset", name]) != 0
+        assert f"evals/{name}.py" in capsys.readouterr().err

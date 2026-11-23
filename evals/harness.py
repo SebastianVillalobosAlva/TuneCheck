@@ -7,9 +7,8 @@ Run it:
 
 Eval 2 (detection and false alarms, the headline) lives in evals/detection.py and
 runs here, one run per `--dataset` (evals/DESIGN.md, "How it lands in the course
-harness"). `scorer_agreement` (eval 1, evals/scorer_agreement.py) and `findings`
-(eval 3, evals/findings.py) run here too, from their locked dataset files. The
-template's `load_dataset`, `run_one` and `evaluate` stay for
+harness"). `scorer_agreement` (eval 1) and `findings` (eval 3) are reserved and
+not wired yet. The template's `load_dataset`, `run_one` and `evaluate` stay for
 evals/baseline.py and the course's eval-set shape.
 
 The default run is the pipeline check on scripted fakes. It never reads
@@ -55,7 +54,10 @@ RESULTS_DIR: Path = Path("evals/results")
 DATASET_DIR: Path = Path("evals/dataset")
 PIPELINE_DIR_NAME = "pipeline"
 CANDIDATE_DATASETS: tuple[str, ...] = ("candidates_calibration", "candidates_final")
-LABEL_DATASETS: tuple[str, ...] = ("scorer_agreement", "findings")
+RESERVED_DATASETS: dict[str, str] = {
+    "scorer_agreement": "evals/scorer_agreement.py",
+    "findings": "evals/findings.py",
+}
 
 
 def _wilson_interval(
@@ -431,49 +433,6 @@ def run_dataset(
     return payload, path
 
 
-def run_label_dataset(
-    dataset: str,
-    seed: int | None,
-    allow_unsettled: bool,
-    out_path: Path | None,
-) -> tuple[dict[str, Any], str, Path]:
-    """Run eval 1 or eval 3 on its human-labelled dataset file and write the results.
-
-    Args:
-        dataset: "scorer_agreement" or "findings".
-        seed: Seeds eval 3's bootstrap. Required for "findings", unused for eval 1.
-        allow_unsettled: Leave out items two labelers split on and list them, instead of raising.
-        out_path: Where to write, or None for evals/results/<dataset>-<stamp>.json.
-
-    Returns:
-        The results, the printable report and the path written.
-
-    Raises:
-        FileNotFoundError: If the dataset file does not exist (labels not locked).
-        ValueError: If the file is malformed, items are unsettled, or the seed is missing.
-    """
-    # Imported here: evals._labels imports this module, so a top-level import would loop.
-    from evals import findings, scorer_agreement
-
-    file = DATASET_DIR / f"{dataset}.jsonl"
-    if not file.exists():
-        raise FileNotFoundError(file)
-    if dataset == "findings":
-        if seed is None:
-            raise ValueError("--seed is required for --dataset findings (it seeds the bootstrap)")
-        result = findings.evaluate_findings(file, seed=seed, allow_unsettled=allow_unsettled)
-        text = findings.report_text(result)
-    else:
-        result = scorer_agreement.evaluate_scorer_agreement(file, allow_unsettled=allow_unsettled)
-        text = scorer_agreement.report_text(result)
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    path = _results_path(out_path, dataset, stamp)
-    payload = {"label": dataset, "timestamp_utc": stamp, "git_commit": _git_commit(), **result}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
-    return payload, text, path
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run an eval against TuneCheck (default: the pipeline check on fakes).",
@@ -485,16 +444,12 @@ Example usage:
 
     # eval 2 on the calibration candidates; k and m are always stated
     uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
-
-    # eval 1 (scorer agreement) and eval 3 (auditor correctness, seeded bootstrap)
-    uv run python -m evals.harness --dataset scorer_agreement
-    uv run python -m evals.harness --dataset findings --seed 1
 """,
     )
     parser.add_argument(
         "--dataset",
         default="pipeline",
-        choices=["pipeline", *CANDIDATE_DATASETS, *LABEL_DATASETS],
+        choices=["pipeline", *CANDIDATE_DATASETS, *RESERVED_DATASETS],
         help="Which dataset to run (default: pipeline)",
     )
     parser.add_argument("--k", type=int, help="Lost cases that flag a candidate (required)")
@@ -502,12 +457,6 @@ Example usage:
         "--m", type=int, help="Verification lost cases that label regressed (required)"
     )
     parser.add_argument("--limit", type=int, help="Only run the first N rows")
-    parser.add_argument("--seed", type=int, help="Seeds eval 3's bootstrap (required for findings)")
-    parser.add_argument(
-        "--allow-unsettled",
-        action="store_true",
-        help="Eval 1 and 3: leave out items two labelers split on, and list them",
-    )
     parser.add_argument(
         "--confidence",
         type=float,
@@ -520,31 +469,6 @@ Example usage:
     return parser
 
 
-def _main_label_dataset(
-    parser: argparse.ArgumentParser,
-    args: argparse.Namespace,
-) -> int:
-    """Run eval 1 or eval 3 from the command line and print its report."""
-    if args.k is not None or args.m is not None or args.limit is not None:
-        parser.error(f"--k, --m and --limit are eval 2 options; {args.dataset} takes none of them")
-    if args.seed is not None and args.dataset != "findings":
-        parser.error("--seed seeds eval 3's bootstrap; scorer_agreement has no random step")
-    try:
-        _, text, path = run_label_dataset(args.dataset, args.seed, args.allow_unsettled, args.out)
-    except FileNotFoundError:
-        print(
-            f"{DATASET_DIR / (args.dataset + '.jsonl')} does not exist: the labels are not "
-            "locked yet, so the file is not committed.",
-            file=sys.stderr,
-        )
-        return 1
-    except ValueError as exc:
-        parser.exit(1, f"error: {exc}\n")
-    print(text)
-    logger.info(f"wrote {path}")
-    return 0
-
-
 def main(
     argv: list[str] | None = None,
 ) -> int:
@@ -554,14 +478,20 @@ def main(
         argv: Arguments, or None for sys.argv.
 
     Returns:
-        The exit code: 0 on success, 1 if a dataset file is missing or refused.
+        The exit code: 0 on success, 1 if a dataset file is missing, 2 if the
+        dataset is reserved and not built yet.
     """
     parser = _parser()
     args = parser.parse_args(argv)
     if args.debug:
         logging.getLogger().setLevel(logging.DEBUG)
-    if args.dataset in LABEL_DATASETS:
-        return _main_label_dataset(parser, args)
+    if args.dataset in RESERVED_DATASETS:
+        print(
+            f"--dataset {args.dataset} is built in {RESERVED_DATASETS[args.dataset]}, "
+            "not wired here yet.",
+            file=sys.stderr,
+        )
+        return 2
     if args.dataset == "pipeline" and (args.k is not None or args.m is not None):
         parser.error(
             f"the pipeline check fixes k={PIPELINE_K} and m={PIPELINE_M}; do not pass --k or --m"
