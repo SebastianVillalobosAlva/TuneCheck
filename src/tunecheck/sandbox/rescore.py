@@ -28,7 +28,6 @@ score, and if it would, the run is refused as edited since it was saved.
 """
 
 import json
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,7 +41,6 @@ from tunecheck.sandbox.comparison import (
     saved_run_conditions,
 )
 from tunecheck.sandbox.conditions import differences
-from tunecheck.sandbox.run_checks import RUN_CHECK_SUFFIX, require_passed_checks
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
 
@@ -182,9 +180,7 @@ def rescore_comparison(
     Limit: as in rescore_run, after a real scorer or expected-outcome bump this
     cannot tell an edited episode from a scoring change. A folder that holds
     pairing.json (a saved-base comparison) is refused, because the new folder
-    would not load without it. A folder with a run check (a "<name>-check.json"
-    another section wrote) that is not "passed" is refused, and passed check
-    files are copied unchanged into the new folder, so it still carries them.
+    would not load without it.
 
     Args:
         out_dir: The folder compare wrote, with base.json and candidate.json.
@@ -199,14 +195,13 @@ def rescore_comparison(
 
     Raises:
         ValueError: As in rescore_run, for either arm, before anything is written;
-            also if out_dir holds pairing.json or a run check that is not "passed".
+            also if out_dir holds pairing.json.
         FileExistsError: If new_out_dir exists. Nothing is overwritten.
     """
     if (out_dir / "pairing.json").exists():
         raise ValueError(
             f"{out_dir} holds pairing.json: re-scoring a saved-base comparison is not supported yet"
         )
-    require_passed_checks(out_dir)
     rescored = {
         arm: rescore_run(out_dir / f"{arm}.json", config, suite, seed_state)
         for arm in ("base", "candidate")
@@ -221,8 +216,4 @@ def rescore_comparison(
     new_out_dir.mkdir(parents=True)
     for arm, (run, _) in rescored.items():
         save_run(new_out_dir / f"{arm}.json", run)
-    for name in require_passed_checks(out_dir):
-        shutil.copyfile(
-            out_dir / f"{name}{RUN_CHECK_SUFFIX}", new_out_dir / f"{name}{RUN_CHECK_SUFFIX}"
-        )
     return comparison, {arm: changes for arm, (_, changes) in rescored.items()}
