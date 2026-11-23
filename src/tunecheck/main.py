@@ -16,6 +16,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from tunecheck.contracts import RunConfig
 from tunecheck.platform.cost_report import build_cost_report, format_cost_report
 from tunecheck.platform.database import (
     DecisionRefusedError,
@@ -27,7 +28,7 @@ from tunecheck.platform.database import (
 )
 from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import MAX_BUDGET_USD, resume_run, run_request
-from tunecheck.platform.handlers import Handler, stub_handlers
+from tunecheck.platform.handlers import CONFIG_KEY, Handler, stub_handlers
 from tunecheck.platform.integration import fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
 from tunecheck.platform.served_run import load_served_run, served_run_handlers
@@ -220,7 +221,10 @@ def _handlers(
     """The handlers a run uses: served, fake, or the stubs."""
     retries = args.max_training_retries
     if args.served_run is not None:
-        config, target = load_served_run(args.served_run)
+        try:
+            config, target = load_served_run(args.served_run)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
         handlers = served_run_handlers(config, target, args.db.parent)
     elif args.fake_run:
         handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
@@ -243,6 +247,23 @@ def _report_end(
         raise SystemExit(1)
 
 
+def _check_same_config(
+    db: RunDatabase,
+    run_id: str,
+    run_file: Path,
+) -> None:
+    """Refuse a run file whose config is not the one the run started with.
+
+    A resumed run uses its saved config, so an edited file would be ignored.
+    """
+    config, _ = load_served_run(run_file)
+    started = next(
+        (m.outputs[CONFIG_KEY] for m in db.transitions(run_id) if CONFIG_KEY in m.outputs), None
+    )
+    if started is None or RunConfig.model_validate(started).revision() != config.revision():
+        raise SystemExit(f"{run_file} does not hold the config run {run_id} started with")
+
+
 def _decide(
     args: argparse.Namespace,
     handlers: dict[State, Handler],
@@ -258,6 +279,7 @@ def _decide(
         raise SystemExit(f"no database at {args.db}")
     db = RunDatabase(args.db)
     try:
+        _check_same_config(db, run_id, args.served_run)
         waiting = sorted(db.waiting_states(run_id))
         if len(waiting) != 1:
             raise SystemExit(f"run {run_id} is waiting in {waiting or 'no state'}, not one state")

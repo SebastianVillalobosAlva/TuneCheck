@@ -24,7 +24,14 @@ import httpx
 import pytest
 
 from tunecheck import main as cli
-from tunecheck.contracts import CandidateConfig, Case, RunConfig, Suite, content_hash
+from tunecheck.contracts import (
+    CandidateConfig,
+    Case,
+    EvalConfig,
+    RunConfig,
+    Suite,
+    content_hash,
+)
 from tunecheck.platform import served_run
 from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import resume_run, run_request
@@ -33,6 +40,7 @@ from tunecheck.platform.served_run import (
     ServingTarget,
     load_served_run,
     served_run_handlers,
+    unsupported_config_reasons,
 )
 from tunecheck.platform.states import State
 from tunecheck.sandbox import load_comparison, load_draft_suite, load_seed_state, load_workflow
@@ -403,27 +411,50 @@ def test_a_server_restarted_on_other_weights_mid_audit_fails_the_run(
     assert not any(audit_dir.glob("report*"))
 
 
-def test_a_candidate_to_train_fails_at_data_and_says_why(
-    server: ScriptedVllmServer,
-    adapter_dir: Path,
-    hub: Path,
-    tmp_path: Path,
-) -> None:
-    config = _config(
+def _unsupported_configs() -> dict[str, tuple[RunConfig, str]]:
+    """Configs asking for something a served run cannot do, and the reason it gives."""
+    trained = _config(
         source="train",
         adapter=None,
         dataset=f"tunecheck/support-data@{'c' * 40}",
         recipe="qlora_v1",
     )
+    sealed = _config(sealed_mapping_sha256="d" * 64)
+    named_suite = _config().model_copy(update={"eval": EvalConfig(suite=f"{WORKFLOW}@abc123")})
+    seeded = _config().model_copy(update={"eval": EvalConfig(decoding="seeded", seeds=[1, 2])})
+    return {
+        "train": (trained, "training inside a run is not wired"),
+        "sealed": (sealed, "sealed candidate"),
+        "named suite": (named_suite, "audits the draft suite"),
+        "seeded": (seeded, "seeded decoding is not supported"),
+    }
+
+
+@pytest.mark.parametrize("kind", ["train", "sealed", "named suite", "seeded"])
+def test_a_config_the_served_run_cannot_honour_is_rejected_before_any_gpu_work(
+    kind: str,
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    config, reason = _unsupported_configs()[kind]
+    RunConfig.model_validate(config.model_dump(mode="json"))  # A valid config, not a typo.
     db = RunDatabase(tmp_path / "runs.db")
     runs_dir = tmp_path / "runs"
-    handlers = _handlers(server, adapter_dir, runs_dir, config)
-    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    move = run_request(
+        REQUEST, db, _handlers(server, adapter_dir, runs_dir, config), runs_dir=runs_dir
+    )
 
-    assert db.terminal_state(move.run_id).to_state == State.FAILED
-    failed = [m for m in db.transitions(move.run_id) if m.to_state == State.FAILED]
-    assert failed[0].from_state == State.DATA
-    assert "training inside a run is not wired" in failed[0].reason
+    assert db.terminal_state(move.run_id).to_state == State.REJECTED
+    assert move.from_state == State.REQUEST
+    assert reason in move.reason
+    assert server.chat_models == []  # Not even preflight ran.
+
+
+def test_only_a_supported_config_has_no_reasons() -> None:
+    assert unsupported_config_reasons(_config()) == []
+    assert all(unsupported_config_reasons(c) for c, _ in _unsupported_configs().values())
 
 
 def test_a_draft_suite_that_changed_after_approval_is_refused(
@@ -537,3 +568,78 @@ def test_a_served_run_file_with_an_invalid_config_is_refused(
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError):
         load_served_run(path)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"adapter_path": None},  # Missing: would check the current folder.
+        {"adapter_path": ""},
+        {"base_url": ""},
+        {"runtime": 5},
+        {"max_turns": "5"},
+        {"max_turns": 0},
+        {"max_tool_calls": True},
+        {"max_tokens": 1.5},
+        {"timeout_s": -1},
+        {"max_elapsed_s": float("inf")},
+        {"max_error_episodes": -1},
+        {"gpu_usd_per_hour": -2.0},
+        {"gpu_usd_per_hour": "2"},
+    ],
+)
+def test_a_serving_block_with_a_wrong_type_or_range_is_refused(
+    change: dict[str, Any],
+    tmp_path: Path,
+    adapter_dir: Path,
+) -> None:
+    path = _served_run_file(tmp_path, adapter_dir)
+    data = json.loads(path.read_text())
+    data["serving"].update(change)
+    data["serving"] = {key: value for key, value in data["serving"].items() if value is not None}
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        load_served_run(path)
+
+
+def test_a_good_serving_block_loads(
+    tmp_path: Path,
+    adapter_dir: Path,
+) -> None:
+    path = _served_run_file(tmp_path, adapter_dir)
+    data = json.loads(path.read_text())
+    data["serving"] |= {"gpu_usd_per_hour": 1.5, "max_error_episodes": 1, "timeout_s": 60}
+    path.write_text(json.dumps(data))
+    config, target = load_served_run(path)
+    assert config == _config()
+    assert (target.adapter_path, target.gpu_usd_per_hour) == (adapter_dir, 1.5)
+
+
+def test_decide_refuses_a_run_file_edited_since_the_run_started(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def with_client(path: Path) -> tuple[RunConfig, ServingTarget]:
+        config, target = load_served_run(path)
+        return config, dataclasses.replace(target, client=server.client)
+
+    monkeypatch.setattr(cli, "load_served_run", with_client)
+    db_path = tmp_path / "runs" / "tunecheck.db"
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    base = ["tunecheck", "--db", str(db_path), "--served-run", str(run_file)]
+    monkeypatch.setattr(sys, "argv", [*base, "--task", REQUEST])
+    cli.main()
+    run_id = capsys.readouterr().out.split()[1]
+
+    data = json.loads(run_file.read_text())
+    data["config"]["thinking_mode"] = True
+    run_file.write_text(json.dumps(data))
+    monkeypatch.setattr(sys, "argv", [*base, "--decide", run_id, "approve", "--decided-by", PERSON])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    with pytest.raises(SystemExit, match="does not hold the config"):
+        cli.main()
+    assert RunDatabase(db_path).waiting_states(run_id) == [State.AWAITING_APPROVAL]

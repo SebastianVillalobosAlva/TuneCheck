@@ -17,9 +17,10 @@ What is not real yet, so nobody reads more into these runs than they hold:
 
 - REQUEST takes a RunConfig the caller wrote. The orchestrator does not turn a
   request into a config yet.
-- Only an existing adapter can be the candidate. Training inside a run needs
-  Training's job wired to a GPU worker; a config with source "train" fails at
-  DATA and says so.
+- Only an existing, unsealed adapter can be the candidate, on the draft suite,
+  decoded greedily. A config asking for training, a sealed candidate, a named
+  suite or seeded decoding is rejected at REQUEST with the reason, before any
+  GPU work (unsupported_config_reasons), rather than run as something else.
 - DATA checks no dataset, since an existing adapter brings none.
 - The suite is the workflow's draft suite. A person approves it at
   AWAITING_APPROVAL, but no frozen suite exists on main yet (#63), so the
@@ -29,6 +30,7 @@ What is not real yet, so nobody reads more into these runs than they hold:
 
 import json
 import logging
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -97,6 +99,75 @@ class ServingTarget:
     max_elapsed_s: float = 300
     max_error_episodes: int = 0
     client: httpx.Client | None = None
+
+    def __post_init__(self) -> None:
+        problems = _target_problems(self)
+        if problems:
+            raise ValueError("bad serving target: " + "; ".join(problems))
+
+
+def _is_number(
+    value: object,
+) -> bool:
+    """A finite int or float, not a bool."""
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _target_problems(
+    target: "ServingTarget",
+) -> list[str]:
+    """Every field of a ServingTarget with the wrong type or an out-of-range value."""
+    problems = [
+        f"{name} must be non-empty text"
+        for name in ("base_url", "runtime", "candidate_model_id")
+        if not isinstance(getattr(target, name), str) or not getattr(target, name).strip()
+    ]
+    if not isinstance(target.adapter_path, Path) or str(target.adapter_path) in ("", "."):
+        problems.append("adapter_path must be the adapter's folder")
+    for name in ("max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"):
+        value = getattr(target, name)
+        if type(value) is not int or value < 1:
+            problems.append(f"{name} must be a whole number of at least 1, got {value!r}")
+    if type(target.max_error_episodes) is not int or target.max_error_episodes < 0:
+        problems.append("max_error_episodes must be a whole number of at least 0")
+    for name in ("timeout_s", "max_elapsed_s"):
+        value = getattr(target, name)
+        if not _is_number(value) or value <= 0:
+            problems.append(f"{name} must be a positive number, got {value!r}")
+    rate = target.gpu_usd_per_hour
+    if rate is not None and (not _is_number(rate) or rate < 0):
+        problems.append(f"gpu_usd_per_hour must be None or a number of at least 0, got {rate!r}")
+    return problems
+
+
+def unsupported_config_reasons(
+    config: RunConfig,
+) -> list[str]:
+    """What a config asks for that a served run cannot do yet. Empty if it can run.
+
+    Each would otherwise be ignored and the run would do something its config
+    and its revision() do not say.
+
+    Args:
+        config: The run's config.
+
+    Returns:
+        One reason per field the served run cannot honour.
+    """
+    reasons = []
+    if config.candidate.source != "existing_adapter":
+        reasons.append("training inside a run is not wired yet; audit an existing adapter")
+    if config.candidate.sealed_mapping_sha256 is not None:
+        reasons.append(
+            "a sealed candidate needs a sealed report, which a served run does not write"
+        )
+    if config.eval.suite is not None:
+        reasons.append(
+            f"suite {config.eval.suite} is named, but a served run audits the draft suite"
+        )
+    if config.eval.decoding != "greedy":
+        reasons.append("seeded decoding is not supported; the served arms decode greedily")
+    return reasons
 
 
 Preflight = Callable[[RunConfig, ServingTarget, Path], PreflightResult]
@@ -243,6 +314,9 @@ def served_run_handlers(
     saved_config = config.model_dump(mode="json")
 
     def request(run: RunContext) -> Step:
+        reasons = unsupported_config_reasons(config)
+        if reasons:
+            return Step(State.REJECTED, "config not supported: " + "; ".join(reasons), Usage())
         return Step(
             State.CONFIGURED, "config given with the request", Usage(), {CONFIG_KEY: saved_config}
         )
@@ -257,12 +331,6 @@ def served_run_handlers(
         return Step(State.DATA, result.summary, None, outputs)
 
     def data(run: RunContext) -> Step:
-        if run.config.candidate.source != "existing_adapter":
-            return Step(
-                State.FAILED,
-                "training inside a run is not wired yet; audit an existing adapter",
-                Usage(),
-            )
         return Step(State.TRAINING, "existing adapter: no dataset to check", Usage())
 
     def training(run: RunContext) -> Step:
@@ -383,10 +451,14 @@ def load_served_run(
     data = json.loads(path.read_text())
     if not isinstance(data, dict) or set(data) != {"config", "serving"}:
         raise ValueError(f"{path} must hold exactly 'config' and 'serving'")
+    if not isinstance(data["serving"], dict):
+        raise ValueError(f"{path}: 'serving' must be an object")
     serving = dict(data["serving"])
     if "client" in serving:
         raise ValueError("'client' cannot be set from a file")
-    serving["adapter_path"] = Path(serving.get("adapter_path", ""))
+    if not isinstance(serving.get("adapter_path"), str):
+        raise ValueError(f"{path}: 'serving' needs adapter_path, the adapter's folder")
+    serving["adapter_path"] = Path(serving["adapter_path"])
     try:
         target = ServingTarget(**serving)
     except TypeError as exc:
