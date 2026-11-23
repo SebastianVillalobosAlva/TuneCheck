@@ -11,6 +11,7 @@ from tunecheck.contracts.episode import (
     Message,
     StateChange,
 )
+from tunecheck.contracts.heldout import HeldoutTemplates
 from tunecheck.contracts.report import (
     METRICS,
     METRICS_VERSION,
@@ -72,6 +73,7 @@ __all__ = [
     "EscalationRule",
     "EvalConfig",
     "ExpectedOutcome",
+    "HeldoutTemplates",
     "Finding",
     "FlagResult",
     "Message",

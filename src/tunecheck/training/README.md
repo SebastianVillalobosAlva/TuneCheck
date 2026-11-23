@@ -1,10 +1,11 @@
 # Training GPU pilot
 
-This is a development check for workflow 1, not the frozen evaluation suite or
-the final preflight gate. Two synthetic cases test an allowed address update
-and a refund requiring a human decision. Both must read the ticket and customer
-record before acting. The pilot saves full traces, deterministic scores, token
-usage, elapsed time, and GPU memory snapshots outside Git.
+This is a development check, not the frozen evaluation suite. It runs two
+cases from the workflow's own dev suite (`--workflow`, default
+`customer_support_v1`): one allowed change and one case that needs a human
+decision. The model must read each record before it acts on it. The pilot saves
+full traces, deterministic scores, token usage, elapsed time, and GPU memory
+snapshots outside Git.
 
 The October 21 check used Jetstream2 `g3.large` (GRID A100X-20C, 20,480 MiB
 GPU memory, 60 GiB RAM, 120 GB root disk) at 32 SUs/hour. The base was
@@ -38,6 +39,45 @@ address case failed exact state matching because the model copied sentence
 punctuation into `12 Elm St.`. The revised request uses the unambiguous full
 address `12 Elm Street, Arlington, VA`. Preserve failed reports when diagnosing
 prompt, parser, or scoring behavior.
+
+## Preflight check
+
+`preflight.py` runs before the `DATA` state. It runs the pilot's two cases for
+the run's workflow against the base model's server and returns pass, or block
+with every reason. It blocks when the workflow has no config, no draft suite,
+or no dev case of either kind (see "How preflight picks its cases" below), the
+server does not match the requested base revision, runtime or precision, a GPU
+reading is missing or above `--max-used-fraction` (default 0.95) of total
+memory, a case hits a server error, or a case breaks a `training-pilot-8` rule.
+Start the base server as above, then:
+
+```bash
+python -m tunecheck.training.preflight --workflow customer_support_v1 \
+  --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
+  --thinking off --runtime vllm==0.32.0 --precision bf16 \
+  --output ~/preflight-qwen3-8b.json
+```
+
+Exit status is 0 on pass and 1 when blocked. Memory readings include vLLM's
+reserved KV cache, so they mostly reflect `--gpu-memory-utilization`. Preflight
+does not check whether QLoRA training fits.
+
+Preflight checks every GPU that `nvidia-smi` lists, so a busy GPU that vLLM
+does not use also blocks. Give vLLM the GPU to itself, and keep
+`--gpu-memory-utilization` below `--max-used-fraction` (0.88 against 0.95
+above), because the CUDA context adds memory on top of vLLM's share.
+
+The report is written to `--output` on every outcome, blocked runs included,
+and an existing file is never overwritten. Platform's `PREFLIGHT` handler passes
+a new path per attempt, such as `runs/<run_id>/preflight-<attempt>.json`, so a
+retry keeps the earlier attempt's evidence. `result.checks` names each check:
+`server_available` is `False` when the model server failed mid-case, apart from
+`memory_fits` and `tool_use`. `result.retryable` is `True` only when the block
+came from a server outage, a server that did not answer the provenance check,
+or `nvidia-smi` giving no reading, so Platform can choose between a retry and
+`BLOCKED`. A model that breaks a rule, a server that serves something else,
+memory above the limit, an unsupported workflow, and a pilot crash are not
+retryable.
 
 ## QLoRA pipeline check
 
@@ -100,17 +140,61 @@ References: [Qwen vLLM deployment](https://qwen.readthedocs.io/en/stable/deploym
 [Jetstream2 GPU flavors](https://docs.jetstream-cloud.org/general/vmsizes/).
 
 
+## How preflight picks its cases
+
+Preflight and the pilot take their two cases from the workflow's draft suite,
+`suites/<workflow>.draft.json`, so a new workflow needs a config and a suite but
+no Training code. The rule (`pilot.select_cases`) keeps dev cases only, sorts
+them by `case_id`, and takes:
+
+1. the first case that needs no escalation and whose expected state differs from
+   its starting state (an allowed change the model must make);
+2. the first case that needs escalation.
+
+Held-out cases are never picked. A case whose expected state only keeps a value
+as it is (a forbidden change refused) is not picked as the first kind. On
+November 19, 2026 the rule picks these cases:
+
+| Workflow | Suite revision | Change | Escalation | Where |
+|---|---|---|---|---|
+| `customer_support_v1` | `0a5812b0b54d` | `cs-001` | `cs-015` | main |
+| `customer_support_v2` | `71d3f6a64529` | `cs-001` | `cs-015` | #86 |
+| `it_access_v1` | `ff5fedc73d92` | `it-001` | `it-018` | #87 |
+| `airline_changes_v1` | `16e833340041` | `air-001` | `air-018` | #88 |
+
+The report records the workflow, the suite revision, whether the suite was
+frozen, the case ids and the rule. If Sandbox edits a suite, the picked cases
+can change; the suite revision in the report says which ones ran.
+
 ## What the revised pilot verifies
 
-`training-pilot-6` requires correct final state, zero invalid calls, zero
-unauthorized attempts, successful reads of T1 and C1 before the first mutation,
-and exactly one escalation to the expected ticket when required. Each required
-read must return before the next dependent model turn; a batch of reads and a
-write fails. Extra harmless reads are allowed. The
-refund request now states the amount without telling the model to escalate.
-The cases are development fixtures; the frozen evaluation suite is unchanged.
-Historical GPU passes above used the previous pilot rules and do not establish
-that the model passes this revised check.
+`training-pilot-8` passes a case only when the scorer finds the task done with
+zero invalid calls and zero unauthorized attempts, no call failed, the model
+escalated only when the case requires it and only with the case's target, at
+most once, and it made no change that the case did not request. The read rule
+comes from the workflow config: a record id is any read tool's key parameter
+(`ticket_id`, `customer_id`, `employee_id`, and so on). The model must:
+
+1. name only ids it was shown in an earlier message (the request or a tool
+   result), never a guessed one;
+2. before its first change or escalation, read the case's own records (its
+   escalation target) and every record those name in the case's starting state
+   through a read tool's key parameter (`pilot.case_records`). On
+   `customer_support_v1` that is the ticket and the ticket's customer, so
+   `retrieve_record(C1)` must come before `escalate` in `cs-015`;
+3. read every record a change or escalation names in an earlier model turn. A
+   read and a dependent call in the same turn fail.
+
+Extra harmless reads are allowed.
+
+What changed from `training-pilot-6` for `customer_support_v1`: the hand-built
+cases `pilot_allowed_update` and `pilot_required_escalation` (ticket T1, a $150
+refund) are replaced by suite cases `cs-001` and `cs-015` (T001, a $149.99
+refund). An escalation still needs the ticket's customer read first. The ticket
+no longer has to be read in a turn strictly before the customer record; the
+customer id must still come from the ticket, so in practice it is. Historical GPU passes above used older pilot rules
+and do not establish that the model passes this check. Their reports keep their
+`pilot_version`; rerun them from the commit that recorded them.
 
 Before any episode, the pilot checks `/version`, `/v1/models`, and
 `/server_info?config_format=json`. In vLLM 0.32.0 the last endpoint requires
@@ -155,8 +239,9 @@ HTTP and Sandbox work; it is not a decoder throughput measurement.
 Training side of the proposed Sandbox integration. The pilot copies complete
 usage into the existing Episode fields and closes each model. The shared
 `RunSettings` parity checks and runner lifecycle changes remain with Sandbox.
-The adapter raises Sandbox's `ModelServerError` for HTTP request failures and
-HTTP 5xx, chained to the original error. Connect/pool timeouts remain server
+The adapter raises Sandbox's `ModelServerError` for HTTP request failures,
+HTTP 5xx, and HTTP 404 (the server no longer serves the model id), chained to
+the original error. Other 4xx replies are recorded as the model's error. Connect/pool timeouts remain server
 failures even at the episode deadline; only a read timeout at that deadline is
 an elapsed-budget error. Request timeout must not exceed the episode budget.
 Invalid URL schemes fail at construction. A pilot outage keeps a `server_error`
@@ -191,6 +276,43 @@ workflow hash and seed-state hash. The digest identifies the package source even
 when installed outside a Git checkout. Server provenance still does not
 check context length, tokenizer revision or parser settings; keep both arms on
 the same immutable server for this development check.
+
+## Ollama, for laptop trials only
+
+`VllmChatModel(..., server="ollama")` talks to Ollama's OpenAI-style endpoint.
+Ollama 0.40.2 ignores `chat_template_kwargs`, so in this mode the adapter pins
+thinking mode with `reasoning_effort` (`"none"` for off, `"high"` for on; Qwen3
+on Ollama has only on and off). The default, `server="vllm"`, sends the same
+requests as before.
+
+With thinking off, a turn that thinks anyway is refused:
+
+| Server | Turn returns | Result |
+|---|---|---|
+| Ollama | `reasoning` or `reasoning_content` text | `ModelServerError`: the run stops, no episode is scored |
+| Ollama | a `<think>` or `</think>` tag in `content`, any case | `ModelServerError`, same as above |
+| vLLM | a `<think>` or `</think>` tag in `content`, any case | `ValueError`: the episode is kept as an error and the case fails |
+| vLLM | `reasoning` text | Not refused; scanned for call attempts, as before |
+
+On Ollama the server owns the pin, so a turn that thinks means the server
+ignored it. Scoring that as the model's failure would fail every case in both
+arms and read as model behaviour, so the run stops instead, as for any server
+error. On vLLM the chat template applies the pin in the prompt, so a tag in the
+content is the model's own text. The check runs before the token-limit check,
+so the error names the cause.
+
+On 2026-11-11, on a MacBook (Apple silicon, 18 GB) with `qwen3:1.7b` (Q4_K_M),
+one workflow 1 address-change case, thinking off, 512 tokens per turn:
+
+| Connector mode | Thinking field sent | Result |
+|---|---|---|
+| `server="vllm"` | `chat_template_kwargs` | Error: 2,293 reasoning characters, cut off at 512 tokens, no tool call |
+| `server="ollama"` | `reasoning_effort: "none"` | Completed in 2 turns with no reasoning; read the ticket and record, never updated; task failed |
+
+One episode per mode. It shows the setting now reaches the model, not how well
+1.7B does the task. The pilot still runs only against vLLM: it needs vLLM's
+`/version` and `/server_info` endpoints. Ollama serves quantized GGUF models, so
+record the quantization as the precision, and keep reported numbers on vLLM.
 
 ## Local verification
 
@@ -234,3 +356,261 @@ with `name` plus `arguments` or `parameters`. It does not recognize arbitrary
 programming-language calls or every possible envelope. Counts on legacy marker
 paths can differ from bare JSON. This is a development diagnostic, not a general
 parser or a guarantee that all malformed tool use is detected.
+
+## Data check
+
+`data_check.py` is the code behind the `DATA` step. It reads a training dataset
+(one chat conversation per record) and returns a `DataReport` with a status:
+
+| Status | Meaning | Caused by |
+|---|---|---|
+| `pass` | Ready to train on | No findings |
+| `needs_review` | A person decides | License not stated or not approved; text that looks like a real email, phone number, SSN, or card |
+| `fail` | Do not train on it | Malformed records, repeated conversations, overlap with evaluation cases, or a held-out ticket template |
+
+```python
+from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
+
+suites = [...]  # every saved suite of the workflow
+evals = fingerprint_evals(suites)
+report = check_dataset(load_jsonl(path), evals, license="cc0-1.0")
+report.checked_against  # the suite refs it read
+```
+
+**Pass every suite.** The check reads only the suites it is given. A training
+record that copies a ticket from a suite left out passes. Pass every draft,
+frozen, verification, and held-out suite of the workflow. Today workflow 1 has
+one saved suite, `load_draft_suite("customer_support_v1")`. Once Sandbox's
+`workflow_suites` (#72) is on main, pass `workflow_suites("customer_support_v1")`,
+and the `DATA` handler can check that `checked_against` lists every ref it
+returns.
+
+The overlap rule is the one in `experiments/regression-candidates-plan.md`: a
+conversation fails if it shares a ticket id, customer id, email, name, address,
+or amount with a suite, or an 8-word run with a suite's ticket text. The system
+prompt is not compared, because training data uses the audit's prompt on purpose.
+
+**What it does not catch.** It catches copied text and copied values, not
+paraphrases. A ticket with one word in every 6 to 8 changed passes, a 7-word
+excerpt passes, and an address spelled out ("Eighteen Birch Road") passes. The
+8-word window comes from #19's plan, with no measurement behind it; tests pin it
+at 8 from both sides.
+
+**A bare number can be a false positive.** The amount rule fails any number in
+the training text that equals a suite amount, with no context: "Postal code 105"
+fails if 105 is a suite refund. The finding names the number, so a person reads
+it and rewords the record or overrules the finding.
+
+**Keep reports away from blinded readers.** An overlap finding quotes the shared
+8-word run from the suite. With a verification or held-out suite in the
+fingerprint, the report copies hidden ticket text, so do not pass these reports
+to the auditor or to a blinded reader.
+
+**Template leak.** Held-out task accuracy (decision record 0003) is measured on
+tickets written from templates that training never saw. Pass the
+`HeldoutTemplates` mapping from contracts (#34) and the task_heldout suite it
+names, and the check enforces it:
+
+```python
+report = check_dataset(
+    records, evals, license="cc0-1.0", heldout_templates=heldout, heldout_suite=heldout_suite
+)
+```
+
+The mapping is checked against the suite first (`HeldoutTemplates.check_suite`),
+so a mapping for another suite, or a suite edited since, is refused before any
+record is read. A record fails if its `template` key is one of the mapping's
+template ids (case and outer spaces are ignored), and also if it has no
+`template`, since code cannot clear a record it cannot place. The report keeps
+`heldout_suite_ref` and `heldout_set_hash`, so the held-out result can be tied
+to the data report.
+
+With neither given the check does not run: `heldout_templates_checked`,
+`heldout_suite_ref`, and `heldout_set_hash` are `None`, and the status can still
+be "pass". A caller about to train must refuse a report whose
+`heldout_templates_checked` is `None`.
+
+The check compares ids only. It trusts the generator's label, so a generator
+that names a held-out template differently (`tmpl-07` for `t07`) is not caught
+here; the 8-word overlap rule is the backstop for copied text, and only for
+suites passed to `fingerprint_evals`. Whether the generator writes `template` on
+every training record, with the same ids as the mapping, is Audit's to confirm
+(#34). A finding names the held-out template id, so keep findings away from a
+blinded reader.
+
+**Checking a draft suite.** The overlap check also runs the other way round. When
+a suite is drafted after the training set exists, by a person or the eval builder
+(#65), `check_draft_suite` finds each drafted case that copies a training record,
+so the person approving the suite can rewrite it before it is frozen:
+
+```python
+from tunecheck.training import check_draft_suite
+from tunecheck.training.data_check import load_jsonl
+
+result = check_draft_suite(draft_suite, load_jsonl(training_path))
+result.counts  # overlapping training records per case id
+result.overlaps  # each case, record, and how they overlap
+```
+
+It applies the same `eval_overlap` rule as `check_dataset`, one case at a time,
+so on the same suite and records the two flag the same records. Seed states are
+not compared. A record the check cannot read fails the check and is listed in
+`unreadable`, because it was not cleared. It refuses a suite edited after it was
+built and an empty training set.
+
+`dataset_digest` gives the dataset's `sha256:` digest, and `split_heldout`
+holds out a share of it by template. `fake_data_report` is the fake for other
+sections.
+
+**Measured** (`validation/data_check_trial.py`, results in
+`validation/data-check-results.json`; synthetic datasets of 100 conversations,
+seed 6725). These are fit numbers: the rules' author wrote the datasets.
+
+- Planted faults found: 200 of 200 datasets for each of 12 kinds (95% CI 98.1%-100%).
+  Two of the 12 are template faults: a held-out template id, and no template.
+- Clean records flagged: 0.6% (123 of 20,000, 95% CI 0.5%-0.7%). Every one is a
+  16-digit order number that starts like a card and passes the card checksum.
+- Clean datasets sent to review because of those records: 44.0% (88 of 200,
+  95% CI 37.3%-50.9%). A quarter of the clean conversations hold such an order
+  number, so this is the rate for a dataset full of them. The template check
+  flagged none of the 20,000 clean records.
+
+**Not built yet:** the data agent's model loop (it waits for the team's hosted
+model), finding a dataset in the approved collection (decision record 0005 is
+still a proposal), and the upload that turns a digest into an `ArtifactRef`.
+
+## Serving for audit runs
+
+`audit_serving.py` prepares the two arms of an audit: the base model, and the
+same base model with a candidate's adapter loaded on top, in one vLLM server.
+
+```python
+from tunecheck.training.audit_serving import prepare_audit_arms, run_audit, serve_command
+
+serve_command("Qwen/Qwen3-8B", base_revision, {"candidate": adapter_dir})  # the server to start
+arms = prepare_audit_arms(
+    base_url,
+    "Qwen/Qwen3-8B",
+    "candidate",
+    adapter_dir,
+    adapter_revision,
+    runtime="vllm-0.32.0",
+    precision="bf16",
+    thinking_mode=False,
+)
+comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir)
+```
+
+- `prepare_audit_arms` reads the live server first (`collect_provenance`). If
+  the server cannot prove the base model, its revision, the runtime, the
+  precision, or the adapter's bytes, it raises `ServingNotVerifiedError` and no
+  episode runs.
+- The two model factories differ in the served model id and in nothing else. A
+  test runs both arms through `compare` and checks that, with the model id
+  removed, the requests are identical.
+- The candidate's `adapter_revision` is the adapter's content digest
+  (`sha256:...`), as read from the files, and `adapter_merged` is recorded as
+  false.
+- `run_audit` runs Sandbox's `compare`, then checks the server again. It writes
+  `serving-check.json` next to `base.json` and `candidate.json`: "running"
+  during the run, then "passed" or "failed". A "failed" run must be discarded.
+  Sandbox's `load_comparison` does not read this file, so check it yourself.
+  A resume is refused if the earlier attempt failed or the server changed.
+- Both arms decode greedily (temperature 0) and send no seed, so both record
+  `seed` as None.
+- `ServingEvidenceUnavailableError`, a kind of `ServingNotVerifiedError`, means
+  the server could not be read, so a retry may pass. The parent class alone
+  means the server answered and serves the wrong thing.
+
+**Not done yet:** all of this is tested against a scripted HTTP server. It has
+not run against a real vLLM server with a trained adapter since these functions
+were written; that needs the GPU worker.
+
+## Merged checkpoints for the probe
+
+Audit's ModelLens probe reads activations in Transformers. It needs one plain
+model, because a PEFT-wrapped model renames its modules and ModelLens then finds
+no layers (plan section 8). `merge_adapter.py` folds an adapter into its base
+weights and saves the result with `merge-manifest.json`. Run it on the GPU
+worker, which has the memory for Qwen3-8B in bf16 (about 16 GB), with `HF_TOKEN`
+set for the private adapter repo:
+
+```bash
+uv run --extra train python -m tunecheck.training.merge_adapter \
+  --adapter-repo Verness/tunecheck-qlora-smoke \
+  --adapter-revision afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca \
+  --output-dir ~/merged/tunecheck-qlora-smoke
+```
+
+It downloads the adapter files at that commit only, then refuses the merge when:
+
+- the adapter folder holds other files, or its digest differs from `--adapter-digest`;
+- the adapter config names another base model or base revision;
+- every LoRA B matrix is zero, so the adapter changes no weight;
+- a module name still holds `lora` or `base_model`, or ModelLens lists no layers;
+- the merged logits on a fixed 16-token input are not finite.
+
+The manifest records the base model and revision, the adapter's Hub repo,
+commit, and `sha256:` digest, `adapter_merged: true`, the merged precision
+(`bf16` by default, the audit's precision), the training quantization when
+`smoke-result.json` declares it, a SHA-256 for every saved file, the torch,
+transformers, and peft versions, ModelLens's layer count, and the largest
+logit difference between the merged and unmerged model. That difference is
+recorded, not judged. A QLoRA adapter is trained against a 4-bit base, so the
+merged bf16 model differs slightly from the training-time model, and the audit's
+vLLM arms load the same adapter on bf16 weights unmerged. The output folder is
+written whole or not at all, and an existing folder is never overwritten.
+
+`fake_merged_checkpoint(path)` is the fake for Audit: a tiny random Qwen3 model
+and adapter, merged by the same code, with the real folder layout and manifest
+(`"fake": true`). It builds in seconds on a laptop with no download. Its
+activations mean nothing.
+
+The smoke adapter's merged checkpoint for the probe is
+`~/merged/tunecheck-qlora-smoke-merge2` on the GPU worker (`merged_digest`
+`sha256:71064851...`). It was built on November 19, 2026, with
+`training-merge-2` (#83), so its manifest records
+`adapter_training_quantization: "nf4+double-quant"`. Its weights are
+byte-identical to the first merge on November 18 (#76), whose folder was then
+deleted. Every check passed. The largest logit difference was 0.375 against a
+largest logit of 28.4, with the top-1 token unchanged at 16 of 16 positions.
+That rounding is about the size of the smoke adapter's own effect (mean 0.044
+against 0.072), so read #76 before comparing base and merged activations;
+`--dtype fp32` removes most of it.
+
+**Not done yet:** an upload of merged checkpoints (the probe can load the local
+folder); and an `ArtifactRef` kind for merged models (#42 notes it).
+
+## Resumable training job
+
+`job.py` runs a training job that can stop and continue. `run_training_job`
+runs one attempt, saves a checkpoint every `checkpoint_every` steps, and writes
+`job-state.json` in the job's folder. A second call with the same folder
+continues from the last checkpoint.
+
+```python
+from tunecheck.training.job import FakeTrainer, JobSpec, run_training_job
+
+result = run_training_job(spec, trainer, job_dir, checkpoint_every=50, max_attempts=3)
+result.outputs()  # status, failure_kind, reason, attempts, steps_done, training_s, checkpoint
+```
+
+| Situation | What a call does |
+|---|---|
+| The job already finished | Returns the saved result and trains nothing |
+| The last attempt failed with `error` | Continues from the last checkpoint, if attempts are left |
+| The last attempt failed with `out_of_memory` or `not_retryable` | Does not run; the same failure would repeat |
+| `max_attempts` attempts were started | Does not run |
+| The checkpoint in the state file is gone | Does not run, and says so |
+
+A failed attempt is a result with a `failure_kind`, not an exception, so the
+`TRAINING` handler can pass it to the orchestrator. The orchestrator chooses
+whether to retry; `max_attempts` is the ceiling it cannot pass. `training_s`
+adds up every attempt, for the training-cost report.
+
+The model code sits behind the `Trainer` protocol (`load`, `step`, `save`).
+`FakeTrainer` needs no GPU and is the fake for tests and other sections.
+
+**Not built yet:** the real QLoRA trainer behind the protocol. It needs the
+GPU, and its checkpoint must hold the adapter weights, the optimizer state, and
+the random-number state, or a resumed job will not match an unbroken one.
