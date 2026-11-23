@@ -740,3 +740,23 @@ def test_pipeline_check_respects_its_caps_and_needs_drafts(config, seed, it_conf
         pipeline_check_builder(config, seed, max_steps=0, max_tokens=10)
     with pytest.raises(ValueError, match="no drafts"):
         pipeline_check_builder(it_config, it_seed, max_steps=3, max_tokens=10)
+
+
+def test_pipeline_check_refuses_a_generic_drafts_file_with_a_value_error(config, seed, monkeypatch):
+    """A generic drafts file has no ticket drafts to script from; it must not crash."""
+    from tunecheck.sandbox import eval_builder, parse_drafts, ticket_drafts_to_generic
+
+    ticket = eval_builder.load_drafts(config.workflow)
+    generic = parse_drafts(ticket_drafts_to_generic(ticket).model_dump(mode="json"))
+    monkeypatch.setattr(eval_builder, "load_drafts", lambda workflow: generic)
+    with pytest.raises(ValueError, match="generic format"):
+        pipeline_check_builder(config, seed, max_steps=3, max_tokens=100)
+
+
+def test_the_builder_refuses_an_escalation_target_no_agent_could_match(config, seed):
+    """The eval builder uses the same target check as the drafts builders."""
+    for target in ({"ticket_id": "T999"}, {"ticket_id": 3}):
+        [result] = _results_after(config, seed, [_escalation(escalation_arguments=target)])
+        assert "error" in result and "escalation_arguments" in result["error"]
+    [result] = _results_after(config, seed, [_escalation()])
+    assert "error" not in result
