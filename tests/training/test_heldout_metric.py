@@ -105,6 +105,7 @@ def _settings(
     values = {
         "arm": arm,
         "base_model": "Qwen/Qwen3-8B",
+        "base_revision": "hub:" + "a" * 40,
         "runtime": "vllm==0.32.0",
         "precision": "bf16",
         "thinking_mode": False,
