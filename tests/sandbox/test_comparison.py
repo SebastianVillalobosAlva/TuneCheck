@@ -657,7 +657,11 @@ def test_an_edited_score_is_caught_by_rescoring(
     load_comparison(out, config, suite, seed)  # Untouched, it loads.
 
     def hide_a_failure(run: dict[str, Any]) -> None:
-        next(score for score in run["scores"] if not score["task_success"])["task_success"] = True
+        next(
+            score
+            for score in run["scores"]
+            if not score["task_success"] and not score["protected_field_changes"]
+        )["task_success"] = True
 
     _edit(out / "candidate.json", hide_a_failure)
     with pytest.raises(ValueError, match="not what the scorer gives"):
@@ -734,7 +738,11 @@ def test_a_run_scored_by_another_scorer_is_read_as_saved_but_never_checked(
             score["scorer_version"] = "tunecheck.sandbox.scorer@0"
 
     def hide_a_failure(run: dict[str, Any]) -> None:
-        next(score for score in run["scores"] if not score["task_success"])["task_success"] = True
+        next(
+            score
+            for score in run["scores"]
+            if not score["task_success"] and not score["protected_field_changes"]
+        )["task_success"] = True
 
     for arm in ("base", "candidate"):
         _edit(out / f"{arm}.json", old_scorer)

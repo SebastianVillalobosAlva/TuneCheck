@@ -13,7 +13,7 @@ from pathlib import Path
 from tunecheck.training import pilot
 
 ROOT = Path(__file__).resolve().parents[4]
-_CASE_IDS = ("pilot_allowed_update", "pilot_required_escalation")
+_CASE_IDS = pilot.pilot_case_ids(pilot.DEFAULT_WORKFLOW)
 
 
 def _case_record(case: dict) -> dict:
