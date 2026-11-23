@@ -5,7 +5,9 @@ graph.py is built from it, and the run database refuses to save a move that is
 not in it, so no agent can skip a state such as PREFLIGHT.
 """
 
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 
 # Bump when a state or a legal transition changes, so runs saved under the old
 # rules can be told apart from runs saved under the new ones.
@@ -40,11 +42,6 @@ TERMINAL_STATES: frozenset[State] = frozenset(
     {State.DONE, State.REJECTED, State.BLOCKED, State.FAILED}
 )
 
-# The eval branch. It runs in parallel with PREFLIGHT, DATA, and TRAINING.
-EVAL_BRANCH: frozenset[State] = frozenset(
-    {State.SUITE_CHECK, State.EVAL_DRAFT, State.AWAITING_APPROVAL, State.SUITE_FROZEN}
-)
-
 # The moves drawn in plan section 4. CONFIGURED goes to both PREFLIGHT and
 # SUITE_CHECK at once: that is where the eval branch starts.
 _PLAN_TRANSITIONS: dict[State, frozenset[State]] = {
@@ -67,12 +64,15 @@ _PLAN_TRANSITIONS: dict[State, frozenset[State]] = {
 }
 
 # Any state that is not terminal may also go to FAILED, so that a crash or an
-# error still ends the run in a terminal state with the reason saved.
-LEGAL_TRANSITIONS: dict[State, frozenset[State]] = {
-    state: _PLAN_TRANSITIONS.get(state, frozenset()) | {State.FAILED}
-    for state in State
-    if state not in TERMINAL_STATES
-}
+# error still ends the run in a terminal state with the reason saved. Read-only,
+# so no module can add a move at runtime.
+LEGAL_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType(
+    {
+        state: _PLAN_TRANSITIONS.get(state, frozenset()) | {State.FAILED}
+        for state in State
+        if state not in TERMINAL_STATES
+    }
+)
 
 
 # CONFIGURED starts two branches, so a run that enters it is in it twice, once

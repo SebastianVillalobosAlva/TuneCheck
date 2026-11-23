@@ -11,8 +11,9 @@ import argparse
 import logging
 from pathlib import Path
 
-from tunecheck.platform.database import RunDatabase
+from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import run_request
+from tunecheck.platform.states import State
 
 logging.basicConfig(
     level=logging.INFO,  # Set the log level to INFO
@@ -23,7 +24,8 @@ logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: int = 20
 MAX_BUDGET_USD: float = 1.00
-DB_PATH: Path = Path("runs/tunecheck.db")
+# Anchored to the repo, so the database does not depend on where you run from.
+DB_PATH: Path = Path(__file__).resolve().parents[2] / "runs" / "tunecheck.db"
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -80,7 +82,7 @@ def run(
     max_iterations: int = MAX_ITERATIONS,
     max_budget_usd: float = MAX_BUDGET_USD,
     db_path: Path = DB_PATH,
-) -> str:
+) -> Transition:
     """Run the system on one task: take the request through the state machine.
 
     Both limits are arguments rather than constants buried in the loop because
@@ -94,14 +96,13 @@ def run(
         db_path: SQLite file where the run and its transitions are saved.
 
     Returns:
-        The run id, the state it ended in, and the reason.
+        The move that ended the run: its id, final state, and reason.
     """
-    end = run_request(task, RunDatabase(db_path), max_steps=max_iterations)
-    return f"run {end.run_id} ended in {end.to_state}: {end.reason}"
+    return run_request(task, RunDatabase(db_path), max_steps=max_iterations)
 
 
 def main() -> None:
-    """Parse arguments and run the system."""
+    """Parse arguments and run the system. Exits non-zero unless the run ended DONE."""
     args = _build_parser().parse_args()
 
     if args.debug:
@@ -112,7 +113,10 @@ def main() -> None:
         return
 
     logger.info(f"task: {args.task!r}")
-    print(run(args.task, args.max_iterations, args.max_budget_usd, args.db))
+    end = run(args.task, args.max_iterations, args.max_budget_usd, args.db)
+    print(f"run {end.run_id} ended in {end.to_state}: {end.reason}")
+    if end.to_state != State.DONE:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

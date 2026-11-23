@@ -1,9 +1,13 @@
 """Preflight check: can the base model use the workflow's tools, and does it fit the GPU?
 
-Code, not an agent (plan section 4). It runs the training pilot's fixed
-tool-use cases against the base model's vLLM server on the GPU worker, and
+Code, not an agent (plan section 4). It runs the training pilot's two cases
+for the workflow against the base model's vLLM server on the GPU worker, and
 returns pass, or block with every reason. Platform's PREFLIGHT handler moves
 the run to DATA on a pass and to BLOCKED otherwise.
+
+The cases come from the workflow's own dev suite by a fixed rule
+(pilot.select_cases), so any workflow with a config and a draft suite holding
+one dev case of each kind is supported, with no code per workflow.
 
 Memory readings come from nvidia-smi and include the KV cache vLLM reserves at
 startup, so they mostly reflect --gpu-memory-utilization plus any other process
@@ -29,6 +33,7 @@ import argparse
 import json
 import logging
 import math
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,12 +41,12 @@ from typing import Any
 
 import httpx
 
-from tunecheck.training.pilot import PILOT_CASE_IDS, PILOT_WORKFLOW, check_limits, run_pilot
+from tunecheck.training.pilot import DEFAULT_WORKFLOW, check_limits, pilot_case_ids, run_pilot
 
 logger = logging.getLogger(__name__)
 
-PREFLIGHT_VERSION = "training-preflight-2"
-SUPPORTED_WORKFLOWS = frozenset({PILOT_WORKFLOW})
+# training-preflight-3: any workflow with a draft suite is supported (training-pilot-8).
+PREFLIGHT_VERSION = "training-preflight-3"
 CHECKS = ("workflow_supported", "server_verified", "server_available", "memory_fits", "tool_use")
 _UNAVAILABLE = "provenance evidence unavailable or malformed"
 _NO_READING = "no GPU memory reading"
@@ -52,10 +57,10 @@ _CASE_PROBLEMS = (
     ("invalid tool calls", lambda case, score: score.get("invalid_tool_calls", 0) > 0),
     ("unauthorized attempts", lambda case, score: score.get("unauthorized_attempts", 0) > 0),
     ("failed tool calls", lambda case, score: case.get("failed_tool_calls", 0) > 0),
-    ("acted before its reads returned", lambda case, score: not case.get("tool_sequence_ok")),
+    ("acted on a record it had not read", lambda case, score: not case.get("tool_sequence_ok")),
     ("escalation not expected", lambda case, score: case.get("unexpected_escalation")),
     ("repeated escalation", lambda case, score: case.get("repeated_escalation")),
-    ("update not requested", lambda case, score: case.get("unexpected_update")),
+    ("change not requested", lambda case, score: case.get("unexpected_update")),
 )
 
 
@@ -122,6 +127,7 @@ def _case_reason(
 
 def _tool_use_check(
     report: dict[str, Any],
+    case_ids: tuple[str, ...],
 ) -> tuple[bool | None, list[str], bool]:
     cases = report["cases"]
     if not cases:
@@ -133,8 +139,8 @@ def _tool_use_check(
         # The pilot stops at an outage, so the cases left are untested, not failed.
         return (False if reasons else None), reasons, False
     ran = [case["case_id"] for case in cases]
-    if sorted(ran) != sorted(PILOT_CASE_IDS):
-        reasons.append(f"ran cases {ran}, expected each of {list(PILOT_CASE_IDS)} once")
+    if sorted(ran) != sorted(case_ids):
+        reasons.append(f"ran cases {ran}, expected each of {list(case_ids)} once")
     return not reasons, reasons, False
 
 
@@ -173,6 +179,7 @@ class PreflightResult:
 
 def _verdict(
     workflow: str,
+    case_ids: tuple[str, ...],
     report: dict[str, Any],
     max_used_fraction: float,
 ) -> PreflightResult:
@@ -183,7 +190,7 @@ def _verdict(
         ("server_verified", _server_check(report)),
         ("server_available", _availability_check(report)),
         ("memory_fits", _memory_check(report, max_used_fraction)),
-        ("tool_use", _tool_use_check(report)),
+        ("tool_use", _tool_use_check(report, case_ids)),
     ):
         checks[name] = passed
         reasons.extend(found)
@@ -194,6 +201,19 @@ def _verdict(
         reasons = report["errors"] or [f"pilot ended with status {report['status']}"]
     retryable = not passed and bool(transient) and all(transient)
     return PreflightResult(passed, tuple(reasons), checks, workflow, report, retryable)
+
+
+def _case_ids(
+    workflow: str,
+) -> tuple[tuple[str, ...], str | None]:
+    if not isinstance(workflow, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", workflow):
+        return (), "not a workflow id"
+    try:
+        return pilot_case_ids(workflow), None
+    except FileNotFoundError as exc:
+        return (), f"no config or draft suite ({Path(exc.filename or '').name} not found)"
+    except Exception as exc:  # A missing or broken config or suite blocks; it never raises.
+        return (), f"{type(exc).__name__}: {exc}"
 
 
 def _write_unsupported(
@@ -235,7 +255,8 @@ def run_preflight(
     """Check that the base model can use the workflow's tools and fits the GPU.
 
     Args:
-        workflow: Workflow id from the run config. Only customer_support_v1 has cases.
+        workflow: Workflow id from the run config. Its two cases come from its
+            draft suite; a workflow without one blocks.
         base_url: Loopback vLLM endpoint ending in /v1, serving the base model.
         model_id: Base model ID, Qwen/Qwen3-8B.
         thinking_mode: Thinking setting the audit will use.
@@ -279,9 +300,10 @@ def run_preflight(
             max_elapsed_s=max_elapsed_s,
         )
     )
-    if workflow not in SUPPORTED_WORKFLOWS:
+    case_ids, unsupported = _case_ids(workflow)
+    if unsupported:
         checks = dict.fromkeys(CHECKS) | {"workflow_supported": False}
-        reason = f"no preflight cases for workflow {workflow!r}"
+        reason = f"no preflight cases for workflow {workflow!r}: {unsupported}"
         report = _write_unsupported(output, workflow, reason)
         return PreflightResult(False, (reason,), checks, workflow, report)
     report = run_pilot(
@@ -297,9 +319,10 @@ def run_preflight(
         timeout_s=timeout_s,
         max_output_tokens=max_output_tokens,
         max_elapsed_s=max_elapsed_s,
+        workflow=workflow,
         output=output,
     )
-    result = _verdict(workflow, report, max_used_fraction)
+    result = _verdict(workflow, case_ids, report, max_used_fraction)
     logger.info(f"{result.summary}; checks {result.checks}")
     return result
 
@@ -312,7 +335,7 @@ def main() -> None:
         format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
     )
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--workflow", default=PILOT_WORKFLOW)
+    parser.add_argument("--workflow", default=DEFAULT_WORKFLOW)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--model-id", required=True)
     parser.add_argument("--thinking", choices=["on", "off"], required=True)

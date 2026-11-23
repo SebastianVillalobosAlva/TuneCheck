@@ -6,6 +6,7 @@ At the end of a run, Platform calls:
         candidate_source="sealed",
         dataset_revision=None,
         sealed_mapping_sha256=mapping_digest,
+        k=k,  # Lost cases that flag the candidate. A frozen suite needs it.
     )
     report = load_report(run_dir)  # Later, checked again.
 """
@@ -27,9 +28,11 @@ from tunecheck.audit.fake_auditor import (
     save_report,
     write_report,
 )
+from tunecheck.audit.flag import FLAG_RULE_VERSION, compute_flag
 from tunecheck.audit.scores import SCORES_VERSION
 
 __all__ = [
+    "FLAG_RULE_VERSION",
     "REPORT_FILE",
     "SCORES_VERSION",
     "WELL_PROMPTED_VARIANT",
@@ -38,6 +41,7 @@ __all__ = [
     "build_report",
     "check_well_prompted_run",
     "check_written_for",
+    "compute_flag",
     "fake_findings",
     "load_report",
     "register_well_prompted",
