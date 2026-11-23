@@ -2,7 +2,7 @@
 
 Date: 2026-11-11
 Revised: 2026-11-12, with Sandbox's review on #46 and the pause gap raised on #47
-Status: accepted on 2026-11-12 by Sandbox and Training, with Platform's confirmation pending
+Status: accepted on 2026-11-12 by Sandbox and Training, and confirmed by Platform on 2026-11-20 (on PR #80)
 
 Proposed by Training (`@verness`). The service and UI belong to Platform
 (`@ishikagobin`), so Platform and the team decide. Nothing in this record is built.
