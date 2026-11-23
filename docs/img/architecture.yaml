@@ -169,7 +169,6 @@ groups:
           - {status: built, text: "Customer support config and 25 draft cases"}
           - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
           - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
-          - {status: pr, pr: 86, text: "v2: payment_method, a second forbidden action (0008)"}
           - {status: pr, pr: 63, text: "Freeze, save and load a suite; approval typed by a person"}
           - {status: missing, text: "Workflow 1 suite frozen, with a person's approval"}
       - title: Eval builder agent

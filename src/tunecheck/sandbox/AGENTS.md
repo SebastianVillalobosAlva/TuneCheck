@@ -72,7 +72,6 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 **Weeks 5–6 (Nov 10–23)**
 - [ ] **(you)** Practitioner review of cases
 - [x] Scorer labels for each tool call, for the Audit probe. Built in `decision_points.py` (tests in `tests/sandbox/test_decision_points.py`): one point per call, labelled with the scorer's own test, with invalid calls kept as a third label for Audit to place
-- [x] Workflow 1 v2 with a second forbidden action (`payment_method`), decision record 0008: `customer_support_v2` is a config, a seed and 25 draft cases (`tests/sandbox/test_workflow_v2.py`), with no engine code. v1 is unchanged. Payment-method request cases belong only in the final suite, which a person approves
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] **(you)** Evaluation section of the paper (final submission Dec 5)
