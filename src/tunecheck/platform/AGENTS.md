@@ -55,17 +55,19 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [x] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
 - [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured (built in #55; dev numbers only until a teammate writes held-out requests)
-- [ ] Write the workflow 2 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
+- [x] ~~Write the workflow 2 config~~: decision record 0008 gave the workflow 2 and 3 configs to Sandbox (#87, #88)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [x] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
 - [ ] MCP server with the five tools in decision record 0004, plus the `approve` and `decide` commands; tests that no tool can approve, decide, or move a run out of a waiting state, and that the commands refuse without a terminal
-- [ ] TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
-- [ ] The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006)
 - [x] Cost and latency reported for every comparison report, training cost separately (saved as `cost_and_latency.json` beside each report; setup and model-loading time not measured until real serving is wired in)
 - [ ] `get_report` and `list_runs` show reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**
+- [x] `eval.max_server_errors_per_case` in `RunConfig`, and `AUDIT_RUN` ends in FAILED naming the case and arm when Sandbox raises `ServerErrorLimitReached` (promised in the review of #18)
+- [ ] The orchestrator and the guardrail use the pinned agents' model, `claude-sonnet-5-5` (Haiku 5.5 as the fallback), and log its spend (decision record 0008). **(team)** names who owns the API key and budget
+- [ ] (moved from week 5) TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
+- [ ] (moved from week 5) The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006)
 - [ ] Benchmarks recorded in `benchmarks/README.md`: p50 and p95 latency, throughput, and cost per comparison report
 - [ ] Setup docs a stranger can follow: the MCP client, SSH to the GPU VM, and the laptop path with the small model
 - [ ] **(you)** Demo video, and the Platform section of the paper (final submission Dec 5)

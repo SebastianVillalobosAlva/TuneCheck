@@ -32,10 +32,15 @@ from tunecheck.platform.handlers import (
     Step,
     stub_handlers,
 )
-from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
+from tunecheck.platform.orchestrator import (
+    MAX_TRAINING_RETRIES,
+    server_error_limit_step,
+    training_failed_handler,
+)
 from tunecheck.platform.states import State
 from tunecheck.sandbox import (
     Comparison,
+    ServerErrorLimitReached,
     load_comparison,
     load_draft_suite,
     load_seed_state,
@@ -46,6 +51,7 @@ from tunecheck.sandbox.fakes import FAKE_ADAPTER, WORKFLOW, fake_comparison
 logger = logging.getLogger(__name__)
 
 ReportWriter = Callable[[Path], Path]
+Comparer = Callable[[Literal["regressed", "unchanged"], str, Path], Comparison]
 
 # What fake_comparison writes into its folder.
 _COMPARISON_FILES: tuple[str, ...] = ("base.json", "candidate.json")
@@ -154,6 +160,7 @@ def fake_run_handlers(
     write_report: ReportWriter = _write_audit_report,
     candidate: Literal["regressed", "unchanged"] = "regressed",
     max_training_retries: int = MAX_TRAINING_RETRIES,
+    compare: Comparer = _compare_once,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on workflow 1.
 
@@ -162,6 +169,9 @@ def fake_run_handlers(
         write_report: Takes a run's folder, and returns the report it saved.
         candidate: Which fake candidate Sandbox runs.
         max_training_retries: Most training retries per model at TRAINING_FAILED.
+        compare: Takes the candidate, the run id and the run's folder, and
+            returns the Comparison. A ServerErrorLimitReached it raises ends the
+            run in FAILED through server_error_limit_step. Tests swap it.
 
     Returns:
         One handler per state, ready for run_request.
@@ -189,7 +199,10 @@ def fake_run_handlers(
         run: RunContext,
     ) -> Step:
         run_dir = runs_dir / run.run_id
-        comparison = _compare_once(candidate, run.run_id, run_dir)
+        try:
+            comparison = compare(candidate, run.run_id, run_dir)
+        except ServerErrorLimitReached as exc:
+            return server_error_limit_step(exc)
         outputs = {
             "run_dir": str(run_dir),
             "suite_ref": comparison.base.suite_ref,

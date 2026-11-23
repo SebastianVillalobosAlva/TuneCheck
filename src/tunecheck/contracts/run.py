@@ -11,7 +11,7 @@ import hashlib
 import json
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StrictInt, StringConstraints, model_validator
 
 from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr
 
@@ -83,6 +83,13 @@ class EvalConfig(ContractModel):
     )
     decoding: Literal["greedy", "seeded"] = "greedy"
     seeds: list[int] = Field(default_factory=list, description="One entry per seeded repeat.")
+    max_server_errors_per_case: StrictInt = Field(
+        default=2,
+        ge=0,
+        description="Most model server errors one case may have in one arm before AUDIT_RUN "
+        "stops, passed to Sandbox's compare. The default is compare's own. A server error "
+        "records no episode, so this changes when a run stops, never a score.",
+    )
 
     @model_validator(mode="after")
     def _check_seeds(self) -> "EvalConfig":
@@ -98,7 +105,9 @@ class EvalConfig(ContractModel):
 class RunConfig(ContractModel):
     """One run's model, workflow, candidate, and evaluation settings."""
 
-    schema_version: Literal[1] = 1
+    # 2 added eval.max_server_errors_per_case. A saved version 1 config still
+    # loads, with the default of 2, which is what compare used for it.
+    schema_version: Literal[1, 2] = 2
     base_model: SupportedBaseModel
     base_revision: HubCommit = Field(
         description="Full Hub commit hash of the base model. An existing adapter trained "
@@ -114,6 +123,14 @@ class RunConfig(ContractModel):
     def _check_suite_workflow(self) -> "RunConfig":
         if self.eval.suite is not None and self.eval.suite.split("@")[0] != self.workflow:
             raise ValueError(f"suite {self.eval.suite} is not for workflow {self.workflow}")
+        return self
+
+    @model_validator(mode="after")
+    def _check_version_1_ceiling(self) -> "RunConfig":
+        if self.schema_version == 1 and self.eval.max_server_errors_per_case != 2:
+            raise ValueError(
+                "schema_version 1 has no max_server_errors_per_case; use schema_version 2"
+            )
         return self
 
     def revision(self) -> str:
