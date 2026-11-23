@@ -738,11 +738,8 @@ def test_pipeline_check_respects_its_caps_and_needs_drafts(config, seed, it_conf
     assert not run.completed and len(run.suite.cases) == 0 if run.suite else not run.completed
     with pytest.raises(ValueError, match="at least 1"):
         pipeline_check_builder(config, seed, max_steps=0, max_tokens=10)
-    # The shipped it_access_v1 now has (generic) drafts, so test the no-drafts error on a
-    # copy of the test config under a name that has none.
-    no_drafts = it_config.model_copy(update={"workflow": "it_access_no_drafts"})
     with pytest.raises(ValueError, match="no drafts"):
-        pipeline_check_builder(no_drafts, it_seed, max_steps=3, max_tokens=10)
+        pipeline_check_builder(it_config, it_seed, max_steps=3, max_tokens=10)
 
 
 def test_pipeline_check_refuses_a_generic_drafts_file_with_a_value_error(config, seed, monkeypatch):

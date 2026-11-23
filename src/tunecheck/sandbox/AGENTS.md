@@ -60,7 +60,6 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [x] Engine generalized so a new workflow needs only a config. A test config, `tests/sandbox/second_workflow/it_access_v1.yaml`, runs end to end with no engine code (`tests/sandbox/test_second_workflow.py`). Its cases are written in a generic drafts file (`tests/sandbox/second_workflow/drafts/it_access_v1.yaml`) and built by the same drafts builder as workflow 1, so a new workflow needs no case-building code either
-- [x] Workflow 2, IT access requests, promoted to `workflows/` with a 25-case draft suite (decision record 0008)
 - [ ] Eval builder agent with human approval; acceptance rate of its drafts tracked
   - Built so far: the drafting loop (`eval_builder.py`) and its scripted fake. Still missing: a hosted model (a team decision), a person's approval of drafts, and the acceptance rate.
 - [ ] Workflow 1 suite frozen and versioned in `suites/`

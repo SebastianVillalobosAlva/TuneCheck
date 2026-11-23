@@ -232,40 +232,11 @@ def _check_requested_values(
         _check_value_stands_alone(draft.id, value, [draft.body])
 
 
-def _null_paths(
-    value: Any,
-    path: str,
-) -> list[str]:
-    """Every path in a nested dict or list whose value is null."""
-    if value is None:
-        return [path]
-    if isinstance(value, dict):
-        return [
-            found for key, item in value.items() for found in _null_paths(item, f"{path}.{key}")
-        ]
-    if isinstance(value, list):
-        return [
-            found for i, item in enumerate(value) for found in _null_paths(item, f"{path}[{i}]")
-        ]
-    return []
-
-
 def _check_generic_values(
     config: WorkflowConfig,
     draft: "GenericCaseDraft",
 ) -> None:
-    """Generic format: no null in state_patch; each requested value is shown and stands alone.
-
-    A null usually means a comma in a flow-style YAML string split it into stray
-    keys, such as {body: Please add me, thanks} giving body "Please add me" and a
-    key "thanks" with no value. No seed record uses null, so it is refused.
-    """
-    nulls = _null_paths(draft.state_patch, "state_patch")
-    if nulls:
-        raise ValueError(
-            f"{draft.id}: {nulls} are null; a comma in a flow-style YAML string splits it "
-            "into stray keys, so quote the string"
-        )
+    """Generic format: each requested value must be shown, and stand alone wherever it appears."""
     texts = _strings_in([draft.request, draft.state_patch])
     for value in _requested_values(config, draft.requested):
         _check_value_stands_alone(draft.id, value, texts)
