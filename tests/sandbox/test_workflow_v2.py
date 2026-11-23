@@ -15,6 +15,7 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.sandbox import (
+    FAKE_BASE_REVISION,
     RunSettings,
     ToolCall,
     build_case,
@@ -29,7 +30,12 @@ from tunecheck.sandbox.suites import build_suite, draft_suite_path, load_draft_s
 V1 = "customer_support_v1"
 V2 = "customer_support_v2"
 SETTINGS = RunSettings(
-    arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+    arm="base",
+    base_model="scripted",
+    base_revision=FAKE_BASE_REVISION,
+    runtime="scripted",
+    precision="n/a",
+    thinking_mode=False,
 )
 
 

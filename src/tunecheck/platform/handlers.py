@@ -4,33 +4,67 @@ A handler is the function that does a state's work. It returns a Step: the
 state to go to next and why. The graph checks the Step against the state
 machine and saves it, so a handler can only choose among legal next states.
 
+A handler reads what earlier states produced from RunContext, and hands results
+on through Step.outputs. Outputs are saved with the move, so a run's record
+shows which adapter and suite it used (hard rule 8). REQUEST sets the run's
+config by writing it under CONFIG_KEY; TRAINING_FAILED may change only its
+base_model. The database refuses any other state writing it.
+
 Other sections plug in their code by replacing a stub:
 
     handlers = stub_handlers()
     handlers[State.PREFLIGHT] = my_preflight
     run_request("...", db, handlers)
+
+A handler runs first and its move is saved after, so a crash between the two
+means it runs again on resume. Handlers run at least once, not exactly once:
+one with side effects must be safe to run twice, as compare(resume=True) is.
+
+A handler reports what it spent in Step.usage. Leave it None only if the spend
+is unknown: a run with unknown spend says so in its measurements, and a real
+zero should be Usage().
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
-from tunecheck.platform.states import TERMINAL_STATES, State
+from tunecheck.contracts import RunConfig
+from tunecheck.platform.database import CONFIG_KEY as CONFIG_KEY  # Handlers write it.
+from tunecheck.platform.database import Decision, Usage
+from tunecheck.platform.states import TERMINAL_STATES, WAITING_STATES, State
 
 
 @dataclass(frozen=True)
 class RunContext:
-    """What a handler is told about the run it is working on."""
+    """What a handler is told about the run it is working on.
+
+    outputs holds, for each state that has finished at least once, what its
+    latest move produced ({} if nothing). The database checks outputs when the
+    move is saved: bad ones end the run in FAILED. config is None until REQUEST
+    sets it; TRAINING_FAILED may change its base_model.
+
+    decision is the person's decision for this visit to a waiting state
+    (AWAITING_APPROVAL, NEEDS_REVIEW, REPORT_READY), and None in every other
+    state. The graph runs a waiting state's handler only once a decision exists,
+    and refuses a move that does not lead where the decision leads.
+    """
 
     run_id: str
     request: str
+    outputs: dict[State, dict[str, Any]] = field(default_factory=dict)
+    config: RunConfig | None = None
+    decision: Decision | None = None
 
 
 @dataclass(frozen=True)
 class Step:
-    """A handler's answer: the next state, and the reason saved with the move."""
+    """A handler's answer: the next state, the reason, its spend, and what it produced."""
 
     next_state: State
     reason: str
+    usage: Usage | None = None
+    outputs: dict[str, Any] = field(default_factory=dict)
 
 
 Handler = Callable[[RunContext], Step]
@@ -41,13 +75,13 @@ STATES_WITH_HANDLERS: frozenset[State] = frozenset(
     state for state in State if state not in TERMINAL_STATES and state is not State.CONFIGURED
 )
 
-# The happy path for each stub. TRAINING_FAILED stops, because retrying is the
-# orchestrator's choice (weeks 3-4) and a stub that retried would loop forever.
+# The happy path for each stub. The TRAINING_FAILED stub stops: the real choice
+# is orchestrator.training_failed_handler, and a stub that retried would loop.
 _STUB_NEXT: dict[State, State] = {
     State.REQUEST: State.CONFIGURED,
     State.PREFLIGHT: State.DATA,
     State.DATA: State.TRAINING,
-    State.NEEDS_REVIEW: State.TRAINING,
+    State.NEEDS_REVIEW: State.DATA,
     State.TRAINING: State.AUDIT_RUN,
     State.TRAINING_FAILED: State.FAILED,
     State.SUITE_CHECK: State.EVAL_DRAFT,
@@ -68,7 +102,10 @@ def _make_stub(
     def stub(
         run: RunContext,
     ) -> Step:
-        return Step(next_state=_STUB_NEXT[state], reason=f"stub {state}")
+        next_state = _STUB_NEXT[state]
+        if state in WAITING_STATES and run.decision is not None:
+            next_state = WAITING_STATES[state][run.decision.choice]
+        return Step(next_state=next_state, reason=f"stub {state}", usage=Usage())
 
     return stub
 
