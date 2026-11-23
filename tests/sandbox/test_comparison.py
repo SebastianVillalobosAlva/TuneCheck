@@ -233,7 +233,13 @@ def test_bad_settings_fail_when_built(
     settings: dict[str, Any],
     error: str,
 ) -> None:
-    common = {"base_model": "m", "runtime": "r", "precision": "p", "thinking_mode": False}
+    common = {
+        "base_model": "m",
+        "base_revision": "fake:scripted",
+        "runtime": "r",
+        "precision": "p",
+        "thinking_mode": False,
+    }
     with pytest.raises(ValueError, match=error):
         RunSettings(**common, **settings)
 

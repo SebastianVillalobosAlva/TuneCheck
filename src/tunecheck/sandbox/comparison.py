@@ -15,8 +15,8 @@ with run_suite and save_run, so every candidate is compared with the one base ru
 people read. It writes the same folder compare does, so load_comparison reads it,
 plus pairing.json, which names the two runs and pins the base file's digest and
 the base run's episodes digest. Its parity check compares only what RunSettings
-records, so it cannot tell apart two servers that serve different revisions of
-the same base model (a base_revision field is a planned follow-up).
+records, which now includes base_revision, so a candidate served on other base
+weights than the saved base is refused.
 
 Every saved run carries episodes_sha256 (decision record 0007, pull request B),
 a digest of its episodes alone: see episodes_digest for the exact form. Loading a
@@ -1252,10 +1252,10 @@ def compare_with_saved_base(
         ModelServerError, RuntimeError: As in compare, for the candidate arm.
 
     Known gap: the parity check compares only what RunSettings records (base
-    model name, runtime, precision, decoding). A saved base and a candidate run
-    days later, after a server restart, can differ in what the text does not show,
-    such as the Hub revision of the base model or an unrecorded quantization, and
-    still pass. A base_revision field on RunSettings is a planned follow-up.
+    model name, base_revision, runtime, precision, decoding). base_revision is
+    what the server says it loaded, so it catches a restart on other base weights
+    but not a server that misreports them, and an unrecorded quantization still
+    passes (Training's collect_provenance checks vLLM for that).
     """
     _check_suite(config, suite)
     base_bytes = base_path.read_bytes()  # Read once: these bytes are checked, copied and hashed.
