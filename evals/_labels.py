@@ -29,6 +29,12 @@ def normalize_labeler(name: str) -> str:
     return " ".join(name.split()).casefold()
 
 
+def in_git_checkout(path: Path) -> bool:
+    """Whether the path is inside a git checkout (a `.git` folder, or file in a worktree)."""
+    resolved = path.resolve()
+    return any((folder / ".git").exists() for folder in (resolved, *resolved.parents))
+
+
 def refuse_unless_git_ignored(
     path: Path,
     what: str,
@@ -58,8 +64,7 @@ def refuse_unless_git_ignored(
         found = 128
     if found == 0:
         return
-    in_checkout = found == 1 or any((p / ".git").exists() for p in (resolved, *resolved.parents))
-    if in_checkout:
+    if found == 1 or in_git_checkout(path):
         raise ValueError(
             f"{path} is inside a git checkout and git does not ignore it, so `git add` could "
             f"commit {what}; write it outside the repo, or add a .gitignore line for it first"

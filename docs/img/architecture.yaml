@@ -247,6 +247,7 @@ groups:
       - title: "Eval 1: scorer agreement"
         items:
           - {status: pr, pr: 70, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
+          - {status: pr, pr: 71, text: "Blind verification: packets, a key held apart, signals from readers' answers"}
           - {status: missing, text: "Rubric and labeling sheet"}
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"

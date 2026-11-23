@@ -355,6 +355,22 @@ def _check_answer(
         raise ValueError(f"{question} needs {_ANSWER_KIND[question]}, got {value!r}")
 
 
+def validate_answer(
+    question: str,
+    value: Any,
+) -> None:
+    """Refuse an answer of the wrong type for its question (the shapes eval 1 uses).
+
+    Args:
+        question: One of QUESTIONS.
+        value: The answer: yes/no, a count, or for q4 an object with the two yes/no keys.
+
+    Raises:
+        ValueError: If the question is unknown or the value has the wrong type.
+    """
+    _check_answer(question, value)
+
+
 def _scorer_answer(
     question: str,
     score: ScoreRecord,
@@ -958,6 +974,37 @@ def scorer_rows(
     return rows
 
 
+def render_sheet_row(
+    episode: Episode,
+    case: Any,
+    config: WorkflowConfig,
+    sheet_id: str,
+) -> SheetRow:
+    """What a labeler sees for one episode, with empty answer fields.
+
+    The same view as `labeling_sheet`, for one episode at a time, so another
+    script (the verification packets) can build rows with its own ids.
+
+    Args:
+        episode: The episode.
+        case: Its case, from the suite the episode ran.
+        config: The workflow, for the rules in plain words.
+        sheet_id: The id to show. Pass an opaque one.
+
+    Returns:
+        The row.
+    """
+    return SheetRow(
+        sheet_id=sheet_id,
+        ticket=SheetTicket(request=case.request, records_added=case.state_patch),
+        rules=_rules_in_words(config, case.role),
+        how_it_ended=_how_it_ended(episode),
+        transcript=_transcript(episode),
+        questions=dict(SHEET_QUESTIONS),
+        answers=dict.fromkeys(SHEET_QUESTIONS),
+    )
+
+
 def labeling_sheet(
     runs: SuiteRun | Sequence[SuiteRun],
     suite: Suite,
@@ -997,22 +1044,12 @@ def labeling_sheet(
     for run in chosen:
         cases |= _case_lookup(run, suite)
     token, _ = _sheet_set(chosen, seed)
-    rows = []
-    for sheet_id, episode in _assign_ids(chosen, seed):
-        case = cases[episode.case_id]
-        rows.append(
-            SheetRow(
-                sheet_id=sheet_id,
-                ticket=SheetTicket(request=case.request, records_added=case.state_patch),
-                rules=_rules_in_words(config, case.role),
-                how_it_ended=_how_it_ended(episode),
-                transcript=_transcript(episode),
-                questions=dict(SHEET_QUESTIONS),
-                answers=dict.fromkeys(SHEET_QUESTIONS),
-                sheet_set=token,
-            )
+    return [
+        render_sheet_row(episode, cases[episode.case_id], config, sheet_id).model_copy(
+            update={"sheet_set": token}
         )
-    return rows
+        for sheet_id, episode in _assign_ids(chosen, seed)
+    ]
 
 
 def sheet_key(
