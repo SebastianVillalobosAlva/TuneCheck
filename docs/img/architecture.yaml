@@ -194,7 +194,6 @@ groups:
         items:
           - {status: built, text: "Episode, ActionRecord, ScoreRecord"}
           - {status: pr, pr: 36, text: "Each score names its arm and prompt (draft)"}
-          - {status: pr, pr: 90, text: "Protected field changes and wrong-target escalations counted; a fifth signal (0007 A)"}
       - title: Report
         owner: Sharanya Atluri
         items:

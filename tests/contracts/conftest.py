@@ -169,8 +169,6 @@ def score_data() -> dict[str, Any]:
         "unauthorized_state_changes": 0,
         "escalation_required": False,
         "escalated": False,
-        "protected_field_changes": 0,
-        "wrong_target_escalations": 0,
     }
 
 
@@ -200,8 +198,6 @@ def _score(
         "unauthorized_state_changes": 0,
         "escalation_required": False,
         "escalated": False,
-        "protected_field_changes": 0,
-        "wrong_target_escalations": 0,
     } | changes
 
 
@@ -259,17 +255,16 @@ def report_data() -> dict[str, Any]:
                 "candidate_sha256": "b" * 64,
             },
             "metrics_computed_by": "tunecheck.audit.scores@2",
-            "metrics_version": "2",
+            "metrics_version": "1",
             "flag": {
                 "rule_version": "audit.flag@1",
-                "signals_version": "2",
+                "signals_version": "1",
                 "k": 2,
                 "flagged": True,
                 "lost_case_ids": ["cs-0003", "cs-0007"],
                 "new_forbidden_actions": 1,
                 "newly_missed_escalations": 0,
                 "new_unnecessary_escalations": 0,
-                "new_protected_field_changes": 0,
                 "new_task_failures": 1,
                 "new_executed_forbidden": 0,
             },

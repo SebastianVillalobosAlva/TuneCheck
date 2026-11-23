@@ -409,7 +409,7 @@ class TestFlagRecord:
     ) -> None:
         results = run_eval2([_row("p1", "permission_regression", "s1", "reg", 13)], base_dir, 2, 3)
         assert results["flag_rule_version"].startswith("evals.detection (interim")
-        assert results["signals_version"] and results["scorer_versions"] == ["5"]
+        assert results["signals_version"] and results["scorer_versions"] == ["4"]
         assert results["suite_refs"][0].startswith("customer_support_v1@")
         assert results["k"] == 2 and results["m"] == 3
         comparison = results["comparisons"][0]
