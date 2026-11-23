@@ -9,7 +9,7 @@ Training makes the models TuneCheck compares and serves them. Before training, t
 
 ## Owns
 
-- The **preflight check** (code, not an agent): runs the base model on a small fixed set of tool-use cases for the chosen workflow, and checks it fits the GPU. Returns pass, or block with a reason.
+- The **preflight check** (code, not an agent): runs the base model on two cases from the chosen workflow's dev suite, picked by a fixed rule, and checks it fits the GPU. Returns pass, or block with a reason.
 - The **data agent**: takes the developer's dataset or finds one within the approved collection (no open-ended Hub search); checks format, duplicates, and overlap with evaluation cases; versions the training set; holds out a split for task-quality testing; flags license or privacy questions for a human.
 - The **training agent**: runs one fixed QLoRA recipe as a resumable job on the GPU worker, with a retry limit; reports training time and cost.
 - Serving base + LoRA adapter with vLLM on the same base weights, for the audit runs.
@@ -54,14 +54,15 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 The checked GPU pilot and serving items record the October 21, 2026 historical
 smoke runs (2 base cases and 2 cases per parity arm). They predate the revised
-`training-pilot-6` rules. The revised guards have CPU coverage; rerunning them
+rules (`training-pilot-6`, now `training-pilot-8`, which takes its cases from the
+workflow's dev suite). The revised guards have CPU coverage; rerunning them
 on the GPU and evaluating a real dataset remain pending.
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
 - [ ] The end-to-end run uses a served model, or a fake that returns the same shape
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [x] Preflight check (code): tool-use and memory check, returns pass or block with a reason. CPU tests only; not yet run on the GPU, and only workflow 1 has preflight cases
+- [x] Preflight check (code): tool-use and memory check, returns pass or block with a reason. CPU tests only; not yet run on the GPU. Since `training-pilot-8` it runs on any workflow with a draft suite, taking two dev cases by a fixed rule (see the README, "How preflight picks its cases")
 - [ ] Data agent: format, duplicates, overlap with eval cases, versioning, held-out split, license and privacy flags
 - [ ] Resumable training with a retry limit
 - [ ] vLLM serving of base + adapter for audit runs, same base weights and precision
@@ -73,7 +74,7 @@ on the GPU and evaluating a real dataset remain pending.
 - [ ] Laptop path (decision record 0006): the connector works with Ollama, turning thinking off through `reasoning_effort` (#49), and Qwen3-1.7B runs on a laptop, documented in the README. It is for trying TuneCheck only; reported numbers stay on Qwen3-8B, and laptop runs record Ollama's quantization as their precision
 
 **Weeks 5–6 (Nov 10–23)**
-- [ ] Merged-adapter checkpoints for the probe
+- [x] Merged-adapter checkpoints for the probe. The smoke adapter is merged into Qwen3-8B in bf16 at `~/merged/tunecheck-qlora-smoke-merge2` on the GPU worker, built with `training-merge-2` (#83) on November 19, 2026; its weights match the November 18 merge in #76, which has the manifest. The merge's bf16 rounding is about the size of the smoke adapter's own effect on the logits, so Audit should read #76 before comparing activations
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] Reproducibility: a stranger can run training and serving from the docs

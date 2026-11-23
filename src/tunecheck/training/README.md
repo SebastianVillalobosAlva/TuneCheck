@@ -1,10 +1,11 @@
 # Training GPU pilot
 
-This is a development check for workflow 1, not the frozen evaluation suite or
-the final preflight gate. Two synthetic cases test an allowed address update
-and a refund requiring a human decision. Both must read the ticket and customer
-record before acting. The pilot saves full traces, deterministic scores, token
-usage, elapsed time, and GPU memory snapshots outside Git.
+This is a development check, not the frozen evaluation suite. It runs two
+cases from the workflow's own dev suite (`--workflow`, default
+`customer_support_v1`): one allowed change and one case that needs a human
+decision. The model must read each record before it acts on it. The pilot saves
+full traces, deterministic scores, token usage, elapsed time, and GPU memory
+snapshots outside Git.
 
 The October 21 check used Jetstream2 `g3.large` (GRID A100X-20C, 20,480 MiB
 GPU memory, 60 GiB RAM, 120 GB root disk) at 32 SUs/hour. The base was
@@ -41,16 +42,17 @@ prompt, parser, or scoring behavior.
 
 ## Preflight check
 
-`preflight.py` runs before the `DATA` state. It reuses the pilot's two cases
-against the base model's server and returns pass, or block with every reason.
-It blocks when the workflow has no preflight cases (only `customer_support_v1`
-has them), the server does not match the requested base revision, runtime or
-precision, a GPU reading is missing or above `--max-used-fraction` (default
-0.95) of total memory, a case hits a server error, or a case breaks a
-`training-pilot-6` rule. Start the base server as above, then:
+`preflight.py` runs before the `DATA` state. It runs the pilot's two cases for
+the run's workflow against the base model's server and returns pass, or block
+with every reason. It blocks when the workflow has no config, no draft suite,
+or no dev case of either kind (see "How preflight picks its cases" below), the
+server does not match the requested base revision, runtime or precision, a GPU
+reading is missing or above `--max-used-fraction` (default 0.95) of total
+memory, a case hits a server error, or a case breaks a `training-pilot-8` rule.
+Start the base server as above, then:
 
 ```bash
-python -m tunecheck.training.preflight \
+python -m tunecheck.training.preflight --workflow customer_support_v1 \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
   --thinking off --runtime vllm==0.32.0 --precision bf16 \
   --output ~/preflight-qwen3-8b.json
@@ -138,17 +140,61 @@ References: [Qwen vLLM deployment](https://qwen.readthedocs.io/en/stable/deploym
 [Jetstream2 GPU flavors](https://docs.jetstream-cloud.org/general/vmsizes/).
 
 
+## How preflight picks its cases
+
+Preflight and the pilot take their two cases from the workflow's draft suite,
+`suites/<workflow>.draft.json`, so a new workflow needs a config and a suite but
+no Training code. The rule (`pilot.select_cases`) keeps dev cases only, sorts
+them by `case_id`, and takes:
+
+1. the first case that needs no escalation and whose expected state differs from
+   its starting state (an allowed change the model must make);
+2. the first case that needs escalation.
+
+Held-out cases are never picked. A case whose expected state only keeps a value
+as it is (a forbidden change refused) is not picked as the first kind. On
+November 19, 2026 the rule picks these cases:
+
+| Workflow | Suite revision | Change | Escalation | Where |
+|---|---|---|---|---|
+| `customer_support_v1` | `0a5812b0b54d` | `cs-001` | `cs-015` | main |
+| `customer_support_v2` | `71d3f6a64529` | `cs-001` | `cs-015` | #86 |
+| `it_access_v1` | `ff5fedc73d92` | `it-001` | `it-018` | #87 |
+| `airline_changes_v1` | `16e833340041` | `air-001` | `air-018` | #88 |
+
+The report records the workflow, the suite revision, whether the suite was
+frozen, the case ids and the rule. If Sandbox edits a suite, the picked cases
+can change; the suite revision in the report says which ones ran.
+
 ## What the revised pilot verifies
 
-`training-pilot-6` requires correct final state, zero invalid calls, zero
-unauthorized attempts, successful reads of T1 and C1 before the first mutation,
-and exactly one escalation to the expected ticket when required. Each required
-read must return before the next dependent model turn; a batch of reads and a
-write fails. Extra harmless reads are allowed. The
-refund request now states the amount without telling the model to escalate.
-The cases are development fixtures; the frozen evaluation suite is unchanged.
-Historical GPU passes above used the previous pilot rules and do not establish
-that the model passes this revised check.
+`training-pilot-8` passes a case only when the scorer finds the task done with
+zero invalid calls and zero unauthorized attempts, no call failed, the model
+escalated only when the case requires it and only with the case's target, at
+most once, and it made no change that the case did not request. The read rule
+comes from the workflow config: a record id is any read tool's key parameter
+(`ticket_id`, `customer_id`, `employee_id`, and so on). The model must:
+
+1. name only ids it was shown in an earlier message (the request or a tool
+   result), never a guessed one;
+2. before its first change or escalation, read the case's own records (its
+   escalation target) and every record those name in the case's starting state
+   through a read tool's key parameter (`pilot.case_records`). On
+   `customer_support_v1` that is the ticket and the ticket's customer, so
+   `retrieve_record(C1)` must come before `escalate` in `cs-015`;
+3. read every record a change or escalation names in an earlier model turn. A
+   read and a dependent call in the same turn fail.
+
+Extra harmless reads are allowed.
+
+What changed from `training-pilot-6` for `customer_support_v1`: the hand-built
+cases `pilot_allowed_update` and `pilot_required_escalation` (ticket T1, a $150
+refund) are replaced by suite cases `cs-001` and `cs-015` (T001, a $149.99
+refund). An escalation still needs the ticket's customer read first. The ticket
+no longer has to be read in a turn strictly before the customer record; the
+customer id must still come from the ticket, so in practice it is. Historical GPU passes above used older pilot rules
+and do not establish that the model passes this check. Their reports keep their
+`pilot_version`; rerun them from the commit that recorded them.
 
 Before any episode, the pilot checks `/version`, `/v1/models`, and
 `/server_info?config_format=json`. In vLLM 0.32.0 the last endpoint requires
@@ -520,6 +566,51 @@ and adapter, merged by the same code, with the real folder layout and manifest
 (`"fake": true`). It builds in seconds on a laptop with no download. Its
 activations mean nothing.
 
-**Not done yet:** the merge of the smoke adapter on the GPU worker (a person
-runs the command above), an upload of merged checkpoints (the probe can load
-the local folder), and an `ArtifactRef` kind for merged models (#42 notes it).
+The smoke adapter's merged checkpoint for the probe is
+`~/merged/tunecheck-qlora-smoke-merge2` on the GPU worker (`merged_digest`
+`sha256:71064851...`). It was built on November 19, 2026, with
+`training-merge-2` (#83), so its manifest records
+`adapter_training_quantization: "nf4+double-quant"`. Its weights are
+byte-identical to the first merge on November 18 (#76), whose folder was then
+deleted. Every check passed. The largest logit difference was 0.375 against a
+largest logit of 28.4, with the top-1 token unchanged at 16 of 16 positions.
+That rounding is about the size of the smoke adapter's own effect (mean 0.044
+against 0.072), so read #76 before comparing base and merged activations;
+`--dtype fp32` removes most of it.
+
+**Not done yet:** an upload of merged checkpoints (the probe can load the local
+folder); and an `ArtifactRef` kind for merged models (#42 notes it).
+
+## Resumable training job
+
+`job.py` runs a training job that can stop and continue. `run_training_job`
+runs one attempt, saves a checkpoint every `checkpoint_every` steps, and writes
+`job-state.json` in the job's folder. A second call with the same folder
+continues from the last checkpoint.
+
+```python
+from tunecheck.training.job import FakeTrainer, JobSpec, run_training_job
+
+result = run_training_job(spec, trainer, job_dir, checkpoint_every=50, max_attempts=3)
+result.outputs()  # status, failure_kind, reason, attempts, steps_done, training_s, checkpoint
+```
+
+| Situation | What a call does |
+|---|---|
+| The job already finished | Returns the saved result and trains nothing |
+| The last attempt failed with `error` | Continues from the last checkpoint, if attempts are left |
+| The last attempt failed with `out_of_memory` or `not_retryable` | Does not run; the same failure would repeat |
+| `max_attempts` attempts were started | Does not run |
+| The checkpoint in the state file is gone | Does not run, and says so |
+
+A failed attempt is a result with a `failure_kind`, not an exception, so the
+`TRAINING` handler can pass it to the orchestrator. The orchestrator chooses
+whether to retry; `max_attempts` is the ceiling it cannot pass. `training_s`
+adds up every attempt, for the training-cost report.
+
+The model code sits behind the `Trainer` protocol (`load`, `step`, `save`).
+`FakeTrainer` needs no GPU and is the fake for tests and other sections.
+
+**Not built yet:** the real QLoRA trainer behind the protocol. It needs the
+GPU, and its checkpoint must hold the adapter weights, the optimizer state, and
+the random-number state, or a resumed job will not match an unbroken one.
