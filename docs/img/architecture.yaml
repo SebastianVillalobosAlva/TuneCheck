@@ -203,6 +203,7 @@ groups:
       - title: Run inputs and artifacts
         items:
           - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
+          - {status: pr, pr: 98, text: "Server error ceiling in RunConfig; AUDIT_RUN fails naming the case"}
           - {status: missing, text: "ArtifactRef for datasets and adapters"}
           - {status: missing, text: "SuiteRun and Comparison moved into contracts"}
 
