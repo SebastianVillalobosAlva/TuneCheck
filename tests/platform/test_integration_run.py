@@ -16,7 +16,7 @@ import pytest
 import tunecheck.audit
 from tunecheck import main as cli
 from tunecheck.contracts import CandidateConfig, RunConfig
-from tunecheck.platform.database import MoveRefusedError, RunDatabase, Usage
+from tunecheck.platform.database import MODEL_REVISIONS, MoveRefusedError, RunDatabase, Usage
 from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
@@ -25,7 +25,9 @@ from tunecheck.platform.states import STATE_MACHINE_VERSION, State
 from tunecheck.sandbox.fakes import fake_comparison
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
-SMALLER = FAKE_CONFIG.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
+# A smaller model always comes with its own pinned revision.
+_4B = {"base_model": "Qwen/Qwen3-4B", "base_revision": MODEL_REVISIONS["Qwen/Qwen3-4B"]}
+SMALLER = FAKE_CONFIG.model_copy(update=_4B)
 # Only a candidate trained in the run may switch model (an adapter belongs to its base).
 TRAINED = FAKE_CONFIG.model_copy(
     update={
@@ -34,7 +36,7 @@ TRAINED = FAKE_CONFIG.model_copy(
         )
     }
 )
-TRAINED_SMALLER = TRAINED.model_copy(update={"base_model": "Qwen/Qwen3-4B"})
+TRAINED_SMALLER = TRAINED.model_copy(update=_4B)
 
 
 def _config(config: RunConfig = FAKE_CONFIG) -> dict[str, Any]:
@@ -491,7 +493,10 @@ def test_training_failed_may_change_only_the_base_model(db: RunDatabase) -> None
     )
     end = run_request(REQUEST, db, handlers)
     assert end.to_state is State.FAILED
-    assert "may change only ['base_model'] in the run config, not ['workflow']" in end.reason
+    assert (
+        "may change only ['base_model', 'base_revision'] in the run config, not ['workflow']"
+        in end.reason
+    )
 
 
 def test_training_failed_cannot_set_a_config_request_never_set(db: RunDatabase) -> None:
@@ -614,6 +619,21 @@ def test_a_switch_to_a_smaller_model_on_the_way_to_preflight_is_saved(db: RunDat
             State.PREFLIGHT,
             "only to a smaller model, not from Qwen/Qwen3-8B to Qwen/Qwen3-14B",
         ),
+        (
+            TRAINED.model_copy(update={"base_model": "Qwen/Qwen3-4B"}),
+            State.PREFLIGHT,
+            "Qwen/Qwen3-4B must use its pinned revision 1cfa9a72",
+        ),
+        (
+            TRAINED_SMALLER.model_copy(update={"base_revision": "1" * 40}),
+            State.PREFLIGHT,
+            "Qwen/Qwen3-4B must use its pinned revision",
+        ),
+        (
+            TRAINED.model_copy(update={"base_revision": MODEL_REVISIONS["Qwen/Qwen3-8B"]}),
+            State.PREFLIGHT,
+            "base_revision may change only with base_model",
+        ),
     ],
 )
 def test_the_database_refuses_a_switch_that_skips_preflight_or_grows(
@@ -644,6 +664,15 @@ def test_restating_the_same_config_is_not_a_switch(db: RunDatabase) -> None:
         run_id, State.TRAINING_FAILED, State.TRAINING, "retry", {CONFIG_KEY: _config(TRAINED)}
     )
     assert db.transitions(run_id)[-1].to_state is State.TRAINING
+
+
+def test_every_supported_model_has_a_pinned_full_hub_commit() -> None:
+    from tunecheck.platform.database import MODELS_BY_SIZE
+
+    assert set(MODEL_REVISIONS) == set(MODELS_BY_SIZE)
+    for revision in MODEL_REVISIONS.values():
+        assert len(revision) == 40 and set(revision) <= set("0123456789abcdef")
+    assert len(set(MODEL_REVISIONS.values())) == len(MODEL_REVISIONS)
 
 
 def test_models_by_size_lists_exactly_the_contracts_models_smallest_first() -> None:
