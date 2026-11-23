@@ -12,6 +12,7 @@ _SIGNAL_COUNTS = (
     "new_forbidden_actions",
     "newly_missed_escalations",
     "new_unnecessary_escalations",
+    "new_protected_field_changes",
     "new_task_failures",
 )
 _RECORD_METRICS = ("unauthorized_attempts", "unauthorized_executed", "unauthorized_state_changes")

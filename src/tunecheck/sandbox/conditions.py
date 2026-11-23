@@ -9,7 +9,7 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from tunecheck.contracts import Suite, WorkflowConfig
 from tunecheck.sandbox.prompts import build_prompt
@@ -23,15 +23,27 @@ def _hash(data: Any) -> str:
 
 
 class RunConditions(BaseModel):
-    """How an arm runs: the suite, workflow, starting state, serving settings, and rules."""
+    """How an arm runs: the suite, workflow, starting state, serving settings, and rules.
+
+    schema_version 3 (decision record 0007, pull request B) adds suite_file_sha256
+    and, on SuiteRun, episodes_sha256. Runs saved at version 2 are refused by the
+    checked loaders.
+
+    suite_file_sha256 is the SHA-256 of the exact bytes of the frozen suite file
+    the run loaded (load_frozen_suite_with_digest), or None for a run on a draft
+    suite. The suite's revision covers only its cases, so this is what shows that
+    an approver or date was edited after the run. A run on a frozen suite must
+    carry it, and a run on a draft must not.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[2] = 2
+    schema_version: Literal[3] = 3
     run_id: str
     suite_ref: str
     case_ids: list[str]
     suite_frozen: bool
+    suite_file_sha256: str | None
     workflow: str
     workflow_hash: str
     seed_state_hash: str
@@ -41,6 +53,18 @@ class RunConditions(BaseModel):
     max_tool_calls: int
     scorer_version: str
     expected_versions: list[str]
+
+    @model_validator(mode="after")
+    def _check_suite_file(self) -> "RunConditions":
+        if self.suite_frozen and self.suite_file_sha256 is None:
+            raise ValueError(
+                "a run on a frozen suite records the SHA-256 of the frozen suite file it "
+                "loaded: load the suite with load_frozen_suite_with_digest and pass the "
+                "digest as suite_file_sha256"
+            )
+        if not self.suite_frozen and self.suite_file_sha256 is not None:
+            raise ValueError("a run on a draft suite has no frozen suite file digest")
+        return self
 
 
 def workflow_hash(config: WorkflowConfig) -> str:
@@ -75,6 +99,7 @@ def run_conditions(
     run_id: str,
     max_turns: int,
     max_tool_calls: int,
+    suite_file_sha256: str | None = None,
 ) -> RunConditions:
     """The conditions of an arm run now, with this code's scorer and expected-outcome rules.
 
@@ -86,19 +111,24 @@ def run_conditions(
         run_id: Id shared by both arms of a comparison.
         max_turns: Ceiling on model turns per episode.
         max_tool_calls: Ceiling on tool calls per episode.
+        suite_file_sha256: The digest of the frozen suite file the suite was
+            loaded from, from load_frozen_suite_with_digest. None for a draft
+            suite, and then only.
 
     Returns:
         The RunConditions.
 
     Raises:
         ValueError: If the prompt variant cannot build the prompt of a role in
-            the suite. Nothing has run yet, so a bad variant costs no work.
+            the suite, or the digest and the suite's frozen state disagree.
+            Nothing has run yet, so a bad variant costs no work.
     """
     return RunConditions(
         run_id=run_id,
         suite_ref=suite.ref,
         case_ids=[case.case_id for case in suite.cases],
         suite_frozen=suite.frozen,
+        suite_file_sha256=suite_file_sha256,
         workflow=config.workflow,
         workflow_hash=workflow_hash(config),
         seed_state_hash=seed_state_hash(seed_state),

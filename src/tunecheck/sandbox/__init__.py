@@ -29,6 +29,16 @@ Held-out task tickets (sealed; kept out of suites/): `build_heldout_suite` turns
 that each name their `template` into a task_heldout suite and a HeldoutTemplates, checked;
 `save_heldout` and `load_heldout` keep the pair side by side in a folder the caller names.
 
+Freezing a suite after a person approves it, and reading it back checked:
+
+    frozen = freeze_suite(config, seed, suite, approved_by="Name", approved_at=when)
+    path = save_frozen_suite(frozen, config, seed)  # Also records the config and seed hashes.
+    frozen = load_frozen_suite(config, seed, suite.revision)  # Refused if either changed.
+    save_builder_draft(draft_run)  # Right after draft_suite, before any edit.
+    review = review_suite(draft_run.suite, frozen, reviewer="Name", reviewed_at=when,
+                          drafted_by=draft_run.drafted_by)
+    review.summary()  # "19 of 25 drafted cases accepted without changes (76.0%, n=25)"
+
 A model only needs respond() (ChatModel). One that also counts its tokens
 (SupportsTokenUsage) has a complete count recorded on each Episode, and one
 that can be closed (SupportsClose) is closed by run_suite and compare after
@@ -75,6 +85,12 @@ Every candidate against one base run saved once (eval 2), the base never rerun:
     )
     comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # As above.
 
+Run checks: another section may leave "<name>-check.json" files in a comparison
+folder (Training writes serving-check.json), each a JSON object with a string
+"status". load_comparison, rescore_comparison and compare(resume=True) refuse a
+folder whose checks did not pass; read_run_checks lists them. See
+tunecheck.sandbox.run_checks.
+
 Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
@@ -84,10 +100,13 @@ from tunecheck.sandbox.comparison import (
     SavedComparison,
     ServerErrorLimitReached,
     SuiteRun,
+    check_frozen_suite_file,
     check_parity,
     check_same_conditions,
+    check_schema_version,
     compare,
     compare_with_saved_base,
+    episodes_digest,
     load_comparison,
     load_run,
     read_comparison_unchecked,
@@ -115,6 +134,20 @@ from tunecheck.sandbox.eval_builder import (
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
 from tunecheck.sandbox.families import check_final_families, check_suites_dir, workflow_suites
+from tunecheck.sandbox.freeze import (
+    SuiteReview,
+    check_expected,
+    freeze_suite,
+    frozen_suite_path,
+    frozen_suite_revisions,
+    load_frozen_suite,
+    load_frozen_suite_with_digest,
+    load_review,
+    review_suite,
+    save_builder_draft,
+    save_frozen_suite,
+    save_review,
+)
 from tunecheck.sandbox.heldout import (
     HeldoutCaseDraft,
     HeldoutDraftFile,
@@ -143,7 +176,8 @@ from tunecheck.sandbox.prompts import (
     system_prompt,
 )
 from tunecheck.sandbox.rescore import ScoreChange, rescore_comparison, rescore_run
-from tunecheck.sandbox.runner import RunSettings, run_episode
+from tunecheck.sandbox.run_checks import RUN_CHECK_SUFFIX, read_run_checks
+from tunecheck.sandbox.runner import FAKE_BASE_REVISION, RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 from tunecheck.sandbox.suites import (
     GenericCaseDraft,
@@ -175,6 +209,7 @@ __all__ = [
     "EXPECTED_VERSION",
     "SCORER_VERSION",
     "ChatModel",
+    "RUN_CHECK_SUFFIX",
     "Comparison",
     "DecisionPoint",
     "SavedComparison",
@@ -185,15 +220,18 @@ __all__ = [
     "ModelServerError",
     "ModelTurn",
     "PromptBuilder",
+    "FAKE_BASE_REVISION",
     "RunSettings",
     "ScriptedModel",
     "ServerErrorLimitReached",
+    "SuiteReview",
     "SuiteRun",
     "SupportsClose",
     "SupportsTokenUsage",
     "ToolCall",
     "build_case",
     "build_prompt",
+    "check_expected",
     "check_final_families",
     "check_parity",
     "check_same_conditions",
@@ -201,21 +239,35 @@ __all__ = [
     "compare",
     "compare_with_saved_base",
     "compute_expected",
+    "freeze_suite",
+    "check_frozen_suite_file",
+    "check_schema_version",
+    "episodes_digest",
+    "load_frozen_suite_with_digest",
+    "frozen_suite_path",
+    "frozen_suite_revisions",
     "episode_decision_points",
     "load_comparison",
     "load_draft_suite",
+    "load_frozen_suite",
+    "load_review",
     "load_run",
     "load_seed_state",
     "load_workflow",
     "prefix",
     "read_comparison_unchecked",
+    "read_run_checks",
     "read_decision_points",
     "register_prompt_variant",
+    "review_suite",
     "run_decision_points",
     "rescore_comparison",
     "rescore_run",
     "run_episode",
     "run_suite",
+    "save_builder_draft",
+    "save_frozen_suite",
+    "save_review",
     "save_run",
     "score_episode",
     "system_prompt",

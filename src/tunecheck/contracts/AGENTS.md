@@ -5,7 +5,7 @@ The schemas every section builds against. **No single owner.** Changes need a pu
 ## Rules
 
 - Contracts are data definitions only: no business logic, no I/O, no model calls. One exception: `report.py` holds the metric table (`METRICS`) and the flag's signals (`case_signals`), because the Report's validators need them to check its rows and flag against the case records. Each table carries a version (`METRICS_VERSION`, `SIGNALS_VERSION`) that every report records; how k is chosen stays in `tunecheck.audit`.
-- Every schema carries a version field. Breaking changes bump the version.
+- Every schema carries a version field. Breaking changes bump the version. `ScoreRecord` is at version 2 (it names its `arm`, `prompt_variant`, and `adapter_revision`) and `Report` at version 2 (it checks each slot's record against them, the candidate slot's adapter included); version 1 files no longer load.
 - Never change a contract to make one section's code pass. Raise it with the team instead.
 - Every schema has a test that builds a valid example and rejects an invalid one.
 
