@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from tunecheck.contracts import Suite
+from tunecheck.sandbox.frozen_file import parse_suite_file
 from tunecheck.sandbox.overlap import check_final_content
 from tunecheck.sandbox.suites import SUITES_DIR
 
@@ -30,7 +31,7 @@ def _read_suite(
 ) -> Suite:
     """Read one saved suite file; an invalid file is refused with its path."""
     try:
-        return Suite.model_validate_json(path.read_text(encoding="utf-8"))
+        return parse_suite_file(path.read_text(encoding="utf-8"))
     except ValueError as exc:
         raise ValueError(f"{path} is not a valid suite: {exc}") from exc
 
@@ -98,7 +99,10 @@ def check_suites_dir(
     """Load every suite saved under suites_dir, subfolders included, and check their families.
 
     Frozen suites may get a folder of their own, so every JSON file below
-    suites_dir is read, not only those at its top.
+    suites_dir is read, not only those at its top. A frozen file is read through its
+    wrapper. Files directly in `suites_dir/reviews/` are review records and the
+    eval builder's saved drafts, not suites, and are skipped; a folder named
+    `reviews` anywhere else is read like any other.
 
     Args:
         suites_dir: The folder holding saved suites, one JSON file each.
@@ -112,6 +116,9 @@ def check_suites_dir(
     """
     suites = []
     for path in sorted(suites_dir.rglob("*.json")):
+        parts = path.relative_to(suites_dir).parts
+        if len(parts) > 1 and parts[0] == "reviews":
+            continue  # Review records are not suites.
         suite = _read_suite(path)
         _check_name_matches_split(path, suite)
         suites.append(suite)
@@ -128,7 +135,7 @@ def workflow_suites(
     Training's data check refuses training data that overlaps any evaluation
     case, so it needs the final and verification suites too, not only the
     default draft. Files are read as check_suites_dir reads them (every JSON
-    file below suites_dir); a `reviews/` folder is skipped.
+    file below suites_dir, frozen files unwrapped); `suites/reviews/` is skipped.
 
     Args:
         workflow: Workflow id, e.g. customer_support_v1.
@@ -144,8 +151,9 @@ def workflow_suites(
     """
     suites = []
     for path in sorted(suites_dir.rglob("*.json")):
-        if "reviews" in path.relative_to(suites_dir).parts:
-            continue
+        parts = path.relative_to(suites_dir).parts
+        if len(parts) > 1 and parts[0] == "reviews":
+            continue  # Review records are not suites, as in check_suites_dir.
         suite = _read_suite(path)
         if suite.workflow == workflow:
             suite.verify()
