@@ -633,7 +633,6 @@ def test_main_run_saves_a_finished_run(tmp_path: Path) -> None:
     from tunecheck.main import run
 
     path = tmp_path / "runs.db"
-    answer = run(REQUEST, max_iterations=50, db_path=path)
-    run_id = answer.split()[1]
-    assert "ended in DONE" in answer
-    assert RunDatabase(path).terminal_state(run_id).to_state is State.DONE
+    end = run(REQUEST, max_iterations=50, db_path=path)
+    assert end.to_state is State.DONE
+    assert RunDatabase(path).terminal_state(end.run_id) == end

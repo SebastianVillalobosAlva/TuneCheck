@@ -106,25 +106,28 @@ groups:
           - {status: built, text: "ChatModel adapter for a vLLM server"}
           - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
           - {status: built, text: "Outage test stops reading Sandbox's file format"}
-          - {status: missing, text: "Serving for audit runs, same weights and precision"}
+          - {status: pr, pr: 61, text: "Serving for audit runs, same weights and precision"}
           - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
           - {status: missing, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck"}
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
           - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
-          - {status: missing, text: "Resumable jobs with a retry limit"}
+          - {status: pr, pr: 59, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
-          - {status: missing, text: "Merged-adapter checkpoints for the probe"}
+          - {status: pr, pr: 76, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
-          - {status: missing, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: pr, pr: 93, text: "Runs on any workflow, with cases from its dev suite"}
       - title: Data agent
         items:
-          - {status: missing, text: "Format, duplicates, overlap with eval cases"}
-          - {status: missing, text: "Versioning, held-out split, license and privacy flags"}
-          - {status: missing, text: "Catches planted bad datasets; false positives measured"}
+          - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases"}
+          - {status: pr, pr: 58, text: "Versioning, held-out split, license and privacy flags"}
+          - {status: pr, pr: 58, text: "Catches planted bad datasets; false positives measured"}
+          - {status: pr, pr: 74, text: "Checks a draft suite against the training set before freezing"}
+          - {status: pr, pr: 68, text: "Refuses training records from held-out ticket templates"}
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
@@ -150,6 +153,7 @@ groups:
         items:
           - {status: built, text: "Run suites, compare base and candidate, resume a crash"}
           - {status: built, text: "Scripted agents and fake comparisons for other sections"}
+          - {status: pr, pr: 67, text: "Labelled tool calls for the probe, checked against the scorer"}
           - {status: pr, pr: 40, text: "Capability fake: a second regression mechanism"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
@@ -163,7 +167,8 @@ groups:
           - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
-          - {status: missing, text: "Drafts cases from a workflow config"}
+          - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
+          - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
           - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
@@ -213,6 +218,8 @@ groups:
       - title: Flag rule
         items:
           - {status: pr, pr: 15, text: "Signals defined once, in the Report contract"}
+          - {status: pr, pr: 81, text: "Rule applied in reports, for a stated k"}
+          - {status: missing, text: "Reports on frozen suites"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:
@@ -239,6 +246,7 @@ groups:
           - {status: pr, pr: 31, text: "Held-out accuracy scoring code (draft)"}
       - title: "Eval 1: scorer agreement"
         items:
+          - {status: pr, pr: 70, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
           - {status: missing, text: "Rubric and labeling sheet"}
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"
@@ -247,6 +255,7 @@ groups:
           - {status: missing, text: "Calibration and final suites"}
       - title: Results
         items:
+          - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
