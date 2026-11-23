@@ -9,6 +9,11 @@ A run can be in two states at once, one per branch. A move must leave a state
 the run is in now, not one it left earlier, so no state can be skipped or
 replayed. Each check and its save happen in one SQLite transaction, so two
 writers (threads, or the CLI and the web service) cannot both end a run.
+
+Each run keeps the state machine version it started under. Saving a move for a
+run from another version is refused, because the moves legal for it may differ.
+The file's tables are versioned too: PRAGMA user_version counts the migrations
+applied, and opening a database applies the rest.
 """
 
 import logging
@@ -32,26 +37,33 @@ from tunecheck.platform.states import (
 
 logger = logging.getLogger(__name__)
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS runs (
-    run_id TEXT PRIMARY KEY,
-    request TEXT NOT NULL,
-    state_machine_version TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS transitions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id TEXT NOT NULL REFERENCES runs(run_id),
-    from_state TEXT,
-    to_state TEXT NOT NULL,
-    reason TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS transitions_by_run ON transitions(run_id);
--- A run ends at most once: the database itself refuses a second terminal row.
-CREATE UNIQUE INDEX IF NOT EXISTS one_terminal_state_per_run ON transitions(run_id)
-    WHERE to_state IN ('DONE', 'REJECTED', 'BLOCKED', 'FAILED');
-"""
+_TERMINAL_SQL = ", ".join(f"'{state}'" for state in sorted(TERMINAL_STATES))
+
+# One entry per schema version, each a list of statements. Never edit a shipped
+# entry: append a new one. The first uses IF NOT EXISTS because files created
+# before versioning already have these tables, at user_version 0.
+_MIGRATIONS: list[list[str]] = [
+    [
+        """CREATE TABLE IF NOT EXISTS runs (
+            run_id TEXT PRIMARY KEY,
+            request TEXT NOT NULL,
+            state_machine_version TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS transitions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES runs(run_id),
+            from_state TEXT,
+            to_state TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS transitions_by_run ON transitions(run_id)",
+        # A run ends at most once: the database itself refuses a second terminal row.
+        f"""CREATE UNIQUE INDEX IF NOT EXISTS one_terminal_state_per_run ON transitions(run_id)
+            WHERE to_state IN ({_TERMINAL_SQL})""",
+    ],
+]
 
 
 def _now() -> str:
@@ -64,7 +76,7 @@ def _branches_used(
     to_state: State,
 ) -> int:
     """How many branches a move uses up: two to leave a join, else one."""
-    if to_state is State.FAILED:
+    if to_state == State.FAILED:
         return 1
     return BRANCHES_JOINED.get(from_state, 1)
 
@@ -75,6 +87,22 @@ class RunNotFoundError(KeyError):
 
 class RunFinishedError(RuntimeError):
     """Raised when something tries to move a run that already ended."""
+
+
+class MoveRefusedError(ValueError):
+    """Raised when a move is legal in the table but wrong for this run right now.
+
+    Like IllegalTransitionError, this is the caller's fault. Any other error
+    from the database is a platform problem, such as a locked or full file.
+    """
+
+
+class RunVersionError(RuntimeError):
+    """Raised when a run started under a different state machine version."""
+
+
+class SchemaVersionError(RuntimeError):
+    """Raised when the database file is newer than this code."""
 
 
 @dataclass(frozen=True)
@@ -102,6 +130,38 @@ def _active(
     return branches
 
 
+def _newest_active(
+    rows: list[Transition],
+) -> list[State]:
+    """The states the run is in now, newest first."""
+    active = _active(rows)
+    newest_first = dict.fromkeys(row.to_state for row in reversed(rows))
+    return [state for state in newest_first if active[state] > 0]
+
+
+def _check_reason(
+    reason: str,
+) -> None:
+    """Raise unless the reason is non-empty text."""
+    if not isinstance(reason, str) or not reason.strip():
+        raise MoveRefusedError("a transition needs a reason")
+
+
+def _insert(
+    conn: sqlite3.Connection,
+    run_id: str,
+    from_state: State,
+    to_state: State,
+    reason: str,
+) -> None:
+    """Save one move on an open transaction."""
+    conn.execute(
+        "INSERT INTO transitions (run_id, from_state, to_state, reason, created_at)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (run_id, from_state, to_state, reason, _now()),
+    )
+
+
 class RunDatabase:
     """Saves runs and their transitions to a SQLite file.
 
@@ -124,8 +184,7 @@ class RunDatabase:
         self.path = path
         self.lock_timeout_s = lock_timeout_s
         path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as conn:
-            conn.executescript(_SCHEMA)
+        self._migrate()
 
     @contextmanager
     def _connect(
@@ -157,6 +216,23 @@ class RunDatabase:
                 raise
         finally:
             conn.close()
+
+    def _migrate(self) -> None:
+        """Apply the migrations this file has not had yet, all or none.
+
+        Raises:
+            SchemaVersionError: If the file was written by newer code.
+        """
+        with self._connect(write=True) as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if version > len(_MIGRATIONS):
+                raise SchemaVersionError(
+                    f"{self.path} has schema {version}; this code knows {len(_MIGRATIONS)}"
+                )
+            for statements in _MIGRATIONS[version:]:
+                for statement in statements:
+                    conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {len(_MIGRATIONS)}")
 
     def create_run(
         self,
@@ -202,37 +278,79 @@ class RunDatabase:
 
         Raises:
             RunNotFoundError: If the run does not exist.
+            RunVersionError: If the run started under another state machine version.
             RunFinishedError: If the run already reached a terminal state.
             IllegalTransitionError: If the move is not legal.
-            ValueError: If the reason is empty, the run is not in from_state now, a
-                join is left before every branch arrived, or a branch is
+            MoveRefusedError: If the reason is empty, the run is not in from_state
+                now, a join is left before every branch arrived, or a branch is
                 started twice.
         """
-        if not reason.strip():
-            raise ValueError("a transition needs a reason")
+        _check_reason(reason)
         check_transition(from_state, to_state)
         with self._connect(write=True) as conn:
+            self._check_move(conn, run_id, from_state, to_state)
+            _insert(conn, run_id, from_state, to_state, reason)
+        logger.info(f"run {run_id}: {from_state} -> {to_state} ({reason!r})")
+
+    def start_branches(
+        self,
+        run_id: str,
+    ) -> None:
+        """Move a run out of CONFIGURED into both branches, both moves or neither.
+
+        Args:
+            run_id: The run to start.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+            RunVersionError: If the run started under another state machine version.
+            RunFinishedError: If the run ended first, for example by a cancel.
+            MoveRefusedError: If the run is not in CONFIGURED, or already started.
+        """
+        moves = (
+            (State.PREFLIGHT, "start training branch"),
+            (State.SUITE_CHECK, "start eval branch"),
+        )
+        with self._connect(write=True) as conn:
+            for to_state, reason in moves:
+                self._check_move(conn, run_id, State.CONFIGURED, to_state)
+                _insert(conn, run_id, State.CONFIGURED, to_state, reason)
+        logger.info(f"run {run_id}: started both branches")
+
+    def fail_run(
+        self,
+        run_id: str,
+        reason: str,
+        from_state: State | None = None,
+    ) -> Transition | None:
+        """End a run in FAILED, choosing the state and saving in one transaction.
+
+        Args:
+            run_id: The run to end.
+            reason: Why it failed. Must not be empty.
+            from_state: The state to fail from, if the run is in it. Otherwise,
+                or if not given, the newest state the run is in.
+
+        Returns:
+            The saved move, or None if the run had already ended.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+            RunVersionError: If the run started under another state machine version.
+            MoveRefusedError: If the reason is empty.
+        """
+        _check_reason(reason)
+        with self._connect(write=True) as conn:
+            self._check_version(conn, run_id)
             rows = self._rows(conn, run_id)
-            finished = [row for row in rows if row.to_state in TERMINAL_STATES]
-            if finished:
-                raise RunFinishedError(f"run {run_id} already ended in {finished[0].to_state}")
-            active = _active(rows)[from_state]
-            if active < 1:
-                raise ValueError(f"run {run_id} is not in {from_state}")
-            if active < _branches_used(from_state, to_state):
-                raise ValueError(
-                    f"run {run_id} cannot leave {from_state} until both branches arrive"
-                )
-            if from_state in BRANCHES_STARTED and any(
-                (row.from_state, row.to_state) == (from_state, to_state) for row in rows
-            ):
-                raise ValueError(f"run {run_id} already started the {to_state} branch")
-            conn.execute(
-                "INSERT INTO transitions (run_id, from_state, to_state, reason, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (run_id, from_state, to_state, reason, _now()),
-            )
-        logger.info(f"run {run_id}: {from_state} -> {to_state} ({reason})")
+            active = _newest_active(rows)
+            if not active:
+                return None
+            leaving = from_state if from_state in active else active[0]
+            _insert(conn, run_id, leaving, State.FAILED, reason)
+            ended = self._rows(conn, run_id)[-1]
+        logger.info(f"run {run_id}: {leaving} -> FAILED ({reason!r})")
+        return ended
 
     def transitions(
         self,
@@ -258,10 +376,7 @@ class RunDatabase:
         Args:
             run_id: The run to read.
         """
-        rows = self.transitions(run_id)
-        active = _active(rows)
-        newest_first = dict.fromkeys(row.to_state for row in reversed(rows))
-        return [state for state in newest_first if active[state] > 0]
+        return _newest_active(self.transitions(run_id))
 
     def terminal_state(
         self,
@@ -276,6 +391,48 @@ class RunDatabase:
             if row.to_state in TERMINAL_STATES:
                 return row
         return None
+
+    def _check_version(
+        self,
+        conn: sqlite3.Connection,
+        run_id: str,
+    ) -> None:
+        """Raise unless the run exists and started under this state machine version."""
+        row = conn.execute(
+            "SELECT state_machine_version FROM runs WHERE run_id = ?", (run_id,)
+        ).fetchone()
+        if row is None:
+            raise RunNotFoundError(run_id)
+        if row[0] != STATE_MACHINE_VERSION:
+            raise RunVersionError(
+                f"run {run_id} started under state machine {row[0]}; "
+                f"this code is {STATE_MACHINE_VERSION}"
+            )
+
+    def _check_move(
+        self,
+        conn: sqlite3.Connection,
+        run_id: str,
+        from_state: State,
+        to_state: State,
+    ) -> None:
+        """Raise unless the run can make this move now. Runs inside the write transaction."""
+        self._check_version(conn, run_id)
+        rows = self._rows(conn, run_id)
+        finished = [row for row in rows if row.to_state in TERMINAL_STATES]
+        if finished:
+            raise RunFinishedError(f"run {run_id} already ended in {finished[0].to_state}")
+        active = _active(rows)[from_state]
+        if active < 1:
+            raise MoveRefusedError(f"run {run_id} is not in {from_state}")
+        if active < _branches_used(from_state, to_state):
+            raise MoveRefusedError(
+                f"run {run_id} cannot leave {from_state} until both branches arrive"
+            )
+        if from_state in BRANCHES_STARTED and any(
+            (row.from_state, row.to_state) == (from_state, to_state) for row in rows
+        ):
+            raise MoveRefusedError(f"run {run_id} already started the {to_state} branch")
 
     def _rows(
         self,
