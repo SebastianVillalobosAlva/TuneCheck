@@ -17,6 +17,7 @@ import pytest
 
 from tunecheck.contracts import Case, Suite, WorkflowConfig
 from tunecheck.sandbox import (
+    FAKE_BASE_REVISION,
     ModelTurn,
     RunSettings,
     ScriptedModel,
@@ -37,6 +38,7 @@ WORKFLOW = "airline_changes_v1"
 BASE = RunSettings(
     arm="base",
     base_model="fake/scripted",
+    base_revision=FAKE_BASE_REVISION,
     adapter_revision=None,
     runtime="scripted",
     precision="none",

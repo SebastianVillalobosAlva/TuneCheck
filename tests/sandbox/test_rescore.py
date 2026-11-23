@@ -11,10 +11,11 @@ from typing import Any
 
 import pytest
 
-from tunecheck.contracts import Case, Suite, WorkflowConfig, content_hash
+from tunecheck.contracts import Case, Episode, Suite, WorkflowConfig, content_hash
 from tunecheck.sandbox import (
     SCORER_VERSION,
     ScoreChange,
+    episodes_digest,
     load_comparison,
     load_draft_suite,
     load_run,
@@ -121,6 +122,8 @@ def _edit_cs010_to_pass(out_dir: Path) -> None:
     cand["episodes"][index] = base["episodes"][index] | {
         k: v for k, v in keep.items() if k in base["episodes"][index]
     }
+    # Recompute the digest, as someone who edits a run on purpose could (0007 limit).
+    cand["episodes_sha256"] = episodes_digest([Episode.model_validate(e) for e in cand["episodes"]])
     path.write_text(json.dumps(cand))
 
 
