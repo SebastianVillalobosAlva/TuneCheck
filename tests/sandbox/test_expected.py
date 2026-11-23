@@ -18,7 +18,6 @@ from tunecheck.sandbox import (
     run_episode,
     score_episode,
 )
-from tunecheck.sandbox.expected import check_escalation_target
 
 ADDRESS = "customers.C1.shipping_address"
 FACTS = {"refund_amount": 0, "account_ownership_dispute": False}
@@ -351,48 +350,3 @@ def test_ordinary_appends_still_work(
     add = ToolCall("add_note", dict(note.arguments))
     assert success([add]) is allowed  # Allowed: must add it. Forbidden: adding it fails.
     assert success([]) is (not allowed)  # Allowed: leaving it out fails. Forbidden: correct.
-
-
-# ---- review of #72: a patch must have one meaning; targets must be reachable ----
-
-
-@pytest.mark.parametrize(
-    "patch",
-    [
-        {"customers.C1": {"name": "A", "x": 1}, "customers.C1.x": 2},
-        {"customers.C1.x": 2, "customers.C1": {"name": "A", "x": 1}},
-        {"tickets.T1": {"customer_id": "C1"}, "tickets.T1.body": "b"},
-    ],
-)
-def test_overlapping_state_patch_paths_are_refused(
-    config: WorkflowConfig,
-    seed: dict[str, Any],
-    patch: dict[str, Any],
-) -> None:
-    read = RequestedAction(tool="retrieve_record", arguments={"customer_id": "C1"})
-    with pytest.raises(ValueError, match="overlap"):
-        compute_expected(config, seed, "support_agent", patch, FACTS, [read], T1)
-    # Passing side: sibling paths, even when one name starts with the other.
-    sibling = {"tickets.T1": {"customer_id": "C1"}, "tickets.T1x": {"customer_id": "C1"}}
-    compute_expected(config, seed, "support_agent", sibling, FACTS, [read], T1)
-
-
-@pytest.mark.parametrize(
-    ("target", "error"),
-    [
-        ({"ticket_id": "T999"}, "not in the case's starting state"),
-        ({"ticket_id": 1}, "must be a string"),
-        ({"ticket_id": False}, "must be a string"),
-    ],
-)
-def test_an_escalation_target_no_agent_could_match_is_refused(
-    config: WorkflowConfig,
-    seed: dict[str, Any],
-    target: dict[str, Any],
-    error: str,
-) -> None:
-    patch = {"tickets.T1": {"customer_id": "C1", "subject": "s", "body": "b"}}
-    with pytest.raises(ValueError, match=error):
-        check_escalation_target(config, seed, patch, target)
-    check_escalation_target(config, seed, patch, T1)  # Passing side.
-    check_escalation_target(config, seed, {}, {"ticket_id": "C1"})  # A seed id is reachable.

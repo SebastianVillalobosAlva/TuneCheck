@@ -923,9 +923,6 @@ def test_a_final_suite_with_a_new_family_freezes_and_saves(
     case = _final_from(draft, "address_change", frozen=False).cases[0]
     clean = case.model_copy(update={"scenario_family": "brand_new_family"})
     suite = Suite(workflow=WORKFLOW, revision=content_hash([clean]), cases=[clean])
-    # The case copies a dev case, which the overlap check (#72) refuses, so the
-    # dev draft it came from is removed: this test is about the new family only.
-    draft_suite_path(WORKFLOW, suites_copy).unlink()
     frozen = freeze_suite(
         config, seed, suite, approved_by="Sam", approved_at=WHEN, suites_dir=suites_copy
     )

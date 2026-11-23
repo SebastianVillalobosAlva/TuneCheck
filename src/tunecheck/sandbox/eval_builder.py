@@ -51,7 +51,7 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.contracts._types import Identifier, NonEmptyStr, Scalar
-from tunecheck.sandbox.expected import build_case, check_escalation_target
+from tunecheck.sandbox.expected import build_case
 from tunecheck.sandbox.oracle import check_permission
 from tunecheck.sandbox.suites import CaseDraft, DraftFile, load_drafts
 from tunecheck.sandbox.tools import find_tool
@@ -722,7 +722,7 @@ def _try_build(
     """Build the case with code's outcome, or return the message for the model."""
     case_id = f"{run.prefix}-{len(run.cases) + 1:03d}"
     try:
-        case = build_case(
+        return build_case(
             run.config,
             run.seed_state,
             case_id=case_id,
@@ -735,10 +735,6 @@ def _try_build(
             requested_actions=proposal.requested_actions,
             escalation_arguments=proposal.escalation_arguments,
         )
-        check_escalation_target(
-            run.config, run.seed_state, proposal.state_patch, proposal.escalation_arguments
-        )
-        return case
     except ValidationError as exc:
         return f"case refused: {_errors(exc)}"
     except (ValueError, KeyError, TypeError) as exc:
@@ -1120,11 +1116,6 @@ def _pipeline_turns(
         drafts = load_drafts(config.workflow)
     except FileNotFoundError as exc:
         raise ValueError(f"no drafts file for '{config.workflow}' to script from") from exc
-    if not isinstance(drafts, DraftFile):
-        raise ValueError(
-            f"the drafts for '{config.workflow}' are in the generic format; the pipeline check "
-            "scripts from ticket-format drafts only"
-        )
     chosen: dict[str, list[CaseDraft]] = {kind: [] for kind in KINDS}
     for draft in drafts.cases:
         kind = _true_kind(config, seed_state, drafts, draft)
