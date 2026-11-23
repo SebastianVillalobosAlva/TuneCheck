@@ -182,6 +182,7 @@ groups:
         items:
           - {status: pr, pr: 38, text: "Engine proven on a second config (a test workflow)"}
           - {status: pr, pr: 72, text: "Hand-written cases for any workflow; same size and mix checked"}
+          - {status: pr, pr: 87, text: "Workflow 2: IT access requests, config and draft suite"}
           - {status: missing, text: "Configs reviewed, once the team picks them"}
 
   contracts:
