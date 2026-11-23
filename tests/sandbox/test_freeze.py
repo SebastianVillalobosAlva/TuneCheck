@@ -694,13 +694,10 @@ def test_a_frozen_suite_runs_and_the_run_records_it(
     def agent(case: Case):
         return scripted_agent(case, ideal_calls(seed, case))
 
-    digest = "a" * 64  # The digest of the frozen file; test_saved_run_digests.py loads a real one.
-    run = run_suite(config, frozen, seed, agent, FAKE_BASE, "frozen-run", suite_file_sha256=digest)
+    run = run_suite(config, frozen, seed, agent, FAKE_BASE, "frozen-run")
     assert run.suite_frozen is True and run.suite_ref == frozen.ref
-    assert run.suite_file_sha256 == digest
     assert all(score.task_success for score in run.scores)
-    draft_run = run_suite(config, draft, seed, agent, FAKE_BASE, "draft-run")
-    assert draft_run.suite_frozen is False and draft_run.suite_file_sha256 is None
+    assert run_suite(config, draft, seed, agent, FAKE_BASE, "draft-run").suite_frozen is False
 
     comparison = compare(
         config,
@@ -714,7 +711,6 @@ def test_a_frozen_suite_runs_and_the_run_records_it(
         ),
         run_id="frozen-compare",
         out_dir=tmp_path / "cmp",
-        suite_file_sha256=digest,
     )
     assert comparison.base.suite_frozen and comparison.candidate.suite_frozen
 

@@ -1398,8 +1398,6 @@ _NOT_CARRIED = {
     "workflow": "Report.workflow",
     "settings": "its fields are checked one by one below",
     "arm": "differs per arm by design",
-    "episodes_sha256": "saved runs only; the Report carrying it is a follow-up (0007)",
-    "suite_file_sha256": "saved runs only; the Report carrying it is a follow-up (0007)",
 }
 
 
