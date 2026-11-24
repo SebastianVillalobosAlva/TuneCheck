@@ -756,6 +756,7 @@ def _execute_pilot(
     settings = RunSettings(
         arm="candidate" if report["adapter_revision"] else "base",
         base_model=report["model_id"],
+        base_revision=f"hub:{report['base_revision']}",
         adapter_revision=report["adapter_revision"],
         runtime=report["runtime"],
         precision=report["precision"],
