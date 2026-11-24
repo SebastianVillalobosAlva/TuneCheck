@@ -161,6 +161,7 @@ groups:
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
           - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
+          - {status: pr, pr: 78, text: "Comparisons refuse a run whose server check failed"}
           - {status: pr, pr: 91, text: "Saved runs carry an episodes digest and the frozen suite file's digest (0007 B)"}
           - {status: pr, pr: 92, text: "Runs record which base weights the server loaded (0007 B)"}
           - {status: missing, text: "Runner checked against the laptop model"}
@@ -169,6 +170,7 @@ groups:
           - {status: built, text: "Customer support config and 25 draft cases"}
           - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
           - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
+          - {status: pr, pr: 86, text: "v2: payment_method, a second forbidden action (0008)"}
           - {status: pr, pr: 63, text: "Freeze, save and load a suite; approval typed by a person"}
           - {status: missing, text: "Workflow 1 suite frozen, with a person's approval"}
       - title: Eval builder agent

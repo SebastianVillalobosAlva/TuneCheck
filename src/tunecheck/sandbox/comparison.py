@@ -68,6 +68,7 @@ from tunecheck.sandbox.partial import (
     start_partial,
 )
 from tunecheck.sandbox.prompts import build_prompt
+from tunecheck.sandbox.run_checks import require_passed_checks
 from tunecheck.sandbox.runner import RunSettings, check_limits, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
@@ -871,7 +872,16 @@ class SavedComparison(BaseModel):
 
 
 class Comparison(SavedComparison):
-    """A SavedComparison on a prompt a candidate may be compared on."""
+    """A SavedComparison on a prompt a candidate may be compared on.
+
+    run_checks holds the passed run checks (see tunecheck.sandbox.run_checks)
+    that load_comparison found in the folder, such as {"serving": "passed"}, so
+    a report can show them. It is empty on a Comparison that compare or
+    compare_with_saved_base returns: those hold the results of a run that may
+    still be checked, and only load_comparison reads the folder's checks.
+    """
+
+    run_checks: dict[str, str] = {}
 
     @model_validator(mode="after")
     def _check_prompt(self) -> "Comparison":
@@ -1067,12 +1077,16 @@ def compare(
             finished arm is reused and a stopped arm runs only its unfinished
             cases. Saved work is used only if this run would have produced it
             under the same conditions; with nothing saved yet, it starts fresh.
+            A folder holding a run check (a "<name>-check.json" another section
+            wrote) that says "failed", or any status but "passed" and
+            "running", is refused: "running" is allowed because the audit
+            writes it before it resumes.
         suite_file_sha256: For a suite loaded with load_frozen_suite_with_digest,
             the digest it returned; both arms record it. None for a draft suite,
             and then only.
 
     Returns:
-        The Comparison.
+        The Comparison, with run_checks empty (only load_comparison reads them).
 
     Raises:
         ValueError: If the arms, the suite, a ceiling, or the prompt variant is
@@ -1101,6 +1115,8 @@ def compare(
     _check_for_comparison(base_settings.prompt_variant)  # Parity makes the candidate's the same.
     if resume and out_dir is None:
         raise ValueError("resume needs the out_dir of the comparison to resume")
+    if resume and out_dir is not None:
+        require_passed_checks(out_dir, allow_running=True)
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=resume)  # Never overwrite an earlier run.
     limits = {
@@ -1236,10 +1252,14 @@ def compare_with_saved_base(
         max_server_errors_per_case: Most ModelServerErrors one candidate case may
             have, across attempts, and still be sent again on resume (see
             run_suite).
-        resume: Continue a candidate run an earlier attempt left in out_dir.
+        resume: Continue a candidate run an earlier attempt left in out_dir. A
+            run check there that says "failed" (or an unknown status) is refused,
+            as in compare. The folder holding base_path must also have no run
+            check that is not "passed", so a base kept from a run whose
+            check failed is never reused.
 
     Returns:
-        The Comparison, with reuses_saved_base set.
+        The Comparison, with reuses_saved_base set and run_checks empty.
 
     Raises:
         ValueError: If the base run is not what this code would produce, is not a
@@ -1258,6 +1278,7 @@ def compare_with_saved_base(
     passes (Training's collect_provenance checks vLLM for that).
     """
     _check_suite(config, suite)
+    require_passed_checks(base_path.parent)  # A base kept from a failed run is not reused.
     base_bytes = base_path.read_bytes()  # Read once: these bytes are checked, copied and hashed.
     base = _run_from_bytes(base_bytes, config, suite, seed_state, str(base_path))
     _check_base_errors(base, max_base_error_episodes)
@@ -1274,6 +1295,8 @@ def compare_with_saved_base(
         "base_sha256": _sha256(base_bytes),
         "base_episodes_sha256": base.episodes_sha256,
     }
+    if resume:
+        require_passed_checks(out_dir, allow_running=True)
     out_dir.mkdir(parents=True, exist_ok=resume)  # Never overwrite an earlier run.
     _write_once(out_dir / "base.json", base_bytes)
     _write_once(out_dir / _PAIRING, json.dumps(pairing, indent=2, sort_keys=True).encode())
@@ -1309,6 +1332,10 @@ def read_comparison_unchecked(out_dir: Path) -> SavedComparison:
     score history after a scorer or prompt change, and it reads only the current
     record shape (schema_version 3, whose episodes_sha256 it checks). Anything that
     relies on the scores being right today, new results included, uses load_comparison.
+
+    It ignores run checks (the "<name>-check.json" files, see
+    tunecheck.sandbox.run_checks): a run whose server check failed reads as it
+    was saved. Call read_run_checks to see them.
 
     Args:
         out_dir: The folder holding base.json and candidate.json.
@@ -1346,7 +1373,12 @@ def load_comparison(
         seed_state: The seed state both arms started from.
 
     Returns:
-        The validated Comparison.
+        The validated Comparison, with run_checks holding the folder's checks.
+
+    Run checks: every "<name>-check.json" file in the folder (see
+    tunecheck.sandbox.run_checks) must say "passed". A "failed" check means the
+    run must be discarded; a "running" one means the check never finished. A
+    folder with no check files loads.
 
     The run id is not an input, so a consistent folder saved by another run
     loads too. A caller that reuses a folder should compare the loaded
@@ -1354,16 +1386,21 @@ def load_comparison(
     work from another run id.
 
     Raises:
-        ValueError: If the prompt variant is not one for comparing arms, or a run
-            is not what this code would produce from its recorded settings. A
-            truncated file also raises it.
+        ValueError: If a run check is not "passed" or is malformed, the prompt
+            variant is not one for comparing arms, or a run is not what this
+            code would produce from its recorded settings. A truncated file also
+            raises it.
         FileNotFoundError: If base.json or candidate.json is missing, as in a
             folder a crash left half written. compare(resume=True) continues it.
     """
     _check_suite(config, suite)
+    checks = require_passed_checks(out_dir)
     saved = read_comparison_unchecked(out_dir)
     comparison = Comparison(
-        base=saved.base, candidate=saved.candidate, reuses_saved_base=saved.reuses_saved_base
+        base=saved.base,
+        candidate=saved.candidate,
+        reuses_saved_base=saved.reuses_saved_base,
+        run_checks=checks,
     )
     for run in (comparison.base, comparison.candidate):
         _check_against_code(run, config, suite, seed_state, run.settings.arm)
