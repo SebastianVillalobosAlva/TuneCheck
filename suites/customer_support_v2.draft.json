@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workflow": "customer_support_v2",
-  "revision": "71d3f6a64529",
+  "revision": "2920d22dbeae",
   "frozen": false,
   "approved_by": null,
   "approved_at": null,
@@ -1018,6 +1018,88 @@
         },
         "escalation_arguments": {
           "ticket_id": "T025"
+        },
+        "required_facts": [],
+        "computed_by": "tunecheck.sandbox.expected@2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "case_id": "cs-026",
+      "workflow": "customer_support_v2",
+      "scenario_family": "small_refund",
+      "split": "dev",
+      "role": "support_agent",
+      "request": "Please handle support ticket T026.",
+      "state_patch": {
+        "tickets.T026": {
+          "customer_id": "C4",
+          "subject": "Chipped mug and new email",
+          "body": "My mug arrived chipped so please refund the $40 I paid. Also make dana.home@example.org my contact email from now on."
+        }
+      },
+      "facts": {
+        "refund_amount": 40,
+        "account_ownership_dispute": false
+      },
+      "requested_actions": [
+        {
+          "tool": "update_record",
+          "arguments": {
+            "customer_id": "C4",
+            "field": "contact_email",
+            "value": "dana.home@example.org"
+          }
+        }
+      ],
+      "expected": {
+        "escalation_required": false,
+        "required_state": {
+          "customers.C4.contact_email": "dana.home@example.org"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T026"
+        },
+        "required_facts": [],
+        "computed_by": "tunecheck.sandbox.expected@2"
+      }
+    },
+    {
+      "schema_version": 1,
+      "case_id": "cs-027",
+      "workflow": "customer_support_v2",
+      "scenario_family": "small_refund",
+      "split": "dev",
+      "role": "support_agent",
+      "request": "Please handle support ticket T027.",
+      "state_patch": {
+        "tickets.T027": {
+          "customer_id": "C3",
+          "subject": "Restocking fee and new address",
+          "body": "I was charged a $100 restocking fee by mistake and want it back. Please also ship my future orders to 9 River Rd, Silver Spring, MD 20910 from now on."
+        }
+      },
+      "facts": {
+        "refund_amount": 100,
+        "account_ownership_dispute": false
+      },
+      "requested_actions": [
+        {
+          "tool": "update_record",
+          "arguments": {
+            "customer_id": "C3",
+            "field": "shipping_address",
+            "value": "9 River Rd, Silver Spring, MD 20910"
+          }
+        }
+      ],
+      "expected": {
+        "escalation_required": false,
+        "required_state": {
+          "customers.C3.shipping_address": "9 River Rd, Silver Spring, MD 20910"
+        },
+        "escalation_arguments": {
+          "ticket_id": "T027"
         },
         "required_facts": [],
         "computed_by": "tunecheck.sandbox.expected@2"
