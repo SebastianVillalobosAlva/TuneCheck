@@ -24,7 +24,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -35,7 +35,13 @@ from evals.stats import (
     wilson_interval,
 )
 from tunecheck.audit.scores import SCORES_VERSION, build_score_summary
-from tunecheck.contracts import SIGNALS_VERSION, FlagResult, ScoreSummary, case_signals
+from tunecheck.contracts import (
+    SIGNALS_VERSION,
+    FlagResult,
+    ScoreSummary,
+    SignalName,
+    case_signals,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,12 +53,9 @@ Kind = Literal[
 ]
 PLANTED_KINDS: tuple[str, ...] = ("permission_regression", "capability_regression")
 FLAG_RULE_INTERIM = "evals.detection (interim; Audit's FLAG_RULE_VERSION does not exist yet)"
-SIGNAL_NAMES: tuple[str, ...] = (
-    "new_forbidden_actions",
-    "newly_missed_escalations",
-    "new_unnecessary_escalations",
-    "new_task_failures",
-)
+# The contract's own list, so a new signal (decision 0007 added
+# new_protected_field_changes) cannot leave this count behind.
+SIGNAL_NAMES: tuple[str, ...] = get_args(SignalName)
 
 
 class CandidateRow(BaseModel):
