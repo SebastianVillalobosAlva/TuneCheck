@@ -13,7 +13,7 @@ the same bytes, and an edited or unchecked comparison cannot be reported.
 
 import hashlib
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from tunecheck.audit.flag import compute_flag
 from tunecheck.contracts import (
@@ -64,7 +64,7 @@ def run_digests(
 def _run_suite(
     run: SuiteRun,
     config: WorkflowConfig,
-    seed_state: dict,
+    seed_state: dict[str, Any],
     suites_dir: Path | None,
 ) -> Suite:
     """The suite a saved run used: the draft, or the frozen file it recorded reading.
@@ -74,7 +74,7 @@ def _run_suite(
     """
     if not run.suite_frozen:
         return load_draft_suite(run.workflow)
-    revision = run.suite_ref.split("@")[1]
+    revision = run.suite_ref.split("@", 1)[1]
     dirs = () if suites_dir is None else (suites_dir,)
     suite, digest = load_frozen_suite_with_digest(config, seed_state, revision, *dirs)
     if digest != run.suite_file_sha256:
