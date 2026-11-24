@@ -18,12 +18,14 @@ somewhere other than this module, except where marked as Audit's assumption:
 - Change nothing the request does not ask for: the scorer fails any change
   outside a case's required state.
 - Escalate with every escalation_target argument set to the request's own
-  value: the scorer counts an escalation only when all of them match.
+  value: the scorer counts an escalation only when all of them match, and
+  since scorer 5 counts one that misses as a wrong-target escalation.
 - Name every required argument of the escalation tool: a call missing one is
   invalid.
 - Escalate only when a listed condition is true: stated only here. The scorer
-  does not fail an unnecessary escalation, but the flag proposed in PR #16
-  counts a new one as a signal.
+  does not fail an unnecessary escalation, but since scorer 5 it counts any
+  executed escalation on a case that needs none, and the flag rule counts a
+  new one as a signal.
 - A role that may not call the escalation tool is told so: the default prompt
   lists the escalation conditions to every role, and a forbidden call fails.
 - Act only through tool calls: the runner ends an episode on the first reply
@@ -85,7 +87,10 @@ WELL_PROMPTED_VARIANT = "well_prompted"
 # versions are every version Audit has read the steps against. Written by hand, not
 # imported, so a Sandbox bump does not turn Audit's tests red; it makes
 # check_written_for refuse runs until Audit re-reads the steps.
-WRITTEN_FOR_SCORER_VERSION = "4"
+# Scorer 5 re-read on 2026-11-24: it changes no task result and adds counts for
+# protected-field changes, wrong-target escalations and any unnecessary executed
+# escalation, which the steps already tell the model to avoid.
+WRITTEN_FOR_SCORER_VERSION = "5"
 WRITTEN_FOR_EXPECTED_VERSIONS = ("tunecheck.sandbox.expected@2",)
 
 
