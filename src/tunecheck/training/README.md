@@ -103,27 +103,40 @@ tested setup needed a 1,536-token context, eager execution, and an 88% memory
 cap. The server occupied about 18.3 GiB. Keep both requests on this one server
 so their runtime, base weights, and precision match.
 
-Serve the adapter from a folder that holds only the adapter files. The adapter
-check refuses any other file (see "Adapter identity" below), and older exports
-such as the October smoke adapter also hold tokenizer and chat-template files.
-Copy the two adapter files, and `smoke-result.json` if the export has one, into
-a new serving folder first:
+Serve the adapter from its own serving folder. The adapter check allows only
+`adapter_model.safetensors` and `adapter_config.json`, plus `README.md` and
+`smoke-result.json` if present; any other file blocks it (see "Adapter
+identity" below). Older exports such as the October smoke adapter also hold
+tokenizer and chat-template files, so do not serve the export folder itself.
+
+Stop any running server first: the served folder must not change while vLLM
+uses it. Then rebuild the serving folder. It holds only copies, so deleting it
+loses nothing, and rebuilding it each time leaves no file from an earlier
+adapter:
 
 ```bash
-mkdir ~/tunecheck-smoke-serve
-cp ~/tunecheck-smoke-adapter/adapter_model.safetensors \
-  ~/tunecheck-smoke-adapter/adapter_config.json ~/tunecheck-smoke-serve/
-if [ -f ~/tunecheck-smoke-adapter/smoke-result.json ]; then
-  cp ~/tunecheck-smoke-adapter/smoke-result.json ~/tunecheck-smoke-serve/
+rm -rf "$HOME/tunecheck-smoke-serve"
+mkdir "$HOME/tunecheck-smoke-serve"
+cp "$HOME/tunecheck-smoke-adapter/adapter_model.safetensors" \
+  "$HOME/tunecheck-smoke-adapter/adapter_config.json" "$HOME/tunecheck-smoke-serve/"
+if [ -f "$HOME/tunecheck-smoke-adapter/smoke-result.json" ]; then
+  cp "$HOME/tunecheck-smoke-adapter/smoke-result.json" "$HOME/tunecheck-smoke-serve/"
 fi
+ls "$HOME/tunecheck-smoke-serve"
+```
 
+Start vLLM only if `ls` lists `adapter_config.json` and
+`adapter_model.safetensors`. If `cp` printed "No such file or directory", the
+export is not at `~/tunecheck-smoke-adapter`; fix that first.
+
+```bash
 VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B \
   --revision b968826d9c46dd6066d109eabc6255188de91218 \
   --host 127.0.0.1 --port 8000 --dtype bfloat16 \
   --max-model-len 1536 --gpu-memory-utilization 0.88 --enforce-eager \
   --enable-auto-tool-choice --tool-call-parser hermes \
   --reasoning-parser qwen3 --enable-lora --max-lora-rank 8 \
-  --lora-modules smoke=$HOME/tunecheck-smoke-serve
+  --lora-modules "smoke=$HOME/tunecheck-smoke-serve"
 
 python -m tunecheck.training.pilot \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
@@ -223,8 +236,9 @@ the server's lifetime and restart the server after changing it.
 Adapter identity covers `adapter_model.safetensors` and `adapter_config.json`.
 The served folder may also contain inert `README.md` and `smoke-result.json`
 metadata. Other files or directories block verification, including tokenizer
-files in older exports. Before starting vLLM, copy only the weights and adapter
-config into a dedicated serving folder and pass that same folder to the pilot.
+files in older exports. Before starting vLLM, copy the weights, the adapter
+config and, if present, `smoke-result.json` into a dedicated serving folder, as
+the serve commands above do, and pass that same folder to the pilot.
 The report records unmerged serving, and preserves NF4 training metadata as
 an explicitly unverified declaration when its artifact hashes match. Missing
 training metadata remains unknown. BF16 serving is checked separately against
