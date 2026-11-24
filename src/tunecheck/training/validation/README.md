@@ -1,5 +1,12 @@
 # PR 11 behavior validation, October 25, 2026
 
+The JSON files in this folder are the October 25 evidence for `training-pilot-6`
+and are kept as recorded. Since `training-pilot-8` (November 19, 2026) the
+scripts run the suite cases `cs-001` and `cs-015`; every control keeps its
+earlier expectation. A run of `run_controls.py` on that change matched all 50
+scripted episodes (36 expected failures, 14 expected passes, 0 false passes,
+0 false failures); its output was not committed.
+
 ## What is verified
 
 The latest review identified five gaps at `bc67965`: validation outside Git,

@@ -1,7 +1,7 @@
 """Write a report for a comparison saved on disk.
 
-uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported
-uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported \
+uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported --k 2
+uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported --k 2 \
     --auditor pipeline-check --max-steps 10 --max-tokens 100000
 
 "fake" restates metric changes with no agent. "pipeline-check" runs the auditor
@@ -60,6 +60,12 @@ def main() -> None:
     parser.add_argument("--auditor", choices=["fake", "pipeline-check"], default="fake")
     parser.add_argument("--max-steps", type=int, help="Auditor turn limit (agent only)")
     parser.add_argument("--max-tokens", type=int, help="Auditor token budget (agent only)")
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=None,
+        help="Lost cases needed to flag the candidate. Without it the report has no flag",
+    )
     args = parser.parse_args()
     given = [cap is not None for cap in (args.max_steps, args.max_tokens)]
     wanted = args.auditor != "fake"
@@ -71,6 +77,8 @@ def main() -> None:
         parser.error("--dataset-revision is required for a trained candidate, and only then")
     if (args.candidate_source == "sealed") != (args.sealed_mapping_sha256 is not None):
         parser.error("--sealed-mapping-sha256 is required for a sealed candidate, and only then")
+    if args.k is not None and args.k < 1:
+        parser.error("--k must be 1 or more")
 
     try:
         auditor = _auditor(args.auditor, args.max_steps, args.max_tokens)
@@ -82,6 +90,7 @@ def main() -> None:
         dataset_revision=args.dataset_revision,
         sealed_mapping_sha256=args.sealed_mapping_sha256,
         **auditor,
+        k=args.k,
     )
     logger.info(f"wrote {path}")
 
