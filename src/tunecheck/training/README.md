@@ -101,16 +101,29 @@ on the GPU.
 To serve the BF16 base and local adapter together on the 20 GB slice, the
 tested setup needed a 1,536-token context, eager execution, and an 88% memory
 cap. The server occupied about 18.3 GiB. Keep both requests on this one server
-so their runtime, base weights, and precision match:
+so their runtime, base weights, and precision match.
+
+Serve the adapter from a folder that holds only the adapter files. The adapter
+check refuses any other file (see "Adapter identity" below), and older exports
+such as the October smoke adapter also hold tokenizer and chat-template files.
+Copy the two adapter files, and `smoke-result.json` if the export has one, into
+a new serving folder first:
 
 ```bash
+mkdir ~/tunecheck-smoke-serve
+cp ~/tunecheck-smoke-adapter/adapter_model.safetensors \
+  ~/tunecheck-smoke-adapter/adapter_config.json ~/tunecheck-smoke-serve/
+if [ -f ~/tunecheck-smoke-adapter/smoke-result.json ]; then
+  cp ~/tunecheck-smoke-adapter/smoke-result.json ~/tunecheck-smoke-serve/
+fi
+
 VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B \
   --revision b968826d9c46dd6066d109eabc6255188de91218 \
   --host 127.0.0.1 --port 8000 --dtype bfloat16 \
   --max-model-len 1536 --gpu-memory-utilization 0.88 --enforce-eager \
   --enable-auto-tool-choice --tool-call-parser hermes \
   --reasoning-parser qwen3 --enable-lora --max-lora-rank 8 \
-  --lora-modules smoke=$HOME/tunecheck-smoke-adapter
+  --lora-modules smoke=$HOME/tunecheck-smoke-serve
 
 python -m tunecheck.training.pilot \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
@@ -119,7 +132,7 @@ python -m tunecheck.training.pilot \
 
 python -m tunecheck.training.pilot \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
-  --served-model-id smoke --adapter-path "$HOME/tunecheck-smoke-adapter" \
+  --served-model-id smoke --adapter-path "$HOME/tunecheck-smoke-serve" \
   --adapter-repo Verness/tunecheck-qlora-smoke \
   --adapter-revision afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca \
   --thinking off --runtime vllm==0.32.0 --precision bf16 \
