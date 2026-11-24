@@ -195,7 +195,9 @@ def test_the_starting_state_is_part_of_the_record(
     "change",
     [
         {"precision": "bf16"},
-        {"runtime": "vllm==0.32.0"},
+        # The fake base revision is only valid on the scripted runtime, so a different
+        # runtime must come with a real base revision to build at all.
+        {"runtime": "vllm==0.32.0", "base_revision": "hub:" + "0123456789abcdef" * 2 + "01234567"},
         {"thinking_mode": True},
         {"seed": 1},
         {"base_model": "Qwen/Qwen3-14B"},
@@ -211,7 +213,7 @@ def test_arms_served_differently_are_refused(
 ) -> None:
     calls = []
     candidate = dataclasses.replace(CANDIDATE, **change)
-    with pytest.raises(ValueError, match="differ in"):
+    with pytest.raises(ValueError, match="differ in.*" + next(iter(change))):
         _compare(
             config, suite, seed, candidate=candidate, out_dir=tmp_path / "c",
             base_model_for_case=_counting(seed, calls),
@@ -233,7 +235,13 @@ def test_bad_settings_fail_when_built(
     settings: dict[str, Any],
     error: str,
 ) -> None:
-    common = {"base_model": "m", "runtime": "r", "precision": "p", "thinking_mode": False}
+    common = {
+        "base_model": "m",
+        "base_revision": "fake:scripted",
+        "runtime": "scripted",
+        "precision": "p",
+        "thinking_mode": False,
+    }
     with pytest.raises(ValueError, match=error):
         RunSettings(**common, **settings)
 

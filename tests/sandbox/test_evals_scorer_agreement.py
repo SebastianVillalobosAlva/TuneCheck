@@ -21,6 +21,7 @@ from evals import scorer_agreement as sa
 from evals.harness import _wilson_interval
 from tunecheck.contracts import Case, Episode, Suite, WorkflowConfig
 from tunecheck.sandbox import (
+    FAKE_BASE_REVISION,
     RunSettings,
     SuiteRun,
     ToolCall,
@@ -98,6 +99,7 @@ def _make_run(
     settings = RunSettings(
         arm="base",
         base_model="scripted",
+        base_revision=FAKE_BASE_REVISION,
         runtime="scripted",
         precision="n/a",
         thinking_mode=False,
