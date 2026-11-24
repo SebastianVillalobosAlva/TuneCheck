@@ -151,6 +151,7 @@ def build_report(
     sealed_mapping_sha256: str | None,
     report_id: str | None = None,
     k: int | None = None,
+    suites_dir: Path | None = None,
 ) -> Report:
     """Build a Report with the fake auditor for a comparison saved on disk.
 
@@ -165,6 +166,8 @@ def build_report(
             else None.
         report_id: Id for the report. Random if not given.
         k: Lost cases needed to flag the candidate. None builds no flag.
+        suites_dir: Where a frozen suite's frozen/ folder is. None means
+            Sandbox's suites/.
 
     Returns:
         The validated Report.
@@ -180,6 +183,7 @@ def build_report(
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
         k=k,
+        suites_dir=suites_dir,
     )
     return Report(
         report_id=f"report-{uuid.uuid4().hex[:8]}" if report_id is None else report_id,
@@ -253,6 +257,7 @@ def write_report(
     dataset_revision: str | None,
     sealed_mapping_sha256: str | None,
     k: int | None = None,
+    suites_dir: Path | None = None,
 ) -> Path:
     """Build the fake auditor's report for a saved comparison and save it beside the runs.
 
@@ -269,6 +274,8 @@ def write_report(
             unsealed candidate, else None.
         k: Lost cases needed to flag the candidate. None builds no flag, which the
             contract refuses for a frozen suite.
+        suites_dir: Where a frozen suite's frozen/ folder is. None means
+            Sandbox's suites/.
 
     Returns:
         The path of the saved report.
@@ -288,5 +295,6 @@ def write_report(
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
         k=k,
+        suites_dir=suites_dir,
     )
     return save_report(report, run_dir)

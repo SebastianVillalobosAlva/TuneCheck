@@ -17,6 +17,7 @@ import dataclasses
 import json
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,12 +39,21 @@ from tunecheck.platform.graph import resume_run, run_request
 from tunecheck.platform.served_run import (
     AUDIT_DIR,
     ServingTarget,
+    frozen_suite_reasons,
     load_served_run,
     served_run_handlers,
     unsupported_config_reasons,
 )
 from tunecheck.platform.states import State
-from tunecheck.sandbox import load_comparison, load_draft_suite, load_seed_state, load_workflow
+from tunecheck.sandbox import (
+    freeze_suite,
+    load_comparison,
+    load_draft_suite,
+    load_frozen_suite_with_digest,
+    load_seed_state,
+    load_workflow,
+    save_frozen_suite,
+)
 from tunecheck.sandbox.fakes import case_customer, case_ticket, ideal_calls, naive_calls
 from tunecheck.training import pilot, provenance
 from tunecheck.training.audit_serving import SERVING_CHECK_FILE
@@ -221,21 +231,32 @@ def _config(
     )
 
 
-def _handlers(
+def _target(
     server: ScriptedVllmServer,
     adapter_dir: Path,
-    runs_dir: Path,
-    config: RunConfig | None = None,
-) -> dict:
-    target = ServingTarget(
+    flag_k: int | None = None,
+) -> ServingTarget:
+    return ServingTarget(
         base_url=BASE_URL,
         runtime="vllm-0.32.0",
         candidate_model_id=CANDIDATE_ID,
         adapter_path=adapter_dir,
         gpu_usd_per_hour=2.0,
+        flag_k=flag_k,
         client=server.client,
     )
-    return served_run_handlers(config or _config(), target, runs_dir)
+
+
+def _handlers(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    runs_dir: Path,
+    config: RunConfig | None = None,
+    flag_k: int | None = None,
+    suites_dir: Path | None = None,
+) -> dict:
+    target = _target(server, adapter_dir, flag_k)
+    return served_run_handlers(config or _config(), target, runs_dir, suites_dir=suites_dir)
 
 
 def _decide_and_resume(
@@ -425,7 +446,7 @@ def _unsupported_configs() -> dict[str, tuple[RunConfig, str]]:
     return {
         "train": (trained, "training inside a run is not wired"),
         "sealed": (sealed, "sealed candidate"),
-        "named suite": (named_suite, "audits the draft suite"),
+        "named suite": (named_suite, "no frozen suite"),
         "seeded": (seeded, "seeded decoding is not supported"),
     }
 
@@ -452,9 +473,17 @@ def test_a_config_the_served_run_cannot_honour_is_rejected_before_any_gpu_work(
     assert server.chat_models == []  # Not even preflight ran.
 
 
-def test_only_a_supported_config_has_no_reasons() -> None:
+def test_only_a_supported_config_has_no_reasons(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+) -> None:
+    target = _target(server, adapter_dir)
     assert unsupported_config_reasons(_config()) == []
-    assert all(unsupported_config_reasons(c) for c, _ in _unsupported_configs().values())
+    assert frozen_suite_reasons(_config(), target) == []
+    assert all(
+        unsupported_config_reasons(c) + frozen_suite_reasons(c, target)
+        for c, _ in _unsupported_configs().values()
+    )
 
 
 def test_a_draft_suite_that_changed_after_approval_is_refused(
@@ -586,6 +615,9 @@ def test_a_served_run_file_with_an_invalid_config_is_refused(
         {"max_error_episodes": -1},
         {"gpu_usd_per_hour": -2.0},
         {"gpu_usd_per_hour": "2"},
+        {"flag_k": 0},
+        {"flag_k": "3"},
+        {"flag_k": True},
     ],
 )
 def test_a_serving_block_with_a_wrong_type_or_range_is_refused(
@@ -643,3 +675,162 @@ def test_decide_refuses_a_run_file_edited_since_the_run_started(
     with pytest.raises(SystemExit, match="does not hold the config"):
         cli.main()
     assert RunDatabase(db_path).waiting_states(run_id) == [State.AWAITING_APPROVAL]
+
+
+def _frozen_suites_dir(
+    tmp_path: Path,
+) -> tuple[Path, str]:
+    """A suites folder holding today's draft of the workflow, frozen by a person."""
+    suites_dir = tmp_path / "suites"
+    config = load_workflow(WORKFLOW)
+    seed = load_seed_state(config)
+    when = datetime(2026, 11, 23, tzinfo=UTC)
+    frozen = freeze_suite(
+        config,
+        seed,
+        load_draft_suite(WORKFLOW),
+        approved_by=PERSON,
+        approved_at=when,
+        suites_dir=suites_dir,
+    )
+    save_frozen_suite(frozen, config, seed, suites_dir)
+    return suites_dir, frozen.revision
+
+
+def _frozen_config(
+    revision: str,
+    workflow: str = WORKFLOW,
+) -> RunConfig:
+    return _config().model_copy(update={"eval": EvalConfig(suite=f"{workflow}@{revision}")})
+
+
+def test_a_frozen_suite_runs_without_a_second_approval_and_records_its_file(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _frozen_config(revision), flag_k=3, suites_dir=suites_dir
+    )
+
+    # A person approved the suite when it was frozen, so nobody is asked again.
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert move.to_state == State.REPORT_READY
+    states = [m.to_state for m in db.transitions(move.run_id)]
+    assert State.EVAL_DRAFT not in states and State.AWAITING_APPROVAL not in states
+
+    # The run used the frozen file and says which bytes it read.
+    config = load_workflow(WORKFLOW)
+    suite, digest = load_frozen_suite_with_digest(
+        config, load_seed_state(config), revision, suites_dir
+    )
+    recorded = _outputs(db, move.run_id, State.SUITE_FROZEN)
+    assert (recorded["suite_frozen"], recorded["suite_file_sha256"]) == (True, digest)
+    audit_dir = runs_dir / move.run_id / AUDIT_DIR
+    comparison = load_comparison(audit_dir, config, suite, load_seed_state(config))
+    for arm in (comparison.base, comparison.candidate):
+        assert arm.suite_frozen is True and arm.suite_file_sha256 == digest
+
+    # Audit's report carries the flag rule's result, which a frozen suite requires.
+    report = json.loads(
+        Path(_outputs(db, move.run_id, State.INVESTIGATE)["report_path"]).read_text()
+    )
+    assert report["scores"]["versions"]["suite_frozen"] is True
+    assert report["scores"]["flag"]["k"] == 3
+
+
+@pytest.mark.parametrize(
+    "kind, reason",
+    [
+        ("no k", "needs the flag rule's k"),
+        ("unknown revision", "no frozen suite"),
+        ("other workflow", "is not for workflow"),
+    ],
+)
+def test_a_frozen_suite_the_run_cannot_use_is_rejected_before_any_gpu_work(
+    kind: str,
+    reason: str,
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    config, flag_k = {
+        "no k": (_frozen_config(revision), None),
+        "unknown revision": (_frozen_config("0" * 12), 3),
+        "other workflow": (_frozen_config(revision, "customer_support_v2"), 3),
+    }[kind]
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir, config, flag_k, suites_dir)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.REJECTED
+    assert reason in move.reason
+    assert server.chat_models == []
+
+
+def test_a_frozen_suite_file_that_changes_before_the_audit_fails_the_run(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    real = served_run.load_frozen_suite_with_digest
+    calls = []
+
+    def changed_after_first_read(*args: Any) -> tuple[Suite, str]:
+        suite, digest = real(*args)
+        calls.append(digest)
+        return suite, digest if len(calls) == 1 else "f" * 64
+
+    monkeypatch.setattr(served_run, "load_frozen_suite_with_digest", changed_after_first_read)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _frozen_config(revision), flag_k=3, suites_dir=suites_dir
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.FAILED
+    assert "changed since SUITE_CHECK" in move.reason
+    assert not (runs_dir / move.run_id / AUDIT_DIR / "base.json").exists()
+
+
+def test_audit_refuses_a_frozen_run_whose_suite_file_was_rewritten_after_it(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    from tunecheck.audit import build_report
+    from tunecheck.sandbox import frozen_suite_path
+
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _frozen_config(revision), flag_k=3, suites_dir=suites_dir
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    audit_dir = runs_dir / move.run_id / AUDIT_DIR
+
+    # Same cases, other bytes: the suite still loads, but it is not the file the run read.
+    path = frozen_suite_path(WORKFLOW, revision, suites_dir)
+    path.write_text(path.read_text() + "\n")
+    with pytest.raises(ValueError, match="not the one the run read"):
+        build_report(
+            audit_dir,
+            candidate_source="imported",
+            dataset_revision=None,
+            sealed_mapping_sha256=None,
+            k=3,
+            suites_dir=suites_dir,
+        )

@@ -17,14 +17,20 @@ What is not real yet, so nobody reads more into these runs than they hold:
 
 - REQUEST takes a RunConfig the caller wrote. The orchestrator does not turn a
   request into a config yet.
-- Only an existing, unsealed adapter can be the candidate, on the draft suite,
-  decoded greedily. A config asking for training, a sealed candidate, a named
-  suite or seeded decoding is rejected at REQUEST with the reason, before any
-  GPU work (unsupported_config_reasons), rather than run as something else.
+- Only an existing, unsealed adapter can be the candidate, decoded greedily. A
+  config asking for training, a sealed candidate or seeded decoding is rejected
+  at REQUEST with the reason, before any GPU work (unsupported_config_reasons),
+  rather than run as something else.
 - DATA checks no dataset, since an existing adapter brings none.
-- The suite is the workflow's draft suite. A person approves it at
-  AWAITING_APPROVAL, but no frozen suite exists on main yet (#63), so the
-  saved outputs say suite_frozen is False.
+- With no suite named in the config, the suite is the workflow's draft suite.
+  A person approves it at AWAITING_APPROVAL, and the saved outputs say
+  suite_frozen is False.
+- A config naming a frozen suite (eval.suite = <workflow>@<revision>) skips the
+  draft: SUITE_CHECK loads it from suites/frozen/ with its file digest, and the
+  run goes to SUITE_FROZEN without asking again, since a person approved it when
+  it was frozen. The digest is passed to compare and checked again before the
+  audit. Audit's report needs the flag rule's k for a frozen suite, so the run
+  file must give it (serving.flag_k); REQUEST rejects the run otherwise.
 - The report is Audit's fake auditor's (write_report). The auditor agent is #32.
 """
 
@@ -37,11 +43,18 @@ from pathlib import Path
 
 import httpx
 
-from tunecheck.contracts import RunConfig
+from tunecheck.contracts import RunConfig, Suite
 from tunecheck.platform.database import Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
 from tunecheck.platform.states import State
-from tunecheck.sandbox import Comparison, load_draft_suite, load_seed_state, load_workflow
+from tunecheck.sandbox import (
+    Comparison,
+    frozen_suite_revisions,
+    load_draft_suite,
+    load_frozen_suite_with_digest,
+    load_seed_state,
+    load_workflow,
+)
 from tunecheck.training import PreflightResult, run_preflight
 from tunecheck.training.audit_serving import (
     SERVING_CHECK_FILE,
@@ -83,6 +96,9 @@ class ServingTarget:
         max_output_tokens: Output budget per episode.
         max_elapsed_s: Time allowance per episode.
         max_error_episodes: Most episodes per arm that may end in a model error.
+        flag_k: Lost cases needed to flag the candidate, for Audit's report. A
+            run on a frozen suite needs it; k is chosen on the calibration
+            suite (evals/DESIGN.md, "Choosing k"). None for a draft suite.
         client: HTTP client to reuse; mainly for tests.
     """
 
@@ -98,6 +114,7 @@ class ServingTarget:
     max_output_tokens: int = 8192
     max_elapsed_s: float = 300
     max_error_episodes: int = 0
+    flag_k: int | None = None
     client: httpx.Client | None = None
 
     def __post_init__(self) -> None:
@@ -137,6 +154,9 @@ def _target_problems(
     rate = target.gpu_usd_per_hour
     if rate is not None and (not _is_number(rate) or rate < 0):
         problems.append(f"gpu_usd_per_hour must be None or a number of at least 0, got {rate!r}")
+    k = target.flag_k
+    if k is not None and (type(k) is not int or k < 1):
+        problems.append(f"flag_k must be None or a whole number of at least 1, got {k!r}")
     return problems
 
 
@@ -161,18 +181,56 @@ def unsupported_config_reasons(
         reasons.append(
             "a sealed candidate needs a sealed report, which a served run does not write"
         )
-    if config.eval.suite is not None:
-        reasons.append(
-            f"suite {config.eval.suite} is named, but a served run audits the draft suite"
-        )
     if config.eval.decoding != "greedy":
         reasons.append("seeded decoding is not supported; the served arms decode greedily")
     return reasons
 
 
+def _dir(
+    suites_dir: Path | None,
+) -> tuple[Path, ...]:
+    """suites_dir as an optional last argument, so None keeps Sandbox's default."""
+    return () if suites_dir is None else (suites_dir,)
+
+
+def frozen_suite_reasons(
+    config: RunConfig,
+    target: ServingTarget,
+    suites_dir: Path | None = None,
+) -> list[str]:
+    """Why a config's named frozen suite cannot run. Empty if none is named or it can.
+
+    Checked at REQUEST, before any GPU work. Loading the suite (which re-checks
+    every expected outcome and the workflow and seed hashes) happens at
+    SUITE_CHECK, so a suite that fails those checks fails the run there.
+
+    Args:
+        config: The run's config.
+        target: The serving target, which carries flag_k.
+        suites_dir: The folder holding frozen/. None means Sandbox's suites/.
+
+    Returns:
+        One reason per problem.
+    """
+    if config.eval.suite is None:
+        return []
+    workflow, revision = config.eval.suite.split("@")
+    reasons = []
+    if workflow != config.workflow:
+        reasons.append(f"suite {config.eval.suite} is not for workflow {config.workflow}")
+    elif revision not in frozen_suite_revisions(workflow, *_dir(suites_dir)):
+        reasons.append(f"no frozen suite {config.eval.suite} has been saved")
+    if target.flag_k is None:
+        reasons.append(
+            "a frozen suite's report needs the flag rule's k; set serving.flag_k "
+            "(chosen on the calibration suite, evals/DESIGN.md)"
+        )
+    return reasons
+
+
 Preflight = Callable[[RunConfig, ServingTarget, Path], PreflightResult]
 ArmsBuilder = Callable[[RunConfig, ServingTarget], AuditArms]
-ReportWriter = Callable[[Path], Path]
+ReportWriter = Callable[[Path, int | None], Path]
 
 
 def _limits(
@@ -243,6 +301,8 @@ def _training_arms(
 
 def _audit_report(
     audit_dir: Path,
+    k: int | None,
+    suites_dir: Path | None = None,
 ) -> Path:
     """Audit's report for an imported adapter, reused if an earlier attempt saved it."""
     from tunecheck.audit import REPORT_FILE, load_report, write_report
@@ -253,6 +313,8 @@ def _audit_report(
             candidate_source="imported",
             dataset_revision=None,
             sealed_mapping_sha256=None,
+            k=k,
+            suites_dir=suites_dir,
         )
     except FileExistsError:
         load_report(audit_dir)  # Raises if the saved report no longer loads.
@@ -292,7 +354,8 @@ def served_run_handlers(
     runs_dir: Path,
     preflight: Preflight = _training_preflight,
     build_arms: ArmsBuilder = _training_arms,
-    write_report: ReportWriter = _audit_report,
+    write_report: ReportWriter | None = None,
+    suites_dir: Path | None = None,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on a served model.
 
@@ -305,16 +368,26 @@ def served_run_handlers(
             returns Training's PreflightResult. Defaults to run_preflight.
         build_arms: Takes the config and the target, and returns both arms
             once the live server is verified. Defaults to prepare_audit_arms.
-        write_report: Takes the audit folder, and returns the report it saved.
+        write_report: Takes the audit folder and k (None for a draft suite),
+            and returns the report it saved. Defaults to Audit's report writer,
+            reading frozen suites from suites_dir.
+        suites_dir: Where a named frozen suite's frozen/ folder is. None means
+            Sandbox's suites/.
 
     Returns:
         One handler per state, for run_request and resume_run. The waiting
         states keep their stubs, which go where the person's decision leads.
     """
     saved_config = config.model_dump(mode="json")
+    if write_report is None:
+
+        def write_report(audit_dir: Path, k: int | None) -> Path:
+            return _audit_report(audit_dir, k, suites_dir)
 
     def request(run: RunContext) -> Step:
-        reasons = unsupported_config_reasons(config)
+        reasons = unsupported_config_reasons(config) + frozen_suite_reasons(
+            config, target, suites_dir
+        )
         if reasons:
             return Step(State.REJECTED, "config not supported: " + "; ".join(reasons), Usage())
         return Step(
@@ -340,8 +413,22 @@ def served_run_handlers(
         )
 
     def suite_check(run: RunContext) -> Step:
+        if run.config.eval.suite is None:
+            return Step(State.EVAL_DRAFT, "no suite named; the draft goes to a person", Usage())
+        suite, digest = _load_frozen(run.config)
+        outputs = {"suite_ref": suite.ref, "suite_frozen": True, "suite_file_sha256": digest}
         return Step(
-            State.EVAL_DRAFT, "no frozen suite on main yet; the draft goes to a person", Usage()
+            State.SUITE_FROZEN,
+            f"frozen suite {suite.ref}, approved by {suite.approved_by} when it was frozen",
+            Usage(),
+            outputs,
+        )
+
+    def _load_frozen(config: RunConfig) -> tuple[Suite, str]:
+        workflow = load_workflow(config.workflow)
+        revision = config.eval.suite.split("@")[1]
+        return load_frozen_suite_with_digest(
+            workflow, load_seed_state(workflow), revision, *_dir(suites_dir)
         )
 
     def eval_draft(run: RunContext) -> Step:
@@ -352,6 +439,9 @@ def served_run_handlers(
         )
 
     def suite_frozen(run: RunContext) -> Step:
+        if run.config.eval.suite is not None:
+            outputs = run.outputs[State.SUITE_CHECK]
+            return Step(State.AUDIT_RUN, f"frozen suite {outputs['suite_ref']}", Usage(), outputs)
         suite_ref = run.outputs[State.EVAL_DRAFT]["suite_ref"]
         outputs = {"suite_ref": suite_ref, "suite_frozen": False}
         return Step(
@@ -381,12 +471,24 @@ def served_run_handlers(
         usage = _audit_usage(comparison, target.gpu_usd_per_hour)
         return Step(State.INVESTIGATE, "both arms served, run and scored", usage, outputs)
 
+    def _audit_suite(run: RunContext) -> tuple[Suite, str | None]:
+        """The suite to audit, checked against what SUITE_FROZEN recorded."""
+        recorded = run.outputs[State.SUITE_FROZEN]
+        if not recorded["suite_frozen"]:
+            suite = load_draft_suite(run.config.workflow)
+            if suite.ref != recorded["suite_ref"]:
+                raise ValueError(
+                    f"the draft suite is {suite.ref} now, not {recorded['suite_ref']} as approved"
+                )
+            return suite, None
+        suite, digest = _load_frozen(run.config)
+        if digest != recorded["suite_file_sha256"]:
+            raise ValueError(f"the frozen suite file for {suite.ref} changed since SUITE_CHECK")
+        return suite, digest
+
     def _run_audit(run: RunContext, audit_dir: Path) -> Comparison:
-        approved = run.outputs[State.SUITE_FROZEN]["suite_ref"]
         workflow = load_workflow(run.config.workflow)
-        suite = load_draft_suite(run.config.workflow)
-        if suite.ref != approved:
-            raise ValueError(f"the draft suite is {suite.ref} now, not {approved} as approved")
+        suite, digest = _audit_suite(run)
         return run_audit(
             build_arms(run.config, target),
             workflow,
@@ -399,10 +501,13 @@ def served_run_handlers(
             max_tool_calls=target.max_tool_calls,
             max_error_episodes=target.max_error_episodes,
             max_server_errors_per_case=MAX_SERVER_ERRORS_PER_CASE,
+            suite_file_sha256=digest,
         )
 
     def investigate(run: RunContext) -> Step:
-        path = write_report(Path(run.outputs[State.AUDIT_RUN]["run_dir"]))
+        frozen = run.outputs[State.SUITE_FROZEN]["suite_frozen"]
+        k = target.flag_k if frozen else None
+        path = write_report(Path(run.outputs[State.AUDIT_RUN]["run_dir"]), k)
         return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
 
     handlers = stub_handlers()

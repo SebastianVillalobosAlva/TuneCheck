@@ -336,6 +336,7 @@ def run_audit(
     max_tool_calls: int = 50,
     max_error_episodes: int = 0,
     max_server_errors_per_case: int = 2,
+    suite_file_sha256: str | None = None,
 ) -> Comparison:
     """Run Sandbox's compare on both arms, then check that the server did not change.
 
@@ -361,6 +362,9 @@ def run_audit(
         max_tool_calls: As in compare.
         max_error_episodes: As in compare.
         max_server_errors_per_case: As in compare.
+        suite_file_sha256: For a frozen suite, the digest
+            load_frozen_suite_with_digest returned with it. compare records it
+            so the run shows which suite file it used. None for a draft suite.
 
     Returns:
         The Comparison, once the server has passed its second check.
@@ -392,6 +396,7 @@ def run_audit(
         max_tool_calls=max_tool_calls,
         max_error_episodes=max_error_episodes,
         max_server_errors_per_case=max_server_errors_per_case,
+        suite_file_sha256=suite_file_sha256,
         out_dir=out_dir,
         # out_dir exists now, for serving-check.json. With nothing saved yet, compare starts fresh.
         resume=True,
