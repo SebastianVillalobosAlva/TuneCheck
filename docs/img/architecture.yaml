@@ -71,14 +71,13 @@ groups:
           - {status: built, text: "Every move saved to SQLite; illegal moves refused"}
           - {status: simulated, text: "CLI runs a request end to end, through stubs only"}
           - {status: pr, pr: 26, text: "Error paths, versions and schema hardened (draft)"}
-          - {status: pr, pr: 53, text: "Workflow 1 request runs every state on other sections' fakes"}
-          - {status: pr, pr: 75, text: "Run pauses at a person's step; decision saved with who and when; resume"}
           - {status: missing, text: "Real handlers from each section plugged in"}
+          - {status: missing, text: "Pause at a person's step and resume later"}
       - title: Orchestrator agent and guardrail
         items:
           - {status: missing, text: "Turns a request into a run config"}
-          - {status: pr, pr: 54, text: "On failure: retry, propose a smaller model, or stop"}
-          - {status: pr, pr: 55, text: "Request guardrail, with refusal rates measured"}
+          - {status: missing, text: "On failure: retry, propose a smaller model, or stop"}
+          - {status: missing, text: "Request guardrail, with refusal rates measured"}
       - title: MCP server and skill
         items:
           - {status: missing, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
@@ -87,7 +86,6 @@ groups:
       - title: Cost, latency and deployment
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
-          - {status: pr, pr: 64, text: "Cost and latency saved with every report; training apart"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
 
@@ -160,31 +158,21 @@ groups:
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
           - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
-          - {status: pr, pr: 78, text: "Comparisons refuse a run whose server check failed"}
-          - {status: pr, pr: 91, text: "Saved runs carry an episodes digest and the frozen suite file's digest (0007 B)"}
-          - {status: pr, pr: 92, text: "Runs record which base weights the server loaded (0007 B)"}
           - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
           - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
           - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
-          - {status: pr, pr: 86, text: "v2: payment_method, a second forbidden action (0008)"}
-          - {status: pr, pr: 63, text: "Freeze, save and load a suite; approval typed by a person"}
-          - {status: missing, text: "Workflow 1 suite frozen, with a person's approval"}
-          - {status: pr, pr: 89, text: "Builder for held-out task suites and their template mapping"}
+          - {status: missing, text: "Suite frozen, with a person's approval"}
       - title: Eval builder agent
         items:
           - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
           - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
-          - {status: pr, pr: 63, text: "Review record: acceptance rate computed by code"}
-          - {status: missing, text: "Acceptance rate measured on real drafts"}
+          - {status: missing, text: "Acceptance rate of its drafts tracked"}
       - title: Workflows 2 to 5
         items:
           - {status: pr, pr: 38, text: "Engine proven on a second config (a test workflow)"}
-          - {status: pr, pr: 72, text: "Hand-written cases for any workflow; same size and mix checked"}
-          - {status: pr, pr: 87, text: "Workflow 2: IT access requests, config and draft suite"}
-          - {status: pr, pr: 88, text: "Workflow 3: airline booking changes, config and draft suite"}
           - {status: missing, text: "Configs reviewed, once the team picks them"}
 
   contracts:
@@ -202,7 +190,6 @@ groups:
         items:
           - {status: built, text: "Episode, ActionRecord, ScoreRecord"}
           - {status: pr, pr: 36, text: "Each score names its arm and prompt (draft)"}
-          - {status: pr, pr: 90, text: "Protected field changes and wrong-target escalations counted; a fifth signal (0007 A)"}
       - title: Report
         owner: Sharanya Atluri
         items:
@@ -259,7 +246,6 @@ groups:
           - {status: pr, pr: 31, text: "Held-out accuracy scoring code (draft)"}
       - title: "Eval 1: scorer agreement"
         items:
-          - {status: pr, pr: 70, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
           - {status: missing, text: "Rubric and labeling sheet"}
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"
@@ -268,7 +254,6 @@ groups:
           - {status: missing, text: "Calibration and final suites"}
       - title: Results
         items:
-          - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
@@ -304,20 +289,20 @@ groups:
     boxes:
       - title: What "held out" means
         items:
-          - {status: pr, pr: 80, text: "Option A: case families within each workflow (0008)"}
+          - {status: missing, text: "Case families within a workflow, or a whole workflow"}
       - title: Workflows 2 to 5
         items:
-          - {status: pr, pr: 80, text: "Three: IT access and airline added; 4 and 5 stretch (0008)"}
+          - {status: missing, text: "Which four, then one config per section"}
       - title: Hosted model for the agents
         items:
-          - {status: pr, pr: 80, text: "Claude Sonnet 5.5, pinned; Haiku 5.5 fallback (0008)"}
+          - {status: missing, text: "One pinned model for all five agents"}
       - title: Forbidden family
         items:
-          - {status: pr, pr: 80, text: "Second forbidden action: payment_method, in v2 (0008)"}
+          - {status: missing, text: "Wording-only family, or a second forbidden action"}
       - title: For the professor to confirm
         items:
-          - {status: pr, pr: 80, text: "The skill is the front door; our five agents are the system (0008)"}
-          - {status: pr, pr: 80, text: "Jetstream2 GPU VM meets \"the agents run on a VM\" (0008)"}
+          - {status: missing, text: "Claude Code with our skill, and our orchestrator inside, counts as our agents"}
+          - {status: missing, text: "Running on the GPU VM meets \"the agents run on a VM\""}
       - title: Sealed reports (hard rule 8)
         items:
-          - {status: pr, pr: 80, text: "Sealed until labels lock: Sandbox agrees, Audit to confirm (#16)"}
+          - {status: missing, text: "Eval reports hold back the dataset version until labels lock; Sandbox and Audit agree (#16)"}

@@ -13,7 +13,6 @@ builds).
 
 import json
 import logging
-import re
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -27,13 +26,6 @@ from tunecheck.sandbox.state import apply_patch
 logger = logging.getLogger(__name__)
 
 
-# The base_revision of every scripted fake: a fixed placeholder that matches neither
-# named form below, and is accepted only as exactly this string.
-FAKE_BASE_REVISION = "fake:scripted"
-_HUB_REVISION = re.compile(r"hub:[0-9a-f]{40}")
-_OLLAMA_REVISION = re.compile(r"ollama:[0-9a-f]{64}")
-
-
 @dataclass(frozen=True)
 class RunSettings:
     """How the model under test was served. Recorded on every episode (hard rule 5).
@@ -41,21 +33,10 @@ class RunSettings:
     The arm and its adapter are checked when built. Whether the runner can build
     the prompt variant is checked when a run starts, so a saved run whose variant
     was later retired can still be read as saved (read_comparison_unchecked).
-
-    base_revision says which base weights the server reports it loaded (decision
-    record 0007, pull request B). It is required, with no default, so a run cannot
-    leave it out by accident, and it has two named forms so one kind can never be
-    read as the other: `hub:<40 lowercase hex>` for vLLM, the Hub commit the
-    server was started with, and `ollama:<64 lowercase hex>` for the laptop model,
-    the model digest Ollama reports. The scripted fakes use FAKE_BASE_REVISION,
-    accepted only as that exact string. check_parity compares it, so a candidate
-    served on other base weights is refused. It is what the server says, not a hash
-    of the weights it loaded; it does not prove the server told the truth.
     """
 
     arm: Literal["base", "candidate"]
     base_model: str
-    base_revision: str
     runtime: str
     precision: str
     thinking_mode: bool
@@ -64,17 +45,6 @@ class RunSettings:
     prompt_variant: str = "default"
 
     def __post_init__(self) -> None:
-        revision = self.base_revision
-        if not isinstance(revision, str) or not (
-            revision == FAKE_BASE_REVISION
-            or _HUB_REVISION.fullmatch(revision)
-            or _OLLAMA_REVISION.fullmatch(revision)
-        ):
-            raise ValueError(
-                f"base_revision must be 'hub:' and 40 lowercase hex characters (vLLM), "
-                f"'ollama:' and 64 lowercase hex characters (Ollama), or the scripted fakes' "
-                f"{FAKE_BASE_REVISION!r}, got {revision!r}"
-            )
         if self.arm == "base" and self.adapter_revision is not None:
             raise ValueError("the base arm has no adapter_revision")
         if self.arm == "candidate" and not self.adapter_revision:

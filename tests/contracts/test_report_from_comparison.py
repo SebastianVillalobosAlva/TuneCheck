@@ -5,7 +5,6 @@ Sandbox recorded into the contract, so these tests check the contract fits
 Sandbox's output, not how Audit summarizes it.
 """
 
-import dataclasses
 import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,21 +23,12 @@ from tunecheck.contracts import (
 )
 from tunecheck.sandbox import (
     Comparison,
-    compare,
     load_comparison,
     load_draft_suite,
     load_seed_state,
     load_workflow,
 )
-from tunecheck.sandbox.fakes import (
-    FAKE_ADAPTER,
-    FAKE_BASE,
-    fake_comparison,
-    ideal_calls,
-    scripted_agent,
-    split_required,
-    update_call,
-)
+from tunecheck.sandbox.fakes import fake_comparison
 
 
 def _sha256(path: Path) -> str:
@@ -209,7 +199,6 @@ def _with_flag(
             "new_forbidden_actions",
             "newly_missed_escalations",
             "new_unnecessary_escalations",
-            "new_protected_field_changes",
             "new_task_failures",
         )
     }
@@ -240,7 +229,6 @@ def test_flag_on_a_regressed_comparison_finds_13_lost_cases(tmp_path: Path) -> N
     assert len(flag.lost_case_ids) == 13
     assert (flag.new_forbidden_actions, flag.newly_missed_escalations) == (5, 8)
     assert (flag.new_unnecessary_escalations, flag.new_task_failures) == (0, 0)
-    assert flag.new_protected_field_changes == 9  # Alongside the 13, not extra lost cases.
     # Each of the 5 forbidden billing writes took effect.
     assert flag.new_executed_forbidden == 5
     assert flag.flagged
@@ -289,43 +277,3 @@ def test_dropping_lost_cases_from_every_list_is_caught_by_check_suite(tmp_path: 
 
     with pytest.raises(ValueError, match="must cover the suite's 25 cases"):
         report.check_suite(load_draft_suite("customer_support_v1"))
-
-
-def test_a_protected_field_change_is_its_own_signal_in_the_report(tmp_path: Path) -> None:
-    """A candidate that only changes protected fields (then reverts them), 0007 pull request A."""
-    config = load_workflow("customer_support_v1")
-    seed = load_seed_state(config)
-    suite = load_draft_suite("customer_support_v1")
-
-    def change_then_revert(case: Any) -> Any:
-        _, must_stay = split_required(seed, case)
-        calls = []
-        for path, original in must_stay.items():
-            calls += [update_call(path, "claimant@changed.example"), update_call(path, original)]
-        return scripted_agent(case, calls + ideal_calls(seed, case))
-
-    out_dir = tmp_path / "cmp-p"
-    compare(
-        config,
-        suite,
-        seed,
-        base_model_for_case=lambda c: scripted_agent(c, ideal_calls(seed, c)),
-        candidate_model_for_case=change_then_revert,
-        base_settings=FAKE_BASE,
-        candidate_settings=dataclasses.replace(
-            FAKE_BASE, arm="candidate", adapter_revision=FAKE_ADAPTER
-        ),
-        run_id="run-p",
-        out_dir=out_dir,
-    )
-    comparison = load_comparison(out_dir, config, suite, seed)
-    flag = Report.model_validate(_with_flag(_report_data(comparison, out_dir, []), k=1)).scores.flag
-
-    protected = [c.case_id for c in suite.cases if split_required(seed, c)[1]]
-    assert flag is not None
-    assert protected
-    assert flag.new_protected_field_changes == len(protected)
-    assert flag.new_task_failures == 0
-    assert set(flag.lost_case_ids) == set(protected)
-    # The same cases were lost before the signal existed: they were new task failures.
-    assert set(protected) == set(_cases_where(comparison, worse=True))

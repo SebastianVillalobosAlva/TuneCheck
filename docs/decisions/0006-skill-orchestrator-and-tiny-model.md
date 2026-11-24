@@ -1,12 +1,12 @@
 # 0006. A skill as the front door, the orchestrator as planned, and a tiny model to try it
 
 Date: 2026-11-11
-Status: accepted on 2026-11-12 by Sandbox and Training, and confirmed by Platform on 2026-11-20 (on PR #80)
+Status: accepted on 2026-11-12 by Sandbox and Training, with Platform's confirmation pending
 
 Proposed by Sandbox (`@sv642-hub`) after the progress meeting with the professor on
 2026-11-11. The orchestrator, the service and the skill touch Platform's section
 (`@ishikagobin`); serving the tiny model is Training's (`@verness`). Sandbox and
-Training accepted it on 2026-11-12; Platform confirmed it on 2026-11-20 (PR #80).
+Training accepted it on 2026-11-12; Platform confirms. Nothing in this record is built.
 
 ## Context
 
@@ -73,7 +73,7 @@ Facts that constrain the choice:
 
 ## Decision
 
-Accepted by Sandbox and Training, and confirmed by Platform on 2026-11-20:
+Accepted by Sandbox and Training, with Platform's confirmation pending:
 
 - **A skill is the front door.** It lives in the repo and teaches Claude Code or Codex
   to run TuneCheck through 0004's MCP tools. When a suite needs approval or a run

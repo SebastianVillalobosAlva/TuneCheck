@@ -73,7 +73,6 @@ def _case_and_settings():
     settings = RunSettings(
         arm="base",
         base_model="Qwen/Qwen3-8B",
-        base_revision="hub:" + "a" * 40,
         runtime="vllm-test",
         precision="bf16",
         thinking_mode=False,

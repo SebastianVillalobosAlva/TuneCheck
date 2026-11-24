@@ -282,7 +282,6 @@ def prepare_audit_arms(
     evidence = result["evidence"]
     shared = {
         "base_model": model_id,
-        "base_revision": f"hub:{base_revision}",
         "runtime": evidence["runtime"],
         "precision": precision,
         "thinking_mode": thinking_mode,

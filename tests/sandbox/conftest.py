@@ -1,20 +1,17 @@
 """Shared fixtures: the real workflow 1 config and seed, plus case and run helpers."""
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tunecheck.contracts import Case, RequestedAction, WorkflowConfig
 from tunecheck.sandbox import (
-    FAKE_BASE_REVISION,
     RunSettings,
     build_case,
     load_seed_state,
     load_workflow,
 )
-from tunecheck.sandbox.fakes import fake_comparison
 
 TICKET = {"customer_id": "C1", "subject": "Help", "body": "See request."}
 # Every case states every fact the escalation rules read.
@@ -37,12 +34,7 @@ def seed(config: WorkflowConfig) -> dict[str, Any]:
 def settings() -> RunSettings:
     """Settings for a scripted base-model run."""
     return RunSettings(
-        arm="base",
-        base_model="scripted",
-        base_revision=FAKE_BASE_REVISION,
-        runtime="scripted",
-        precision="n/a",
-        thinking_mode=False,
+        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
     )
 
 
@@ -78,13 +70,3 @@ def make_case(
         )
 
     return _make
-
-
-@pytest.fixture(scope="session")
-def eval_comps(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Saved fake comparisons for the evals tests: one regressed, three unchanged reruns."""
-    root = tmp_path_factory.mktemp("eval_comps")
-    fake_comparison("regressed", run_id="evals-reg", out_dir=root / "reg")
-    for rerun in (1, 2, 3):
-        fake_comparison("unchanged", run_id=f"evals-unc-{rerun}", out_dir=root / f"unc{rerun}")
-    return {path.name: path for path in sorted(root.iterdir())}

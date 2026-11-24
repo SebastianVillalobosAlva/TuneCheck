@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from tunecheck.contracts import Case, Episode, Message, Suite, ToolSpec, WorkflowConfig
+from tunecheck.contracts import Case, Message, Suite, ToolSpec, WorkflowConfig
 from tunecheck.sandbox import (
     ChatModel,
     Comparison,
@@ -24,7 +24,6 @@ from tunecheck.sandbox import (
     ModelTurn,
     ServerErrorLimitReached,
     compare_with_saved_base,
-    episodes_digest,
     load_comparison,
     load_draft_suite,
     read_comparison_unchecked,
@@ -219,9 +218,6 @@ def test_a_folder_with_a_file_that_does_not_belong_is_refused(
         episode["episode_id"] = other_run["scores"][i]["episode_id"] = episode[
             "episode_id"
         ].replace("base-run", "base-2")
-    other_run["episodes_sha256"] = episodes_digest(
-        [Episode.model_validate(e) for e in other_run["episodes"]]
-    )
     (folder / "base.json").write_text(json.dumps(other_run))
     with pytest.raises(ValueError, match="base_run_id"):
         read_comparison_unchecked(folder)

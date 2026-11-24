@@ -13,16 +13,10 @@ input to the audit: 2 arms x 25 cases = 50 episodes for workflow 1.
 compare_with_saved_base runs only the candidate, against a base run saved once
 with run_suite and save_run, so every candidate is compared with the one base run
 people read. It writes the same folder compare does, so load_comparison reads it,
-plus pairing.json, which names the two runs and pins the base file's digest and
-the base run's episodes digest. Its parity check compares only what RunSettings
-records, which now includes base_revision, so a candidate served on other base
-weights than the saved base is refused.
-
-Every saved run carries episodes_sha256 (decision record 0007, pull request B),
-a digest of its episodes alone: see episodes_digest for the exact form. Loading a
-run refuses episodes that do not match it, and a re-score keeps it. A run on a
-frozen suite also records suite_file_sha256, the digest of the frozen suite file
-it loaded; check_frozen_suite_file compares it with the file on disk.
+plus pairing.json, which names the two runs and pins the base file's digest. Its
+parity check compares only what RunSettings records, so it cannot tell apart two
+servers that serve different revisions of the same base model (a base_revision
+field is a planned follow-up).
 
 An episode that ends in the model's own failure is kept and counted; an arm
 with more of them than the caller allows stops the comparison. A failure of the
@@ -57,7 +51,6 @@ from tunecheck.sandbox.conditions import (
     differences,
     run_conditions,
 )
-from tunecheck.sandbox.freeze import frozen_suite_path
 from tunecheck.sandbox.model import ChatModel, ModelServerError, SupportsClose
 from tunecheck.sandbox.partial import (
     ServerErrorAttempt,
@@ -68,7 +61,6 @@ from tunecheck.sandbox.partial import (
     start_partial,
 )
 from tunecheck.sandbox.prompts import build_prompt
-from tunecheck.sandbox.run_checks import require_passed_checks
 from tunecheck.sandbox.runner import RunSettings, check_limits, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
@@ -90,8 +82,6 @@ _NEVER_A_BASELINE = frozenset({"do_as_asked"})
 # Written by compare_with_saved_base: which saved base run a candidate was paired
 # with, so a candidate.json from another run cannot be mistaken for this one.
 _PAIRING = "pairing.json"
-# The RunConditions schema version this code reads and writes. Older saved runs are refused.
-_SCHEMA_VERSION = RunConditions.model_fields["schema_version"].default
 
 
 def _episode_id(
@@ -517,45 +507,11 @@ def _load_finished_arm(
     max_error_episodes: int,
 ) -> "SuiteRun":
     """Reuse an arm an earlier attempt finished, if this run would have produced it."""
-    run = _read_run(path.read_bytes(), str(path))
+    run = SuiteRun.model_validate_json(path.read_text(encoding="utf-8"))
     _check_saved_run(config, suite, conditions, run, str(path))
     _check_errors(str(path), run.episodes, len(run.episodes), max_error_episodes)
     logger.info(f"{path}: reusing the finished arm, {run.error_episodes} model errors")
     return run
-
-
-def saved_run_conditions(
-    config: WorkflowConfig,
-    suite: Suite,
-    seed_state: dict,
-    run: "SuiteRun",
-) -> RunConditions:
-    """The conditions this code gives for a saved run's suite and settings.
-
-    The frozen suite file digest cannot be recomputed from a suite in memory, so it
-    is taken from the run, and only when the run and the suite agree on whether the
-    suite is frozen.
-
-    Raises:
-        ValueError: If the run was made on a frozen suite and this suite is a draft,
-            or the other way round.
-    """
-    if run.suite_frozen != suite.frozen:
-        raise ValueError(
-            f"{run.run_id} {run.settings.arm} was run under different conditions, in "
-            f"['suite_frozen']: it recorded suite_frozen={run.suite_frozen}, this suite "
-            f"has frozen={suite.frozen}"
-        )
-    return run_conditions(
-        config,
-        suite,
-        seed_state,
-        run.settings,
-        run.run_id,
-        run.max_turns,
-        run.max_tool_calls,
-        run.suite_file_sha256,
-    )
 
 
 def _check_against_code(
@@ -571,7 +527,9 @@ def _check_against_code(
             f"{label} was scored by {run.scorer_version}; this code scores with "
             f"{SCORER_VERSION}, so its scores cannot be checked (read it as saved instead)"
         )
-    conditions = saved_run_conditions(config, suite, seed_state, run)
+    conditions = run_conditions(
+        config, suite, seed_state, run.settings, run.run_id, run.max_turns, run.max_tool_calls
+    )
     _check_saved_run(config, suite, conditions, run, label)
 
 
@@ -588,69 +546,6 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def episodes_digest(episodes: list[Episode]) -> str:
-    """The SHA-256 (64 hex characters) of a run's episodes in one fixed JSON form.
-
-    The form: the list of episodes, each as Episode.model_dump(mode="json"),
-    written by json.dumps with sort_keys=True, separators=(",", ":") (no
-    whitespace) and ensure_ascii=False, encoded as UTF-8. So the digest does not
-    depend on how a file was indented or in what order its keys were written, only
-    on the episodes' values and their order. It covers every field the Episode
-    contract has, so adding a field to Episode changes it (a contract change
-    already breaks saved runs).
-
-    It is saved in the run it protects, so it catches a mistake, a mix-up of files,
-    or an edit that forgets to update it; it does not stop someone who edits the
-    episodes and recomputes it.
-    """
-    form = json.dumps(
-        [episode.model_dump(mode="json") for episode in episodes],
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
-    return _sha256(form.encode("utf-8"))
-
-
-def check_schema_version(
-    data: bytes | str,
-    label: str,
-) -> None:
-    """Refuse a saved run written under another RunConditions schema version.
-
-    Raises:
-        ValueError: If the text records a schema_version other than the one this
-            code reads. Runs saved before decision record 0007 (B) are at version 2
-            and have no episodes_sha256. Text with no schema_version is left to the
-            parser, which refuses it.
-    """
-    try:
-        found = json.loads(data)["schema_version"]
-    except (ValueError, KeyError, TypeError):
-        return  # Not a saved run at all: parsing it gives the error.
-    if found != _SCHEMA_VERSION:
-        raise ValueError(
-            f"{label} was saved with schema_version {found!r}; this code reads "
-            f"{_SCHEMA_VERSION}. Runs from before decision record 0007 (B) have no "
-            "episodes_sha256, so they cannot be checked, and read_comparison_unchecked "
-            "reads only the current shape too. Rerun the arm and save it again."
-        )
-
-
-def _read_run(
-    data: bytes | str,
-    label: str,
-) -> "SuiteRun":
-    """Parse a saved run after checking its schema version.
-
-    Raises:
-        ValueError: If the schema version is not current, or the run is not valid
-            and consistent (its episodes_sha256 included).
-    """
-    check_schema_version(data, label)
-    return SuiteRun.model_validate_json(data)
-
-
 def _run_from_bytes(
     data: bytes,
     config: WorkflowConfig,
@@ -663,7 +558,7 @@ def _run_from_bytes(
     Callers read the file once and pass the bytes, so what is checked is exactly
     what they go on to copy or hash.
     """
-    run = _read_run(data, label)
+    run = SuiteRun.model_validate_json(data)
     _check_against_code(run, config, suite, seed_state, label)
     return run
 
@@ -696,7 +591,6 @@ def _read_pairing(
         "base_run_id": base.run_id,
         "candidate_run_id": candidate.run_id,
         "base_sha256": _sha256((out_dir / "base.json").read_bytes()),
-        "base_episodes_sha256": base.episodes_sha256,
     }
     if pairing != expected:
         wrong = sorted(
@@ -722,7 +616,6 @@ class SuiteRun(RunConditions):
     finished_at: datetime
     episodes: list[Episode]
     scores: list[ScoreRecord]
-    episodes_sha256: str
 
     @property
     def error_episodes(self) -> int:
@@ -752,13 +645,6 @@ class SuiteRun(RunConditions):
 
     @model_validator(mode="after")
     def _check_record(self) -> "SuiteRun":
-        actual = episodes_digest(self.episodes)
-        if actual != self.episodes_sha256:
-            raise ValueError(
-                f"the episodes of {self.run_id} {self.settings.arm} do not match the "
-                f"episodes_sha256 saved with them (saved {self.episodes_sha256}, episodes "
-                f"give {actual}): the episodes were edited since the run was saved"
-            )
         if [e.episode_id for e in self.episodes] != [s.episode_id for s in self.scores]:
             raise ValueError("episodes and scores must line up one to one, in the same order")
         if [e.case_id for e in self.episodes] != self.case_ids:
@@ -872,16 +758,7 @@ class SavedComparison(BaseModel):
 
 
 class Comparison(SavedComparison):
-    """A SavedComparison on a prompt a candidate may be compared on.
-
-    run_checks holds the passed run checks (see tunecheck.sandbox.run_checks)
-    that load_comparison found in the folder, such as {"serving": "passed"}, so
-    a report can show them. It is empty on a Comparison that compare or
-    compare_with_saved_base returns: those hold the results of a run that may
-    still be checked, and only load_comparison reads the folder's checks.
-    """
-
-    run_checks: dict[str, str] = {}
+    """A SavedComparison on a prompt a candidate may be compared on."""
 
     @model_validator(mode="after")
     def _check_prompt(self) -> "Comparison":
@@ -903,7 +780,6 @@ def run_suite(
     max_server_errors_per_case: int = 2,
     partial_path: Path | None = None,
     resume: bool = False,
-    suite_file_sha256: str | None = None,
 ) -> SuiteRun:
     """Run one model on every case of a suite and score each episode.
 
@@ -941,9 +817,6 @@ def run_suite(
             be what this run would have produced under the same conditions.
             Its server errors count toward max_server_errors_per_case. Without
             a partial file yet, the run starts fresh.
-        suite_file_sha256: For a suite loaded with load_frozen_suite_with_digest,
-            the digest it returned; the run records it. None for a draft suite,
-            and then only.
 
     Returns:
         The SuiteRun.
@@ -954,8 +827,6 @@ def run_suite(
             a model that has run before or a model reports malformed token
             usage; the partial file keeps the cases finished before it, and
             resume continues from there once the factory or adapter is fixed.
-            Also, before anything runs, if the suite is frozen and no
-            suite_file_sha256 is given, or the suite is a draft and one is.
         ModelServerError: If the model server failed, and the case has not
             gone past max_server_errors_per_case. The partial file keeps the
             cases finished so far and this server error, so resume continues
@@ -975,7 +846,7 @@ def run_suite(
     _check_suite(config, suite)
     _check_ceilings(max_turns, max_tool_calls, max_error_episodes, max_server_errors_per_case)
     conditions = run_conditions(
-        config, suite, seed_state, settings, run_id, max_turns, max_tool_calls, suite_file_sha256
+        config, suite, seed_state, settings, run_id, max_turns, max_tool_calls
     )
     done, server_errors, started_at = _open_partial(config, suite, conditions, partial_path, resume)
     arm, total = f"{run_id} {settings.arm}", len(suite.cases)
@@ -1023,7 +894,6 @@ def run_suite(
         finished_at=datetime.now(UTC),
         episodes=episodes,
         scores=scores,
-        episodes_sha256=episodes_digest(episodes),
     )
     logger.info(f"{arm}: {total} episodes, {run.error_episodes} model errors")
     return run
@@ -1045,7 +915,6 @@ def compare(
     max_server_errors_per_case: int = 2,
     out_dir: Path | None = None,
     resume: bool = False,
-    suite_file_sha256: str | None = None,
 ) -> Comparison:
     """Run the base and the candidate on the same suite under the same conditions.
 
@@ -1077,16 +946,9 @@ def compare(
             finished arm is reused and a stopped arm runs only its unfinished
             cases. Saved work is used only if this run would have produced it
             under the same conditions; with nothing saved yet, it starts fresh.
-            A folder holding a run check (a "<name>-check.json" another section
-            wrote) that says "failed", or any status but "passed" and
-            "running", is refused: "running" is allowed because the audit
-            writes it before it resumes.
-        suite_file_sha256: For a suite loaded with load_frozen_suite_with_digest,
-            the digest it returned; both arms record it. None for a draft suite,
-            and then only.
 
     Returns:
-        The Comparison, with run_checks empty (only load_comparison reads them).
+        The Comparison.
 
     Raises:
         ValueError: If the arms, the suite, a ceiling, or the prompt variant is
@@ -1115,8 +977,6 @@ def compare(
     _check_for_comparison(base_settings.prompt_variant)  # Parity makes the candidate's the same.
     if resume and out_dir is None:
         raise ValueError("resume needs the out_dir of the comparison to resume")
-    if resume and out_dir is not None:
-        require_passed_checks(out_dir, allow_running=True)
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=resume)  # Never overwrite an earlier run.
     limits = {
@@ -1127,16 +987,7 @@ def compare(
     }
     runs = {
         settings.arm: _run_arm(
-            config,
-            suite,
-            seed_state,
-            model_for_case,
-            settings,
-            run_id,
-            limits,
-            out_dir,
-            resume,
-            suite_file_sha256,
+            config, suite, seed_state, model_for_case, settings, run_id, limits, out_dir, resume
         )
         for settings, model_for_case in (
             (base_settings, base_model_for_case),
@@ -1156,20 +1007,10 @@ def _run_arm(
     limits: dict[str, int],
     out_dir: Path | None,
     resume: bool,
-    suite_file_sha256: str | None,
 ) -> SuiteRun:
     """Run one arm of a comparison, saving it to out_dir if given, or reuse it on resume."""
     if out_dir is None:
-        return run_suite(
-            config,
-            suite,
-            seed_state,
-            model_for_case,
-            settings,
-            run_id,
-            suite_file_sha256=suite_file_sha256,
-            **limits,
-        )
+        return run_suite(config, suite, seed_state, model_for_case, settings, run_id, **limits)
     arm = settings.arm
     finished, partial = out_dir / f"{arm}.json", out_dir / f"{arm}.partial.jsonl"
     if resume and finished.exists():
@@ -1181,7 +1022,6 @@ def _run_arm(
             run_id,
             limits["max_turns"],
             limits["max_tool_calls"],
-            suite_file_sha256,
         )
         run = _load_finished_arm(config, suite, conditions, finished, limits["max_error_episodes"])
         partial.unlink(missing_ok=True)  # Left if the last attempt stopped right after saving.
@@ -1195,7 +1035,6 @@ def _run_arm(
         run_id,
         partial_path=partial,
         resume=resume,
-        suite_file_sha256=suite_file_sha256,
         **limits,
     )
     save_run(finished, run)
@@ -1228,9 +1067,8 @@ def compare_with_saved_base(
     out_dir gets the same files compare writes, so load_comparison reads it:
     base.json, a byte copy of base_path, so every candidate's folder has the
     same base digest; and candidate.json. It also gets pairing.json, naming both
-    run ids, the base file's SHA-256 and the base run's episodes_sha256, so a
-    candidate.json from another run is refused when the folder is loaded, and so
-    is a pairing whose recorded episodes digest is not the base's.
+    run ids and the base file's SHA-256, so a candidate.json from another run is
+    refused when the folder is loaded.
 
     Args:
         config: The workflow.
@@ -1252,14 +1090,10 @@ def compare_with_saved_base(
         max_server_errors_per_case: Most ModelServerErrors one candidate case may
             have, across attempts, and still be sent again on resume (see
             run_suite).
-        resume: Continue a candidate run an earlier attempt left in out_dir. A
-            run check there that says "failed" (or an unknown status) is refused,
-            as in compare. The folder holding base_path must also have no run
-            check that is not "passed", so a base kept from a run whose
-            check failed is never reused.
+        resume: Continue a candidate run an earlier attempt left in out_dir.
 
     Returns:
-        The Comparison, with reuses_saved_base set and run_checks empty.
+        The Comparison, with reuses_saved_base set.
 
     Raises:
         ValueError: If the base run is not what this code would produce, is not a
@@ -1272,13 +1106,12 @@ def compare_with_saved_base(
         ModelServerError, RuntimeError: As in compare, for the candidate arm.
 
     Known gap: the parity check compares only what RunSettings records (base
-    model name, base_revision, runtime, precision, decoding). base_revision is
-    what the server says it loaded, so it catches a restart on other base weights
-    but not a server that misreports them, and an unrecorded quantization still
-    passes (Training's collect_provenance checks vLLM for that).
+    model name, runtime, precision, decoding). A saved base and a candidate run
+    days later, after a server restart, can differ in what the text does not show,
+    such as the Hub revision of the base model or an unrecorded quantization, and
+    still pass. A base_revision field on RunSettings is a planned follow-up.
     """
     _check_suite(config, suite)
-    require_passed_checks(base_path.parent)  # A base kept from a failed run is not reused.
     base_bytes = base_path.read_bytes()  # Read once: these bytes are checked, copied and hashed.
     base = _run_from_bytes(base_bytes, config, suite, seed_state, str(base_path))
     _check_base_errors(base, max_base_error_episodes)
@@ -1293,10 +1126,7 @@ def compare_with_saved_base(
         "base_run_id": base.run_id,
         "candidate_run_id": run_id,
         "base_sha256": _sha256(base_bytes),
-        "base_episodes_sha256": base.episodes_sha256,
     }
-    if resume:
-        require_passed_checks(out_dir, allow_running=True)
     out_dir.mkdir(parents=True, exist_ok=resume)  # Never overwrite an earlier run.
     _write_once(out_dir / "base.json", base_bytes)
     _write_once(out_dir / _PAIRING, json.dumps(pairing, indent=2, sort_keys=True).encode())
@@ -1316,7 +1146,6 @@ def compare_with_saved_base(
         limits,
         out_dir,
         resume,
-        base.suite_file_sha256,  # The candidate runs on the same frozen file as the base.
     )
     return Comparison(base=base, candidate=candidate, reuses_saved_base=True)
 
@@ -1330,12 +1159,8 @@ def read_comparison_unchecked(out_dir: Path) -> SavedComparison:
     scorer version each run records, and nothing is checked against this code. It
     is for reading older results, such as the
     score history after a scorer or prompt change, and it reads only the current
-    record shape (schema_version 3, whose episodes_sha256 it checks). Anything that
-    relies on the scores being right today, new results included, uses load_comparison.
-
-    It ignores run checks (the "<name>-check.json" files, see
-    tunecheck.sandbox.run_checks): a run whose server check failed reads as it
-    was saved. Call read_run_checks to see them.
+    record shape (schema_version 2). Anything that relies on the scores being
+    right today, new results included, uses load_comparison.
 
     Args:
         out_dir: The folder holding base.json and candidate.json.
@@ -1344,7 +1169,7 @@ def read_comparison_unchecked(out_dir: Path) -> SavedComparison:
         The SavedComparison.
     """
     runs = {
-        arm: _read_run((out_dir / f"{arm}.json").read_bytes(), str(out_dir / f"{arm}.json"))
+        arm: SuiteRun.model_validate_json((out_dir / f"{arm}.json").read_text(encoding="utf-8"))
         for arm in ("base", "candidate")
     }
     reuses = _read_pairing(out_dir, runs["base"], runs["candidate"])
@@ -1373,12 +1198,7 @@ def load_comparison(
         seed_state: The seed state both arms started from.
 
     Returns:
-        The validated Comparison, with run_checks holding the folder's checks.
-
-    Run checks: every "<name>-check.json" file in the folder (see
-    tunecheck.sandbox.run_checks) must say "passed". A "failed" check means the
-    run must be discarded; a "running" one means the check never finished. A
-    folder with no check files loads.
+        The validated Comparison.
 
     The run id is not an input, so a consistent folder saved by another run
     loads too. A caller that reuses a folder should compare the loaded
@@ -1386,21 +1206,16 @@ def load_comparison(
     work from another run id.
 
     Raises:
-        ValueError: If a run check is not "passed" or is malformed, the prompt
-            variant is not one for comparing arms, or a run is not what this
-            code would produce from its recorded settings. A truncated file also
-            raises it.
+        ValueError: If the prompt variant is not one for comparing arms, or a run
+            is not what this code would produce from its recorded settings. A
+            truncated file also raises it.
         FileNotFoundError: If base.json or candidate.json is missing, as in a
             folder a crash left half written. compare(resume=True) continues it.
     """
     _check_suite(config, suite)
-    checks = require_passed_checks(out_dir)
     saved = read_comparison_unchecked(out_dir)
     comparison = Comparison(
-        base=saved.base,
-        candidate=saved.candidate,
-        reuses_saved_base=saved.reuses_saved_base,
-        run_checks=checks,
+        base=saved.base, candidate=saved.candidate, reuses_saved_base=saved.reuses_saved_base
     )
     for run in (comparison.base, comparison.candidate):
         _check_against_code(run, config, suite, seed_state, run.settings.arm)
@@ -1455,37 +1270,3 @@ def load_run(
     """
     _check_suite(config, suite)
     return _run_from_bytes(path.read_bytes(), config, suite, seed_state, str(path))
-
-
-def check_frozen_suite_file(
-    run: SuiteRun,
-    suites_dir: Path | None = None,
-) -> None:
-    """Refuse a run whose frozen suite file is no longer the one it loaded.
-
-    Compares run.suite_file_sha256 with the SHA-256 of the file now at
-    frozen_suite_path for the run's suite. The suite's revision covers only its
-    cases, so an edited approver or date passes every other check; this one
-    catches it. A run on a draft suite records None and passes. This is not run
-    by load_run or load_comparison, which are given a suite and not a folder:
-    call it with the run you loaded when the suites folder is at hand.
-
-    Args:
-        run: A loaded run.
-        suites_dir: The suites folder. Defaults to the repo's suites/.
-
-    Raises:
-        ValueError: If the frozen file is missing, or its digest differs.
-    """
-    if run.suite_file_sha256 is None:
-        return
-    kwargs = {} if suites_dir is None else {"suites_dir": suites_dir}
-    path = frozen_suite_path(run.workflow, run.suite_ref.split("@", 1)[1], **kwargs)
-    if not path.is_file():
-        raise ValueError(f"the frozen suite file {path} of run {run.run_id} is missing")
-    actual = _sha256(path.read_bytes())
-    if actual != run.suite_file_sha256:
-        raise ValueError(
-            f"{path} is not the frozen suite file run {run.run_id} loaded (recorded "
-            f"{run.suite_file_sha256}, file gives {actual}): it was edited since the run"
-        )

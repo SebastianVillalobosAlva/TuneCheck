@@ -47,22 +47,22 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] Sketch every state and legal transition from plan section 4 in LangGraph, each state wired to a stub
 - [x] Persist each transition (state, timestamp, reason) to the run database
 - [ ] **(you)** TuneCheck running on the Jetstream2 GPU VM (with Training, who has the access). It replaces the separate service VM (decision record 0004). An agent can help with the setup commands once you have access
-- [x] Elapsed time and cost logged from the first run, so the early milestone has measurements
+- [ ] Elapsed time and cost logged from the first run, so the early milestone has measurements
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
-- [x] One request on workflow 1 goes through every state and produces a saved before/after report, using other sections' fakes where the real code is not ready
+- [ ] One request on workflow 1 goes through every state and produces a saved before/after report, using other sections' fakes where the real code is not ready
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [x] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
-- [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured (built in #55; dev numbers only until a teammate writes held-out requests)
+- [ ] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
+- [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured
 - [ ] Write the workflow 2 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
-- [x] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
+- [ ] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
 - [ ] MCP server with the five tools in decision record 0004, plus the `approve` and `decide` commands; tests that no tool can approve, decide, or move a run out of a waiting state, and that the commands refuse without a terminal
 - [ ] TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
 - [ ] The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006)
-- [x] Cost and latency reported for every comparison report, training cost separately (saved as `cost_and_latency.json` beside each report; setup and model-loading time not measured until real serving is wired in)
+- [ ] Cost and latency reported for every comparison report, training cost separately
 - [ ] `get_report` and `list_runs` show reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**

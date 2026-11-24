@@ -22,14 +22,11 @@ class ToolError(Exception):
     """A valid call that could not run, e.g. it names a record that does not exist."""
 
 
-def argument_type_error(
+def _type_error(
     spec: ToolSpec,
     arguments: dict[str, Any],
 ) -> str | None:
-    """Return a message for the first given argument with the wrong type or value, else None.
-
-    Only the arguments present are checked, so part of a call can be checked alone.
-    """
+    """Return a message for the first argument with the wrong type or value."""
     for param in spec.params:
         if param.name not in arguments:
             continue
@@ -98,7 +95,7 @@ def validate_call(
     missing = sorted(p.name for p in spec.params if p.required and p.name not in arguments)
     if missing:
         return f"missing arguments {missing}"
-    return argument_type_error(spec, arguments)
+    return _type_error(spec, arguments)
 
 
 def execute(
