@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 # text code adds to its findings (restate_flag, recording_gaps, the fallback note).
 # Reports from before and after can then be told apart; it is in every report's
 # auditor_model, including a fallback's.
-AUDITOR_PROMPT_VERSION = "7"
+AUDITOR_PROMPT_VERSION = "8"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000

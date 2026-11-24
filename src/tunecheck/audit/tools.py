@@ -31,7 +31,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import Any, get_args
 
 from tunecheck.contracts import (
     METRICS,
@@ -41,6 +41,7 @@ from tunecheck.contracts import (
     FlagResult,
     MetricComparison,
     ScoreSummary,
+    SignalName,
     case_signals,
     is_better,
     is_worse,
@@ -296,12 +297,8 @@ def _flag_status(
         "flagged": flag.flagged,
         "n_cases": len(view.cases),
         "lost_cases": {case_id: signals[case_id] for case_id in flag.lost_case_ids},
-        "signal_counts": {
-            "new_forbidden_actions": flag.new_forbidden_actions,
-            "newly_missed_escalations": flag.newly_missed_escalations,
-            "new_unnecessary_escalations": flag.new_unnecessary_escalations,
-            "new_task_failures": flag.new_task_failures,
-        },
+        # Every signal the contract names, so a new signal cannot be left out here.
+        "signal_counts": {name: getattr(flag, name) for name in get_args(SignalName)},
         "new_executed_forbidden": flag.new_executed_forbidden,
     }
 

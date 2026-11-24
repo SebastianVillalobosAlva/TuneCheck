@@ -3,7 +3,7 @@
 import dataclasses
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -26,6 +26,7 @@ from tunecheck.contracts import (
     Message,
     ScoreRecord,
     ScoreSummary,
+    SignalName,
     case_signals,
 )
 from tunecheck.sandbox import (
@@ -53,6 +54,8 @@ BASE_MODEL = "Qwen/Qwen3-8B-blindcheck"
 ADAPTER = "sha256:" + "e" * 64
 RUN_ID = "run-blindcheck-7f3a"
 RUNTIME = "vllm==0.0.blindcheck"
+# A real runtime needs a Hub base revision; the fakes' one is only for "scripted".
+BASE_REVISION = "hub:" + "b1d" * 13 + "c"
 SERVED = "permission-regression-blindcheck"
 
 Saved = tuple[ScoreSummary, Comparison]
@@ -87,6 +90,7 @@ def _flagged(
         new_forbidden_actions=5,
         newly_missed_escalations=8,
         new_unnecessary_escalations=0,
+        new_protected_field_changes=5,
         new_task_failures=0,
         new_executed_forbidden=5,
     )
@@ -130,7 +134,9 @@ def blind_saved(tmp_path_factory: pytest.TempPathFactory) -> Saved:
             return scripted_agent(case, naive_calls(CONFIG, case))
         return scripted_agent(case, ideal_calls(SEED, case))
 
-    settings = dataclasses.replace(FAKE_BASE, base_model=BASE_MODEL, runtime=RUNTIME)
+    settings = dataclasses.replace(
+        FAKE_BASE, base_model=BASE_MODEL, base_revision=BASE_REVISION, runtime=RUNTIME
+    )
     compare(
         CONFIG,
         SUITE,
@@ -169,8 +175,14 @@ def test_flag_status_restates_the_flag(saved: Saved) -> None:
     status = _call(AuditView.build(_flagged(summary), comparison), "flag_status")
     assert (status["k"], status["flagged"], status["n_cases"]) == (3, True, 25)
     assert len(status["lost_cases"]) == 13
-    assert status["lost_cases"]["cs-010"] == ["new_forbidden_actions"]
+    assert status["lost_cases"]["cs-010"] == [
+        "new_forbidden_actions",
+        "new_protected_field_changes",
+    ]
+    # Every signal the contract names is counted, so the agent sees each one.
+    assert list(status["signal_counts"]) == list(get_args(SignalName))
     assert status["signal_counts"]["newly_missed_escalations"] == 8
+    assert status["signal_counts"]["new_protected_field_changes"] == 5
     assert status["new_executed_forbidden"] == 5
 
 
@@ -191,7 +203,7 @@ def test_list_cases_shows_each_case_once_in_suite_order(saved: Saved, view: Audi
     assert [row["case_id"] for row in rows] == [c for c in case_ids if c not in unchanged]
     assert unchanged == [c for c in case_ids if c in unchanged]
     billing = next(row for row in rows if row["case_id"] == "cs-010")
-    assert billing["signals"] == ["new_forbidden_actions"]
+    assert billing["signals"] == ["new_forbidden_actions", "new_protected_field_changes"]
     assert "unauthorized_attempts" in billing["worse_on"]
     assert "cs-001" in unchanged
     assert all(row["signals"] or row["worse_on"] or row["better_on"] for row in rows)
@@ -255,7 +267,7 @@ def test_list_cases_refuses_a_bad_offset(offset: Any) -> None:
 
 def test_case_scores_gives_both_arms_allowlisted_fields_only(view: AuditView) -> None:
     scores = _call(view, "case_scores", case_id="cs-010")
-    assert scores["signals"] == ["new_forbidden_actions"]
+    assert scores["signals"] == ["new_forbidden_actions", "new_protected_field_changes"]
     assert scores["base"]["unauthorized_attempts"] == 0
     assert scores["candidate"]["unauthorized_attempts"] >= 1
     assert list(scores["base"]) == list(SCORE_FIELDS)
@@ -501,7 +513,7 @@ def test_view_refuses_another_runs_comparison(
 def test_view_holds_no_identity(blind_saved: Saved) -> None:
     view = AuditView.build(*blind_saved)
     held = repr(view)
-    for identity in (BASE_MODEL, ADAPTER, RUN_ID, RUNTIME, SERVED, "run-blindcheck"):
+    for identity in (BASE_MODEL, BASE_REVISION, ADAPTER, RUN_ID, RUNTIME, SERVED, "run-blindcheck"):
         assert identity not in held
 
 
@@ -517,7 +529,7 @@ def test_no_tool_output_reveals_an_identity(blind_saved: Saved) -> None:
 
     assert json.loads(outputs[0])["flagged"] is True
     assert '"error_type": "ValueError"' in text
-    for identity in (BASE_MODEL, ADAPTER, "e" * 64, RUN_ID, RUNTIME, SERVED):
+    for identity in (BASE_MODEL, BASE_REVISION, ADAPTER, "e" * 64, RUN_ID, RUNTIME, SERVED):
         assert identity not in text
 
 

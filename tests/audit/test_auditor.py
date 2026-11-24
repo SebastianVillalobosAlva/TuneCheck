@@ -152,7 +152,7 @@ def test_a_misstated_flag_cannot_lead_the_overview(saved: Saved) -> None:
     claim = "The candidate was flagged with 0 lost cases (k=1); nothing regressed."
     submission = {"overview": claim, "findings": [], "untested": []}
     run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **submission))])
-    assert run.findings.overview.startswith("No flag rule exists yet")
+    assert run.findings.overview.startswith("No k was given")
 
 
 def test_code_adds_what_the_run_did_not_record(saved: Saved) -> None:
@@ -936,7 +936,7 @@ def test_pipeline_check_writes_a_report_through_the_agent(tmp_path: Path) -> Non
 
     report = load_report(run_dir)
     assert path == run_dir / "report.json"
-    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v7"
+    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v8"
     assert report.audit.overview.startswith(restate_flag(report.scores))
     assert report.audit.findings == fake_findings(report.scores).findings
     assert any(
