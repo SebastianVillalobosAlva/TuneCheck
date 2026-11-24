@@ -18,6 +18,7 @@ from tunecheck.platform.database import (
     RunNotFoundError,
     Transition,
 )
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import run_request
 from tunecheck.platform.handlers import RunContext, Step, stub_handlers
 from tunecheck.platform.states import (
@@ -55,11 +56,25 @@ PLAN_EDGES: set[tuple[State, State]] = {
     (State.REPORT_READY, State.DONE),
 }
 
-# Not drawn in the plan; proposed in PR #14 for the team to confirm.
+# Not drawn in the plan; agreed in the review of PR #14.
 PROPOSED_EDGES: set[tuple[State, State]] = {
-    (State.NEEDS_REVIEW, State.TRAINING),
+    (State.NEEDS_REVIEW, State.DATA),
     (State.NEEDS_REVIEW, State.BLOCKED),
+    (State.TRAINING_FAILED, State.PREFLIGHT),
+    (State.AWAITING_APPROVAL, State.BLOCKED),
 }
+
+
+def _flag_until_cleared(run: RunContext) -> Step:
+    """A DATA handler that stops for a human, and goes on once one cleared the dataset."""
+    if State.NEEDS_REVIEW in run.outputs:
+        return Step(State.TRAINING, "cleared by a human")
+    return Step(State.NEEDS_REVIEW, "license unclear")
+
+
+def _human_clears(run: RunContext) -> Step:
+    """A NEEDS_REVIEW handler where the human clears the dataset."""
+    return Step(State.DATA, "license confirmed", outputs={"cleared": True})
 
 
 def _always(
@@ -339,7 +354,7 @@ def test_database_unknown_run_id(db: RunDatabase) -> None:
 
 def test_database_survives_reopening(tmp_path: Path) -> None:
     path = tmp_path / "runs.db"
-    end = run_request(REQUEST, RunDatabase(path))
+    end = run_with_fake_approvals(REQUEST, RunDatabase(path))
     reopened = RunDatabase(path)
     assert reopened.terminal_state(end.run_id) == end
     assert all(row.created_at for row in reopened.transitions(end.run_id))
@@ -349,7 +364,7 @@ def test_database_survives_reopening(tmp_path: Path) -> None:
 
 
 def test_stub_run_visits_every_happy_path_state_and_ends_done(db: RunDatabase) -> None:
-    end = run_request(REQUEST, db)
+    end = run_with_fake_approvals(REQUEST, db)
     assert end.to_state is State.DONE
     visited = {to for _, to in _moves(db, end.run_id)}
     assert visited == set(State) - {
@@ -389,10 +404,13 @@ def test_each_terminal_state_is_reached_once_with_its_reason(
 
 def test_needs_review_then_human_clears_dataset(db: RunDatabase) -> None:
     handlers = stub_handlers()
-    handlers[State.DATA] = _always(State.NEEDS_REVIEW, "license unclear")
-    end = run_request(REQUEST, db, handlers)
+    handlers[State.DATA] = _flag_until_cleared
+    handlers[State.NEEDS_REVIEW] = _human_clears
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     assert end.to_state is State.DONE
-    assert (State.NEEDS_REVIEW, State.TRAINING) in _moves(db, end.run_id)
+    moves = _moves(db, end.run_id)
+    assert (State.NEEDS_REVIEW, State.DATA) in moves
+    assert moves.count((State.DATA, State.NEEDS_REVIEW)) == 1
 
 
 def test_handler_that_crashes_ends_run_failed_with_reason(db: RunDatabase) -> None:
@@ -445,10 +463,11 @@ def test_frozen_suite_arrives_first_and_audit_waits_for_retried_training(
 
     handlers = stub_handlers()
     handlers[State.SUITE_CHECK] = _always(State.SUITE_FROZEN, "frozen suite exists")
-    handlers[State.DATA] = _always(State.NEEDS_REVIEW, "license unclear")
+    handlers[State.DATA] = _flag_until_cleared
+    handlers[State.NEEDS_REVIEW] = _human_clears
     handlers[State.TRAINING] = flaky_training
     handlers[State.TRAINING_FAILED] = _always(State.TRAINING, "retry 1 of 1")
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
 
     moves = _moves(db, end.run_id)
     assert end.to_state is State.DONE
@@ -470,7 +489,7 @@ def test_adapter_arrives_first_and_audit_waits_for_suite(db: RunDatabase) -> Non
     handlers[State.AUDIT_RUN] = audit
     # With the stubs, the training branch (3 states) reaches AUDIT_RUN one step
     # before the eval branch (4 states), so the first arrival must wait.
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     moves = _moves(db, end.run_id)
     assert end.to_state is State.DONE
     assert audit_calls == [end.run_id]
@@ -508,7 +527,7 @@ def test_audit_runs_once_when_the_suite_is_frozen_alongside_the_first_arrival(
 
     handlers = stub_handlers()
     handlers[State.AUDIT_RUN] = audit
-    end = run_request(REQUEST, db, handlers)
+    end = run_with_fake_approvals(REQUEST, db, handlers)
     moves = _moves(db, end.run_id)
     assert end.to_state is State.DONE
     assert audit_calls == [end.run_id]
@@ -556,6 +575,7 @@ def test_a_database_error_in_one_branch_still_ends_the_run(db: RunDatabase) -> N
         from_state: State,
         to_state: State,
         reason: str,
+        outputs: dict | None = None,
     ) -> None:
         if from_state is State.PREFLIGHT:
             raise sqlite3.OperationalError("database is locked")
@@ -590,8 +610,12 @@ def test_step_limit_at_any_point_fails_from_a_state_the_run_is_in(
     # The database refuses a FAILED row from a state the run is not in, so this
     # would raise if the limit were blamed on the wrong branch.
     end = run_request(REQUEST, db, max_steps=max_steps)
-    assert end.to_state in {State.FAILED, State.DONE}
-    assert _terminal_rows(db, end.run_id) == [end.to_state]
+    # A run that gets far enough stops at the suite approval instead of ending.
+    assert end.to_state in {State.FAILED, State.AWAITING_APPROVAL}
+    if end.to_state is State.AWAITING_APPROVAL:
+        assert _terminal_rows(db, end.run_id) == []
+    else:
+        assert _terminal_rows(db, end.run_id) == [end.to_state]
     if end.to_state is State.FAILED:
         assert f"max_steps={max_steps}" in end.reason
 
@@ -633,6 +657,6 @@ def test_main_run_saves_a_finished_run(tmp_path: Path) -> None:
     from tunecheck.main import run
 
     path = tmp_path / "runs.db"
-    end = run(REQUEST, max_iterations=50, db_path=path)
+    end = run(REQUEST, max_iterations=50, db_path=path, fake_approvals=True)
     assert end.to_state is State.DONE
     assert RunDatabase(path).terminal_state(end.run_id) == end
