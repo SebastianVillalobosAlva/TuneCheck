@@ -48,6 +48,20 @@ What forced the question:
 4. **Claude stays optional.** The skill may let a developer point the agents at a
    hosted Claude model. Reported runs use the self-hosted model.
 
+## Pilot checks (from Training's review, #124)
+
+The pilot settles these before the team accepts this record:
+
+1. **Tool-call parsing.** Pin vLLM 0.32.0, the version the GPU instance already runs,
+   and check that it parses Gemma 4 E4B's tool calls on our tools before any other
+   pilot work. If it does not, try Phi-4-mini with the `phi4mini` parser next.
+2. **The pilot needs the second instance.** The GPU slice has no room beside
+   Qwen3-8B (see Context), so the agent instance comes first.
+3. **Cost.** Estimate the GPU hours of a second slice for the rest of the term, from
+   the allocation, before asking for it. If the allocation cannot cover it, the CPU
+   instance with Ollama is the plan, and the pilot measures its latency per agent
+   state.
+
 ## Consequences
 
 - No API key or paid budget is needed; 0008's open "who owns the key" item closes.
