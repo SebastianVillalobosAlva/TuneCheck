@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from evals import harness
+from tunecheck.audit import FLAG_RULE_VERSION
 from tunecheck.audit.scores import build_score_summary
 
 REPO = Path(__file__).resolve().parents[2]
@@ -129,7 +130,7 @@ class TestDefaultAndPipeline:
         for key in VERSION_KEYS:
             assert key in payload, key
         assert (payload["k"], payload["m"]) == (2, 3)
-        assert payload["flag_rule_version"].startswith("evals.detection (interim")
+        assert payload["flag_rule_version"] == FLAG_RULE_VERSION
         assert payload["pooled_row_agreement"]["not_the_headline"]
 
     def test_pipeline_labels_and_flags_match_the_fakes(

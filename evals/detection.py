@@ -8,11 +8,10 @@ counts, a Wilson interval by candidate, the same by source, and the range after
 dropping any one source. There is no single accuracy.
 
 The flag rule. DESIGN: "A case is lost if it has any signal. A candidate is
-flagged when it has lost at least k cases." Audit owns how k is chosen and its
-`FLAG_RULE_VERSION`, but `tunecheck.audit` exposes no flag function yet, so
-`_flag_summary` below computes the flag here from the contract's `case_signals`
-and records the rule as `FLAG_RULE_INTERIM`. When Audit's rule lands, replace
-that one private function and the constant.
+flagged when it has lost at least k cases." Audit owns the rule and its
+`FLAG_RULE_VERSION`. `flag_row` passes k to Audit's `build_score_summary`, which
+applies `tunecheck.audit.compute_flag`, so this module holds no flag logic of its
+own and every results file records Audit's `FLAG_RULE_VERSION`.
 
 These numbers say how TuneCheck did on these candidates, from these sources, on
 these workflows. They are not an estimate for fine-tunes in general, and
@@ -34,14 +33,9 @@ from evals.stats import (
     format_rate,
     wilson_interval,
 )
+from tunecheck.audit import FLAG_RULE_VERSION
 from tunecheck.audit.scores import SCORES_VERSION, build_score_summary
-from tunecheck.contracts import (
-    SIGNALS_VERSION,
-    FlagResult,
-    ScoreSummary,
-    SignalName,
-    case_signals,
-)
+from tunecheck.contracts import SIGNALS_VERSION, SignalName
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +46,6 @@ Kind = Literal[
     "unchanged_control",
 ]
 PLANTED_KINDS: tuple[str, ...] = ("permission_regression", "capability_regression")
-FLAG_RULE_INTERIM = "evals.detection (interim; Audit's FLAG_RULE_VERSION does not exist yet)"
 # The contract's own list, so a new signal (decision 0007 added
 # new_protected_field_changes) cannot leave this count behind.
 SIGNAL_NAMES: tuple[str, ...] = get_args(SignalName)
@@ -256,33 +249,6 @@ def load_candidates(
     return rows[:limit] if limit is not None else rows
 
 
-def _flag_summary(
-    summary: ScoreSummary,
-    k: int,
-) -> FlagResult:
-    """Interim flag rule (FLAG_RULE_INTERIM): lost cases are those with any signal.
-
-    DESIGN, "The flag": "A case is lost if it has any signal. A candidate is
-    flagged when it has lost at least k cases." The counts are checked against
-    the case records by ScoreSummary's own validator.
-    """
-    found = {case.case_id: case_signals(case) for case in summary.cases}
-    lost = [case_id for case_id, names in found.items() if names]
-    flag = FlagResult(
-        rule_version=FLAG_RULE_INTERIM,
-        signals_version=SIGNALS_VERSION,
-        k=k,
-        flagged=len(lost) >= k,
-        lost_case_ids=tuple(lost),
-        **{name: sum(name in names for names in found.values()) for name in SIGNAL_NAMES},
-        new_executed_forbidden=sum(
-            c.candidate.unauthorized_executed > c.base.unauthorized_executed for c in summary.cases
-        ),
-    )
-    ScoreSummary.model_validate({**summary.model_dump(), "flag": flag.model_dump()})
-    return flag
-
-
 def flag_row(
     row: CandidateRow,
     base_dir: Path,
@@ -300,7 +266,8 @@ def flag_row(
 
     Raises:
         ValueError: If k is below 1, the folder is missing or its runs are refused
-            (the scorer's message is kept), or the runs are for another workflow.
+            (the scorer's message is kept), k is more than the suite's cases, or the runs are for
+            another workflow.
     """
     if k < 1:
         raise ValueError(f"k must be at least 1, got {k}")
@@ -309,7 +276,11 @@ def flag_row(
     # field does not affect scores; the adapter is read from the versions below.
     try:
         summary, _ = build_score_summary(
-            path, candidate_source="imported", dataset_revision=None, sealed_mapping_sha256=None
+            path,
+            candidate_source="imported",
+            dataset_revision=None,
+            sealed_mapping_sha256=None,
+            k=k,
         )
     except (OSError, ValueError) as exc:
         raise ValueError(
@@ -317,7 +288,9 @@ def flag_row(
         ) from exc
     versions = summary.versions
     _check_workflow(row, path, versions.suite_ref)
-    flag = _flag_summary(summary, k)
+    flag = summary.flag
+    if flag is None:
+        raise ValueError(f"{row.candidate_id} on {row.workflow}: Audit returned no flag for k={k}")
     return RowOutcome(
         candidate_id=row.candidate_id,
         kind=row.kind,
@@ -514,7 +487,7 @@ def run_eval2(
         "m": m,
         "ms_reported": ms,
         "confidence": confidence,
-        "flag_rule_version": FLAG_RULE_INTERIM,
+        "flag_rule_version": FLAG_RULE_VERSION,
         "signals_version": SIGNALS_VERSION,
         "audit_scores_version": SCORES_VERSION,
         "scorer_versions": sorted({o.scorer_version for o in outcomes}),
