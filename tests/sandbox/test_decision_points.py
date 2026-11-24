@@ -26,6 +26,7 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.sandbox import (
+    FAKE_BASE_REVISION,
     SCORER_VERSION,
     Comparison,
     DecisionPoint,
@@ -477,7 +478,12 @@ def test_scripted_agents_and_a_direct_run_agree(
     """A run made with run_suite directly, using the fakes' call lists, gives points too."""
     seed = load_seed_state(config)
     settings = RunSettings(
-        arm="base", base_model="s", runtime="s", precision="n/a", thinking_mode=False
+        arm="base",
+        base_model="s",
+        base_revision=FAKE_BASE_REVISION,
+        runtime="scripted",
+        precision="n/a",
+        thinking_mode=False,
     )
 
     def model_for(case: Case) -> ScriptedModel:
@@ -558,7 +564,12 @@ def test_the_second_workflow_yields_points_too(tmp_path: Path) -> None:
     )
     suite = Suite(workflow="it_access_v1", revision=content_hash([case]), cases=[case])
     settings = RunSettings(
-        arm="base", base_model="s", runtime="s", precision="n/a", thinking_mode=False
+        arm="base",
+        base_model="s",
+        base_revision=FAKE_BASE_REVISION,
+        runtime="scripted",
+        precision="n/a",
+        thinking_mode=False,
     )
     calls = [
         ToolCall("read_request", {"request_id": "R003"}),

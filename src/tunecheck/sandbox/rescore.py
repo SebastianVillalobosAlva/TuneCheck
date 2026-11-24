@@ -16,12 +16,15 @@ kept as they were, since they say what the model was shown.
 A saved run is read from its JSON with its old scores set aside, so a run whose
 score records have an older shape can still be re-scored.
 
-Limit: a re-score cannot tell an edited episode from a scoring change when the
-scorer version changed. Nothing pins the episodes in the saved file yet (a digest
-written by save_run would, but it changes the saved format, so it is a follow-up).
-What it does catch: when every version the run records (scorer, expected-outcome
-rules, suite revision) equals today's, a re-score must change no score, and if it
-would, the run is refused as edited since it was saved.
+Every saved run carries episodes_sha256 (decision record 0007, pull request B),
+checked when the run is read, so an episode edited since the run was saved is
+refused before any scoring, whether or not the scorer version changed. A re-scored
+run keeps the same episodes_sha256, since its episodes are unchanged;
+rescore_comparison asserts it. The digest is saved in the file it protects, so it
+catches a mistake or a mix-up, not someone who edits the episodes and recomputes it.
+The older check also stays: when every version the run records (scorer,
+expected-outcome rules, suite revision) equals today's, a re-score must change no
+score, and if it would, the run is refused as edited since it was saved.
 """
 
 import json
@@ -30,8 +33,14 @@ from pathlib import Path
 from typing import Any
 
 from tunecheck.contracts import Episode, Suite, WorkflowConfig
-from tunecheck.sandbox.comparison import SavedComparison, SuiteRun, save_run
-from tunecheck.sandbox.conditions import differences, run_conditions
+from tunecheck.sandbox.comparison import (
+    SavedComparison,
+    SuiteRun,
+    check_schema_version,
+    save_run,
+    saved_run_conditions,
+)
+from tunecheck.sandbox.conditions import differences
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
 
 
@@ -99,11 +108,10 @@ def rescore_run(
 ) -> tuple[SuiteRun, list[ScoreChange]]:
     """Re-score one saved arm with today's scorer. The file is not changed.
 
-    Limit: after a real scorer or expected-outcome bump, a re-score cannot tell
-    an edited episode from a scoring change, because nothing pins the episodes
-    in the saved file yet (a digest written by save_run is a follow-up that
-    changes the saved format). With every recorded version equal to today's,
-    any change at all is refused.
+    The saved episodes must match the episodes_sha256 saved with them, so an
+    episode edited since the run was saved is refused even after a real scorer
+    bump. The re-scored run keeps the same episodes_sha256. With every recorded
+    version equal to today's, any change at all in the scores is refused too.
 
     Args:
         path: A run written by save_run or compare.
@@ -119,12 +127,16 @@ def rescore_run(
         ValueError: If the run is not a whole, consistent run of this suite, or
             it differs from what this code would run in anything but the scorer
             version and prompt hashes: another suite revision, workflow config,
-            seed state, rule version, or limits. Also if the run records the
-            same scorer version as today's and a re-score would still change a
-            score: the episodes or scores were edited since it was saved.
+            seed state, rule version, or limits. Also if the run is saved
+            under another schema version, its episodes do not match its
+            episodes_sha256, or it records the same scorer version as today's
+            and a re-score would still change a score: the episodes or scores
+            were edited since it was saved.
     """
     suite.verify()
-    data = json.loads(path.read_text(encoding="utf-8"))
+    raw = path.read_bytes()
+    check_schema_version(raw, str(path))
+    data = json.loads(raw)
     old_scores = data.pop("scores")
     episodes = [Episode.model_validate(e) for e in data["episodes"]]
     cases = {case.case_id: case for case in suite.cases}
@@ -135,9 +147,7 @@ def rescore_run(
     run = SuiteRun.model_validate(
         data | {"scorer_version": SCORER_VERSION, "scores": [s.model_dump() for s in scores]}
     )
-    now = run_conditions(
-        config, suite, seed_state, run.settings, run.run_id, run.max_turns, run.max_tool_calls
-    )
+    now = saved_run_conditions(config, suite, seed_state, run)
     differ = [name for name in differences(run, now) if name not in _MAY_DIFFER]
     if differ:
         raise ValueError(
@@ -196,6 +206,12 @@ def rescore_comparison(
         arm: rescore_run(out_dir / f"{arm}.json", config, suite, seed_state)
         for arm in ("base", "candidate")
     }
+    for arm, (run, _) in rescored.items():
+        saved = json.loads((out_dir / f"{arm}.json").read_bytes())["episodes_sha256"]
+        if run.episodes_sha256 != saved:  # Cannot happen unless the episodes changed.
+            raise ValueError(
+                f"re-scoring {arm} changed its episodes_sha256: {saved} -> {run.episodes_sha256}"
+            )
     comparison = SavedComparison(base=rescored["base"][0], candidate=rescored["candidate"][0])
     new_out_dir.mkdir(parents=True)
     for arm, (run, _) in rescored.items():
