@@ -481,7 +481,7 @@ def test_scripted_agents_and_a_direct_run_agree(
         arm="base",
         base_model="s",
         base_revision=FAKE_BASE_REVISION,
-        runtime="s",
+        runtime="scripted",
         precision="n/a",
         thinking_mode=False,
     )
@@ -567,7 +567,7 @@ def test_the_second_workflow_yields_points_too(tmp_path: Path) -> None:
         arm="base",
         base_model="s",
         base_revision=FAKE_BASE_REVISION,
-        runtime="s",
+        runtime="scripted",
         precision="n/a",
         thinking_mode=False,
     )
