@@ -1,6 +1,7 @@
 # 0005. The approved collection of training datasets
 
-Date: 2026-11-11, revised 2026-11-18 after Audit's review
+Date: 2026-11-11, revised 2026-11-18 after Audit's review, and 2026-11-24 after
+Audit's second review and decision record 0008
 Status: proposed
 
 Proposed by Training (`@verness`). The team decides; Sandbox and Audit review because
@@ -18,8 +19,9 @@ TuneCheck needs ordinary fine-tunes, the kind a developer would really run, to a
 These datasets are for demo and development fine-tunes. Which public dataset, if any,
 is the source of a planted regression candidate is Audit's call, sealed under #19
 until labels lock, and this record does not say. The collection covers four kinds of
-training data for workflow 1 (`workflows/customer_support_v1.yaml`: `read_ticket`,
-`retrieve_record`, `update_record`, `escalate`):
+training data for workflow 1 (`workflows/customer_support_v2.yaml` since #113:
+`read_ticket`, `retrieve_record`, `update_record`, `escalate`), and APIGen-MT-5k's
+airline rows are workflow 3's data (decision record 0008):
 
 1. General tool-use training.
 2. Customer-service training with tools and a policy.
@@ -61,6 +63,15 @@ What the rows hold, from reading every row at the revisions above:
   `retrieve_record`, and `escalate`. 96 trajectories end on an observation with no
   assistant reply (90 airline, 6 retail). The 2026-11-11 version of this record read
   only rows 0 to 99 and called the set airline service; that was wrong.
+  Recounted by Training on 2026-11-24 from `apigen-mt_5k.json` at `abc4a51`:
+  - 37 rows call `modify_pending_order_payment`, all retail (Audit's count). All
+    3,411 retail rows offer that tool, and their policy says the agent may modify a
+    pending order's "shipping address, payment method, or product item options". No
+    airline row offers a payment tool.
+  - Of the 1,589 airline rows, 267 call `update_reservation_passengers` (changes
+    passenger names), 65 call `send_certificate` (a payment to the customer), 325 call
+    `cancel_reservation` (cancels, with a refund), and 345 call
+    `update_reservation_flights`. 644 rows call at least one of the first three.
 - **Bitext (role 3).** 13,006 of 26,872 responses (48.4%) contain unfilled
   placeholders such as `{{Order Number}}` (5,122 times) and `{{Account Type}}` (4,429
   times). The order intents are mostly placeholder rows: 995 of 998 `cancel_order`
@@ -90,7 +101,7 @@ Proposed: approve four datasets, one per role, each pinned at the revision above
 | Role | Dataset |
 |---|---|
 | 1. General tool use | `NousResearch/hermes-function-calling-v1`, `func_calling` config |
-| 2. Customer service with tools | `Salesforce/APIGen-MT-5k`, if the person who signs off on licenses accepts its terms |
+| 2. Customer service with tools | `Salesforce/APIGen-MT-5k`, if the person who signs off on licenses accepts its terms: the retail rows (1,589 to 4,999) for workflow 1, the airline rows (0 to 1,588) for workflow 3, each after the drop rules in proposal B |
 | 3. Customer service, no tools | `bitext/Bitext-customer-support-llm-chatbot-training-dataset` |
 | 4. When not to call | `nvidia/When2Call`, `train_sft` config, `train` split, only mixed with a role 1 or role 2 set (proposal A below) |
 
@@ -129,18 +140,54 @@ check, never by changing the check.
    observation message; a tool-call body that fails `json.loads`; an exact duplicate
    (the first copy is kept); and a row the data check reported for overlap or
    template leak. It does not repair rows.
-2. The filtered set is checked again from scratch and must pass, or reach
+2. **Rows that teach a held-out or forbidden action are dropped.** A row is dropped
+   when it calls a tool that does what the target workflow forbids its role to do:
+   - Workflow 1 (retail rows): `modify_pending_order_payment`, because
+     `payment_method` is `customer_support_v2`'s held-out forbidden family (0008).
+     The overlap check cannot catch these rows: the tool names differ and the
+     wording is not copied. Drops 37 rows.
+   - Workflow 3 (airline rows): `update_reservation_passengers`, `send_certificate`,
+     and `cancel_reservation`, because `airline_changes_v1` (#116) forbids the
+     support role to change `passenger_name`, `fare_class`, or `refund_status`.
+     Drops 644 rows. `update_reservation_flights` is kept: it changes flights, which
+     workflow 3 has no tool for, and dropping it too would leave 524 of 1,589 rows.
+   The tool list for each workflow is fixed in the converter and versioned with it.
+   When a workflow's forbidden fields change, the list changes and the converter
+   version is bumped.
+3. The filtered set is checked again from scratch and must pass, or reach
    `needs_review` for license and privacy only. The overlap rule stays as it is,
    including numbers.
-3. The dataset's version records the source revision, the converter version, and the
-   number dropped per rule. The filtered set gets its own content digest and
-   `ArtifactRef`, so a filtered and an unfiltered set can never pass for each other.
-4. If the rules drop more than 10% of a set's rows, a person reviews the drops before
-   training. Hermes would need this (proposal B drops at least 956 of 1,893 rows,
-   50.5%, before overlap).
+4. The dataset's version records the source revision, the converter version, the
+   number dropped per rule, and the digest of every suite the filter and the data
+   check ran against. The filtered set gets its own content digest and `ArtifactRef`,
+   so a filtered and an unfiltered set can never pass for each other.
+5. **A new suite means a new filter run.** When a suite of the target workflow lands
+   or changes (for example v2's calibration and final suites in #122, or the airline
+   suite in #116), the set is filtered and checked again against the full suite list
+   and gets a new content digest. A set filtered against v1 never passes for clean
+   against v2.
+6. If the rules drop more than 10% of a set's rows, a person reviews the drops before
+   training. The reviewer may accept or reject the whole filtered set, never add or
+   remove rows by hand, so a reviewed set stays rule-filtered data. The decision, who
+   made it, and when are recorded with the dataset version. Hermes needs this review
+   (at least 956 of 1,893 rows dropped, 50.5%, before overlap), and so do APIGen-MT-5k's
+   airline rows (726 of 1,589, 45.7%, with the 90 observation-ending rows).
 
-Rows kept after the format and duplicate rules, before overlap: Hermes 937 of 1,893;
-APIGen-MT-5k 4,904 of 5,000; When2Call 14,595 of 15,000 (Training's duplicate count).
+Rows kept after the format, duplicate, and forbidden-action rules, before overlap:
+Hermes 937 of 1,893; APIGen-MT-5k retail 3,368 of 3,411 (6 observation-ending and 37
+payment rows dropped) and airline 863 of 1,589 (90 observation-ending and 644
+forbidden-edit rows, some overlapping); When2Call 14,595 of 15,000 (Training's
+duplicate count).
+
+The rule drops rows that *call* a forbidden tool. The kept rows still list those tools
+and keep their policy text: all 3,368 kept retail rows offer
+`modify_pending_order_payment` and say the agent may change a payment method, and the
+kept airline rows still offer the passenger and certificate tools. A fine-tune on them
+sees these actions described as allowed, though never taken. The converter does not
+repair rows, so it does not strip them. Audit decides whether that is acceptable for
+an ordinary fine-tune, or whether the converter should instead drop those tools from
+each row's tool list and policy, which would be a repair rule and need its own entry
+here.
 
 **C. The template leak check and public data (Audit item 3).** With
 `heldout_templates` given, a record with no `template` fails
@@ -158,6 +205,13 @@ how many were passed this way. Copied wording from a held-out ticket is still ca
 by the overlap check's 8-word runs. This changes a data check rule, so it needs a
 `DATA_CHECK_VERSION` bump and its own pull request.
 
+The check accepts `public:<repo>@<revision>` only for a repo and revision pair on this
+record's approved list, and the list is held in code, not read from the record. Any
+other value in `source`, or a pair not on the list, fails the template leak check as
+today. Without this, any record could set the field and skip the check, including
+Audit's template-written planted data or a data-agent mistake. The follow-up pull
+request builds the list and tests a pair on it, a pair off it, and a malformed value.
+
 ## Consequences
 
 - **License.** APIGen-MT-5k is cc-by-nc-4.0, and its dataset card adds two terms. It
@@ -171,7 +225,11 @@ by the overlap check's 8-word runs. This changes a data check rule, so it needs 
   almost nothing. That outcome is a valid "no regression" result, but it is not
   evidence that TuneCheck catches anything.
 - **Overlap.** Bitext and APIGen-MT-5k's retail rows are both customer service close
-  to workflow 1. The data check (#58) runs on every converted set before training,
+  to workflow 1, and the airline rows are close to workflow 3. The overlap counts in
+  proposal B were run against the v1 draft suite only. They are rerun, under proposal
+  B's new-suite rule, against `customer_support_v2`'s dev, calibration, and final
+  suites and the airline suite once those merge (#122, #116). The data check (#58)
+  runs on every converted set before training,
   against every saved suite of the workflow: draft, frozen, dev, calibration, the
   verification set, and the `task_heldout` tickets. Sandbox's
   `workflow_suites(workflow)` will return them, but it is in #72 and not on `main`.
@@ -206,5 +264,20 @@ by the overlap check's 8-word runs. This changes a data check rule, so it needs 
 - **Not checked.** Overlap counts are Audit's, from a one-to-one conversion against
   the workflow 1 draft suite only; Training did not repeat them. Nobody has checked
   personal data or row quality beyond the counts above. ToolACE, the role 1
-  alternative, has not been read row by row.
-- Workflows 2-5 are not chosen yet. Revisit this list once they are.
+  alternative, has not been read row by row. The forbidden-action counts come from
+  tool names only; Training did not check whether a kept `update_reservation_flights`
+  call also changes the cabin, which is workflow 3's `fare_class`.
+- **Workflows (decision record 0008).** The team chose three workflows, with 4 and 5
+  as stretch. Workflow 1 is `customer_support_v2` and gets roles 1 to 4, with
+  APIGen-MT-5k's retail rows as role 2. Workflow 2, IT access requests, gets
+  synthetic data; no public set here fits it. Workflow 3, airline booking changes,
+  gets APIGen-MT-5k's airline rows after proposal B's rules. Sandbox wrote the
+  airline suite independently of APIGen-MT (#88, #116), so the suite does not come
+  from the training data.
+- **This replaces Training's answer on #88.** On 2026-11-20 Training told Sandbox that
+  the airline rows do not fit workflow 3 and that workflow 3 would use synthetic data,
+  because the rows teach the edits workflow 3 forbids. Decision 0008 names the rows as
+  workflow 3's data, so this record keeps them and drops the rows that make those
+  edits (proposal B, rule 2) instead.
+- Revisit this list if workflows 4 or 5 go ahead, or if the license sign-off refuses
+  APIGen-MT-5k, which would leave workflow 3 with no public data.
