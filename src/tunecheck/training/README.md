@@ -245,6 +245,29 @@ training metadata remains unknown. BF16 serving is checked separately against
 the server configuration. New smoke exports omit the tokenizer so the server
 uses the pinned base tokenizer.
 
+To check a folder before any server starts, for example before a person
+approves a run, call `check_adapter_folder` from `tunecheck.training`. It
+applies the same folder rule as the live check: the allowed files, the bundle
+digest or pinned Hub revision, and the base model and revision in
+`adapter_config.json`. It returns the same `verified`, `errors` and `evidence`
+shape, and reports a missing folder, a missing adapter file or a failed Hub
+download as an error rather than raising. It does not replace the live check,
+which also compares the server's adapter root, parent, runtime and precision.
+
+```python
+from pathlib import Path
+from tunecheck.training import check_adapter_folder
+
+result = check_adapter_folder(
+    Path.home() / "tunecheck-smoke-serve",
+    model_id="Qwen/Qwen3-8B",
+    adapter_repo="Verness/tunecheck-qlora-smoke",
+    adapter_revision="afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca",
+)
+if not result["verified"]:
+    raise SystemExit(f"adapter folder refused: {result['errors']}")
+```
+
 Every run gets unique run and episode IDs. Use a new `--output` path each time:
 an existing report is refused. The report is checkpointed after every episode;
 a late GPU read or scoring failure remains in the saved record. Exit status is

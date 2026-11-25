@@ -133,6 +133,7 @@ groups:
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
+          - {status: pr, pr: 126, text: "Adapter folder checked with no server, before approval"}
           - {status: missing, text: "ArtifactRef for every dataset and adapter"}
           - {status: missing, text: "A stranger can rerun training and serving from the docs"}
 
