@@ -10,8 +10,6 @@ from tunecheck.training.heldout import (
     HeldoutPair,
     HeldoutResult,
     HeldoutVersions,
-    pair_heldout,
-    summarize_heldout,
     summarize_heldout_suite,
 )
 from tunecheck.training.preflight import PreflightResult, run_preflight
@@ -27,8 +25,6 @@ __all__ = [
     "PreflightResult",
     "VllmChatModel",
     "check_draft_suite",
-    "pair_heldout",
     "run_preflight",
-    "summarize_heldout",
     "summarize_heldout_suite",
 ]

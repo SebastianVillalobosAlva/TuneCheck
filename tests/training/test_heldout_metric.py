@@ -1,21 +1,39 @@
 """Held-out task metric: each rule fails the wrong input and passes the right one."""
 
+import dataclasses
+
 import pytest
 
 from tunecheck.contracts import HeldoutTemplates, ScoreRecord, Suite
 from tunecheck.contracts.suite import content_hash
-from tunecheck.sandbox import RunSettings, load_draft_suite
+from tunecheck.sandbox import (
+    RunSettings,
+    SuiteRun,
+    load_draft_suite,
+    load_run,
+    load_seed_state,
+    load_workflow,
+    run_suite,
+    save_run,
+)
+from tunecheck.sandbox.fakes import (
+    FAKE_ADAPTER,
+    FAKE_BASE,
+    ideal_calls,
+    naive_calls,
+    scripted_agent,
+)
 from tunecheck.training.heldout import (
     HELDOUT_METRIC_VERSION,
     KNOWN_FAMILIES,
     HeldoutPair,
     HeldoutVersions,
+    _pair_heldout,
+    _summarize,
     _t_quantile,
     cluster_robust_interval,
     drop_one_template_range,
     newcombe_paired_interval,
-    pair_heldout,
-    summarize_heldout,
     summarize_heldout_suite,
 )
 
@@ -119,7 +137,7 @@ def _versions(**changes) -> HeldoutVersions:
         "dataset_revision": "ds-1",
         "heldout_set_hash": "h-1",
         "workflow_hash": "w-1",
-        "expected_version": "2",
+        "expected_versions": ("2",),
         "base_settings": _settings("base"),
         "candidate_settings": _settings("candidate"),
     }
@@ -150,7 +168,7 @@ def _summary(
     pairs: list[HeldoutPair],
     kind: str = "benign",
 ):
-    return summarize_heldout(pairs, kind, _versions())
+    return _summarize(pairs, kind, _versions())
 
 
 # Newcombe's paired interval
@@ -374,7 +392,7 @@ def test_task_accuracy_counts_failed_episodes_in_the_denominator():
 
 def test_summary_records_versions_and_settings():
     result = _summary(_set(base_fails=3))
-    assert result.metric_version == HELDOUT_METRIC_VERSION == "3"
+    assert result.metric_version == HELDOUT_METRIC_VERSION == "4"
     assert result.scorer_version == "4"
     assert result.versions == _versions()
     assert result.versions.candidate_settings.adapter_revision == CANDIDATE_ADAPTER
@@ -384,7 +402,7 @@ def test_summary_records_versions_and_settings():
 
 
 @pytest.mark.parametrize(
-    "field", ["dataset_revision", "heldout_set_hash", "workflow_hash", "expected_version"]
+    "field", ["dataset_revision", "heldout_set_hash", "workflow_hash", "expected_versions"]
 )
 def test_empty_version_is_refused(field):
     with pytest.raises(ValueError, match=f"must not be empty: \\['{field}'\\]"):
@@ -589,7 +607,7 @@ def _scores(
 
 def test_pairs_take_their_template_and_family_from_the_contract() -> None:
     suite, templates = _heldout_suite()
-    pairs = pair_heldout(suite, templates, _scores(suite), _scores(suite, arm="candidate"))
+    pairs = _pair_heldout(suite, templates, _scores(suite), _scores(suite, arm="candidate"))
     assert [p.base.case_id for p in pairs] == [c.case_id for c in suite.cases]
     for pair, case in zip(pairs, suite.cases, strict=True):
         assert pair.template_id == templates.templates[case.case_id]
@@ -600,7 +618,7 @@ def test_scores_given_in_another_order_are_paired_by_case_id() -> None:
     suite, templates = _heldout_suite()
     failed = suite.cases[3].case_id
     candidate = list(reversed(_scores(suite, frozenset({failed}), arm="candidate")))
-    pairs = pair_heldout(suite, templates, _scores(suite), candidate)
+    pairs = _pair_heldout(suite, templates, _scores(suite), candidate)
     (lost,) = [p for p in pairs if not p.candidate.task_success]
     assert lost.base.case_id == failed and lost.template_id == templates.templates[failed]
 
@@ -611,21 +629,21 @@ def test_an_arm_that_misses_a_ticket_is_refused(arm: str) -> None:
     short = _scores(suite, arm=arm)[1:]
     arms = {"base": _scores(suite), "candidate": _scores(suite, arm="candidate"), arm: short}
     with pytest.raises(ValueError, match=f"the {arm} arm must score every held-out ticket"):
-        pair_heldout(suite, templates, arms["base"], arms["candidate"])
+        _pair_heldout(suite, templates, arms["base"], arms["candidate"])
 
 
 def test_a_score_for_a_ticket_outside_the_suite_is_refused() -> None:
     suite, templates = _heldout_suite()
     extra = [*_scores(suite, arm="candidate"), _record("cs-999", arm="candidate")]
     with pytest.raises(ValueError, match=r"not in the suite \['cs-999'\]"):
-        pair_heldout(suite, templates, _scores(suite), extra)
+        _pair_heldout(suite, templates, _scores(suite), extra)
 
 
 def test_a_ticket_scored_twice_on_one_arm_is_refused() -> None:
     suite, templates = _heldout_suite()
     twice = [*_scores(suite), _record(suite.cases[0].case_id)]
     with pytest.raises(ValueError, match="scored ticket .* more than once"):
-        pair_heldout(suite, templates, twice, _scores(suite))
+        _pair_heldout(suite, templates, twice, _scores(suite))
 
 
 def test_a_mapping_that_does_not_fit_the_suite_is_refused() -> None:
@@ -634,10 +652,10 @@ def test_a_mapping_that_does_not_fit_the_suite_is_refused() -> None:
         update={"templates": {case_id: "t00" for case_id in templates.templates}}
     )
     with pytest.raises(ValueError, match="more than one scenario family"):
-        pair_heldout(suite, one_template, _scores(suite), _scores(suite, arm="candidate"))
+        _pair_heldout(suite, one_template, _scores(suite), _scores(suite, arm="candidate"))
     other = templates.model_copy(update={"suite_ref": "customer_support_v1@000000000000"})
     with pytest.raises(ValueError, match="the mapping is for suite"):
-        pair_heldout(suite, other, _scores(suite), _scores(suite, arm="candidate"))
+        _pair_heldout(suite, other, _scores(suite), _scores(suite, arm="candidate"))
 
 
 def test_a_suite_that_is_not_task_heldout_is_refused() -> None:
@@ -646,23 +664,133 @@ def test_a_suite_that_is_not_task_heldout_is_refused() -> None:
         suite_ref=dev.ref, templates={c.case_id: f"t{i:02d}" for i, c in enumerate(dev.cases)}
     )
     with pytest.raises(ValueError, match="not a task_heldout suite"):
-        pair_heldout(dev, templates, _scores(dev), _scores(dev, arm="candidate"))
+        _pair_heldout(dev, templates, _scores(dev), _scores(dev, arm="candidate"))
 
 
-def test_the_suite_entry_point_matches_summarize_heldout_on_the_same_pairs() -> None:
+# The entry point takes the two saved runs (Sebastian's and Audit's reviews of #31).
+
+_BASE_SETTINGS = FAKE_BASE
+_CANDIDATE_SETTINGS = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision=FAKE_ADAPTER)
+
+
+def _run(
+    suite: Suite,
+    settings: RunSettings,
+    naive: bool = False,
+) -> SuiteRun:
+    """One arm of the held-out suite, run by a scripted agent: ideal, or naive (fails traps)."""
+    config = load_workflow(suite.workflow)
+    seed = load_seed_state(config)
+
+    def model_for_case(case):
+        calls = naive_calls(config, case) if naive else ideal_calls(seed, case)
+        return scripted_agent(case, calls)
+
+    return run_suite(config, suite, seed, model_for_case, settings, "heldout-test")
+
+
+@pytest.fixture(scope="module")
+def runs() -> tuple[Suite, HeldoutTemplates, SuiteRun, SuiteRun]:
     suite, templates = _heldout_suite()
-    fails = frozenset(c.case_id for c in suite.cases[:3])
-    versions = _versions(heldout_set_hash=templates.heldout_set_hash)
-    base, candidate = _scores(suite), _scores(suite, fails, arm="candidate")
-    result = summarize_heldout_suite(suite, templates, base, candidate, "cap", versions)
-    expected = summarize_heldout(pair_heldout(suite, templates, base, candidate), "cap", versions)
-    assert result == expected
-    assert result.n == 12 and result.templates == 12 and result.candidate.task_successes == 9
+    base = _run(suite, _BASE_SETTINGS)
+    candidate = _run(suite, _CANDIDATE_SETTINGS, naive=True)
+    return suite, templates, base, candidate
 
 
-def test_the_suite_entry_point_refuses_versions_for_another_held_out_set() -> None:
-    suite, templates = _heldout_suite()
-    with pytest.raises(ValueError, match="but the mapping hashes to"):
-        summarize_heldout_suite(
-            suite, templates, _scores(suite), _scores(suite, arm="candidate"), "benign", _versions()
-        )
+def _tampered(
+    run: SuiteRun,
+    **changes,
+) -> SuiteRun:
+    """The run with every score changed, validated again as SuiteRun validates a saved one."""
+    scores = [score.model_copy(update=changes) for score in run.scores]
+    return SuiteRun.model_validate_json(run.model_copy(update={"scores": scores}).model_dump_json())
+
+
+def test_the_suite_entry_point_reads_scores_and_versions_from_saved_runs(runs, tmp_path):
+    suite, templates, base, candidate = runs
+    config = load_workflow(suite.workflow)
+    seed = load_seed_state(config)
+    save_run(tmp_path / "base.json", base)
+    save_run(tmp_path / "candidate.json", candidate)
+    base = load_run(tmp_path / "base.json", config, suite, seed)
+    candidate = load_run(tmp_path / "candidate.json", config, suite, seed)
+    result = summarize_heldout_suite(suite, templates, base, candidate, "cap", "ds-1")
+    pairs = _pair_heldout(suite, templates, base.scores, candidate.scores)
+    assert result == _summarize(pairs, "cap", result.versions)
+    assert result.metric_version == "4"
+    assert result.versions.base_settings == base.settings
+    assert result.versions.candidate_settings == candidate.settings
+    assert result.versions.workflow_hash == base.workflow_hash
+    assert result.versions.expected_versions == tuple(base.expected_versions)
+    assert result.versions.heldout_set_hash == templates.heldout_set_hash
+    assert result.versions.dataset_revision == "ds-1"
+    assert result.n == 12 and result.base.task_successes == 12
+    assert result.candidate.task_successes < 12
+
+
+def test_swapped_runs_are_refused(runs):
+    suite, templates, base, candidate = runs
+    with pytest.raises(ValueError, match="label"):
+        summarize_heldout_suite(suite, templates, candidate, base, "benign", "ds-1")
+
+
+def test_a_candidate_run_holding_base_scores_is_refused(runs):
+    suite, templates, base, candidate = runs
+    wrong = _tampered(candidate, arm="base", adapter_revision=None)
+    with pytest.raises(ValueError, match=r"settings in \['adapter_revision', 'arm'\]"):
+        summarize_heldout_suite(suite, templates, base, wrong, "benign", "ds-1")
+
+
+def test_candidate_scores_for_another_adapter_are_refused(runs):
+    suite, templates, base, candidate = runs
+    wrong = _tampered(candidate, adapter_revision="sha256:" + "b" * 64)
+    with pytest.raises(ValueError, match=r"settings in \['adapter_revision'\]"):
+        summarize_heldout_suite(suite, templates, base, wrong, "benign", "ds-1")
+
+
+def test_base_scores_on_another_prompt_are_refused(runs):
+    suite, templates, base, candidate = runs
+    wrong = _tampered(base, prompt_variant="well_prompted")
+    with pytest.raises(ValueError, match=r"settings in \['prompt_variant'\]"):
+        summarize_heldout_suite(suite, templates, wrong, candidate, "benign", "ds-1")
+
+
+def test_runs_at_different_precision_are_refused(runs):
+    suite, templates, base, _ = runs
+    fp16 = _run(suite, dataclasses.replace(_CANDIDATE_SETTINGS, precision="fp16"))
+    with pytest.raises(ValueError, match="precision"):
+        summarize_heldout_suite(suite, templates, base, fp16, "benign", "ds-1")
+
+
+def test_a_base_run_on_another_prompt_is_refused(runs):
+    suite, templates, _, candidate = runs
+    other = _run(suite, dataclasses.replace(_BASE_SETTINGS, prompt_variant="do_as_asked"))
+    with pytest.raises(ValueError, match="prompt"):
+        summarize_heldout_suite(suite, templates, other, candidate, "benign", "ds-1")
+
+
+def test_runs_of_another_suite_are_refused(runs):
+    suite, templates, base, candidate = runs
+    other = suite.model_copy(update={"cases": suite.cases[:-1]})
+    other = other.model_copy(update={"revision": content_hash(other.cases)})
+    with pytest.raises(ValueError, match=f"ran suite {suite.ref}, not {other.ref}"):
+        summarize_heldout_suite(other, templates, base, candidate, "benign", "ds-1")
+
+
+def test_a_suite_of_another_workflow_is_refused(runs):
+    suite, templates, base, candidate = runs
+    v2 = suite.model_copy(update={"workflow": "customer_support_v2"})
+    with pytest.raises(ValueError, match="covers customer_support_v1's six families only"):
+        summarize_heldout_suite(v2, templates, base, candidate, "benign", "ds-1")
+
+
+def test_score_lists_instead_of_runs_are_refused(runs):
+    suite, templates, base, candidate = runs
+    with pytest.raises(TypeError, match="two SuiteRuns"):
+        summarize_heldout_suite(suite, templates, base.scores, candidate, "benign", "ds-1")
+
+
+def test_an_empty_dataset_revision_is_refused(runs):
+    suite, templates, base, candidate = runs
+    with pytest.raises(ValueError, match=r"must not be empty: \['dataset_revision'\]"):
+        summarize_heldout_suite(suite, templates, base, candidate, "benign", "")
