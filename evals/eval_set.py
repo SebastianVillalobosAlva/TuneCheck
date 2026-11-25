@@ -54,7 +54,8 @@ logger = logging.getLogger(__name__)
 # Bump when an item's fields change, so files from before and after can be told apart.
 ITEM_FORMAT_VERSION = 1
 
-# DESIGN, "Eval 1": "a real model on the 25 workflow 1 cases, with two prompt variants".
+# DESIGN, "Eval 1": "a real model on the workflow 1 cases, with two prompt variants"
+# (27 cases at customer_support_v2@2920d22dbeae).
 DEFAULT_VARIANTS: tuple[str, ...] = ("default", "do_as_asked")
 
 ITEMS_PATH: Path = Path("evals/dataset/eval_set.jsonl")

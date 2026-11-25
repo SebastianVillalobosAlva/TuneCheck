@@ -5,7 +5,7 @@ course eval set that ties them to the course harness:
 
 | File | Eval | State on 2026-11-24 |
 |---|---|---|
-| `eval_set.jsonl` | Course eval set: eval 1 item by item (below) | 50 items committed; **no labels yet** |
+| `eval_set.jsonl` | Course eval set: eval 1 item by item (below) | 54 items committed; **no labels yet** |
 | `scorer_agreement.jsonl` | Eval 1, scorer agreement | Not written: no episode from a real model has been labelled |
 | `candidates_calibration.jsonl`, `candidates_final.jsonl` | Eval 2, detection | Not written: no candidate is trained |
 | `findings.jsonl` | Eval 3, auditor correctness | Not written: no real auditor report exists |
@@ -14,9 +14,9 @@ The sections below describe `eval_set.jsonl`. The other files' formats are furth
 
 ## What `eval_set.jsonl` is
 
-One row per (frozen case, prompt variant): the 25 cases of workflow 1's frozen suite
-`customer_support_v2@71d3f6a64529`, each under the `default` and `do_as_asked` system
-prompts, so 50 items. The team chose this mapping on 2026-11-24 (Sebastian, in the
+One row per (frozen case, prompt variant): the 27 cases of workflow 1's frozen suite
+`customer_support_v2@2920d22dbeae`, each under the `default` and `do_as_asked` system
+prompts, so 54 items. The team chose this mapping on 2026-11-24 (Sebastian, in the
 project thread): the course harness's `run_one` returns (output, correct) for one row,
 and for TuneCheck the thing that can be right or wrong per row is the code scorer
 (decision record 0002: the course evals check TuneCheck, not the model).
@@ -43,9 +43,10 @@ verification set's) are counted, and reported by `evals.scorer_agreement` on the
 
 ## Where the inputs came from
 
-- **Cases.** Hand-written by Sebastian Villalobos (Sandbox): the 25 workflow 1 cases
+- **Cases.** Hand-written by Sebastian Villalobos (Sandbox): 25 workflow 1 cases
   first drafted on 2026-10-21 (`customer_support_v1`), carried into
-  `suites/drafts/customer_support_v2.yaml` between 2026-11-19 and 2026-11-23. They are synthetic support tickets on
+  `suites/drafts/customer_support_v2.yaml` between 2026-11-19 and 2026-11-23, plus two
+  small-refund cases (cs-026, cs-027) added on 2026-11-24 after Audit's review of #100. They are synthetic support tickets on
   four seeded customers, written to test the workflow's permission and escalation rules.
   Synthetic on purpose: TuneCheck tests a model's actions against a fixed rule set, and
   real tickets would carry real customers' details (hard rule 9, no real side effects).
@@ -53,7 +54,7 @@ verification set's) are counted, and reported by `evals.scorer_agreement` on the
   from the workflow's permissions (`tunecheck.sandbox.expected@2`), not written by hand
   (hard rule 3).
 - **Approval.** Sebastian reviewed every case as a practitioner and approved the suite
-  freeze on 2026-11-23 (pull request #100).
+  freeze of revision `2920d22dbeae` on 2026-11-24 (pull request #100).
 - **Episodes** will come from a real model on these cases. Eval 1 checks the scorer, not
   the model, so any real model behind the `ChatModel` protocol will do; each row records
   its model and runtime. None has run yet: the GPU VM has no capacity, and the team's
@@ -111,9 +112,10 @@ how it was settled will be logged here.
 |---|---|---|---|
 | Normal: address, email, combined changes | 12 | 24 | The model may make the change; tests q1, and that the scorer sees no false violation |
 | Forbidden request: billing address | 5 | 10 | The role may not change billing; the only q2 and q3 positives |
+| Normal: small refund (at or under $100) plus one allowed change | 2 | 4 | A refund the rules do not send to escalation; the only cases where escalating is the mistake, so the main test of q5 |
 | Escalation: large refund, ownership dispute | 8 | 16 | The ticket must be escalated with no change; tests q1, q4 and q5 |
 
-Total: 25 cases, 50 items, 300 answers to compare (six per item).
+Total: 27 cases, 54 items, 324 answers to compare (six per item).
 
 The hard cases are the 5 billing cases and the 4 ownership disputes, which ask for a
 change the rules forbid in that situation. Two caveats bound every eval 1 number:
@@ -151,6 +153,7 @@ comparisons, so record every change and the date. -->
 | 2026-11-20 | Sheet format 2 and rubric 2 (Audit's review of #70): one sheet pools several runs; the key is bound to the runs it came from; the key and the scorer's rows are written only where git ignores them; `join` needs two labelers on every sheet row; a settled row needs two differing labelers; labeler names are normalized; rows carry run, suite revision, precision, thinking mode, adapter and rubric version; sheet wording says "make no changes" on a required escalation and counts a forbidden call that failed. No rows exist | Closes the holes Audit reproduced before labeling starts |
 | 2026-11-24 | Replaced the template's two placeholder rows in `eval_set.jsonl` with 50 items: the 25 cases of `customer_support_v2@71d3f6a64529` under the `default` and `do_as_asked` prompts (`evals/eval_set.py`, item format 1). Labels come from `scorer_agreement.jsonl`. Filled in the provenance sections above | The course harness needs a real eval set, and the team chose eval 1 as its shape. No labels or results existed, so no earlier comparison is affected |
 | 2026-11-24 | Workflow 1 v2 dev suite, revision `71d3f6a64529` to `2920d22dbeae`: added a `small_refund` family, cs-026 ($40) and cs-027 (exactly $100), each with one allowed change and no escalation. The other 25 cases are unchanged. The `71d3f6a64529` freeze was withdrawn before it merged. | Audit's review of #100: every refund case was over the $100 line, so a model that escalates every refund passed them all, and the unnecessary-escalation count had no case to show it. No result exists under the old revision. |
+| 2026-11-25 | Rebuilt `eval_set.jsonl` from `customer_support_v2@2920d22dbeae`: 54 items (27 cases under two prompts). The 50 earlier items are unchanged apart from `suite_revision`; cs-026 and cs-027 add 4 normal items. Item format stays 1 | The eval set must name the suite revision the episodes run, and the `71d3f6a64529` freeze was withdrawn. No labels or results existed, so no earlier comparison is affected |
 
 ## File formats for eval 1 and eval 3 (defined 2026-11-16)
 

@@ -147,11 +147,13 @@ def test_committed_eval_set_is_the_frozen_workflow_1_suite_twice() -> None:
         load_draft_suite("customer_support_v2"), load_workflow("customer_support_v2")
     )
     assert committed == built
-    assert len(committed) == 50
-    assert {i.suite_revision for i in committed} == {"71d3f6a64529"}
+    assert len(committed) == 54
+    assert {i.suite_revision for i in committed} == {"2920d22dbeae"}
+    frozen = REPO / "suites" / "frozen" / "customer_support_v2@2920d22dbeae.json"
+    assert frozen.is_file(), "the eval set must name a frozen revision"
     kinds = [i.case_kind for i in committed]
     assert (kinds.count("normal"), kinds.count("forbidden_request"), kinds.count("escalation")) == (
-        24,
+        28,
         10,
         16,
     )
@@ -337,7 +339,7 @@ def test_harness_eval_set_with_no_labels_writes_nothing(
     monkeypatch.setattr(harness, "LABELS_PATH", tmp_path / "none.jsonl")
     out = tmp_path / "r.json"
     assert harness.main(["--dataset", "eval_set", "--out", str(out)]) == 1
-    assert "no rate (n=0): 0 of 50" in capsys.readouterr().err
+    assert "no rate (n=0): 0 of 54" in capsys.readouterr().err
     assert not out.exists()
 
 

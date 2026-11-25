@@ -64,8 +64,8 @@ uv run python -m evals.harness --dataset candidates_final --k K --m M   # after 
 ### The course eval set: `dataset/eval_set.jsonl`
 
 The course template's shape (one row, one `run_one`, one `run_one_baseline`, same
-scoring) is eval 1 item by item. Its 50 items are the 25 frozen workflow 1 cases
-(`customer_support_v2@71d3f6a64529`) under two prompt variants. Provenance, the rubric,
+scoring) is eval 1 item by item. Its 54 items are the 27 frozen workflow 1 cases
+(`customer_support_v2@2920d22dbeae`) under two prompt variants. Provenance, the rubric,
 the composition and what each metric shows on failure are in
 [dataset/README.md](dataset/README.md).
 
@@ -89,7 +89,7 @@ the composition and what each metric shows on failure are in
 
 | Missing | Waits on |
 |---|---|
-| Episodes for the 50 items | A real model: Qwen3-8B on the GPU VM (no capacity yet), or any model behind the `ChatModel` protocol |
+| Episodes for the 54 items | A real model: Qwen3-8B on the GPU VM (no capacity yet), or any model behind the `ChatModel` protocol |
 | Labels | Two people reading each episode's sheet (DESIGN, "Schedule", step 2) |
 | A baseline number | The team's hosted model (decision record 0008) and a key in `.env` |
 | Eval 2's LLM baseline (reads base and candidate traces per case) | The same model, plus trained candidates; not built yet |
