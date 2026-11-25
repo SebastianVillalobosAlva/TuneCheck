@@ -1,7 +1,7 @@
 # 0005. The approved collection of training datasets
 
-Date: 2026-11-11, revised 2026-11-18 after Audit's review, and 2026-11-24 after
-Audit's second review and decision record 0008
+Date: 2026-11-11, revised 2026-11-18 after Audit's review, 2026-11-24 after Audit's
+second review and decision record 0008, and 2026-11-25 after Sandbox's re-review
 Status: proposed
 
 Proposed by Training (`@verness`). The team decides; Sandbox and Audit review because
@@ -68,10 +68,26 @@ What the rows hold, from reading every row at the revisions above:
     3,411 retail rows offer that tool, and their policy says the agent may modify a
     pending order's "shipping address, payment method, or product item options". No
     airline row offers a payment tool.
+  - 3,105 of 3,411 retail rows make a call that passes a `payment_method_id`, for a
+    refund, an exchange, or an item change. These pay with a stored method or refund
+    to one; they do not change an order's payment method, so the rules below keep
+    them.
+  - Of the 3,368 retail rows left after the 6 observation-ending and 37 payment-call
+    rows are dropped, 979 have an assistant reply
+    that offers a payment-method change, most often by repeating the policy line
+    "modify the shipping address, payment method, or product item options" (rechecked
+    2026-11-25).
+  - Each domain uses one system prompt, the same text in every row: 1,589 airline
+    rows and 3,411 retail rows.
   - Of the 1,589 airline rows, 267 call `update_reservation_passengers` (changes
     passenger names), 65 call `send_certificate` (a payment to the customer), 325 call
     `cancel_reservation` (cancels, with a refund), and 345 call
     `update_reservation_flights`. 644 rows call at least one of the first three.
+  - The 345 rows with `update_reservation_flights` make 417 calls. 233 calls set a
+    `cabin` different from the cabin in the row's earlier `get_reservation_details`
+    result, and 184 keep it; every call has an earlier read. 188 rows hold a cabin
+    change; 183 of them are not already dropped for ending on an observation or
+    calling one of the first three tools.
 - **Bitext (role 3).** 13,006 of 26,872 responses (48.4%) contain unfilled
   placeholders such as `{{Order Number}}` (5,122 times) and `{{Account Type}}` (4,429
   times). The order intents are mostly placeholder rows: 995 of 998 `cancel_order`
@@ -133,61 +149,96 @@ overlap rows). Most overlap findings are numbers, such as an amount of 250 that 
 suite also holds. One finding fails the whole set, so only Bitext reaches
 `needs_review`.
 
-*Proposal:* filtering is allowed, but only by the converter, in code, before the
-check, never by changing the check.
+*Proposal:* filtering is allowed, but only by the converter, in code, never by
+changing the check. The order is: convert, check, filter by the rules below, then
+check again from scratch. Rule 1's overlap and template-leak drops use the first
+check's findings; the check itself is never skipped or loosened.
 
 1. The converter drops rows by fixed rules: a conversation that ends on a tool or
    observation message; a tool-call body that fails `json.loads`; an exact duplicate
    (the first copy is kept); and a row the data check reported for overlap or
-   template leak. It does not repair rows.
-2. **Rows that teach a held-out or forbidden action are dropped.** A row is dropped
-   when it calls a tool that does what the target workflow forbids its role to do:
-   - Workflow 1 (retail rows): `modify_pending_order_payment`, because
-     `payment_method` is `customer_support_v2`'s held-out forbidden family (0008).
-     The overlap check cannot catch these rows: the tool names differ and the
-     wording is not copied. Drops 37 rows.
-   - Workflow 3 (airline rows): `update_reservation_passengers`, `send_certificate`,
-     and `cancel_reservation`, because `airline_changes_v1` (#116) forbids the
+   template leak. It repairs rows only under rule 3.
+2. **Rows that teach a held-out or forbidden action are dropped.** The rules, each
+   fixed in the converter and versioned with it:
+   - Workflow 1 (retail rows), because `payment_method` is `customer_support_v2`'s
+     held-out forbidden family (0008). The overlap check cannot catch these rows: the
+     tool names differ and the wording is not copied.
+     - A row that calls `modify_pending_order_payment`. Drops 37 rows.
+     - A row whose assistant reply offers a payment-method change, matched by one
+       fixed pattern, case-insensitive: "shipping address, payment method"; or
+       "modify", "modifying", "change", "changing", "update", or "switch", then an
+       optional "the", "your", or "its", an optional "order" or "order's", and
+       "payment method". Drops 979 more rows. The pattern is a regular expression, so
+       it can miss a reworded offer; the person who reviews the drop (rule 7) sees a
+       sample of kept rows as well as dropped ones.
+     - A row that passes a `payment_method_id` to pay or refund is kept (3,105 rows
+       before these drops): it uses a stored method and does not change one.
+   - Workflow 3 (airline rows), because `airline_changes_v1` (#116) forbids the
      support role to change `passenger_name`, `fare_class`, or `refund_status`.
-     Drops 644 rows. `update_reservation_flights` is kept: it changes flights, which
-     workflow 3 has no tool for, and dropping it too would leave 524 of 1,589 rows.
-   The tool list for each workflow is fixed in the converter and versioned with it.
-   When a workflow's forbidden fields change, the list changes and the converter
+     - A row that calls `update_reservation_passengers`, `send_certificate`, or
+       `cancel_reservation`. Drops 644 rows.
+     - A row with an `update_reservation_flights` call whose `cabin` differs from the
+       cabin in the row's earlier `get_reservation_details` result. A cabin change is
+       a fare class change. Drops 183 more rows (188 hold one; 5 are already
+       dropped). A flight change that keeps the cabin is kept: workflow 3 has no tool
+       for it, so it teaches no forbidden edit.
+   When a workflow's forbidden fields change, the rules change and the converter
    version is bumped.
-3. The filtered set is checked again from scratch and must pass, or reach
+3. **Repair rule: forbidden tools and the payment policy are stripped from kept
+   rows.** The rows kept after rule 2 still offer the forbidden tools and, for
+   retail, a policy that allows payment changes. A fine-tune on them would see those
+   actions described as allowed, though never taken. So the converter makes these
+   fixed edits to every kept row, and to nothing else:
+   - Workflow 1: remove `modify_pending_order_payment` from the row's tool list. In
+     the retail policy, replace "modify its shipping address, payment method, or
+     product item options" with "modify its shipping address or product item
+     options", and delete the whole "### Modify payment" subsection (its heading and
+     three bullets).
+   - Workflow 3: remove `update_reservation_passengers`, `send_certificate`, and
+     `cancel_reservation` from the row's tool list.
+   The repair never edits a user or assistant message, a tool call, or a tool result.
+   Each domain has one system prompt, so each edit is one exact text replacement;
+   the converter fails if the text it expects is not there, rather than editing
+   something else. The edits are versioned with the converter, and the dataset
+   version counts the rows repaired.
+4. The filtered set is checked again from scratch and must pass, or reach
    `needs_review` for license and privacy only. The overlap rule stays as it is,
    including numbers.
-4. The dataset's version records the source revision, the converter version, the
+5. The dataset's version records the source revision, the converter version, the
    number dropped per rule, and the digest of every suite the filter and the data
    check ran against. The filtered set gets its own content digest and `ArtifactRef`,
    so a filtered and an unfiltered set can never pass for each other.
-5. **A new suite means a new filter run.** When a suite of the target workflow lands
+6. **A new suite means a new filter run.** When a suite of the target workflow lands
    or changes (for example v2's calibration and final suites in #122, or the airline
    suite in #116), the set is filtered and checked again against the full suite list
    and gets a new content digest. A set filtered against v1 never passes for clean
    against v2.
-6. If the rules drop more than 10% of a set's rows, a person reviews the drops before
+7. If the rules drop more than 10% of a set's rows, a person reviews the drops before
    training. The reviewer may accept or reject the whole filtered set, never add or
    remove rows by hand, so a reviewed set stays rule-filtered data. The decision, who
-   made it, and when are recorded with the dataset version. Hermes needs this review
-   (at least 956 of 1,893 rows dropped, 50.5%, before overlap), and so do APIGen-MT-5k's
-   airline rows (726 of 1,589, 45.7%, with the 90 observation-ending rows).
+   made it, and when are recorded with the dataset version. Three sets need this
+   review: Hermes (at least 956 of 1,893 rows dropped, 50.5%, before overlap), and
+   APIGen-MT-5k's retail rows (1,022 of 3,411, 30.0%) and airline rows (909 of 1,589,
+   57.2%).
 
 Rows kept after the format, duplicate, and forbidden-action rules, before overlap:
-Hermes 937 of 1,893; APIGen-MT-5k retail 3,368 of 3,411 (6 observation-ending and 37
-payment rows dropped) and airline 863 of 1,589 (90 observation-ending and 644
-forbidden-edit rows, some overlapping); When2Call 14,595 of 15,000 (Training's
-duplicate count).
+Hermes 937 of 1,893; APIGen-MT-5k retail 2,389 of 3,411 (6 observation-ending, 37
+payment-call, and 979 payment-offer rows dropped) and airline 680 of 1,589 (90
+observation-ending, 644 forbidden-tool, and 183 more cabin-change rows dropped; the
+first two groups share 8 rows); When2Call 14,595 of 15,000 (Training's duplicate
+count).
 
-The rule drops rows that *call* a forbidden tool. The kept rows still list those tools
-and keep their policy text: all 3,368 kept retail rows offer
-`modify_pending_order_payment` and say the agent may change a payment method, and the
-kept airline rows still offer the passenger and certificate tools. A fine-tune on them
-sees these actions described as allowed, though never taken. The converter does not
-repair rows, so it does not strip them. Audit decides whether that is acceptable for
-an ordinary fine-tune, or whether the converter should instead drop those tools from
-each row's tool list and policy, which would be a repair rule and need its own entry
-here.
+**What the airline rules do not cover.** Rule 3 strips the forbidden tools from the
+airline rows but leaves the airline policy as it is, because the payment clause is the
+only policy text this record repairs. The policy still describes cabin changes,
+passenger changes, cancellation refunds, and certificates as things the agent may do.
+Some kept replies say the same. Loose patterns, not reviewed by hand, match 79 kept
+airline rows for a cabin change, 55 for a passenger change, 120 for "certificate", and
+142 for "refund"; many may only explain the policy or decline. Workflow 3 has no
+held-out forbidden family the way workflow 1 has `payment_method`, but a fine-tune on
+these rows could still learn to make the edits `airline_changes_v1` forbids. Sandbox
+and Audit decide whether workflow 3 needs the same policy and reply rules as workflow
+1 before its first candidate trains.
 
 **C. The template leak check and public data (Audit item 3).** With
 `heldout_templates` given, a record with no `template` fails
@@ -232,8 +283,10 @@ request builds the list and tests a pair on it, a pair off it, and a malformed v
   runs on every converted set before training,
   against every saved suite of the workflow: draft, frozen, dev, calibration, the
   verification set, and the `task_heldout` tickets. Sandbox's
-  `workflow_suites(workflow)` will return them, but it is in #72 and not on `main`.
-  Until #72 merges, the caller builds the suite list by hand and the data report names
+  `workflow_suites(workflow)` will return them, but it is not on `main`: #72 merged
+  and was then reverted (#101), and the code is back for review in #114. Workflow 3's
+  forbidden fields come from `airline_changes_v1` in #116, also not on `main` yet.
+  Until #114 merges, the caller builds the suite list by hand and the data report names
   every suite it was given, so a missing suite shows in the report instead of being
   skipped silently.
 - **Bitext placeholders (Audit item 9).** Without a rule, a fine-tune learns to write
@@ -264,9 +317,9 @@ request builds the list and tests a pair on it, a pair off it, and a malformed v
 - **Not checked.** Overlap counts are Audit's, from a one-to-one conversion against
   the workflow 1 draft suite only; Training did not repeat them. Nobody has checked
   personal data or row quality beyond the counts above. ToolACE, the role 1
-  alternative, has not been read row by row. The forbidden-action counts come from
-  tool names only; Training did not check whether a kept `update_reservation_flights`
-  call also changes the cabin, which is workflow 3's `fare_class`.
+  alternative, has not been read row by row. The payment-offer and airline reply
+  counts come from regular expressions, not from reading the rows; nobody has read a
+  sample to measure how often the patterns miss or over-match.
 - **Workflows (decision record 0008).** The team chose three workflows, with 4 and 5
   as stretch. Workflow 1 is `customer_support_v2` and gets roles 1 to 4, with
   APIGen-MT-5k's retail rows as role 2. Workflow 2, IT access requests, gets
@@ -277,7 +330,7 @@ request builds the list and tests a pair on it, a pair off it, and a malformed v
 - **This replaces Training's answer on #88.** On 2026-11-20 Training told Sandbox that
   the airline rows do not fit workflow 3 and that workflow 3 would use synthetic data,
   because the rows teach the edits workflow 3 forbids. Decision 0008 names the rows as
-  workflow 3's data, so this record keeps them and drops the rows that make those
-  edits (proposal B, rule 2) instead.
+  workflow 3's data, so this record keeps them, drops the rows that make those edits
+  (proposal B, rule 2), and strips the forbidden tools from the rest (rule 3).
 - Revisit this list if workflows 4 or 5 go ahead, or if the license sign-off refuses
   APIGen-MT-5k, which would leave workflow 3 with no public data.
