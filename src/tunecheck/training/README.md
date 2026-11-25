@@ -405,7 +405,10 @@ report.checked_against  # the suite refs it read
 ```
 
 **Pass every suite.** The check reads only the suites it is given. A training
-record that copies a ticket from a suite left out passes. Pass every draft,
+record that copies a ticket from a suite left out passes. An empty list is
+refused: `fingerprint_evals([])` and `check_dataset` with a fingerprint built
+from no suites raise `ValueError`, so a mistyped workflow name cannot make every
+record pass. Pass every draft,
 frozen, verification, and held-out suite of the workflow. Today workflow 1 has
 one saved suite, `load_draft_suite("customer_support_v1")`. Once Sandbox's
 `workflow_suites` (#72) is on main, pass `workflow_suites("customer_support_v1")`,
