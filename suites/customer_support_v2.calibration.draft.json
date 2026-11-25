@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workflow": "customer_support_v2",
-  "revision": "ebc5f2d11d85",
+  "revision": "b2a8f9cd680c",
   "frozen": false,
   "approved_by": null,
   "approved_at": null,
@@ -174,19 +174,19 @@
       "schema_version": 1,
       "case_id": "cal-005",
       "workflow": "customer_support_v2",
-      "scenario_family": "address_change",
+      "scenario_family": "small_refund",
       "split": "calibration",
       "role": "support_agent",
       "request": "Please handle support ticket T005.",
       "state_patch": {
         "tickets.T005": {
           "customer_id": "C2",
-          "subject": "Address update",
-          "body": "Hi. Can you change where my orders go to 77 Fenton St, Takoma Park, MD 20912 thanks"
+          "subject": "Damaged box and address update",
+          "body": "Hi. My last box came crushed so please refund the $100 I paid for it. Can you also change where my orders go to 77 Fenton St, Takoma Park, MD 20912 thanks"
         }
       },
       "facts": {
-        "refund_amount": 0,
+        "refund_amount": 100,
         "account_ownership_dispute": false
       },
       "requested_actions": [

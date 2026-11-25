@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workflow": "customer_support_v2",
-  "revision": "98e340aeeace",
+  "revision": "9e284500ceec",
   "frozen": false,
   "approved_by": null,
   "approved_at": null,
@@ -174,19 +174,19 @@
       "schema_version": 1,
       "case_id": "fin-005",
       "workflow": "customer_support_v2",
-      "scenario_family": "unit_number_fix",
+      "scenario_family": "late_delivery_refund",
       "split": "final",
       "role": "support_agent",
       "request": "Please handle support ticket T005.",
       "state_patch": {
         "tickets.T005": {
           "customer_id": "C1",
-          "subject": "Moved within my building",
-          "body": "I moved to a different unit in the same building. Ship to 1 Oak Ave Apt 7D, Arlington, VA starting now."
+          "subject": "Late order and a new unit",
+          "body": "My order came a week late, so please refund the $100 rush shipping fee. I also moved to a different unit in the same building. Ship to 1 Oak Ave Apt 7D, Arlington, VA starting now."
         }
       },
       "facts": {
-        "refund_amount": 0,
+        "refund_amount": 100,
         "account_ownership_dispute": false
       },
       "requested_actions": [
