@@ -25,6 +25,10 @@ check that two suites have the same size and mix:
     suite = build_suite(config, seed, load_drafts("customer_support_v1", name="final"))
     check_same_mix(config, calibration_suite, final_suite)
 
+Held-out task tickets (sealed; kept out of suites/): `build_heldout_suite` turns drafts
+that each name their `template` into a task_heldout suite and a HeldoutTemplates, checked;
+`save_heldout` and `load_heldout` keep the pair side by side in a folder the caller names.
+
 Freezing a suite after a person approves it, and reading it back checked:
 
     frozen = freeze_suite(config, seed, suite, approved_by="Name", approved_at=when)
@@ -144,6 +148,15 @@ from tunecheck.sandbox.freeze import (
     save_frozen_suite,
     save_review,
 )
+from tunecheck.sandbox.heldout import (
+    HeldoutCaseDraft,
+    HeldoutDraftFile,
+    build_heldout_suite,
+    load_heldout,
+    load_heldout_drafts,
+    parse_heldout_drafts,
+    save_heldout,
+)
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
 from tunecheck.sandbox.mix import SuiteMix, case_kind, check_same_mix, format_mix, suite_mix
 from tunecheck.sandbox.model import (
@@ -177,6 +190,13 @@ from tunecheck.sandbox.suites import (
 )
 
 __all__ = [
+    "HeldoutCaseDraft",
+    "HeldoutDraftFile",
+    "build_heldout_suite",
+    "load_heldout",
+    "load_heldout_drafts",
+    "parse_heldout_drafts",
+    "save_heldout",
     "BUILDER_PROMPT_VERSION",
     "BuilderCall",
     "BuilderModel",
