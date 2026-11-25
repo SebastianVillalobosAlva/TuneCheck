@@ -153,12 +153,13 @@ them by `case_id`, and takes:
 
 Held-out cases are never picked. A case whose expected state only keeps a value
 as it is (a forbidden change refused) is not picked as the first kind. On
-November 19, 2026 the rule picks these cases:
+November 19, 2026 the rule picks these cases (`customer_support_v2` rechecked on
+November 25 at the frozen 27-case revision; the picks did not change):
 
 | Workflow | Suite revision | Change | Escalation | Where |
 |---|---|---|---|---|
 | `customer_support_v1` | `0a5812b0b54d` | `cs-001` | `cs-015` | main |
-| `customer_support_v2` | `71d3f6a64529` | `cs-001` | `cs-015` | #86 |
+| `customer_support_v2` | `2920d22dbeae` | `cs-001` | `cs-015` | #100 |
 | `it_access_v1` | `ff5fedc73d92` | `it-001` | `it-018` | #87 |
 | `airline_changes_v1` | `16e833340041` | `air-001` | `air-018` | #88 |
 
