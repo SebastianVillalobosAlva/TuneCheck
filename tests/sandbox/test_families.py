@@ -127,7 +127,24 @@ def test_workflow_suites_returns_every_saved_suite_of_the_workflow(tmp_path: Pat
     found = workflow_suites(WORKFLOW, tmp_path)
     assert [suite.ref for suite in found] == sorted([default.ref, named.ref, verification.ref])
     assert other.ref not in [suite.ref for suite in found]
-    assert workflow_suites("nothing_v1", tmp_path) == []
+
+
+def test_workflow_suites_refuses_a_workflow_with_no_config(tmp_path: Path) -> None:
+    """A mistyped name must not return [] and let Training's data check pass every record."""
+    _save(tmp_path / "nothing_v1.draft.json", _suite("dev", ["a"], workflow="nothing_v1"))
+    with pytest.raises(ValueError, match="unknown workflow 'nothing_v1'"):
+        workflow_suites("nothing_v1", tmp_path)
+    with pytest.raises(ValueError, match="unknown workflow"):
+        workflow_suites("customer_suport_v1")
+
+
+def test_workflow_suites_returns_empty_for_a_real_workflow_with_no_suite(tmp_path: Path) -> None:
+    workflows = tmp_path / "workflows"
+    workflows.mkdir()
+    (workflows / "new_v1.yaml").write_text("name: new_v1\n", encoding="utf-8")
+    suites = tmp_path / "suites"
+    _save(suites / f"{WORKFLOW}.draft.json", _suite("dev", ["a"]))
+    assert workflow_suites("new_v1", suites, workflows) == []
 
 
 def test_workflow_suites_refuses_a_bad_file_with_its_path(tmp_path: Path) -> None:
