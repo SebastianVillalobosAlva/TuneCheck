@@ -9,7 +9,8 @@ numbers built on it are not held out. Two cases are the same situation when:
   same requested actions, even if the request wording differs.
 
 Case ids, families, roles and facts are not compared, since renaming those costs
-nothing. Cases are compared within one workflow. This catches copies and light
+nothing. Cases are compared within one workflow, so a customer_support_v2 final
+case that repeats a customer_support_v1 dev case is not caught here. This catches copies and light
 renames of the request; a case reworded in its records still needs the human
 review every final suite gets before it is frozen.
 """
