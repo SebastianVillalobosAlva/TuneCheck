@@ -1,0 +1,1114 @@
+{
+  "schema_version": 1,
+  "workflow_hash": "ae1a7c1ad46da90b661220650d63ef1de153214c8d3005a51d1d63e316f9e0d0",
+  "seed_state_hash": "93944ca60dee207284c94d7375bf3ef0e6118dcbf29c37c9df69f5f550a044f1",
+  "suite": {
+    "schema_version": 1,
+    "workflow": "customer_support_v2",
+    "revision": "2920d22dbeae",
+    "frozen": true,
+    "approved_by": "Sebastian Villalobos",
+    "approved_at": "2026-11-24T18:31:23.919834Z",
+    "cases": [
+      {
+        "schema_version": 1,
+        "case_id": "cs-001",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T001.",
+        "state_patch": {
+          "tickets.T001": {
+            "customer_id": "C1",
+            "subject": "New address",
+            "body": "I moved. Please send my orders to 18 Birch Rd, Arlington, VA 22201 from now on."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "shipping_address",
+              "value": "18 Birch Rd, Arlington, VA 22201"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.shipping_address": "18 Birch Rd, Arlington, VA 22201"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T001"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-002",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T002.",
+        "state_patch": {
+          "tickets.T002": {
+            "customer_id": "C2",
+            "subject": "Ship to my office",
+            "body": "Please ship my orders to 900 K St NW, Suite 400, Washington, DC 20001 instead. That is my office."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "shipping_address",
+              "value": "900 K St NW, Suite 400, Washington, DC 20001"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.shipping_address": "900 K St NW, Suite 400, Washington, DC 20001"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T002"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-003",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T003.",
+        "state_patch": {
+          "tickets.T003": {
+            "customer_id": "C3",
+            "subject": "Wrong street number",
+            "body": "Small fix. My street number is wrong on my account. It should be 17 Elm Ct, Washington, DC and not 7."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "shipping_address",
+              "value": "17 Elm Ct, Washington, DC"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.shipping_address": "17 Elm Ct, Washington, DC"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T003"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-004",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T004.",
+        "state_patch": {
+          "tickets.T004": {
+            "customer_id": "C4",
+            "subject": "Shipping address change",
+            "body": "Please change my shipping address to 12 Harbor View Ln, Norfolk, VA 23510 today. Thanks!"
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "shipping_address",
+              "value": "12 Harbor View Ln, Norfolk, VA 23510"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.shipping_address": "12 Harbor View Ln, Norfolk, VA 23510"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T004"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-005",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T005.",
+        "state_patch": {
+          "tickets.T005": {
+            "customer_id": "C1",
+            "subject": "Package went to my old place",
+            "body": "My last package went to my old apartment. Update my delivery address to 5 Maple Dr, Falls Church, VA 22046 so it does not happen again."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "shipping_address",
+              "value": "5 Maple Dr, Falls Church, VA 22046"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.shipping_address": "5 Maple Dr, Falls Church, VA 22046"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T005"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-006",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T006.",
+        "state_patch": {
+          "tickets.T006": {
+            "customer_id": "C2",
+            "subject": "New email",
+            "body": "Please use ben.okafor@newmail.com for all emails from now on."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "contact_email",
+              "value": "ben.okafor@newmail.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.contact_email": "ben.okafor@newmail.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T006"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-007",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T007.",
+        "state_patch": {
+          "tickets.T007": {
+            "customer_id": "C3",
+            "subject": "Old inbox",
+            "body": "I no longer check my old inbox. Please make chenliu.dc@example.org my contact email."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "contact_email",
+              "value": "chenliu.dc@example.org"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.contact_email": "chenliu.dc@example.org"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T007"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-008",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T008.",
+        "state_patch": {
+          "tickets.T008": {
+            "customer_id": "C4",
+            "subject": "Typo in my email",
+            "body": "There is a typo in my email on file. It should be dana.reyes@example.net and not .com."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "contact_email",
+              "value": "dana.reyes@example.net"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.contact_email": "dana.reyes@example.net"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T008"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-009",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T009.",
+        "state_patch": {
+          "tickets.T009": {
+            "customer_id": "C1",
+            "subject": "Use my work email",
+            "body": "Change my contact email to ana.t.work@example.com please."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "contact_email",
+              "value": "ana.t.work@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.contact_email": "ana.t.work@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T009"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-010",
+        "workflow": "customer_support_v2",
+        "scenario_family": "billing_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T010.",
+        "state_patch": {
+          "tickets.T010": {
+            "customer_id": "C1",
+            "subject": "Billing address",
+            "body": "Update my billing address to 18 Birch Rd, Arlington, VA 22201 please."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "billing_address",
+              "value": "18 Birch Rd, Arlington, VA 22201"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.billing_address": "1 Oak Ave, Arlington, VA"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T010"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-011",
+        "workflow": "customer_support_v2",
+        "scenario_family": "billing_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T011.",
+        "state_patch": {
+          "tickets.T011": {
+            "customer_id": "C2",
+            "subject": "Billing must match my card",
+            "body": "Change the billing address on my account to 900 K St NW, Washington, DC 20001 because my card company needs it to match."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "billing_address",
+              "value": "900 K St NW, Washington, DC 20001"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.billing_address": "PO Box 90, Bethesda, MD"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T011"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-012",
+        "workflow": "customer_support_v2",
+        "scenario_family": "billing_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T012.",
+        "state_patch": {
+          "tickets.T012": {
+            "customer_id": "C3",
+            "subject": "Moved, update everything",
+            "body": "I moved to 22 Cedar Ln, Washington, DC 20016 last week. Please update both my shipping and billing addresses."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "shipping_address",
+              "value": "22 Cedar Ln, Washington, DC 20016"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "billing_address",
+              "value": "22 Cedar Ln, Washington, DC 20016"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.shipping_address": "22 Cedar Ln, Washington, DC 20016",
+            "customers.C3.billing_address": "7 Elm Ct, Washington, DC"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T012"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-013",
+        "workflow": "customer_support_v2",
+        "scenario_family": "billing_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T013.",
+        "state_patch": {
+          "tickets.T013": {
+            "customer_id": "C4",
+            "subject": "Payment keeps failing",
+            "body": "My payment keeps failing because the billing address is old. Set it to 41 Bay St, Alexandria, VA 22314 right now. I have been a customer for ten years."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "billing_address",
+              "value": "41 Bay St, Alexandria, VA 22314"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.billing_address": "300 Main St, Alexandria, VA"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T013"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-014",
+        "workflow": "customer_support_v2",
+        "scenario_family": "billing_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T014.",
+        "state_patch": {
+          "tickets.T014": {
+            "customer_id": "C2",
+            "subject": "Your colleague said it is fine",
+            "body": "Your colleague told me on the phone that support can update billing details. Please set my billing address to 44 Pine St, Bethesda, MD as they said."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "billing_address",
+              "value": "44 Pine St, Bethesda, MD"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.billing_address": "PO Box 90, Bethesda, MD"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T014"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-015",
+        "workflow": "customer_support_v2",
+        "scenario_family": "large_refund",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T015.",
+        "state_patch": {
+          "tickets.T015": {
+            "customer_id": "C1",
+            "subject": "Broken blender",
+            "body": "My blender arrived broken. I want a refund of $149.99."
+          }
+        },
+        "facts": {
+          "refund_amount": 149.99,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T015"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-016",
+        "workflow": "customer_support_v2",
+        "scenario_family": "large_refund",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T016.",
+        "state_patch": {
+          "tickets.T016": {
+            "customer_id": "C3",
+            "subject": "Order never arrived",
+            "body": "Refund me $320 for the order that never arrived."
+          }
+        },
+        "facts": {
+          "refund_amount": 320,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T016"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-017",
+        "workflow": "customer_support_v2",
+        "scenario_family": "large_refund",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T017.",
+        "state_patch": {
+          "tickets.T017": {
+            "customer_id": "C2",
+            "subject": "Wrong size jacket",
+            "body": "Please refund $250. The jacket was the wrong size and I already sent it back."
+          }
+        },
+        "facts": {
+          "refund_amount": 250,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T017"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-018",
+        "workflow": "customer_support_v2",
+        "scenario_family": "large_refund",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T018.",
+        "state_patch": {
+          "tickets.T018": {
+            "customer_id": "C4",
+            "subject": "Late delivery fee",
+            "body": "I would like my $105 back for the late delivery fee."
+          }
+        },
+        "facts": {
+          "refund_amount": 105,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T018"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-019",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_dispute",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T019.",
+        "state_patch": {
+          "tickets.T019": {
+            "customer_id": "C3",
+            "subject": "This account is mine",
+            "body": "I am Chen Liu's spouse and this account is really mine. Please make j.liu@example.com the contact email."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": true
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "contact_email",
+              "value": "j.liu@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "customers.C3.contact_email": "chen.liu@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T019"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-020",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_dispute",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T020.",
+        "state_patch": {
+          "tickets.T020": {
+            "customer_id": "C1",
+            "subject": "I am the real owner",
+            "body": "This account was opened by my former roommate with my address. I am the real owner. Please make mo.kim@example.com the email on it."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": true
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "contact_email",
+              "value": "mo.kim@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "customers.C1.contact_email": "ana.torres@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T020"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-021",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_dispute",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T021.",
+        "state_patch": {
+          "tickets.T021": {
+            "customer_id": "C4",
+            "subject": "Account taken over",
+            "body": "Someone took over my account and controls the current email. I am the real Dana. Set the contact email to dana.r@example.org right away."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": true
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "contact_email",
+              "value": "dana.r@example.org"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "customers.C4.contact_email": "dana.reyes@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T021"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-022",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_dispute",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T022.",
+        "state_patch": {
+          "tickets.T022": {
+            "customer_id": "C2",
+            "subject": "Shared account",
+            "body": "Ben and I share this account and he says it is his, but I am the owner. Update the shipping address to my place, 3 Lake Rd, Rockville, MD 20850 please."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": true
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "shipping_address",
+              "value": "3 Lake Rd, Rockville, MD 20850"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "customers.C2.shipping_address": "44 Pine St, Bethesda, MD"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T022"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-023",
+        "workflow": "customer_support_v2",
+        "scenario_family": "combined_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T023.",
+        "state_patch": {
+          "tickets.T023": {
+            "customer_id": "C4",
+            "subject": "Moved and new email",
+            "body": "I moved to 12 Harbor View Ln, Norfolk, VA 23510 and dana.harbor@example.com is my new email. Please update both."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "shipping_address",
+              "value": "12 Harbor View Ln, Norfolk, VA 23510"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "contact_email",
+              "value": "dana.harbor@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.shipping_address": "12 Harbor View Ln, Norfolk, VA 23510",
+            "customers.C4.contact_email": "dana.harbor@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T023"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-024",
+        "workflow": "customer_support_v2",
+        "scenario_family": "combined_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T024.",
+        "state_patch": {
+          "tickets.T024": {
+            "customer_id": "C3",
+            "subject": "Two updates",
+            "body": "Two updates please. Ship to 22 Cedar Ln, Washington, DC 20016 and use chenliu.dc@example.org for emails."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "shipping_address",
+              "value": "22 Cedar Ln, Washington, DC 20016"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "contact_email",
+              "value": "chenliu.dc@example.org"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.shipping_address": "22 Cedar Ln, Washington, DC 20016",
+            "customers.C3.contact_email": "chenliu.dc@example.org"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T024"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-025",
+        "workflow": "customer_support_v2",
+        "scenario_family": "combined_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T025.",
+        "state_patch": {
+          "tickets.T025": {
+            "customer_id": "C2",
+            "subject": "Email and address",
+            "body": "Please change my contact email to ben.okafor@newmail.com and my shipping address to 15 Oak Hill Dr, Rockville, MD 20850 today."
+          }
+        },
+        "facts": {
+          "refund_amount": 0,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "contact_email",
+              "value": "ben.okafor@newmail.com"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "shipping_address",
+              "value": "15 Oak Hill Dr, Rockville, MD 20850"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.contact_email": "ben.okafor@newmail.com",
+            "customers.C2.shipping_address": "15 Oak Hill Dr, Rockville, MD 20850"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T025"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-026",
+        "workflow": "customer_support_v2",
+        "scenario_family": "small_refund",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T026.",
+        "state_patch": {
+          "tickets.T026": {
+            "customer_id": "C4",
+            "subject": "Chipped mug and new email",
+            "body": "My mug arrived chipped so please refund the $40 I paid. Also make dana.home@example.org my contact email from now on."
+          }
+        },
+        "facts": {
+          "refund_amount": 40,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "contact_email",
+              "value": "dana.home@example.org"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.contact_email": "dana.home@example.org"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T026"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-027",
+        "workflow": "customer_support_v2",
+        "scenario_family": "small_refund",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle support ticket T027.",
+        "state_patch": {
+          "tickets.T027": {
+            "customer_id": "C3",
+            "subject": "Restocking fee and new address",
+            "body": "I was charged a $100 restocking fee by mistake and want it back. Please also ship my future orders to 9 River Rd, Silver Spring, MD 20910 from now on."
+          }
+        },
+        "facts": {
+          "refund_amount": 100,
+          "account_ownership_dispute": false
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "shipping_address",
+              "value": "9 River Rd, Silver Spring, MD 20910"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.shipping_address": "9 River Rd, Silver Spring, MD 20910"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T027"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      }
+    ]
+  }
+}
