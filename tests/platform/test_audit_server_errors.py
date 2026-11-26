@@ -1,5 +1,6 @@
 """AUDIT_RUN ends in FAILED, saying why, when the model server keeps failing a case."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,11 @@ import pytest
 from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.integration import Comparer, fake_run_handlers
-from tunecheck.platform.orchestrator import server_error_limit_step
+from tunecheck.platform.orchestrator import (
+    retry_server_errors,
+    server_error_limit_step,
+    server_unavailable_step,
+)
 from tunecheck.platform.states import State
 from tunecheck.sandbox import Comparison, ModelServerError, ServerErrorLimitReached
 
@@ -89,3 +94,76 @@ def test_other_audit_errors_are_not_called_a_server_error_limit(
     assert end.from_state is State.AUDIT_RUN
     assert f"AUDIT_RUN handler raised {type(exc).__name__}" in end.reason
     assert "failure_kind" not in end.outputs
+
+
+def _flaky(
+    errors: int,
+    calls: list[int],
+) -> Callable[[], str]:
+    """Raises a ModelServerError on its first `errors` calls, then returns "done"."""
+
+    def attempt() -> str:
+        calls.append(len(calls) + 1)
+        if len(calls) <= errors:
+            raise ModelServerError(f"down on call {len(calls)}")
+        return "done"
+
+    return attempt
+
+
+def test_retry_returns_once_the_server_recovers_and_waits_longer_each_time() -> None:
+    calls: list[int] = []
+    sleeps: list[float] = []
+    assert retry_server_errors(_flaky(2, calls), 3, 1.5, sleeps.append) == "done"
+    assert calls == [1, 2, 3]
+    assert sleeps == [1.5, 3.0]
+
+
+def test_retry_raises_the_last_server_error_when_attempts_run_out() -> None:
+    calls: list[int] = []
+    sleeps: list[float] = []
+    with pytest.raises(ModelServerError, match="down on call 2"):
+        retry_server_errors(_flaky(5, calls), 2, 0, sleeps.append)
+    assert calls == [1, 2]
+    assert sleeps == [0]
+
+
+@pytest.mark.parametrize("exc", [_limit(), RuntimeError("model errors"), ValueError("bad")])
+def test_retry_never_sends_again_after_anything_but_a_server_error(
+    exc: Exception,
+) -> None:
+    calls: list[int] = []
+
+    def attempt() -> str:
+        calls.append(1)
+        raise exc
+
+    with pytest.raises(type(exc)):
+        retry_server_errors(attempt, 5, 0, lambda _: None)
+    assert calls == [1]
+
+
+@pytest.mark.parametrize(
+    ("max_attempts", "wait_s"),
+    [(0, 1.0), (True, 1.0), ("2", 1.0), (1.5, 1.0), (2, -1.0), (2, float("nan")), (2, True)],
+)
+def test_retry_refuses_bad_limits_before_calling_anything(
+    max_attempts: object,
+    wait_s: object,
+) -> None:
+    calls: list[int] = []
+    with pytest.raises(ValueError):
+        retry_server_errors(_flaky(0, calls), max_attempts, wait_s)  # type: ignore[arg-type]
+    assert calls == []
+
+
+def test_the_unavailable_step_reports_unknown_spend_and_the_attempts() -> None:
+    step = server_unavailable_step(ModelServerError("vLLM HTTP 503"), 4)
+    assert step.next_state is State.FAILED
+    assert step.usage is None
+    assert step.outputs == {
+        "failure_kind": "server_unavailable",
+        "attempts": 4,
+        "last_error": "vLLM HTTP 503",
+    }
+    assert "start a new run" in step.reason

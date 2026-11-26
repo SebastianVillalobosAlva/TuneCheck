@@ -94,6 +94,8 @@ class ScriptedVllmServer:
         self.chat_models: list[str] = []
         # From this chat request on (1-based), the server answers 500.
         self.fail_from_chat_request: int | None = None
+        # These chat requests (1-based) answer 500, and the server recovers after.
+        self.fail_chat_requests: set[int] = set()
         # Called with the server just before it answers its nth chat request (1-based).
         self.at_chat_request: dict[int, Callable[[ScriptedVllmServer], None]] = {}
         self.client = httpx.Client(transport=httpx.MockTransport(self._respond))
@@ -150,7 +152,8 @@ class ScriptedVllmServer:
         if change is not None:
             change(self)
         failing = self.fail_from_chat_request
-        if failing is not None and len(self.chat_models) >= failing:
+        down = failing is not None and len(self.chat_models) >= failing
+        if down or len(self.chat_models) in self.fail_chat_requests:
             return httpx.Response(500, json={"error": "overloaded"})
         message = self._turn(body)
         reason = "tool_calls" if message.get("tool_calls") else "stop"
@@ -231,6 +234,8 @@ def _handlers(
     adapter_dir: Path,
     runs_dir: Path,
     config: RunConfig | None = None,
+    sleeps: list[float] | None = None,
+    **serving: Any,
 ) -> dict:
     target = ServingTarget(
         base_url=BASE_URL,
@@ -239,8 +244,28 @@ def _handlers(
         adapter_path=adapter_dir,
         gpu_usd_per_hour=2.0,
         client=server.client,
+        **serving,
     )
-    return served_run_handlers(config or _config(), target, runs_dir)
+    waits = [] if sleeps is None else sleeps
+    return served_run_handlers(config or _config(), target, runs_dir, sleep=waits.append)
+
+
+def _with_ceiling(
+    ceiling: int,
+) -> RunConfig:
+    """The test config with another eval.max_server_errors_per_case."""
+    return _config().model_copy(update={"eval": EvalConfig(max_server_errors_per_case=ceiling)})
+
+
+def _to_audit(
+    server: ScriptedVllmServer,
+    db: RunDatabase,
+    handlers: dict,
+    runs_dir: Path,
+) -> tuple[Transition, int]:
+    """Run to AWAITING_APPROVAL, and return the move and the chat requests so far."""
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    return move, len(server.chat_models)
 
 
 def _decide_and_resume(
@@ -421,21 +446,91 @@ def test_a_case_past_the_server_error_ceiling_fails_the_run_naming_the_case(
     adapter_dir: Path,
     hub: Path,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(served_run, "MAX_SERVER_ERRORS_PER_CASE", 0)
     db = RunDatabase(tmp_path / "runs.db")
     runs_dir = tmp_path / "runs"
-    handlers = _handlers(server, adapter_dir, runs_dir)
-    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
-    server.fail_from_chat_request = len(server.chat_models) + 3
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, _with_ceiling(0), sleeps)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.fail_from_chat_request = sent + 3
 
     move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
 
     assert db.terminal_state(move.run_id).to_state == State.FAILED
     assert move.from_state == State.AUDIT_RUN
-    assert "server error ceiling reached on case" in move.reason
+    assert move.outputs["failure_kind"] == "server_error_limit"
+    assert move.outputs["max_server_errors_per_case"] == 0
+    assert "start a new run" in move.reason
     assert "pass max_server_errors_per_case" not in move.reason
+    assert sleeps == []  # A ceiling of 0 sends no case again.
+
+
+def test_a_brief_server_outage_is_retried_and_the_run_reaches_its_report(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, audit_retry_wait_s=5.0)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    # Two 500s in a row on one case: within the default ceiling of 2.
+    server.fail_chat_requests = {sent + 3, sent + 4}
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.REPORT_READY
+    assert sleeps == [5.0, 10.0]
+    audit = _outputs(db, move.run_id, State.AUDIT_RUN)
+    assert audit["cases"] == 25  # Each case scored once, the failed one after recovery.
+    assert audit["model_error_episodes"] == {"base": 0, "candidate": 0}
+
+
+def test_a_server_that_stays_down_fails_the_run_once_the_attempts_run_out(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _with_ceiling(10), sleeps, max_audit_attempts=3
+    )
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.fail_from_chat_request = sent + 1
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.FAILED and move.from_state == State.AUDIT_RUN
+    assert move.outputs["failure_kind"] == "server_unavailable"
+    assert move.outputs["attempts"] == 3
+    assert len(sleeps) == 2
+    assert len(server.chat_models) == sent + 3  # One request per attempt, nothing more.
+
+
+def test_the_ceiling_stops_the_retries_before_the_attempts_run_out(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, max_audit_attempts=5)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.fail_from_chat_request = sent + 1
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    # Default ceiling 2: the third error on the case passes it, on the third attempt.
+    assert move.outputs["failure_kind"] == "server_error_limit"
+    assert move.outputs["server_errors"] == 3
+    assert len(sleeps) == 2
 
 
 def _unsupported_configs() -> dict[str, tuple[RunConfig, str]]:
@@ -613,6 +708,10 @@ def test_a_served_run_file_with_an_invalid_config_is_refused(
         {"max_error_episodes": -1},
         {"gpu_usd_per_hour": -2.0},
         {"gpu_usd_per_hour": "2"},
+        {"max_audit_attempts": 0},
+        {"max_audit_attempts": 2.0},
+        {"audit_retry_wait_s": -1},
+        {"audit_retry_wait_s": float("nan")},
     ],
 )
 def test_a_serving_block_with_a_wrong_type_or_range_is_refused(

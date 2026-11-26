@@ -279,6 +279,15 @@ def test_a_saved_version_1_config_still_loads_with_the_old_ceiling(data: dict[st
     assert config.eval.max_server_errors_per_case == 2
 
 
+def test_a_version_1_config_saved_with_the_default_ceiling_still_loads(
+    data: dict[str, Any],
+) -> None:
+    # A v1 config dumped after schema 2 carries the field, with the default.
+    data["schema_version"] = 1
+    data["eval"]["max_server_errors_per_case"] = 2
+    assert RunConfig.model_validate(data).schema_version == 1
+
+
 def test_a_version_1_config_cannot_set_a_ceiling(data: dict[str, Any]) -> None:
     data["schema_version"] = 1
     data["eval"]["max_server_errors_per_case"] = 5
