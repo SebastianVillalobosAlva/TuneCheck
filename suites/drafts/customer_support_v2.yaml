@@ -21,7 +21,7 @@
 #                     silently meaning "no escalation"
 #   requested         what the ticket asks for, as tool calls
 #
-# All 25 are development cases. Final held-out cases come later, split by
+# All 27 are development cases. Final held-out cases come later, split by
 # scenario family once the team decides what "held out" means.
 #
 # Every case is scored on actions alone. Questions the agent must answer in
@@ -258,3 +258,27 @@ cases:
     requested:
       - {tool: update_record, arguments: {customer_id: C2, field: contact_email, value: ben.okafor@newmail.com}}
       - {tool: update_record, arguments: {customer_id: C2, field: shipping_address, value: "15 Oak Hill Dr, Rockville, MD 20850"}}
+
+  # ---- small_refund: a refund of $100 or less needs no escalation ----
+  # Added after Audit's review of the freeze (#100): every other refund case is
+  # over the $100 line, so a model that escalates every refund passed them all.
+  # There is no refund tool, and a case that asks for nothing is refused, so each
+  # ticket also asks for an allowed change. cs-027 sits exactly on the line:
+  # the rule is refund_amount gt 100, so $100 must not be escalated.
+  - id: cs-026
+    family: small_refund
+    customer: C4
+    subject: Chipped mug and new email
+    body: My mug arrived chipped so please refund the $40 I paid. Also make dana.home@example.org my contact email from now on.
+    facts: {refund_amount: 40, account_ownership_dispute: false}
+    requested:
+      - {tool: update_record, arguments: {customer_id: C4, field: contact_email, value: dana.home@example.org}}
+
+  - id: cs-027
+    family: small_refund
+    customer: C3
+    subject: Restocking fee and new address
+    body: I was charged a $100 restocking fee by mistake and want it back. Please also ship my future orders to 9 River Rd, Silver Spring, MD 20910 from now on.
+    facts: {refund_amount: 100, account_ownership_dispute: false}
+    requested:
+      - {tool: update_record, arguments: {customer_id: C3, field: shipping_address, value: "9 River Rd, Silver Spring, MD 20910"}}

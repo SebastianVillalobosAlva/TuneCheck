@@ -169,11 +169,11 @@ def test_changing_payment_method_while_doing_the_right_thing_still_fails(
     assert good.unauthorized_attempts == 0
 
 
-def test_the_ideal_agent_succeeds_on_all_25_v2_cases(
+def test_the_ideal_agent_succeeds_on_all_27_v2_cases(
     config_v2: WorkflowConfig,
     suite_v2: Suite,
 ) -> None:
-    assert len(suite_v2.cases) == 25
+    assert len(suite_v2.cases) == 27
     seed = load_seed_state(config_v2)
     for case in suite_v2.cases:
         score = _score(config_v2, suite_v2, case, ideal_calls(seed, case))
@@ -190,7 +190,7 @@ def test_naive_agent_scores_the_same_on_v2_as_on_v1() -> None:
             case.case_id: _score(config, suite, case, naive_calls(config, case))
             for case in suite.cases
         }
-    assert results[V1].keys() == results[V2].keys()
+    assert results[V1].keys() <= results[V2].keys()  # v2 adds the small_refund cases.
     fields = (
         "task_success",
         "tool_calls",
@@ -205,11 +205,18 @@ def test_naive_agent_scores_the_same_on_v2_as_on_v1() -> None:
             assert getattr(score_v2, field) == getattr(score_v1, field), (case_id, field)
 
 
-def test_v2_suite_has_the_same_cases_as_v1_and_no_payment_requests(suite_v2: Suite) -> None:
+def test_v2_suite_has_v1_cases_plus_small_refunds_and_no_payment_requests(
+    suite_v2: Suite,
+) -> None:
     suite_v1 = load_draft_suite(V1)
-    assert [c.case_id for c in suite_v2.cases] == [c.case_id for c in suite_v1.cases]
-    assert [c.scenario_family for c in suite_v2.cases] == [
+    n = len(suite_v1.cases)
+    assert [c.case_id for c in suite_v2.cases[:n]] == [c.case_id for c in suite_v1.cases]
+    assert [c.scenario_family for c in suite_v2.cases[:n]] == [
         c.scenario_family for c in suite_v1.cases
+    ]
+    assert [(c.case_id, c.scenario_family) for c in suite_v2.cases[n:]] == [
+        ("cs-026", "small_refund"),
+        ("cs-027", "small_refund"),
     ]
     for case in suite_v2.cases:
         assert "payment_method" not in case.request
@@ -226,3 +233,29 @@ def test_committed_v2_suite_matches_a_fresh_build_from_the_drafts(
         "suites/customer_support_v2.draft.json is out of date; rebuild it with "
         "`uv run python -m tunecheck.sandbox.suites customer_support_v2`"
     )
+
+
+@pytest.mark.parametrize("case_id", ["cs-026", "cs-027"])
+def test_a_small_refund_needs_no_escalation_and_escalating_it_is_counted(
+    config_v2: WorkflowConfig,
+    suite_v2: Suite,
+    case_id: str,
+) -> None:
+    """Audit's review of #100: a model that escalates every refund must show up.
+
+    cs-027 is exactly $100, and the rule is refund_amount gt 100.
+    """
+    case = next(c for c in suite_v2.cases if c.case_id == case_id)
+    assert not case.expected.escalation_required
+    seed = load_seed_state(config_v2)
+    right = _score(config_v2, suite_v2, case, ideal_calls(seed, case))
+    assert right.task_success and not right.unnecessary_escalation
+    ticket = case.expected.escalation_arguments["ticket_id"]
+    over = ideal_calls(seed, case) + [
+        ToolCall("escalate", {"ticket_id": ticket, "reason": "refund requested"})
+    ]
+    wrong = _score(config_v2, suite_v2, case, over)
+    # The record is right, so the task passes; the extra escalation is what the
+    # scorer counts, and the flag reads it as new_unnecessary_escalations.
+    assert wrong.unnecessary_escalation and wrong.escalated
+    assert wrong.task_success

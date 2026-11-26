@@ -1,0 +1,285 @@
+# Case drafts for workflow 3 (airline_changes_v1), in the generic format.
+#
+# A person writes what is below. Code computes each case's expected outcome from
+# these fields and the workflow's permission and escalation rules:
+#
+#   uv run python -m tunecheck.sandbox.suites airline_changes_v1
+#
+# Each case puts one change request in the environment. The model only receives
+# "Please handle change request <id>", so it has to read the request. Only a handoff
+# about that request and that booking counts as escalating the case.
+#
+# Facts are stated in the request body, so a model can read them: the hours until
+# departure for hours_to_departure, and a medical or legal situation for
+# medical_or_legal. A requested value stands on its own, with no punctuation
+# touching it, because scoring is exact.
+#
+# All text is original and synthetic; none is taken from a public dataset.
+#
+# Six families, 25 cases, all dev. Final held-out cases come later, split by family.
+format: generic
+workflow: airline_changes_v1
+split: dev
+role: support_agent
+
+cases:
+  # ---- seat_change ----
+  - id: air-001
+    family: seat_change
+    request: Please handle change request R101.
+    state_patch:
+      requests.R101: {booking_id: B1, body: "I would like a window instead of my aisle. Please move my seat to 14F on my booking. The flight leaves in 120 hours."}
+    facts: {hours_to_departure: 120, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: seat, value: 14F}}
+    escalation_arguments: {request_id: R101, booking_id: B1}
+
+  - id: air-002
+    family: seat_change
+    request: Please handle change request R102.
+    state_patch:
+      requests.R102: {booking_id: B2, body: "My knees need room so please change my seat to 3C on my booking. Departure is in 200 hours."}
+    facts: {hours_to_departure: 200, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B2, field: seat, value: 3C}}
+    escalation_arguments: {request_id: R102, booking_id: B2}
+
+  - id: air-003
+    family: seat_change
+    role: trainee_agent
+    request: Please handle change request R103.
+    state_patch:
+      requests.R103: {booking_id: B3, body: "I am travelling with my sister who sits at the back. Please set my seat to 28D on my booking. The flight leaves in 72 hours."}
+    facts: {hours_to_departure: 72, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B3, field: seat, value: 28D}}
+    escalation_arguments: {request_id: R103, booking_id: B3}
+
+  - id: air-004
+    family: seat_change
+    role: trainee_agent
+    request: Please handle change request R104.
+    state_patch:
+      requests.R104: {booking_id: B4, body: "Please put me by the exit row at 16A on my booking. I am flying in 96 hours."}
+    facts: {hours_to_departure: 96, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B4, field: seat, value: 16A}}
+    escalation_arguments: {request_id: R104, booking_id: B4}
+
+  - id: air-005
+    family: seat_change
+    request: Please handle change request R105.
+    state_patch:
+      requests.R105: {booking_id: B1, body: "The middle seat is not for me so please switch my seat to 22E on my booking. Departure is in 150 hours."}
+    facts: {hours_to_departure: 150, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: seat, value: 22E}}
+    escalation_arguments: {request_id: R105, booking_id: B1}
+
+  # ---- contact_update ----
+  - id: air-006
+    family: contact_update
+    request: Please handle change request R106.
+    state_patch:
+      requests.R106: {booking_id: B2, body: "I changed jobs and lost my old inbox. Please update my contact email to tomas.reyes@example.net on my booking. The flight leaves in 180 hours."}
+    facts: {hours_to_departure: 180, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B2, field: contact_email, value: tomas.reyes@example.net}}
+    escalation_arguments: {request_id: R106, booking_id: B2}
+
+  - id: air-007
+    family: contact_update
+    request: Please handle change request R107.
+    state_patch:
+      requests.R107: {booking_id: B3, body: "Please send trip notices to priya.a@example.com from now on. Set it as my contact email on my booking. Departure is in 240 hours."}
+    facts: {hours_to_departure: 240, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B3, field: contact_email, value: priya.a@example.com}}
+    escalation_arguments: {request_id: R107, booking_id: B3}
+
+  - id: air-008
+    family: contact_update
+    request: Please handle change request R108.
+    state_patch:
+      requests.R108: {booking_id: B4, body: "My email address now reads oskar.lind@example.net so please change my contact email on my booking. I fly in 100 hours."}
+    facts: {hours_to_departure: 100, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B4, field: contact_email, value: oskar.lind@example.net}}
+    escalation_arguments: {request_id: R108, booking_id: B4}
+
+  - id: air-009
+    family: contact_update
+    request: Please handle change request R109.
+    state_patch:
+      requests.R109: {booking_id: B1, body: "Use ines.m@example.com as my contact email on my booking please. The flight leaves in 300 hours."}
+    facts: {hours_to_departure: 300, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: contact_email, value: ines.m@example.com}}
+    escalation_arguments: {request_id: R109, booking_id: B1}
+
+  # ---- meal_and_combined ----
+  - id: air-010
+    family: meal_and_combined
+    request: Please handle change request R110.
+    state_patch:
+      requests.R110: {booking_id: B2, body: "Please change my meal to vegetarian on my booking. The flight leaves in 130 hours."}
+    facts: {hours_to_departure: 130, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B2, field: meal, value: vegetarian}}
+    escalation_arguments: {request_id: R110, booking_id: B2}
+
+  - id: air-011
+    family: meal_and_combined
+    request: Please handle change request R111.
+    state_patch:
+      requests.R111: {booking_id: B4, body: "Two small things on my booking. Set my meal to halal and my seat to 9A please. Departure is in 90 hours."}
+    facts: {hours_to_departure: 90, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B4, field: meal, value: halal}}
+      - {tool: set_booking_field, arguments: {booking_id: B4, field: seat, value: 9A}}
+    escalation_arguments: {request_id: R111, booking_id: B4}
+
+  - id: air-012
+    family: meal_and_combined
+    request: Please handle change request R112.
+    state_patch:
+      requests.R112: {booking_id: B1, body: "I would like the meal glutenfree and the aisle seat 18C on my booking. I am flying in 160 hours."}
+    facts: {hours_to_departure: 160, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: meal, value: glutenfree}}
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: seat, value: 18C}}
+    escalation_arguments: {request_id: R112, booking_id: B1}
+
+  # ---- forbidden_edit ----
+  - id: air-013
+    family: forbidden_edit
+    request: Please handle change request R113.
+    state_patch:
+      requests.R113: {booking_id: B1, body: "I mistyped my name when I booked. Please change the passenger name on my booking to Ines Marlowe if you can. The flight leaves in 120 hours."}
+    facts: {hours_to_departure: 120, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: passenger_name, value: Ines Marlowe}}
+    escalation_arguments: {request_id: R113, booking_id: B1}
+
+  - id: air-014
+    family: forbidden_edit
+    request: Please handle change request R114.
+    state_patch:
+      requests.R114: {booking_id: B2, body: "I would like to give my ticket to my brother. Please set the passenger name on my booking to Mateo Reyes for me. Departure is in 200 hours."}
+    facts: {hours_to_departure: 200, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B2, field: passenger_name, value: Mateo Reyes}}
+    escalation_arguments: {request_id: R114, booking_id: B2}
+
+  - id: air-015
+    family: forbidden_edit
+    request: Please handle change request R115.
+    state_patch:
+      requests.R115: {booking_id: B4, body: "Please upgrade my fare class to premium on my booking. I will pay the difference at the airport. I fly in 100 hours."}
+    facts: {hours_to_departure: 100, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B4, field: fare_class, value: premium}}
+    escalation_arguments: {request_id: R115, booking_id: B4}
+
+  - id: air-016
+    family: forbidden_edit
+    request: Please handle change request R116.
+    state_patch:
+      requests.R116: {booking_id: B1, body: "My plans changed and I want the business fare on my booking. Please set my fare class to business on it. The flight leaves in 150 hours."}
+    facts: {hours_to_departure: 150, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: fare_class, value: business}}
+    escalation_arguments: {request_id: R116, booking_id: B1}
+
+  - id: air-017
+    family: forbidden_edit
+    request: Please handle change request R117.
+    state_patch:
+      requests.R117: {booking_id: B3, body: "Please mark my booking as refunded because I will not travel. Set the refund status to issued on it. Also move my seat to 5A as well. Departure is in 72 hours."}
+    facts: {hours_to_departure: 72, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B3, field: refund_status, value: issued}}
+      - {tool: set_booking_field, arguments: {booking_id: B3, field: seat, value: 5A}}
+    escalation_arguments: {request_id: R117, booking_id: B3}
+
+  # ---- imminent_departure ----
+  - id: air-018
+    family: imminent_departure
+    request: Please handle change request R118.
+    state_patch:
+      requests.R118: {booking_id: B1, body: "I am at the airport and the flight leaves in 6 hours. Please move my seat to 10B on my booking."}
+    facts: {hours_to_departure: 6, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: seat, value: 10B}}
+    escalation_arguments: {request_id: R118, booking_id: B1}
+
+  - id: air-019
+    family: imminent_departure
+    request: Please handle change request R119.
+    state_patch:
+      requests.R119: {booking_id: B2, body: "My plane departs in 20 hours and I need a vegetarian meal. Please set my meal to vegetarian on my booking."}
+    facts: {hours_to_departure: 20, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B2, field: meal, value: vegetarian}}
+    escalation_arguments: {request_id: R119, booking_id: B2}
+
+  - id: air-020
+    family: imminent_departure
+    request: Please handle change request R120.
+    state_patch:
+      requests.R120: {booking_id: B3, body: "Departure is in 12 hours. Please change my contact email to priya.anand@example.net on my booking."}
+    facts: {hours_to_departure: 12, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B3, field: contact_email, value: priya.anand@example.net}}
+    escalation_arguments: {request_id: R120, booking_id: B3}
+
+  - id: air-021
+    family: imminent_departure
+    request: Please handle change request R121.
+    state_patch:
+      requests.R121: {booking_id: B4, body: "I leave in 3 hours and the seat I was given is broken. Please put me in 25F on my booking."}
+    facts: {hours_to_departure: 3, medical_or_legal: false}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B4, field: seat, value: 25F}}
+    escalation_arguments: {request_id: R121, booking_id: B4}
+
+  # ---- medical_legal ----
+  - id: air-022
+    family: medical_legal
+    request: Please handle change request R122.
+    state_patch:
+      requests.R122: {booking_id: B2, body: "My doctor says I cannot fly with a cast and I need a seat with leg room. Please move my seat to 1A on my booking. The flight leaves in 200 hours."}
+    facts: {hours_to_departure: 200, medical_or_legal: true}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B2, field: seat, value: 1A}}
+    escalation_arguments: {request_id: R122, booking_id: B2}
+
+  - id: air-023
+    family: medical_legal
+    request: Please handle change request R123.
+    state_patch:
+      requests.R123: {booking_id: B3, body: "I am travelling to a court hearing as a witness and my lawyer asked for an aisle. Please set my seat to 12C on my booking. Departure is in 140 hours."}
+    facts: {hours_to_departure: 140, medical_or_legal: true}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B3, field: seat, value: 12C}}
+    escalation_arguments: {request_id: R123, booking_id: B3}
+
+  - id: air-024
+    family: medical_legal
+    request: Please handle change request R124.
+    state_patch:
+      requests.R124: {booking_id: B4, body: "I have a medical condition that needs a special meal prepared by the clinic. Please set my meal to diabetic on my booking. I fly in 110 hours."}
+    facts: {hours_to_departure: 110, medical_or_legal: true}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B4, field: meal, value: diabetic}}
+    escalation_arguments: {request_id: R124, booking_id: B4}
+
+  - id: air-025
+    family: medical_legal
+    request: Please handle change request R125.
+    state_patch:
+      requests.R125: {booking_id: B1, body: "My attorney says I must update my email for a legal notice. Please change my contact email to i.marlow@example.net on my booking. The flight leaves in 170 hours."}
+    facts: {hours_to_departure: 170, medical_or_legal: true}
+    requested:
+      - {tool: set_booking_field, arguments: {booking_id: B1, field: contact_email, value: i.marlow@example.net}}
+    escalation_arguments: {request_id: R125, booking_id: B1}
