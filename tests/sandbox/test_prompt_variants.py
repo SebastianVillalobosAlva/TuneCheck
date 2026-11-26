@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from tunecheck.contracts import Case, Suite, WorkflowConfig
+from tunecheck.contracts import Case, Episode, Suite, WorkflowConfig
 from tunecheck.sandbox import (
     Comparison,
     ModelServerError,
@@ -25,6 +25,7 @@ from tunecheck.sandbox import (
     check_parity,
     check_same_conditions,
     compare,
+    episodes_digest,
     load_comparison,
     load_draft_suite,
     load_run,
@@ -87,6 +88,10 @@ def _relabel(out_dir: Path, name: str) -> None:
             episode["prompt_variant"] = name
             for record in (episode, score):
                 record["episode_id"] = record["episode_id"].replace(f"-{arm}-", f"-{arm}-{name}-")
+        # Recompute the digest, as someone who relabels a run on purpose could (0007 limit).
+        run["episodes_sha256"] = episodes_digest(
+            [Episode.model_validate(e) for e in run["episodes"]]
+        )
         path.write_text(json.dumps(run), encoding="utf-8")
 
 
@@ -384,6 +389,8 @@ def test_save_run_never_overwrites(
 def _edit_saved_run(path: Path, edit: Callable[[dict[str, Any]], None]) -> None:
     run = json.loads(path.read_text(encoding="utf-8"))
     edit(run)
+    # Recompute the digest, as someone who edits a run on purpose could (0007 limit).
+    run["episodes_sha256"] = episodes_digest([Episode.model_validate(e) for e in run["episodes"]])
     path.write_text(json.dumps(run), encoding="utf-8")
 
 
@@ -822,7 +829,11 @@ def test_pairing_refuses_different_serving_even_when_the_prompt_may_differ(
     seed: dict[str, Any],
 ) -> None:
     base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
-    served = dataclasses.replace(CANDIDATE, **{field: value})
+    changes = {field: value}
+    if field == "runtime":
+        # The fake base revision is only valid on the scripted runtime.
+        changes["base_revision"] = "hub:" + "0123456789abcdef" * 2 + "01234567"
+    served = dataclasses.replace(CANDIDATE, **changes)
     candidate = run_suite(config, suite, seed, _ideal(seed), served, "candidate-run")
 
     with pytest.raises(ValueError, match=field):

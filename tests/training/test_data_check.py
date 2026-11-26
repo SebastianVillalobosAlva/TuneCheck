@@ -630,3 +630,37 @@ def test_the_saved_trial_results_were_made_by_the_current_rules() -> None:
     assert saved["check_version"] == DATA_CHECK_VERSION
     kinds = {row["kind"] for row in saved["rows"]}
     assert {"planted: held-out template", "planted: missing template"} <= kinds
+
+
+def test_fingerprint_evals_refuses_no_suites():
+    # A mistyped workflow name gives workflow_suites no suites; the check must not pass.
+    with pytest.raises(ValueError, match="at least one suite"):
+        fingerprint_evals([], [SEED_STATE])
+
+
+def test_fingerprint_evals_reads_a_generator_once_and_keeps_its_refs():
+    evals = fingerprint_evals(suite for suite in [SUITE])
+    assert evals.suite_refs == (SUITE.ref,)
+    assert evals.shingles == fingerprint_evals([SUITE]).shingles
+
+
+def test_check_dataset_refuses_a_fingerprint_built_from_no_suites():
+    from tunecheck.training.data_check import EvalFingerprint
+
+    empty = EvalFingerprint((), frozenset(), frozenset(), frozenset(), frozenset())
+    with pytest.raises(ValueError, match="no suites"):
+        check_dataset(_clean(), empty, LICENSE)
+
+
+def test_a_record_copying_a_suite_ticket_still_fails_with_one_suite():
+    # The other side: with the workflow's suite given, an overlapping record fails.
+    case = SUITE.cases[0]
+    body = next(
+        patch["body"]
+        for patch in case.state_patch.values()
+        if isinstance(patch, dict) and len(str(patch.get("body", "")).split()) >= 8
+    )
+    report = check_dataset([*_clean(), _record(999, body=body)], EVALS, LICENSE)
+    assert report.status == "fail"
+    assert report.checked_against == (SUITE.ref,)
+    assert any(f.check == "eval_overlap" and f.record_id == "conv-999" for f in report.findings)

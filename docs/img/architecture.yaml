@@ -133,6 +133,7 @@ groups:
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
+          - {status: pr, pr: 126, text: "Adapter folder checked with no server, before approval"}
           - {status: missing, text: "ArtifactRef for every dataset and adapter"}
           - {status: missing, text: "A stranger can rerun training and serving from the docs"}
 
@@ -160,14 +161,19 @@ groups:
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
           - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
           - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
+          - {status: pr, pr: 78, text: "Comparisons refuse a run whose server check failed"}
+          - {status: pr, pr: 91, text: "Saved runs carry an episodes digest and the frozen suite file's digest (0007 B)"}
+          - {status: pr, pr: 92, text: "Runs record which base weights the server loaded (0007 B)"}
           - {status: missing, text: "Runner checked against the laptop model"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
           - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
           - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
+          - {status: pr, pr: 86, text: "v2: payment_method, a second forbidden action (0008)"}
           - {status: pr, pr: 63, text: "Freeze, save and load a suite; approval typed by a person"}
           - {status: missing, text: "Workflow 1 suite frozen, with a person's approval"}
+          - {status: pr, pr: 89, text: "Builder for held-out task suites and their template mapping"}
       - title: Eval builder agent
         items:
           - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
@@ -177,6 +183,9 @@ groups:
       - title: Workflows 2 to 5
         items:
           - {status: pr, pr: 38, text: "Engine proven on a second config (a test workflow)"}
+          - {status: pr, pr: 72, text: "Hand-written cases for any workflow; same size and mix checked"}
+          - {status: pr, pr: 87, text: "Workflow 2: IT access requests, config and draft suite"}
+          - {status: pr, pr: 88, text: "Workflow 3: airline booking changes, config and draft suite"}
           - {status: missing, text: "Configs reviewed, once the team picks them"}
 
   contracts:
