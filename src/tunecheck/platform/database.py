@@ -333,6 +333,15 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class RunSummary:
+    """One run as run history lists it."""
+
+    run_id: str
+    request: str
+    created_at: str
+
+
+@dataclass(frozen=True)
 class Transition:
     """One saved move. from_state is None only for the run's first row."""
 
@@ -999,6 +1008,28 @@ class RunDatabase:
         if row is None:
             raise RunNotFoundError(run_id)
         return row[0]
+
+    def runs(
+        self,
+        limit: int,
+    ) -> list[RunSummary]:
+        """The newest runs first, at most limit of them.
+
+        Args:
+            limit: Most runs to return, at least 1.
+
+        Raises:
+            ValueError: If limit is not a whole number of at least 1.
+        """
+        if type(limit) is not int or limit < 1:
+            raise ValueError(f"limit must be a whole number of at least 1, got {limit!r}")
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT run_id, request, created_at FROM runs "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [RunSummary(*row) for row in rows]
 
     def waiting_states(
         self,
