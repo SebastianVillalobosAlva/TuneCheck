@@ -101,7 +101,33 @@ on the GPU.
 To serve the BF16 base and local adapter together on the 20 GB slice, the
 tested setup needed a 1,536-token context, eager execution, and an 88% memory
 cap. The server occupied about 18.3 GiB. Keep both requests on this one server
-so their runtime, base weights, and precision match:
+so their runtime, base weights, and precision match.
+
+Serve the adapter from its own serving folder. The adapter check allows only
+`adapter_model.safetensors` and `adapter_config.json`, plus `README.md` and
+`smoke-result.json` if present; any other file blocks it (see "Adapter
+identity" below). Older exports such as the October smoke adapter also hold
+tokenizer and chat-template files, so do not serve the export folder itself.
+
+Stop any running server first: the served folder must not change while vLLM
+uses it. Then rebuild the serving folder. It holds only copies, so deleting it
+loses nothing, and rebuilding it each time leaves no file from an earlier
+adapter:
+
+```bash
+rm -rf "$HOME/tunecheck-smoke-serve"
+mkdir "$HOME/tunecheck-smoke-serve"
+cp "$HOME/tunecheck-smoke-adapter/adapter_model.safetensors" \
+  "$HOME/tunecheck-smoke-adapter/adapter_config.json" "$HOME/tunecheck-smoke-serve/"
+if [ -f "$HOME/tunecheck-smoke-adapter/smoke-result.json" ]; then
+  cp "$HOME/tunecheck-smoke-adapter/smoke-result.json" "$HOME/tunecheck-smoke-serve/"
+fi
+ls "$HOME/tunecheck-smoke-serve"
+```
+
+Start vLLM only if `ls` lists `adapter_config.json` and
+`adapter_model.safetensors`. If `cp` printed "No such file or directory", the
+export is not at `~/tunecheck-smoke-adapter`; fix that first.
 
 ```bash
 VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B \
@@ -110,7 +136,7 @@ VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B \
   --max-model-len 1536 --gpu-memory-utilization 0.88 --enforce-eager \
   --enable-auto-tool-choice --tool-call-parser hermes \
   --reasoning-parser qwen3 --enable-lora --max-lora-rank 8 \
-  --lora-modules smoke=$HOME/tunecheck-smoke-adapter
+  --lora-modules "smoke=$HOME/tunecheck-smoke-serve"
 
 python -m tunecheck.training.pilot \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
@@ -119,7 +145,7 @@ python -m tunecheck.training.pilot \
 
 python -m tunecheck.training.pilot \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
-  --served-model-id smoke --adapter-path "$HOME/tunecheck-smoke-adapter" \
+  --served-model-id smoke --adapter-path "$HOME/tunecheck-smoke-serve" \
   --adapter-repo Verness/tunecheck-qlora-smoke \
   --adapter-revision afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca \
   --thinking off --runtime vllm==0.32.0 --precision bf16 \
@@ -211,13 +237,37 @@ the server's lifetime and restart the server after changing it.
 Adapter identity covers `adapter_model.safetensors` and `adapter_config.json`.
 The served folder may also contain inert `README.md` and `smoke-result.json`
 metadata. Other files or directories block verification, including tokenizer
-files in older exports. Before starting vLLM, copy only the weights and adapter
-config into a dedicated serving folder and pass that same folder to the pilot.
+files in older exports. Before starting vLLM, copy the weights, the adapter
+config and, if present, `smoke-result.json` into a dedicated serving folder, as
+the serve commands above do, and pass that same folder to the pilot.
 The report records unmerged serving, and preserves NF4 training metadata as
 an explicitly unverified declaration when its artifact hashes match. Missing
 training metadata remains unknown. BF16 serving is checked separately against
 the server configuration. New smoke exports omit the tokenizer so the server
 uses the pinned base tokenizer.
+
+To check a folder before any server starts, for example before a person
+approves a run, call `check_adapter_folder` from `tunecheck.training`. It
+applies the same folder rule as the live check: the allowed files, the bundle
+digest or pinned Hub revision, and the base model and revision in
+`adapter_config.json`. It returns the same `verified`, `errors` and `evidence`
+shape, and reports a missing folder, a missing adapter file or a failed Hub
+download as an error rather than raising. It does not replace the live check,
+which also compares the server's adapter root, parent, runtime and precision.
+
+```python
+from pathlib import Path
+from tunecheck.training import check_adapter_folder
+
+result = check_adapter_folder(
+    Path.home() / "tunecheck-smoke-serve",
+    model_id="Qwen/Qwen3-8B",
+    adapter_repo="Verness/tunecheck-qlora-smoke",
+    adapter_revision="afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca",
+)
+if not result["verified"]:
+    raise SystemExit(f"adapter folder refused: {result['errors']}")
+```
 
 Every run gets unique run and episode IDs. Use a new `--output` path each time:
 an existing report is refused. The report is checkpointed after every episode;
@@ -379,7 +429,10 @@ report.checked_against  # the suite refs it read
 ```
 
 **Pass every suite.** The check reads only the suites it is given. A training
-record that copies a ticket from a suite left out passes. Pass every draft,
+record that copies a ticket from a suite left out passes. An empty list is
+refused: `fingerprint_evals([])` and `check_dataset` with a fingerprint built
+from no suites raise `ValueError`, so a mistyped workflow name cannot make every
+record pass. Pass every draft,
 frozen, verification, and held-out suite of the workflow. Today workflow 1 has
 one saved suite, `load_draft_suite("customer_support_v1")`. Once Sandbox's
 `workflow_suites` (#72) is on main, pass `workflow_suites("customer_support_v1")`,
@@ -515,7 +568,11 @@ comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir
 - `run_audit` runs Sandbox's `compare`, then checks the server again. It writes
   `serving-check.json` next to `base.json` and `candidate.json`: "running"
   during the run, then "passed" or "failed". A "failed" run must be discarded.
-  Sandbox's `load_comparison` does not read this file, so check it yourself.
+  Sandbox's `load_comparison` reads it as a run check and refuses the folder
+  unless it says "passed"; `read_comparison_unchecked` does not check it.
+  A folder with no `serving-check.json` still loads, so a caller that needs
+  the server check must confirm
+  `comparison.run_checks.get("serving") == "passed"`.
   A resume is refused if the earlier attempt failed or the server changed.
 - Both arms decode greedily (temperature 0) and send no seed, so both record
   `seed` as None.

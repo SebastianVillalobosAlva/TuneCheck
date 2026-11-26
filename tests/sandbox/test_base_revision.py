@@ -28,9 +28,30 @@ def _settings(base_revision: Any) -> RunSettings:
     return RunSettings(**COMMON, base_revision=base_revision)
 
 
-@pytest.mark.parametrize("revision", [HUB, OLLAMA, FAKE_BASE_REVISION])
-def test_both_named_forms_and_the_fake_placeholder_are_accepted(revision: str) -> None:
+@pytest.mark.parametrize("revision", [HUB, OLLAMA])
+def test_both_named_forms_are_accepted(revision: str) -> None:
     assert _settings(revision).base_revision == revision
+
+
+def test_the_fake_placeholder_is_accepted_on_the_scripted_runtime() -> None:
+    settings = RunSettings(**{**COMMON, "runtime": "scripted"}, base_revision=FAKE_BASE_REVISION)
+    assert settings.base_revision == FAKE_BASE_REVISION
+
+
+@pytest.mark.parametrize("runtime", ["vllm", "vllm==0.32.0", "ollama", "Scripted", ""])
+def test_the_fake_placeholder_is_refused_on_any_other_runtime(runtime: str) -> None:
+    with pytest.raises(ValueError, match="only for the scripted fakes"):
+        RunSettings(**{**COMMON, "runtime": runtime}, base_revision=FAKE_BASE_REVISION)
+
+
+def test_two_real_runtimes_with_the_fake_value_cannot_pass_parity() -> None:
+    with pytest.raises(ValueError):
+        for arm in ("base", "candidate"):
+            RunSettings(
+                **{**COMMON, "runtime": "vllm==0.32.0", "arm": arm},
+                base_revision=FAKE_BASE_REVISION,
+                adapter_revision=None if arm == "base" else "a",
+            )
 
 
 def test_the_fake_placeholder_matches_neither_named_form() -> None:

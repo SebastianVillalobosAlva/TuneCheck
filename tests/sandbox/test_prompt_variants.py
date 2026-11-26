@@ -829,7 +829,11 @@ def test_pairing_refuses_different_serving_even_when_the_prompt_may_differ(
     seed: dict[str, Any],
 ) -> None:
     base = run_suite(config, suite, seed, _ideal(seed), FAKE_BASE, "saved-base")
-    served = dataclasses.replace(CANDIDATE, **{field: value})
+    changes = {field: value}
+    if field == "runtime":
+        # The fake base revision is only valid on the scripted runtime.
+        changes["base_revision"] = "hub:" + "0123456789abcdef" * 2 + "01234567"
+    served = dataclasses.replace(CANDIDATE, **changes)
     candidate = run_suite(config, suite, seed, _ideal(seed), served, "candidate-run")
 
     with pytest.raises(ValueError, match=field):
