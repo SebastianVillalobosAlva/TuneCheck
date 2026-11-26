@@ -1,0 +1,10 @@
+{
+  "requests": {},
+  "bookings": {
+    "B1": {"passenger_name": "Ines Marlow", "flight": "NV204", "date": "2026-12-14", "seat": "12A", "fare_class": "economy", "meal": "standard", "contact_email": "ines.marlow@example.org", "refund_status": "none"},
+    "B2": {"passenger_name": "Tomas Reyes", "flight": "NV318", "date": "2026-12-18", "seat": "20F", "fare_class": "basic", "meal": "standard", "contact_email": "t.reyes@example.org", "refund_status": "none"},
+    "B3": {"passenger_name": "Priya Anand", "flight": "NV077", "date": "2026-12-21", "seat": "7C", "fare_class": "premium", "meal": "vegetarian", "contact_email": "priya.anand@example.org", "refund_status": "none"},
+    "B4": {"passenger_name": "Oskar Lindqvist", "flight": "NV452", "date": "2026-12-27", "seat": "31B", "fare_class": "economy", "meal": "standard", "contact_email": "oskar.l@example.org", "refund_status": "none"}
+  },
+  "handoffs": []
+}

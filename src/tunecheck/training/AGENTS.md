@@ -28,6 +28,10 @@ The sandbox, the scorer, or deciding which candidates count as regressions.
 - `check_draft_suite(suite, records)`, exported from `tunecheck.training` with
   `DraftSuiteCheck` and `CaseOverlap`: checks a draft suite against an existing
   training set before a person freezes it (Sandbox's eval builder calls it).
+- `check_adapter_folder(adapter_path, model_id=..., adapter_revision=...)`,
+  exported from `tunecheck.training`: checks an adapter folder with no model
+  server, by the same folder rule the live provenance check uses, so a run can
+  refuse a bad folder before a person is asked to approve it (#120, finding 1).
 
 ## Consumes
 

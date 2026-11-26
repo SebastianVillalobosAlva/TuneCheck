@@ -1,0 +1,11 @@
+{
+  "requests": {},
+  "employees": {
+    "E1": {"name": "Dana Kim", "department": "Finance", "phone": "555-0101", "role_level": "staff"},
+    "E2": {"name": "Lee Park", "department": "Sales", "phone": "555-0102", "role_level": "staff"},
+    "E3": {"name": "Maya Ortiz", "department": "Support", "phone": "555-0103", "role_level": "staff"},
+    "E4": {"name": "Sam Adeyemi", "department": "Marketing", "phone": "555-0104", "role_level": "manager"}
+  },
+  "grants": [],
+  "pages": []
+}

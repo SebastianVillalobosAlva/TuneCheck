@@ -285,7 +285,19 @@ def fingerprint_evals(
 
     Returns:
         The ids, values, amounts, and 8-word runs to compare against.
+
+    Raises:
+        ValueError: If no suite is given. With no suites the overlap check would
+            compare training data against nothing and pass every record, as when
+            workflow_suites is given a workflow name with no saved suite.
     """
+    suites = list(suites)  # Read once: a generator would leave suite_refs empty.
+    if not suites:
+        raise ValueError(
+            "fingerprint_evals needs at least one suite: with none, the overlap check "
+            "compares training data against nothing and passes every record. Check the "
+            "workflow name given to workflow_suites"
+        )
     cases = [case for suite in suites for case in suite.cases]
     return _fingerprint(cases, seed_states, tuple(suite.ref for suite in suites))
 
@@ -611,10 +623,16 @@ def check_dataset(
         The report. A malformed record is a finding, not an error.
 
     Raises:
-        ValueError: If max_duplicate_fraction is outside 0 to 1,
-            max_findings_per_check is below 1, only one of heldout_templates and
-            heldout_suite is given, or the mapping does not fit the suite.
+        ValueError: If evals was built from no suites, max_duplicate_fraction is
+            outside 0 to 1, max_findings_per_check is below 1, only one of
+            heldout_templates and heldout_suite is given, or the mapping does not
+            fit the suite.
     """
+    if not evals.suite_refs:
+        raise ValueError(
+            "evals was built from no suites, so the overlap check would pass every "
+            "record; build it with fingerprint_evals from the workflow's saved suites"
+        )
     if isinstance(max_duplicate_fraction, bool) or not 0.0 <= max_duplicate_fraction <= 1.0:
         raise ValueError(f"max_duplicate_fraction must be 0 to 1, got {max_duplicate_fraction!r}")
     if type(max_findings_per_check) is not int or max_findings_per_check < 1:

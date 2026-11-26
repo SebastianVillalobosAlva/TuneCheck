@@ -41,7 +41,13 @@ from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
 from tunecheck.platform.states import State
-from tunecheck.sandbox import Comparison, load_draft_suite, load_seed_state, load_workflow
+from tunecheck.sandbox import (
+    Comparison,
+    ServerErrorLimitReached,
+    load_draft_suite,
+    load_seed_state,
+    load_workflow,
+)
 from tunecheck.training import PreflightResult, run_preflight
 from tunecheck.training.audit_serving import (
     SERVING_CHECK_FILE,
@@ -360,7 +366,10 @@ def served_run_handlers(
 
     def audit_run(run: RunContext) -> Step:
         audit_dir = runs_dir / run.run_id / AUDIT_DIR
-        comparison = _run_audit(run, audit_dir)
+        try:
+            comparison = _run_audit(run, audit_dir)
+        except ServerErrorLimitReached as exc:
+            return _server_error_limit_step(exc)
         outputs = {
             "run_dir": str(audit_dir),
             "suite_ref": comparison.base.suite_ref,
@@ -380,6 +389,16 @@ def served_run_handlers(
         }
         usage = _audit_usage(comparison, target.gpu_usd_per_hour)
         return Step(State.INVESTIGATE, "both arms served, run and scored", usage, outputs)
+
+    def _server_error_limit_step(exc: ServerErrorLimitReached) -> Step:
+        reason = (
+            f"model server error ceiling reached on case {exc.case_id} ({exc.arm} arm): "
+            f"{exc.attempts} errors, ceiling {exc.ceiling}; last: {exc.last_error}. "
+            "A failed run is not resumed and a new run counts from zero, so fix the "
+            "server and start a new run"
+        )
+        outputs = {"case_id": exc.case_id, "arm": exc.arm, "attempts": exc.attempts}
+        return Step(State.FAILED, reason, Usage(), outputs)
 
     def _run_audit(run: RunContext, audit_dir: Path) -> Comparison:
         approved = run.outputs[State.SUITE_FROZEN]["suite_ref"]

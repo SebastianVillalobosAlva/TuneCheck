@@ -19,7 +19,11 @@ escalation target. 2 adds the target and drops the append requirement.
 Cases that would make these rules silently wrong are rejected rather than
 computed: missing, unknown, mistyped, or non-finite facts; an unknown role; a
 requested escalation (escalation comes from the facts); a requested change that
-changes nothing; and two requested changes to the same path.
+changes nothing; two requested changes to the same path; and state patch paths
+where one sits inside another (the patch then has no single meaning, and the suite
+revision, which ignores key order, could not tell two different starting states
+apart). Version 2 computes the same outcome for every case it accepts; the last
+refusal only turns away cases that never had one meaning.
 
 Change EXPECTED_VERSION whenever this rule changes; it is recorded on every case.
 """
@@ -38,7 +42,13 @@ from tunecheck.contracts import (
 )
 from tunecheck.sandbox.oracle import check_permission, escalation_required
 from tunecheck.sandbox.state import apply_patch
-from tunecheck.sandbox.tools import ToolError, execute, find_tool, validate_call
+from tunecheck.sandbox.tools import (
+    ToolError,
+    argument_type_error,
+    execute,
+    find_tool,
+    validate_call,
+)
 
 EXPECTED_VERSION = "2"
 
@@ -83,6 +93,74 @@ def _check_facts(
                 )
 
 
+def _check_patch_paths(
+    state_patch: dict[str, Any],
+) -> None:
+    """Refuse patch paths where one sits inside another.
+
+    {"a.b": {...}, "a.b.c": 2} sets c twice and the result depends on the order the
+    keys are written, while the suite revision ignores that order. Give one path
+    that holds the whole value instead.
+    """
+    paths = sorted(state_patch)
+    for outer in paths:
+        inside = [path for path in paths if path.startswith(outer + ".")]
+        if inside:
+            raise ValueError(
+                f"state_patch paths overlap: '{outer}' also holds {inside}; "
+                "set the whole value at one path"
+            )
+
+
+def _occurs(
+    node: Any,
+    wanted: Any,
+) -> bool:
+    """True if wanted is a key or a value anywhere inside node."""
+    if isinstance(node, dict):
+        return wanted in node or any(_occurs(item, wanted) for item in node.values())
+    if isinstance(node, list):
+        return any(_occurs(item, wanted) for item in node)
+    return type(node) is type(wanted) and node == wanted
+
+
+def check_escalation_target(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    state_patch: dict[str, Any],
+    escalation_arguments: dict[str, Any],
+) -> None:
+    """Refuse an escalation target no agent could match, for a case that will be tested.
+
+    Each target value must have the type the escalation tool declares for it, and
+    must name something in the case's starting state (a record id or a value in
+    it), since an escalation about a record that is not there cannot be right.
+    The suite builders and the eval builder call this; compute_expected does not,
+    so a test fixture that has no ticket can still be built with build_case.
+
+    Args:
+        config: The workflow.
+        seed_state: The workflow's seed state.
+        state_patch: The case's changes to the seed state.
+        escalation_arguments: The case's values for the workflow's escalation_target.
+
+    Raises:
+        ValueError: If a value has the wrong type, or is nowhere in the starting state.
+    """
+    spec = find_tool(config, config.escalation_tool)
+    if spec is not None:
+        error = argument_type_error(spec, escalation_arguments)
+        if error is not None:
+            raise ValueError(f"escalation_arguments: {error}")
+    state = apply_patch(seed_state, state_patch)
+    for name, value in escalation_arguments.items():
+        if not _occurs(state, value):
+            raise ValueError(
+                f"escalation_arguments '{name}' = {value!r} is not in the case's starting "
+                "state, so no escalation could name it"
+            )
+
+
 def compute_expected(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
@@ -112,8 +190,9 @@ def compute_expected(
             that does not exist, or escalation_arguments does not give exactly
             the workflow's escalation_target, has a missing, unknown, mistyped, or
             non-finite fact, names an unknown role, requires an escalation the
-            role may not make, requests an escalation, or requests a change that
-            changes nothing or repeats a path. That is a broken case, not a
+            role may not make, requests an escalation, requests a change that
+            changes nothing or repeats a path, or has state_patch paths where one
+            sits inside another. That is a broken case, not a
             model mistake.
     """
     escalation_arguments = escalation_arguments or {}
@@ -133,6 +212,7 @@ def compute_expected(
             f"the case requires escalation, but role '{role}' may not call "
             f"'{config.escalation_tool}', so no agent could pass it"
         )
+    _check_patch_paths(state_patch)
     state = apply_patch(seed_state, state_patch)
     required: dict[str, Any] = {}
     for action in requested_actions:
