@@ -73,7 +73,7 @@ groups:
           - {status: pr, pr: 26, text: "Error paths, versions and schema hardened (draft)"}
           - {status: pr, pr: 53, text: "Workflow 1 request runs every state on other sections' fakes"}
           - {status: pr, pr: 75, text: "Run pauses at a person's step; decision saved with who and when; resume"}
-          - {status: missing, text: "Real handlers from each section plugged in"}
+          - {status: pr, pr: 97, text: "Real handlers from each section plugged in (served model, scripted server in tests)"}
       - title: Orchestrator agent and guardrail
         items:
           - {status: missing, text: "Turns a request into a run config"}
