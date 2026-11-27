@@ -35,19 +35,43 @@ this handler, so a recoverable failure must be returned, not raised.
 Each decision is saved in TRAINING_FAILED's outputs with what it was based on:
 the model that failed, the failure kind, and the retries used on that model.
 The next TRAINING_FAILED reads the retry count back from there.
+
+At AUDIT_RUN, a model server error is the server's failure, not the model's.
+retry_server_errors sends the comparison again after a ModelServerError,
+resuming it, and waits longer before each attempt: at most max_attempts calls,
+and Sandbox's max_server_errors_per_case still caps each case. Two ways out:
+
+- server_error_limit_step: one case went past the ceiling
+  (ServerErrorLimitReached). An AUDIT_RUN handler catches it before any
+  RuntimeError, since it is one.
+- server_unavailable_step: every attempt ended in a ModelServerError.
+
+Both end the run in FAILED, say that no episode was recorded for the case,
+and say to fix the server and start a new run, since a FAILED run is never
+resumed. Neither knows the GPU time the attempts used, so both report it as
+unknown (usage None), not as zero.
 """
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import MODEL_REVISIONS, MODELS_BY_SIZE, Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step
 from tunecheck.platform.states import State
+from tunecheck.sandbox import ModelServerError, ServerErrorLimitReached
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+# AUDIT_RUN's defaults: most calls of the comparison, and the wait before the
+# second one, doubled before each later one (30, 60, 120, 240 s: 7.5 minutes).
+MAX_AUDIT_ATTEMPTS = 5
+AUDIT_RETRY_WAIT_S = 30.0
 
 Option = Literal["retry", "smaller_model", "stop"]
 FailureKind = Literal["out_of_memory", "not_retryable", "error"]
@@ -289,3 +313,106 @@ def training_failed_handler(
         return _step_for(run.config, failure, choice)
 
     return handler
+
+
+def server_error_limit_step(
+    exc: ServerErrorLimitReached,
+) -> Step:
+    """The move to FAILED for a case the model server kept failing at AUDIT_RUN.
+
+    Sandbox's own message says to resume with a higher ceiling. A run that
+    ends in FAILED is never resumed, and a new run compares into a new folder
+    that starts its count at zero, so this reason says to start a new run
+    instead. The config's eval.max_server_errors_per_case is for a server
+    that fails now and then, not one that is down.
+
+    Args:
+        exc: What compare raised.
+
+    Returns:
+        A move to FAILED. Its outputs say which case and arm, how many server
+        errors, the ceiling, and the last error, so the record shows them.
+    """
+    reason = (
+        f"the model server failed {exc.attempts} times on case {exc.case_id} in the "
+        f"{exc.arm} arm, more than max_server_errors_per_case={exc.ceiling}; the last was "
+        f"{exc.last_error}. The server failed, not the model, so no episode or score was "
+        "recorded for the case. Fix the server, then start a new run"
+    )
+    outputs = {
+        "failure_kind": "server_error_limit",
+        "arm": exc.arm,
+        "case_id": exc.case_id,
+        "server_errors": exc.attempts,
+        "max_server_errors_per_case": exc.ceiling,
+        "last_error": exc.last_error,
+    }
+    logger.error(f"run {exc.run_id}: {reason}")
+    return Step(State.FAILED, reason, None, outputs)
+
+
+def retry_server_errors(
+    attempt: Callable[[], T],
+    max_attempts: int,
+    wait_s: float,
+    sleep: Callable[[float], None] = time.sleep,
+) -> T:
+    """Call attempt, and call it again after each ModelServerError.
+
+    attempt must resume what an earlier call saved, as compare(resume=True)
+    does, so a case finished before the error is not run twice. Anything else
+    it raises, ServerErrorLimitReached included, goes straight to the caller.
+
+    Args:
+        attempt: Runs the work once and returns its result.
+        max_attempts: Most calls of attempt, at least 1.
+        wait_s: Seconds to wait before the second call, doubled before each
+            later one. 0 or more.
+        sleep: Waits that many seconds. Tests pass one that does not wait.
+
+    Returns:
+        What the first call that does not raise returns.
+
+    Raises:
+        ValueError: If max_attempts or wait_s is out of range.
+        ModelServerError: The last one, if every call raised one.
+    """
+    if type(max_attempts) is not int or max_attempts < 1:
+        raise ValueError(f"max_attempts must be a whole number of at least 1, got {max_attempts!r}")
+    if not isinstance(wait_s, int | float) or isinstance(wait_s, bool) or not wait_s >= 0:
+        raise ValueError(f"wait_s must be a number of at least 0, got {wait_s!r}")
+    for number in range(1, max_attempts + 1):
+        try:
+            return attempt()
+        except ModelServerError as exc:
+            if number == max_attempts:
+                raise
+            wait = wait_s * 2 ** (number - 1)
+            logger.warning(
+                f"model server error on attempt {number}; trying again in {wait}s: {exc}"
+            )
+            sleep(wait)
+    raise AssertionError("unreachable: the last attempt returns or raises")
+
+
+def server_unavailable_step(
+    exc: ModelServerError,
+    attempts: int,
+) -> Step:
+    """The move to FAILED when every attempt of the comparison hit a server error.
+
+    Args:
+        exc: The last ModelServerError.
+        attempts: How many times the comparison was called.
+
+    Returns:
+        A move to FAILED, with the attempts and the last error in its outputs.
+    """
+    reason = (
+        f"the model server failed on each of {attempts} attempts of the comparison; the last "
+        f"error was {exc}. The server failed, not the model, so no episode was recorded for "
+        "the case it was on. Fix the server, then start a new run"
+    )
+    outputs = {"failure_kind": "server_unavailable", "attempts": attempts, "last_error": str(exc)}
+    logger.error(reason)
+    return Step(State.FAILED, reason, None, outputs)

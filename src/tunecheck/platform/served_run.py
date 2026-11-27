@@ -10,6 +10,9 @@ answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
   runs Sandbox's compare through Training's run_audit, which checks the server
   again afterwards. Base and candidate share one server, one runtime, one
   precision and one thinking setting, all taken from the RunConfig (hard rule 5).
+  A model server error sends the comparison again, resuming it, up to
+  serving.max_audit_attempts calls; the config's eval.max_server_errors_per_case
+  still caps each case. Either limit ends the run in FAILED, naming why.
 - INVESTIGATE saves Audit's report beside the comparison.
 - AWAITING_APPROVAL and REPORT_READY wait for a person (pause and resume).
 
@@ -37,6 +40,7 @@ What is not real yet, so nobody reads more into these runs than they hold:
 import json
 import logging
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,9 +50,17 @@ import httpx
 from tunecheck.contracts import RunConfig, Suite
 from tunecheck.platform.database import Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
+from tunecheck.platform.orchestrator import (
+    AUDIT_RETRY_WAIT_S,
+    MAX_AUDIT_ATTEMPTS,
+    retry_server_errors,
+    server_error_limit_step,
+    server_unavailable_step,
+)
 from tunecheck.platform.states import State
 from tunecheck.sandbox import (
     Comparison,
+    ModelServerError,
     ServerErrorLimitReached,
     frozen_suite_revisions,
     load_draft_suite,
@@ -69,8 +81,6 @@ logger = logging.getLogger(__name__)
 # The comparison and Audit's report go in runs_dir/<run_id>/AUDIT_DIR, apart from
 # the run's own files (cost_and_latency.json, preflight reports).
 AUDIT_DIR = "audit"
-# Server errors one case may have before the run stops (Sandbox's default).
-MAX_SERVER_ERRORS_PER_CASE = 2
 
 
 @dataclass(frozen=True)
@@ -100,6 +110,10 @@ class ServingTarget:
         flag_k: Lost cases needed to flag the candidate, for Audit's report. A
             run on a frozen suite needs it; k is chosen on the calibration
             suite (evals/DESIGN.md, "Choosing k"). None for a draft suite.
+        max_audit_attempts: Most calls of the comparison at AUDIT_RUN when the
+            model server fails; each later call resumes the saved one.
+        audit_retry_wait_s: Seconds before the second call, doubled before
+            each later one.
         client: HTTP client to reuse; mainly for tests.
     """
 
@@ -116,6 +130,8 @@ class ServingTarget:
     max_elapsed_s: float = 300
     max_error_episodes: int = 0
     flag_k: int | None = None
+    max_audit_attempts: int = MAX_AUDIT_ATTEMPTS
+    audit_retry_wait_s: float = AUDIT_RETRY_WAIT_S
     client: httpx.Client | None = None
 
     def __post_init__(self) -> None:
@@ -142,7 +158,13 @@ def _target_problems(
     ]
     if not isinstance(target.adapter_path, Path) or str(target.adapter_path) in ("", "."):
         problems.append("adapter_path must be the adapter's folder")
-    for name in ("max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"):
+    for name in (
+        "max_turns",
+        "max_tool_calls",
+        "max_tokens",
+        "max_output_tokens",
+        "max_audit_attempts",
+    ):
         value = getattr(target, name)
         if type(value) is not int or value < 1:
             problems.append(f"{name} must be a whole number of at least 1, got {value!r}")
@@ -152,6 +174,9 @@ def _target_problems(
         value = getattr(target, name)
         if not _is_number(value) or value <= 0:
             problems.append(f"{name} must be a positive number, got {value!r}")
+    wait = target.audit_retry_wait_s
+    if not _is_number(wait) or wait < 0:
+        problems.append(f"audit_retry_wait_s must be a number of at least 0, got {wait!r}")
     rate = target.gpu_usd_per_hour
     if rate is not None and (not _is_number(rate) or rate < 0):
         problems.append(f"gpu_usd_per_hour must be None or a number of at least 0, got {rate!r}")
@@ -357,6 +382,7 @@ def served_run_handlers(
     build_arms: ArmsBuilder = _training_arms,
     write_report: ReportWriter | None = None,
     suites_dir: Path | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on a served model.
 
@@ -374,6 +400,8 @@ def served_run_handlers(
             reading frozen suites from suites_dir.
         suites_dir: Where a named frozen suite's frozen/ folder is. None means
             Sandbox's suites/.
+        sleep: Waits between comparison attempts after a model server error.
+            Tests pass one that does not wait.
 
     Returns:
         One handler per state, for run_request and resume_run. The waiting
@@ -451,10 +479,15 @@ def served_run_handlers(
 
     def audit_run(run: RunContext) -> Step:
         audit_dir = runs_dir / run.run_id / AUDIT_DIR
+        attempts = target.max_audit_attempts
         try:
-            comparison = _run_audit(run, audit_dir)
+            comparison = retry_server_errors(
+                lambda: _run_audit(run, audit_dir), attempts, target.audit_retry_wait_s, sleep
+            )
         except ServerErrorLimitReached as exc:
-            return _server_error_limit_step(exc)
+            return server_error_limit_step(exc)
+        except ModelServerError as exc:
+            return server_unavailable_step(exc, attempts)
         outputs = {
             "run_dir": str(audit_dir),
             "suite_ref": comparison.base.suite_ref,
@@ -490,16 +523,6 @@ def served_run_handlers(
             raise ValueError(f"the frozen suite file for {suite.ref} changed since SUITE_CHECK")
         return suite, digest
 
-    def _server_error_limit_step(exc: ServerErrorLimitReached) -> Step:
-        reason = (
-            f"model server error ceiling reached on case {exc.case_id} ({exc.arm} arm): "
-            f"{exc.attempts} errors, ceiling {exc.ceiling}; last: {exc.last_error}. "
-            "A failed run is not resumed and a new run counts from zero, so fix the "
-            "server and start a new run"
-        )
-        outputs = {"case_id": exc.case_id, "arm": exc.arm, "attempts": exc.attempts}
-        return Step(State.FAILED, reason, Usage(), outputs)
-
     def _run_audit(run: RunContext, audit_dir: Path) -> Comparison:
         workflow = load_workflow(run.config.workflow)
         suite, digest = _audit_suite(run)
@@ -514,7 +537,7 @@ def served_run_handlers(
             max_turns=target.max_turns,
             max_tool_calls=target.max_tool_calls,
             max_error_episodes=target.max_error_episodes,
-            max_server_errors_per_case=MAX_SERVER_ERRORS_PER_CASE,
+            max_server_errors_per_case=run.config.eval.max_server_errors_per_case,
             suite_file_sha256=digest,
         )
 
