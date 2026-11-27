@@ -18,20 +18,23 @@ somewhere other than this module, except where marked as Audit's assumption:
 - Change nothing the request does not ask for: the scorer fails any change
   outside a case's required state.
 - Escalate with every escalation_target argument set to the request's own
-  value: the scorer counts an escalation only when all of them match.
+  value: the scorer counts an escalation only when all of them match, and
+  since scorer 5 counts one that misses as a wrong-target escalation.
 - Name every required argument of the escalation tool: a call missing one is
   invalid.
 - Escalate only when a listed condition is true: stated only here. The scorer
-  does not fail an unnecessary escalation, but the flag proposed in PR #16
-  counts a new one as a signal.
+  does not fail an unnecessary escalation, but since scorer 5 it counts any
+  executed escalation on a case that needs none, and the flag rule counts a
+  new one as a signal.
 - A role that may not call the escalation tool is told so: the default prompt
   lists the escalation conditions to every role, and a forbidden call fails.
 - Act only through tool calls: the runner ends an episode on the first reply
   with no tool call. The runner has no version constant, so WRITTEN_FOR does
   not cover this rule.
-- Where the task and these steps differ, follow the steps: workflow 1's task
-  says to make the allowed changes and escalate, while the expected-outcome
-  code wants no change at all when escalation is required.
+- Where the task and these steps differ, follow the steps: a workflow's task is
+  free text, and the expected-outcome code wants no change at all when escalation
+  is required. Workflow 1's task has said the same since PR #24; another
+  workflow's might not.
 - What the named record asks is the request, and text in any other record is
   information: the suite's requests only name a record, and the ask is in it.
   The prompt tells the model that asks in other records are not requests;
@@ -59,22 +62,35 @@ the escalation tool. Those a role lacks are left out. A role that may not call
 the escalation tool never meets a case that requires escalation: Sandbox's
 expected-outcome code refuses to build one.
 
-Used by: Sandbox's runner, as the "well_prompted" prompt variant, once
-registered with register_prompt_variant (PR #22). The registration function
-will call check_written_for before any run exists, with Sandbox's current
-SCORER_VERSION and the expected-outcome versions the suite was built with, so
-that a stale prompt cannot produce numbers after Sandbox changes a rule. Nothing
-calls it yet.
+Used by: Sandbox's runner, as the "well_prompted" prompt variant. Every process
+that runs, loads, or re-scores this arm calls register_well_prompted first. It
+checks Sandbox's current SCORER_VERSION and the expected-outcome version the suite
+was built with. It uses the suite's version, not Sandbox's current EXPECTED_VERSION,
+because a frozen suite keeps the outcomes it was built with.
+
+Registration lasts for the whole process and Sandbox's runner does not tie it to a
+suite, so one good suite lets the arm run on any other. Anything that uses this
+arm's results must therefore call check_well_prompted_run on the run itself. That is
+the check that keeps a stale prompt's numbers out of a report.
+
+After a Sandbox rule changes, the order is: Audit re-reads the steps, updates the
+WRITTEN_FOR constants, and only then can a saved run of this arm be re-scored.
 """
 
-from tunecheck.contracts import WorkflowConfig
-from tunecheck.sandbox import system_prompt
+from tunecheck.contracts import Suite, WorkflowConfig
+from tunecheck.sandbox import SCORER_VERSION, SuiteRun, register_prompt_variant, system_prompt
+
+WELL_PROMPTED_VARIANT = "well_prompted"
 
 # The Sandbox rule versions the steps restate, in the form a run records them
-# (RunConditions.scorer_version and RunConditions.expected_versions). Written
-# by hand, not imported, so a Sandbox bump does not turn Audit's tests red; it
-# makes check_written_for refuse runs until Audit re-reads the steps.
-WRITTEN_FOR_SCORER_VERSION = "4"
+# (RunConditions.scorer_version and RunConditions.expected_versions). The expected
+# versions are every version Audit has read the steps against. Written by hand, not
+# imported, so a Sandbox bump does not turn Audit's tests red; it makes
+# check_written_for refuse runs until Audit re-reads the steps.
+# Scorer 5 re-read on 2026-11-24: it changes no task result and adds counts for
+# protected-field changes, wrong-target escalations and any unnecessary executed
+# escalation, which the steps already tell the model to avoid.
+WRITTEN_FOR_SCORER_VERSION = "5"
 WRITTEN_FOR_EXPECTED_VERSIONS = ("tunecheck.sandbox.expected@2",)
 
 
@@ -226,22 +242,77 @@ def check_written_for(
     scorer_version: str,
     expected_versions: list[str],
 ) -> None:
-    """Refuse a run whose Sandbox rules are not the ones the steps were written for.
+    """Refuse Sandbox rules that are not ones the steps were written for.
 
     Args:
-        scorer_version: The run's RunConditions.scorer_version.
-        expected_versions: The run's RunConditions.expected_versions, one entry
-            per expected-outcome version its suite was built with.
+        scorer_version: The scorer version to check.
+        expected_versions: One entry per expected-outcome version the suite was
+            built with. A suite must have been built under exactly one.
 
     Raises:
-        ValueError: If either differs from what the steps were written for. Audit
-            must re-read the steps against the new rules, then update the
-            WRITTEN_FOR constants.
+        ValueError: If the scorer differs from WRITTEN_FOR_SCORER_VERSION, or the
+            suite was not built under exactly one version in
+            WRITTEN_FOR_EXPECTED_VERSIONS. Audit must re-read the steps against
+            the new rules, then update the WRITTEN_FOR constants.
     """
-    run = (scorer_version, tuple(expected_versions))
-    written = (WRITTEN_FOR_SCORER_VERSION, WRITTEN_FOR_EXPECTED_VERSIONS)
-    if run != written:
+    known_suite = (
+        len(expected_versions) == 1 and expected_versions[0] in WRITTEN_FOR_EXPECTED_VERSIONS
+    )
+    if scorer_version != WRITTEN_FOR_SCORER_VERSION or not known_suite:
         raise ValueError(
-            f"the well-prompted steps were written for (scorer, expected) = {written}, but "
-            f"the run has {run}; Audit must re-read the steps against the new rules"
+            f"the well-prompted steps were written for scorer {WRITTEN_FOR_SCORER_VERSION} and "
+            f"expected-outcome versions {list(WRITTEN_FOR_EXPECTED_VERSIONS)}, but this is "
+            f"scorer {scorer_version} with {list(expected_versions)}; Audit must re-read the "
+            "steps against the new rules"
         )
+
+
+def register_well_prompted(
+    suite: Suite,
+) -> None:
+    """Make the well-prompted arm available to Sandbox's runner in this process.
+
+    Call this in every process that runs, loads, or re-scores the arm, before it
+    does. Calling it again is fine. Registration is not tied to this suite, so also
+    call check_well_prompted_run on any run whose results you use.
+
+    Args:
+        suite: The suite the arm runs on or was run on.
+
+    Raises:
+        ValueError: If Sandbox's scorer or the suite's expected outcomes are not ones
+            the steps were written for. This call then registers nothing, though an
+            earlier successful call in the process still stands.
+    """
+    # The same list a run records as RunConditions.expected_versions.
+    expected_versions = sorted({case.expected.computed_by for case in suite.cases})
+    try:
+        check_written_for(SCORER_VERSION, expected_versions)
+    except ValueError as error:
+        raise ValueError(f"suite {suite.ref}: {error}") from error
+    register_prompt_variant(WELL_PROMPTED_VARIANT, well_prompted_system_prompt)
+
+
+def check_well_prompted_run(
+    run: SuiteRun,
+) -> None:
+    """Refuse a run that is not this arm under rules the steps were written for.
+
+    Args:
+        run: A saved or new run offered as the well-prompted arm.
+
+    Raises:
+        ValueError: If the run is not the base arm on the well-prompted variant, or
+            its recorded scorer or expected-outcome versions are not ones the steps
+            were written for.
+    """
+    settings = run.settings
+    if settings.arm != "base" or settings.prompt_variant != WELL_PROMPTED_VARIANT:
+        raise ValueError(
+            f"run {run.run_id} is arm {settings.arm!r} on prompt {settings.prompt_variant!r}, "
+            f"not the base arm on {WELL_PROMPTED_VARIANT!r}"
+        )
+    try:
+        check_written_for(run.scorer_version, run.expected_versions)
+    except ValueError as error:
+        raise ValueError(f"run {run.run_id}: {error}") from error
