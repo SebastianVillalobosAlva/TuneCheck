@@ -42,7 +42,10 @@ _MISSING = object()
 
 # training-pilot-8: cases come from the workflow's dev suite, and the read-order
 # rule reads tool effects from the config instead of customer_support_v1's tool names.
-PILOT_VERSION = "training-pilot-8"
+# training-pilot-9: pilot-8, plus provenance accepts the October 2026
+# smoke-result.json keys (adapter_sha256 and recipe.quantization) as the NF4
+# training declaration.
+PILOT_VERSION = "training-pilot-9"
 DEFAULT_WORKFLOW = "customer_support_v1"
 CASE_RULE = (
     "dev split, sorted by case_id: the first case that needs no escalation and whose "
@@ -756,6 +759,7 @@ def _execute_pilot(
     settings = RunSettings(
         arm="candidate" if report["adapter_revision"] else "base",
         base_model=report["model_id"],
+        base_revision=f"hub:{report['base_revision']}",
         adapter_revision=report["adapter_revision"],
         runtime=report["runtime"],
         precision=report["precision"],

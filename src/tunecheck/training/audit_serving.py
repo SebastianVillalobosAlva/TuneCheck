@@ -282,6 +282,7 @@ def prepare_audit_arms(
     evidence = result["evidence"]
     shared = {
         "base_model": model_id,
+        "base_revision": f"hub:{base_revision}",
         "runtime": evidence["runtime"],
         "precision": precision,
         "thinking_mode": thinking_mode,
@@ -343,9 +344,13 @@ def run_audit(
     again. The file also keeps the server's evidence from when the arms were
     prepared, so a resume on a changed server is refused.
 
-    A "failed" run must be discarded. Sandbox's load_comparison reads only
-    base.json and candidate.json, so it does not see this file: whoever loads a
-    run must check serving-check.json says "passed".
+    A "failed" run must be discarded. Sandbox's load_comparison reads this file
+    as a run check (tunecheck.sandbox.run_checks) and refuses the folder unless it
+    says "passed", so a "running" file left by a run that died is refused too.
+    A folder with no serving-check.json still loads, because Sandbox allows a
+    folder with no check files, so a caller that needs the server check must
+    confirm comparison.run_checks.get("serving") == "passed".
+    read_comparison_unchecked does not check it.
 
     Args:
         arms: From prepare_audit_arms.

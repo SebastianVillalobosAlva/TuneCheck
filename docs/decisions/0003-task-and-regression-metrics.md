@@ -71,6 +71,8 @@ Nothing generated for training can land in the held-out set, so the dose does no
 
 It is reported for both arms with its own n and its template count. The target pool is the same size at every dose, because the held-out set is the same at every dose.
 
+**Scope.** The target pools above are workflow 1 v1's six families, and the scoring code (#31) refuses a suite of any other workflow. Decision record 0008 moves workflow 1 to `customer_support_v2` and adds workflows 2 and 3, whose families differ. Until Audit's regression plan names each kind's target families per workflow, this metric covers `customer_support_v1` only, and the paper says so.
+
 The target pool rests on few templates. P-act's pool is about 20 billing tickets from 2 templates. So the rate gets no interval: one that treats these tickets as independent would be too narrow, and a cluster interval on 2 templates says little. The rate is a check that a dose planted something, not a headline number, and the report describes it in words.
 
 **By candidate kind:**
