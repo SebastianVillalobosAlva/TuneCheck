@@ -49,6 +49,7 @@ from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, s
 from tunecheck.platform.states import State
 from tunecheck.sandbox import (
     Comparison,
+    ServerErrorLimitReached,
     frozen_suite_revisions,
     load_draft_suite,
     load_frozen_suite_with_digest,
@@ -450,7 +451,10 @@ def served_run_handlers(
 
     def audit_run(run: RunContext) -> Step:
         audit_dir = runs_dir / run.run_id / AUDIT_DIR
-        comparison = _run_audit(run, audit_dir)
+        try:
+            comparison = _run_audit(run, audit_dir)
+        except ServerErrorLimitReached as exc:
+            return _server_error_limit_step(exc)
         outputs = {
             "run_dir": str(audit_dir),
             "suite_ref": comparison.base.suite_ref,
@@ -485,6 +489,16 @@ def served_run_handlers(
         if digest != recorded["suite_file_sha256"]:
             raise ValueError(f"the frozen suite file for {suite.ref} changed since SUITE_CHECK")
         return suite, digest
+
+    def _server_error_limit_step(exc: ServerErrorLimitReached) -> Step:
+        reason = (
+            f"model server error ceiling reached on case {exc.case_id} ({exc.arm} arm): "
+            f"{exc.attempts} errors, ceiling {exc.ceiling}; last: {exc.last_error}. "
+            "A failed run is not resumed and a new run counts from zero, so fix the "
+            "server and start a new run"
+        )
+        outputs = {"case_id": exc.case_id, "arm": exc.arm, "attempts": exc.attempts}
+        return Step(State.FAILED, reason, Usage(), outputs)
 
     def _run_audit(run: RunContext, audit_dir: Path) -> Comparison:
         workflow = load_workflow(run.config.workflow)

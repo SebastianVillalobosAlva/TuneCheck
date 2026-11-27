@@ -102,6 +102,8 @@ class ScriptedVllmServer:
             {"id": CANDIDATE_ID, "root": str(adapter_dir.resolve()), "parent": MODEL},
         ]
         self.chat_models: list[str] = []
+        # From this chat request on (1-based), the server answers 500.
+        self.fail_from_chat_request: int | None = None
         # Called with the server just before it answers its nth chat request (1-based).
         self.at_chat_request: dict[int, Callable[[ScriptedVllmServer], None]] = {}
         self.client = httpx.Client(transport=httpx.MockTransport(self._respond))
@@ -157,6 +159,9 @@ class ScriptedVllmServer:
         change = self.at_chat_request.get(len(self.chat_models))
         if change is not None:
             change(self)
+        failing = self.fail_from_chat_request
+        if failing is not None and len(self.chat_models) >= failing:
+            return httpx.Response(500, json={"error": "overloaded"})
         message = self._turn(body)
         reason = "tool_calls" if message.get("tool_calls") else "stop"
         reply = {
@@ -430,6 +435,28 @@ def test_a_server_restarted_on_other_weights_mid_audit_fails_the_run(
     audit_dir = runs_dir / move.run_id / AUDIT_DIR
     assert json.loads((audit_dir / SERVING_CHECK_FILE).read_text())["status"] == "failed"
     assert not any(audit_dir.glob("report*"))
+
+
+def test_a_case_past_the_server_error_ceiling_fails_the_run_naming_the_case(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(served_run, "MAX_SERVER_ERRORS_PER_CASE", 0)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    server.fail_from_chat_request = len(server.chat_models) + 3
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.FAILED
+    assert move.from_state == State.AUDIT_RUN
+    assert "server error ceiling reached on case" in move.reason
+    assert "pass max_server_errors_per_case" not in move.reason
 
 
 def _unsupported_configs() -> dict[str, tuple[RunConfig, str]]:
