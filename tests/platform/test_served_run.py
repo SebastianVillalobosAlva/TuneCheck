@@ -36,6 +36,7 @@ from tunecheck.contracts import (
 from tunecheck.platform import served_run
 from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import resume_run, run_request
+from tunecheck.platform.handlers import RunContext
 from tunecheck.platform.served_run import (
     AUDIT_DIR,
     ServingTarget,
@@ -871,6 +872,71 @@ def test_a_frozen_suite_runs_without_a_second_approval_and_records_its_file(
     )
     assert report["scores"]["versions"]["suite_frozen"] is True
     assert report["scores"]["flag"]["k"] == 3
+
+
+def test_flag_k_is_saved_at_request_and_a_resume_with_another_k_cannot_change_it(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    runs_dir = tmp_path / "runs"
+    config = _frozen_config(revision)
+
+    started = _handlers(server, adapter_dir, runs_dir, config, flag_k=3, suites_dir=suites_dir)
+    saved = started[State.REQUEST](RunContext(run_id="r1", request=REQUEST)).outputs
+    assert saved["flag_k"] == 3
+
+    # The run file was edited to k=5 before the run resumed. INVESTIGATE uses the saved 3.
+    seen: list[int | None] = []
+
+    def spy(audit_dir: Path, k: int | None) -> Path:
+        seen.append(k)
+        return audit_dir / "report.json"
+
+    target = _target(server, adapter_dir, flag_k=5)
+    resumed = served_run_handlers(config, target, runs_dir, write_report=spy, suites_dir=suites_dir)
+    context = RunContext(
+        run_id="r1",
+        request=REQUEST,
+        outputs={
+            State.REQUEST: saved,
+            State.SUITE_FROZEN: {"suite_frozen": True},
+            State.AUDIT_RUN: {"run_dir": str(tmp_path / "audit")},
+        },
+    )
+    resumed[State.INVESTIGATE](context)
+    assert seen == [3]
+
+
+def test_a_draft_run_saves_no_flag_k_and_reports_none(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    handlers = _handlers(server, adapter_dir, tmp_path / "runs", flag_k=4)
+    saved = handlers[State.REQUEST](RunContext(run_id="r1", request=REQUEST)).outputs
+    assert saved["flag_k"] == 4  # Saved as given; a draft suite ignores it.
+
+    seen: list[int | None] = []
+    target = _target(server, adapter_dir, flag_k=4)
+    handlers = served_run_handlers(
+        _config(), target, tmp_path / "runs", write_report=lambda d, k: seen.append(k) or d
+    )
+    handlers[State.INVESTIGATE](
+        RunContext(
+            run_id="r1",
+            request=REQUEST,
+            outputs={
+                State.REQUEST: saved,
+                State.SUITE_FROZEN: {"suite_frozen": False},
+                State.AUDIT_RUN: {"run_dir": str(tmp_path)},
+            },
+        )
+    )
+    assert seen == [None]
 
 
 @pytest.mark.parametrize(

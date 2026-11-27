@@ -34,6 +34,8 @@ What is not real yet, so nobody reads more into these runs than they hold:
   it was frozen. The digest is passed to compare and checked again before the
   audit. Audit's report needs the flag rule's k for a frozen suite, so the run
   file must give it (serving.flag_k); REQUEST rejects the run otherwise.
+  REQUEST saves flag_k with the run, and INVESTIGATE reads it back, so a resume
+  with an edited run file cannot change the k a report uses.
 - The report is Audit's fake auditor's (write_report). The auditor agent is #32.
 """
 
@@ -81,6 +83,8 @@ logger = logging.getLogger(__name__)
 # The comparison and Audit's report go in runs_dir/<run_id>/AUDIT_DIR, apart from
 # the run's own files (cost_and_latency.json, preflight reports).
 AUDIT_DIR = "audit"
+# The key under which REQUEST saves the run's flag_k (None for a draft suite).
+FLAG_K_KEY = "flag_k"
 
 
 @dataclass(frozen=True)
@@ -419,9 +423,10 @@ def served_run_handlers(
         )
         if reasons:
             return Step(State.REJECTED, "config not supported: " + "; ".join(reasons), Usage())
-        return Step(
-            State.CONFIGURED, "config given with the request", Usage(), {CONFIG_KEY: saved_config}
-        )
+        # k decides the flag, so it is saved with the run like the config is. A
+        # resume with another run file cannot change it.
+        outputs = {CONFIG_KEY: saved_config, FLAG_K_KEY: target.flag_k}
+        return Step(State.CONFIGURED, "config given with the request", Usage(), outputs)
 
     def preflight_step(run: RunContext) -> Step:
         result = preflight(run.config, target, _next_preflight_path(runs_dir / run.run_id))
@@ -543,7 +548,7 @@ def served_run_handlers(
 
     def investigate(run: RunContext) -> Step:
         frozen = run.outputs[State.SUITE_FROZEN]["suite_frozen"]
-        k = target.flag_k if frozen else None
+        k = run.outputs[State.REQUEST][FLAG_K_KEY] if frozen else None
         path = write_report(Path(run.outputs[State.AUDIT_RUN]["run_dir"]), k)
         return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
 
