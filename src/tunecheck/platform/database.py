@@ -1011,23 +1011,31 @@ class RunDatabase:
 
     def runs(
         self,
-        limit: int,
+        limit: int | None,
+        unfinished: bool = False,
     ) -> list[RunSummary]:
         """The newest runs first, at most limit of them.
 
         Args:
-            limit: Most runs to return, at least 1.
+            limit: Most runs to return, at least 1. None returns every run.
+            unfinished: If True, only runs with no terminal state yet.
 
         Raises:
-            ValueError: If limit is not a whole number of at least 1.
+            ValueError: If limit is not None or a whole number of at least 1.
         """
-        if type(limit) is not int or limit < 1:
+        if limit is not None and (type(limit) is not int or limit < 1):
             raise ValueError(f"limit must be a whole number of at least 1, got {limit!r}")
+        where = (
+            "WHERE run_id NOT IN "
+            f"(SELECT run_id FROM transitions WHERE to_state IN ({_TERMINAL_SQL})) "
+            if unfinished
+            else ""
+        )
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT run_id, request, created_at FROM runs "
+                f"SELECT run_id, request, created_at FROM runs {where}"
                 "ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                (limit,),
+                (-1 if limit is None else limit,),
             ).fetchall()
         return [RunSummary(*row) for row in rows]
 

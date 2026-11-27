@@ -30,6 +30,7 @@ from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import MAX_BUDGET_USD, resume_run, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, stub_handlers
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.mcp_server import DECIDED_BY_PLACEHOLDER
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
 from tunecheck.platform.served_run import load_served_run, served_run_handlers
 from tunecheck.platform.states import WAITING_STATES, State
@@ -292,10 +293,14 @@ def _decide(
             _check_same_config(db, run_id, config, str(args.served_run))
         else:
             _check_same_config(db, run_id, FAKE_CONFIG, "--fake-run")
-        waiting = sorted(db.waiting_states(run_id))
-        if len(waiting) != 1:
-            raise SystemExit(f"run {run_id} is waiting in {waiting or 'no state'}, not one state")
-        db.record_decision(run_id, waiting[0], choice, args.decided_by)
+        # The choices at the waiting states do not overlap, so the choice names the state.
+        waiting = db.waiting_states(run_id)
+        deciding = [state for state in waiting if choice in WAITING_STATES[state]]
+        if len(deciding) != 1:
+            raise SystemExit(
+                f"run {run_id} is not waiting for {choice!r}; it waits in {waiting or 'no state'}"
+            )
+        db.record_decision(run_id, deciding[0], choice, args.decided_by)
     except RunNotFoundError:
         raise SystemExit(f"no run {run_id!r} in {args.db}") from None
     except (DecisionRefusedError, RunFinishedError) as exc:
@@ -333,6 +338,8 @@ def main() -> None:
         modes = int(args.served_run is not None) + int(args.fake_run)
         if modes != 1 or not args.decided_by:
             parser.error("--decide needs --decided-by and one of --served-run or --fake-run")
+        if args.decided_by.strip() == DECIDED_BY_PLACEHOLDER:
+            parser.error(f"--decided-by: put your own name in place of {DECIDED_BY_PLACEHOLDER}")
         _report_end(_decide(args, _handlers(args)))
         return
 
