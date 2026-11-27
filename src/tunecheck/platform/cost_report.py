@@ -34,7 +34,10 @@ tokens are ints):
 - end_to_end_s: the latency number. The whole run, training included, from the
   first move to the later of the last move and the last handler run saved
 - handler_runs: how many handler runs the run made
-- comparison: every state except TRAINING
+- comparison: every state except TRAINING. For a served run it also has
+  gpu_cost_basis, "episode_seconds_only": its GPU dollars count episode seconds
+  and leave out model loading, serving checks and idle server time, so they
+  understate the GPU's cost. None when the run saved no basis
 - training: TRAINING only, kept apart, with training_attempts, training_retries
   and model_switches
 - by_state: each state that had a handler run, alphabetical by state name, with
@@ -77,7 +80,12 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 3
+COST_REPORT_VERSION: int = 4
+# A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
+# AUDIT_RUN outputs. Episode seconds leave out model loading, serving checks and
+# idle server time, so the figure is a lower bound, not the GPU's full cost.
+GPU_BASIS_KEY: str = "gpu_cost_basis"
+GPU_BASIS_EPISODE_SECONDS: str = "episode_seconds_only"
 COST_REPORT_FILE: str = "cost_and_latency.json"
 
 _SETUP_NOTE = (
@@ -259,7 +267,10 @@ def build_cost_report(
         "comparability": _comparability(measured),
         "end_to_end_s": measured.end_to_end_s,
         "handler_runs": measured.handler_runs,
-        "comparison": _bucket(measured, training=False),
+        "comparison": {
+            **_bucket(measured, training=False),
+            GPU_BASIS_KEY: _last_outputs(transitions, State.AUDIT_RUN).get(GPU_BASIS_KEY),
+        },
         "training": {
             **_bucket(measured, training=True),
             "training_attempts": measured.training_attempts,
@@ -324,6 +335,10 @@ def _spend_line(
         f"gpu ${spend['gpu_usd']:.4f}, total ${spend['total_usd']:.4f}, "
         f"tokens in {spend['input_tokens']} out {spend['output_tokens']}"
     )
+    if spend.get(GPU_BASIS_KEY) == GPU_BASIS_EPISODE_SECONDS:
+        line += (
+            " [gpu: EPISODE SECONDS ONLY, not model loading, serving checks or idle server time]"
+        )
     if spend["spend_is_complete"]:
         return line
     return f"{line} (INCOMPLETE: {missing} handler runs reported no usage; lower bound)"
