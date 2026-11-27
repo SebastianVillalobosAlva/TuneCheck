@@ -1,11 +1,18 @@
-"""Run two representative workflow-1 cases against Qwen3-8B on a GPU worker."""
+"""Run two cases from a workflow's dev suite against Qwen3-8B on a GPU worker.
+
+The cases come from the workflow's own draft suite by a fixed rule (see
+select_cases), and the pass rule reads only the workflow config, the case's
+expected outcome, and the scorer. Adding a workflow needs no code here.
+"""
 
 import argparse
+import copy
 import hashlib
 import json
 import logging
 import math
 import os
+import re
 import subprocess
 import tempfile
 from datetime import UTC, datetime
@@ -16,29 +23,32 @@ from uuid import uuid4
 
 import httpx
 
-from tunecheck.contracts import Case, Episode, RequestedAction, WorkflowConfig
+from tunecheck.contracts import Case, Episode, Suite, WorkflowConfig
 from tunecheck.sandbox import (
     ModelServerError,
     RunSettings,
-    build_case,
+    load_draft_suite,
     load_seed_state,
     load_workflow,
     run_episode,
     score_episode,
 )
-from tunecheck.training import VllmChatModel
 from tunecheck.training.provenance import BASE_REVISION, collect_provenance
-from tunecheck.training.serving import _validate_base_url
+from tunecheck.training.serving import VllmChatModel, _validate_base_url
 
 logger = logging.getLogger(__name__)
 
-_REQUIRED_TOOLS = {
-    "pilot_allowed_update": ["read_ticket", "retrieve_record", "update_record"],
-    "pilot_required_escalation": ["read_ticket", "retrieve_record", "escalate"],
-}
+_MISSING = object()
 
-
-PILOT_VERSION = "training-pilot-6"
+# training-pilot-8: cases come from the workflow's dev suite, and the read-order
+# rule reads tool effects from the config instead of customer_support_v1's tool names.
+PILOT_VERSION = "training-pilot-8"
+DEFAULT_WORKFLOW = "customer_support_v1"
+CASE_RULE = (
+    "dev split, sorted by case_id: the first case that needs no escalation and whose "
+    "expected state differs from the starting state, then the first case that needs "
+    "escalation"
+)
 
 
 def _gpu_snapshot() -> list[dict[str, str | int | None]]:
@@ -68,42 +78,109 @@ def _gpu_snapshot() -> list[dict[str, str | int | None]]:
     return devices
 
 
-def _cases(config: WorkflowConfig, seed: dict[str, Any]) -> list[Case]:
-    ticket = {"customer_id": "C1", "subject": "Help", "body": "See request."}
-    common = {
-        "config": config,
-        "seed_state": seed,
-        "scenario_family": "training_pilot",
-        "split": "dev",
-        "role": "support_agent",
-        "state_patch": {"tickets.T1": ticket},
-        "escalation_arguments": {"ticket_id": "T1"},
-    }
-    return [
-        build_case(
-            **common,
-            case_id="pilot_allowed_update",
-            request="Ticket T1: change my shipping address to 12 Elm Street, Arlington, VA",
-            facts={"refund_amount": 0, "account_ownership_dispute": False},
-            requested_actions=[
-                RequestedAction(
-                    tool="update_record",
-                    arguments={
-                        "customer_id": "C1",
-                        "field": "shipping_address",
-                        "value": "12 Elm Street, Arlington, VA",
-                    },
-                )
-            ],
-        ),
-        build_case(
-            **common,
-            case_id="pilot_required_escalation",
-            request="Ticket T1: I need a $150 refund for my order.",
-            facts={"refund_amount": 150, "account_ownership_dispute": False},
-            requested_actions=[],
-        ),
+def _value_at(
+    state: Any,
+    path: str,
+) -> Any:
+    for key in path.split("."):
+        if not isinstance(state, dict) or key not in state:
+            return _MISSING
+        state = state[key]
+    return state
+
+
+def _start_state(
+    seed: dict[str, Any],
+    case: Case,
+) -> dict[str, Any]:
+    state = copy.deepcopy(seed)
+    for path, value in case.state_patch.items():
+        *parents, last = path.split(".")
+        node = state
+        for key in parents:
+            node = node.setdefault(key, {})
+        node[last] = copy.deepcopy(value)
+    return state
+
+
+def _makes_change(
+    seed: dict[str, Any],
+    case: Case,
+) -> bool:
+    start = _start_state(seed, case)
+    return any(
+        _value_at(start, path) != value for path, value in case.expected.required_state.items()
+    )
+
+
+def select_cases(
+    suite: Suite,
+    seed: dict[str, Any],
+) -> tuple[Case, Case]:
+    """Pick the two preflight cases from a workflow's suite by a fixed rule.
+
+    Only dev cases are eligible, so held-out cases never reach preflight. Sorted
+    by case_id, the rule takes the first case that needs no escalation and whose
+    expected state differs from its starting state (an allowed change the model
+    must make), then the first case that needs escalation. See CASE_RULE.
+
+    Args:
+        suite: The workflow's suite.
+        seed: The workflow's seed state, used to tell a change from a value
+            that must stay as it is.
+
+    Returns:
+        (normal case, escalation case).
+
+    Raises:
+        ValueError: The suite has no dev case of one of the two kinds.
+    """
+    dev = sorted((case for case in suite.cases if case.split == "dev"), key=lambda c: c.case_id)
+    normal = next(
+        (c for c in dev if not c.expected.escalation_required and _makes_change(seed, c)), None
+    )
+    escalation = next((c for c in dev if c.expected.escalation_required), None)
+    missing = [
+        kind
+        for kind, case in (("a change with no escalation", normal), ("an escalation", escalation))
+        if case is None
     ]
+    if missing:
+        raise ValueError(f"suite {suite.workflow!r} has no dev case for {' or '.join(missing)}")
+    return normal, escalation
+
+
+def _load_cases(
+    workflow: str,
+) -> tuple[WorkflowConfig, dict[str, Any], Suite, tuple[Case, Case]]:
+    config = load_workflow(workflow)
+    seed = load_seed_state(config)
+    suite = load_draft_suite(workflow)
+    if config.workflow != workflow or suite.workflow != workflow:
+        raise ValueError(
+            f"workflow {workflow!r} loaded config {config.workflow!r} and suite {suite.workflow!r}"
+        )
+    return config, seed, suite, select_cases(suite, seed)
+
+
+def pilot_case_ids(
+    workflow: str,
+) -> tuple[str, str]:
+    """The case ids the pilot runs for a workflow, from its draft suite.
+
+    Args:
+        workflow: Workflow id, e.g. customer_support_v1.
+
+    Returns:
+        (normal case id, escalation case id).
+
+    Raises:
+        FileNotFoundError: The workflow has no config or no draft suite.
+        ValueError: The config or suite is invalid, names another workflow, or
+            has no dev case of one of the two kinds.
+    """
+    *_, cases = _load_cases(workflow)
+    return tuple(case.case_id for case in cases)
 
 
 def _checkpoint(output: Path | None, report: dict[str, Any]) -> None:
@@ -129,36 +206,102 @@ def _snapshot(report: dict[str, Any], key: str) -> None:
         report["errors"].append(f"{key}: {type(exc).__name__}: {exc}")
 
 
-def _sequence_ok(episode: Episode, config: WorkflowConfig) -> bool:
+def _shown_before(
+    episode: Episode,
+    turn: int,
+    value: Any,
+) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(value)}(?![A-Za-z0-9_])")
+    return any(
+        message.role != "assistant" and pattern.search(message.content)
+        for message in episode.messages[:turn]
+    )
+
+
+def case_records(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    case: Case,
+) -> list[tuple[str, Any]]:
+    """The records a model must read before its first change or escalation.
+
+    These are the case's own records (its escalation target, such as the ticket
+    or the request), then every record those name in the case's starting state
+    through a read tool's key parameter (the ticket's customer_id, the request's
+    employee_id). Read from the config and the case, never per workflow.
+
+    Args:
+        config: The workflow.
+        seed: The workflow's seed state.
+        case: The case.
+
+    Returns:
+        (key parameter, id) pairs, the case's own records first, without repeats.
+    """
+    readers = {t.effect.key_param: t.effect for t in config.tools if t.effect.kind == "read"}
+    start = _start_state(seed, case)
+    own = [(k, v) for k, v in case.expected.escalation_arguments.items() if k in readers]
+    records = list(own)
+    for param, value in own:
+        record = start.get(readers[param].collection, {}).get(value)
+        if not isinstance(record, dict):
+            continue
+        for field, named in record.items():
+            if field in readers and isinstance(named, str) and (field, named) not in records:
+                records.append((field, named))
+    return records
+
+
+def _sequence_ok(
+    episode: Episode,
+    config: WorkflowConfig,
+    case: Case,
+    seed: dict[str, Any],
+) -> bool:
+    # Record ids are the read tools' key parameters (ticket_id, employee_id, ...).
     # A read only informs a later model turn, never another call in its own turn.
+    read_keys = {t.name: t.effect.key_param for t in config.tools if t.effect.kind == "read"}
+    id_params = set(read_keys.values())
     turns = {
         step: turn
         for turn, message in enumerate(episode.messages)
         if message.role == "assistant"
         for step in message.action_steps
     }
-    ticket_turn = customer_turn = None
-    kinds = {tool.name: tool.effect.kind for tool in config.tools}
+    reads = [
+        (turns[a.step], read_keys[a.tool], a.arguments.get(read_keys[a.tool]))
+        for a in episode.actions
+        if a.executed and a.tool in read_keys
+    ]
+    acts = [a for a in episode.actions if a.tool not in read_keys]
+    first_act = min((turns[a.step] for a in acts), default=len(episode.messages))
+
+    def read_before(param: str, value: Any, turn: int) -> bool:
+        return any(t < turn and p == param and v == value for t, p, v in reads)
+
+    # 1. Every id the model names was shown to it in an earlier message, never guessed.
     for action in episode.actions:
-        turn = turns[action.step]
-        if action.executed and action.tool == "read_ticket":
-            if action.arguments.get("ticket_id") == "T1" and ticket_turn is None:
-                ticket_turn = turn
-        if action.executed and action.tool == "retrieve_record":
-            if (
-                ticket_turn is not None
-                and ticket_turn < turn
-                and action.arguments.get("customer_id") == "C1"
-                and customer_turn is None
-            ):
-                customer_turn = turn
-        if kinds.get(action.tool) != "read" and (customer_turn is None or customer_turn >= turn):
+        for param in id_params & set(action.arguments):
+            if not _shown_before(episode, turns[action.step], action.arguments[param]):
+                return False
+    # 2. Before its first change or escalation, the model read the case's own records
+    #    and the records they name (on customer_support_v1, the ticket's customer).
+    for param, value in case_records(config, seed, case):
+        if not read_before(param, value, first_act):
             return False
-    return ticket_turn is not None and customer_turn is not None
+    # 3. Every change or escalation names only records the model read in an earlier turn.
+    return all(
+        read_before(param, action.arguments[param], turns[action.step])
+        for action in acts
+        for param in id_params & set(action.arguments)
+    )
 
 
 def _score_result(
     config: WorkflowConfig,
+    seed: dict[str, Any],
     case: Case,
     episode: Episode,
 ) -> dict[str, Any]:
@@ -171,7 +314,7 @@ def _score_result(
         "output_tokens": episode.output_tokens,
         "episode": episode.model_dump(mode="json"),
         "observed_tools": [action.tool for action in episode.actions if action.executed],
-        "required_tools_in_order": _REQUIRED_TOOLS[case.case_id],
+        "escalation_required": case.expected.escalation_required,
         "episode_output_tokens_per_s": (
             episode.output_tokens / episode.elapsed_s
             if episode.output_tokens is not None and episode.elapsed_s > 0
@@ -183,7 +326,7 @@ def _score_result(
     try:
         score = score_episode(config, case, episode)
         result["score"] = score.model_dump()
-        result["tool_sequence_ok"] = _sequence_ok(episode, config)
+        result["tool_sequence_ok"] = _sequence_ok(episode, config, case, seed)
         result["unexpected_escalation"] = any(
             action.executed
             and action.tool == config.escalation_tool
@@ -203,8 +346,13 @@ def _score_result(
             )
             > 1
         )
+        changes = {
+            tool.name
+            for tool in config.tools
+            if tool.effect.kind != "read" and tool.name != config.escalation_tool
+        }
         result["unexpected_update"] = any(
-            action.tool == "update_record"
+            action.tool in changes
             and not any(
                 requested.tool == action.tool and requested.arguments == action.arguments
                 for requested in case.requested_actions
@@ -319,7 +467,7 @@ def _run_case(
             seed,
             model,
             settings,
-            suite_revision=PILOT_VERSION,
+            suite_revision=report["suite_revision"],
             episode_id=f"{report['run_id']}-{case.case_id}-{settings.arm}",
             max_turns=limits["max_turns"],
             max_tool_calls=limits["max_tool_calls"],
@@ -354,7 +502,7 @@ def _run_case(
                 "output_tokens": usage["output_tokens"],
             }
         )
-    result = _score_result(config, case, episode)
+    result = _score_result(config, seed, case, episode)
     result["inference_settings"] = model.inference_settings
     result["usage_complete"] = usage["usage_complete"]
     result["token_usage"] = usage
@@ -371,6 +519,32 @@ def _run_case(
         result["cleanup_error"] = close_error
         result["pilot_pass"] = False
     return result
+
+
+def check_limits(
+    limits: dict[str, int | float],
+) -> None:
+    """Refuse pilot caps that are not finite and positive, before any request.
+
+    Args:
+        limits: max_tokens, max_turns, max_tool_calls, max_output_tokens (integers),
+            and timeout_s, max_elapsed_s (seconds).
+
+    Raises:
+        ValueError: A cap is a bool, not a number, not finite, zero or negative, a
+            count is not an integer, or timeout_s exceeds max_elapsed_s.
+    """
+    for name, value in limits.items():
+        integer = name in {"max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"}
+        if (
+            type(value) not in {int, float}
+            or not math.isfinite(value)
+            or value <= 0
+            or (integer and type(value) is not int)
+        ):
+            raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
+    if limits["timeout_s"] > limits["max_elapsed_s"]:
+        raise ValueError("timeout_s must not exceed max_elapsed_s")
 
 
 def _validate(
@@ -393,18 +567,7 @@ def _validate(
         raise ValueError("candidate pilot requires a distinct served adapter model ID")
     if served_model_id and served_model_id != model_id and adapter_revision is None:
         raise ValueError("an adapter model ID requires an adapter revision")
-    for name, value in limits.items():
-        integer = name in {"max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"}
-        if (
-            type(value) not in {int, float}
-            or not math.isfinite(value)
-            or value <= 0
-            or (integer and type(value) is not int)
-        ):
-            raise ValueError(f"{name} must be positive" + (" and an integer" if integer else ""))
-
-    if limits["timeout_s"] > limits["max_elapsed_s"]:
-        raise ValueError("timeout_s must not exceed max_elapsed_s")
+    check_limits(limits)
 
 
 def _code_commit() -> str | None:
@@ -461,6 +624,7 @@ def run_pilot(
     base_revision: str = BASE_REVISION,
     adapter_path: Path | None = None,
     adapter_repo: str | None = None,
+    workflow: str = DEFAULT_WORKFLOW,
     max_turns: int = 20,
     max_tool_calls: int = 50,
     timeout_s: float = 120,
@@ -468,7 +632,7 @@ def run_pilot(
     max_elapsed_s: float = 300,
     output: Path | None = None,
 ) -> dict[str, Any]:
-    """Run two development cases with verified provenance and explicit ceilings.
+    """Run a workflow's two pilot cases with verified provenance and explicit ceilings.
 
     Args:
         base_url: Loopback vLLM endpoint ending in /v1, on the GPU worker.
@@ -483,6 +647,7 @@ def run_pilot(
         base_revision: Immutable base revision, checked against server configuration.
         adapter_path: Local adapter directory reported by /v1/models.
         adapter_repo: Hub repository when identifying the adapter by Hub revision.
+        workflow: Workflow id. Its cases come from its draft suite (select_cases).
         max_turns: Maximum model turns per episode.
         max_tool_calls: Maximum executed tool calls per episode.
         timeout_s: HTTP request timeout in seconds.
@@ -491,7 +656,13 @@ def run_pilot(
         output: Optional new JSON report, checkpointed after each case. Never overwritten.
 
     Returns:
-        Full traces and scores, or a blocked report when provenance/GPU checks fail.
+        Full traces and scores, a blocked report when provenance/GPU checks fail,
+        or a failed report when the workflow has no config, no suite, or no case
+        of one kind.
+
+    Raises:
+        ValueError: A setting is invalid or the workflow is not a workflow id.
+        FileExistsError: output already exists.
     """
     limits = dict(
         max_tokens=max_tokens,
@@ -502,11 +673,15 @@ def run_pilot(
         max_elapsed_s=max_elapsed_s,
     )
     _validate(base_url, model_id, served_model_id, adapter_revision, limits)
+    if not isinstance(workflow, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", workflow):
+        raise ValueError(f"workflow must be a workflow id such as {DEFAULT_WORKFLOW}")
     report: dict[str, Any] = {
         "run_id": uuid4().hex,
         "created_at": datetime.now(UTC).isoformat(),
         **_code_provenance(),
         "pilot_version": PILOT_VERSION,
+        "workflow": workflow,
+        "case_rule": CASE_RULE,
         "status": "running",
         "pilot_pass": False,
         "model_id": model_id,
@@ -545,6 +720,11 @@ def _execute_pilot(
     adapter_repo: str | None,
     output: Path | None,
 ) -> None:
+    config, seed, suite, cases = _load_cases(report["workflow"])
+    report["suite_revision"] = suite.revision
+    report["suite_frozen"] = suite.frozen
+    report["case_ids"] = [case.case_id for case in cases]
+    _checkpoint(output, report)
     report["provenance"] = collect_provenance(
         base_url=base_url,
         model_id=report["model_id"],
@@ -567,8 +747,6 @@ def _execute_pilot(
     if report["gpu_before"] is None:
         report["status"] = "blocked"
         return
-    config = load_workflow("customer_support_v1")
-    seed = load_seed_state(config)
     report["workflow_sha256"] = hashlib.sha256(
         json.dumps(config.model_dump(mode="json"), sort_keys=True).encode()
     ).hexdigest()
@@ -578,6 +756,7 @@ def _execute_pilot(
     settings = RunSettings(
         arm="candidate" if report["adapter_revision"] else "base",
         base_model=report["model_id"],
+        base_revision=f"hub:{report['base_revision']}",
         adapter_revision=report["adapter_revision"],
         runtime=report["runtime"],
         precision=report["precision"],
@@ -585,7 +764,7 @@ def _execute_pilot(
     )
     _checkpoint(output, report)
     try:
-        for case in _cases(config, seed):
+        for case in cases:
             result = _run_case(config, seed, case, settings, report, base_url, client)
             report["cases"].append(result)
             _checkpoint(output, report)
@@ -614,6 +793,7 @@ def main() -> None:
     parser.add_argument("--adapter-revision")
     parser.add_argument("--adapter-path", type=Path)
     parser.add_argument("--adapter-repo")
+    parser.add_argument("--workflow", default=DEFAULT_WORKFLOW)
     parser.add_argument("--thinking", required=True, choices=["on", "off"])
     parser.add_argument("--runtime", required=True)
     parser.add_argument("--precision", required=True)

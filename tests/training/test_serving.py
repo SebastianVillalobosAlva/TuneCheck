@@ -73,6 +73,7 @@ def _case_and_settings():
     settings = RunSettings(
         arm="base",
         base_model="Qwen/Qwen3-8B",
+        base_revision="hub:" + "a" * 40,
         runtime="vllm-test",
         precision="bf16",
         thinking_mode=False,
@@ -479,7 +480,7 @@ def test_malformed_text_keeps_raw_sibling_calls_without_executing(
     assert model.raw_turns == [reply]
 
 
-@pytest.mark.parametrize("status", [500, 503])
+@pytest.mark.parametrize("status", [404, 500, 503])
 def test_server_outage_escapes_runner_with_original_http_error(status: int) -> None:
     client = httpx.Client(
         transport=httpx.MockTransport(lambda _: httpx.Response(status, text="worker unavailable"))

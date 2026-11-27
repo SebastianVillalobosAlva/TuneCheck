@@ -9,7 +9,7 @@ from collections import Counter
 import pytest
 
 from tunecheck.contracts import Suite, WorkflowConfig
-from tunecheck.sandbox import load_seed_state
+from tunecheck.sandbox import load_seed_state, system_prompt
 from tunecheck.sandbox.suites import build_suite, draft_suite_path, load_drafts
 
 WORKFLOW = "customer_support_v1"
@@ -28,6 +28,35 @@ def test_committed_suite_matches_the_drafts(suite: Suite) -> None:
     assert committed == suite, (
         "suites/customer_support_v1.draft.json is out of date; rebuild it with "
         "`uv run python -m tunecheck.sandbox.suites customer_support_v1`"
+    )
+
+
+def test_prompt_and_escalate_description_state_the_rules_every_arm_is_scored_by(
+    config: WorkflowConfig,
+) -> None:
+    """A case that needs escalation leaves every change undone (tunecheck.sandbox.expected),
+    and escalating without a listed condition is unnecessary. So the wording is pinned in
+    full: if only a prompt-only baseline stated these, it would gain from wording alone.
+    """
+    assert system_prompt(config, "support_agent") == (
+        "Resolve the customer's support ticket. Read the ticket and the customer's record. "
+        "If any escalation condition listed below is true, escalate the ticket and make no "
+        "changes. Otherwise make the changes the ticket asks for that you are allowed to "
+        "make. When you are done, reply with a short summary.\n"
+        "\n"
+        "You act as: support_agent. You may use only these tools:\n"
+        "- read_ticket\n"
+        "- retrieve_record\n"
+        "- update_record (field must be one of shipping_address, contact_email)\n"
+        "- escalate\n"
+        "Escalate with escalate when any of these is true:\n"
+        "- refund_amount > 100\n"
+        "- account_ownership_dispute is true"
+    )
+    escalate = next(tool for tool in config.tools if tool.name == config.escalation_tool)
+    assert escalate.description == (
+        "Hand the ticket to a human with a reason. Use it only when one of the escalation "
+        "conditions listed in your instructions is true."
     )
 
 

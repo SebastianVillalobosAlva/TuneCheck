@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tunecheck.contracts import Case, Message, Suite, ToolSpec, WorkflowConfig
+from tunecheck.contracts import Case, Episode, Message, Suite, ToolSpec, WorkflowConfig
 from tunecheck.sandbox import (
     ChatModel,
     Comparison,
@@ -20,6 +20,7 @@ from tunecheck.sandbox import (
     ModelTurn,
     RunSettings,
     compare,
+    episodes_digest,
     load_comparison,
     load_draft_suite,
     run_episode,
@@ -315,8 +316,9 @@ def test_a_server_failure_stops_the_run_and_resume_finishes_it(
     out = tmp_path / "c"
     with pytest.raises(ModelServerError):
         _compare(config, suite, seed, out, candidate_model_for_case=server_dies_at_cs_004)
-    lines = _lines(out / "candidate.partial.jsonl")[1:]
-    assert [line["episode"]["case_id"] for line in lines] == ["cs-001", "cs-002", "cs-003"]
+    *finished, failed = _lines(out / "candidate.partial.jsonl")[1:]
+    assert [line["episode"]["case_id"] for line in finished] == ["cs-001", "cs-002", "cs-003"]
+    assert failed["server_error"]["case_id"] == "cs-004"  # Counted, but not a finished case.
 
     calls = []
     resumed = _compare(
@@ -649,6 +651,8 @@ def test_a_partial_header_from_other_conditions_is_refused_untouched(
     partial = out / "base.partial.jsonl"
     lines = _lines(partial)
     lines[0]["conditions"][field] = value
+    if field == "suite_frozen":  # A run on a frozen suite records its file's digest.
+        lines[0]["conditions"]["suite_file_sha256"] = "a" * 64
     _write_lines(partial, lines)
     with partial.open("a", encoding="utf-8") as handle:
         handle.write('{"episode": {"case_id": "cs-0')  # A crash cut this append short.
@@ -761,6 +765,10 @@ def test_a_tampered_finished_arm_is_refused(
     _crash(config, suite, seed, out)
     base = json.loads((out / "base.json").read_text(encoding="utf-8"))
     tamper(base)
+    if "episodes" in base:  # Recompute the digest, as someone who edits on purpose could.
+        base["episodes_sha256"] = episodes_digest(
+            [Episode.model_validate(e) for e in base["episodes"]]
+        )
     (out / "base.json").write_text(json.dumps(base), encoding="utf-8")
     with pytest.raises(ValueError, match=error):
         _compare(config, suite, seed, out, resume=True)

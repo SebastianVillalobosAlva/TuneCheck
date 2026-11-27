@@ -2,7 +2,7 @@
 
 Date: 2026-11-11
 Revised: 2026-11-12, with Sandbox's review on #46 and the pause gap raised on #47
-Status: proposed
+Status: accepted on 2026-11-12 by Sandbox and Training, and confirmed by Platform on 2026-11-20 (on PR #80)
 
 Proposed by Training (`@verness`). The service and UI belong to Platform
 (`@ishikagobin`), so Platform and the team decide. Nothing in this record is built.
@@ -72,17 +72,25 @@ still say a person approved (the same hole as option B). So:
 - **Runs during development:** `approve` and `decide` refuse to run unless stdin is a
   terminal (`sys.stdin.isatty()`). Agents' shell tools usually are not terminals. This
   is cheap but not airtight, so the record must not claim more than "typed in a
-  terminal".
+  terminal". On the GPU VM it is weaker still: a person runs `ssh -t <vm> ...
+  approve`, and an agent can run `ssh -tt`, which forces a terminal, so the check is
+  one flag away. That is why final suites rely on the pull request below, not on it.
 - **Final suites the paper reports on:** a suite is frozen through a pull request that
   a teammate approves on GitHub. The frozen suite is committed, and the review is the
   approval. That matches hard rule 3 exactly and uses the repo's existing review
   process. The `Suite` contract already has `frozen`, `approved_by` and `approved_at`;
   the freeze function does not exist yet (Sandbox).
 
-**Transport, proposed: stdio on the developer's machine.** The run database stays
-local, and the model under test is reached by its server URL wherever the GPU is
-(a laptop, or Jetstream2 through an SSH tunnel). There is no VM to run and no access
-control to build. Platform confirms or overrides this.
+**Transport: stdio, with the server running where TuneCheck runs.**
+- **Real runs:** TuneCheck, its agents and the run database live on the Jetstream2
+  GPU VM, which keeps the course's "the agents run on a VM". The developer's MCP
+  client starts the server over SSH, for example `ssh <vm> uv run python -m
+  tunecheck.mcp`, so stdio crosses the SSH connection and no port is opened. There is
+  no separate service VM and no access control to build beyond SSH keys.
+- **Laptop trials:** the same server runs locally against the small model (decision
+  record 0006), with a local run database. Nothing from a laptop run is reported.
+
+Platform confirms or overrides this.
 
 **Two things must exist before the tools work end to end:**
 
@@ -107,9 +115,22 @@ control to build. Platform confirms or overrides this.
     a resume when it is not waiting.
 - Tool docstrings become prompts the client model reads (root `AGENTS.md`), so they
   need the same care as agent prompts.
-- With stdio, the service VM drops out of the plan (`docs/tunecheck-project.md`
-  section 6). If the team later wants a shared server, MCP over HTTP needs access
-  control, and this record should be revisited.
+- With stdio, the separate service VM drops out of the plan (`docs/tunecheck-project.md`
+  section 6). The course still requires that "the agents run on a VM", so for real
+  runs TuneCheck and its agents run on the Jetstream2 GPU VM, and the MCP server
+  reaches them over SSH (decision record 0006). If the team later wants a shared
+  server, MCP over HTTP needs access control, and this record should be revisited.
+- Run history and reports live on the GPU VM, which is not always on. So after each
+  run, its report and run record are copied off the VM (committed with the results,
+  or synced to the developer's machine), and they stay readable while the VM is
+  shelved. The GPU provider is still an open team decision (Jetstream2 or the
+  pay-per-use fallback), so this record depends on it.
+- Evaluation runs (verification sets, calibration and final audits) are the exception:
+  their reports and run records stay with the key holder, sealed, until final labels
+  lock (`evals/DESIGN.md`, PR #16). Platform and Sandbox are final readers, so a
+  committed or synced report would show them a candidate's results early.
+- `get_report` reads a report with `tunecheck.audit.load_report`, so a report is checked
+  again on every read and is never opened as raw JSON.
 - `AWAITING_APPROVAL` has only one legal move besides `FAILED`: `SUITE_FROZEN`. A person
   who rejects a draft suite can only fail the run. A move back to `EVAL_DRAFT` is worth
   adding to the plan.

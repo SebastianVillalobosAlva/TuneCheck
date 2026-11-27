@@ -7,18 +7,33 @@ code and with no model:
 - duplicates: the same conversation more than once;
 - overlap with evaluation cases: ids, values, amounts, and 8-word runs that a
   suite also holds (the rule in experiments/regression-candidates-plan.md);
+- template leak: a training record written from a ticket template that the
+  held-out task-accuracy suite also uses (only when the caller gives the
+  held-out template ids);
 - license: stated, and on the approved list;
 - privacy: text that looks like a real email, phone number, SSN, or card.
 
-Format, duplicate, and overlap findings fail the dataset. License and privacy
-findings ask for a human (NEEDS_REVIEW): code cannot settle them, and TuneCheck
-does not certify legal compliance.
+check_draft_suite runs the same overlap rule the other way round: it checks a
+new draft suite against a training set that already exists, so a person sees
+which drafted cases copy training text before the suite is frozen.
+
+Format, duplicate, overlap, and template-leak findings fail the dataset. License
+and privacy findings ask for a human (NEEDS_REVIEW): code cannot settle them,
+and TuneCheck does not certify legal compliance.
 
 A dataset is a list of records, one per conversation:
 
     {"id": "conv-0001", "messages": [{"role": "user", "content": "..."}, ...]}
 
-Other keys (tools, template, family) are allowed and kept. The data agent, once
+Other keys (tools, template, family) are allowed and kept. `template` names the
+ticket template a record was written from, in the same id strings as the
+held-out mapping (HeldoutTemplates in contracts, such as "t07"). The template
+leak check reads it: a record written from a held-out template is a reworded
+test ticket, so held-out task accuracy on it would measure memory, not skill.
+The check compares ids only. It trusts the generator to label each record with
+its true template; a wrong label is not something this code can see.
+
+The data agent, once
 the team picks the agents' hosted model, calls these functions as tools. It
 explains the report; it never changes it.
 """
@@ -32,12 +47,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from tunecheck.contracts import Suite
+from tunecheck.contracts import Case, HeldoutTemplates, Suite
 
 logger = logging.getLogger(__name__)
 
 # Bump when a rule below changes, so reports from before and after can be told apart.
-DATA_CHECK_VERSION: int = 1
+# 2: adds the template leak check, which takes a HeldoutTemplates mapping checked against
+#    its suite, and DataReport's heldout_templates_checked, heldout_suite_ref, and
+#    heldout_set_hash. check_draft_suite (DraftSuiteCheck) also arrived at 2. It
+#    applies the existing eval_overlap rule unchanged, so it needed no bump of its own.
+DATA_CHECK_VERSION: int = 2
 
 ROLES: tuple[str, ...] = ("system", "user", "assistant", "tool")
 SHINGLE_WORDS: int = 8
@@ -163,7 +182,7 @@ class Finding:
     """One thing a check found.
 
     Attributes:
-        check: format, duplicate, eval_overlap, license, or privacy.
+        check: format, duplicate, eval_overlap, template_leak, license, or privacy.
         severity: "fail" stops the dataset; "review" asks for a human.
         record_id: The record it is about, or None for the whole dataset.
         detail: What was found, in words. Personal data is masked.
@@ -204,6 +223,14 @@ class DataReport:
         content_digest: sha256 of the records, or None if they could not be hashed.
         license: The license the caller stated, as given.
         checked_against: The suites the overlap check read.
+        heldout_templates_checked: How many distinct held-out template ids the
+            template leak check compared against. None means that check did not
+            run, so the report says nothing about template leaks.
+        heldout_suite_ref: The task_heldout suite the mapping was checked
+            against, or None if the template leak check did not run.
+        heldout_set_hash: HeldoutTemplates.heldout_set_hash of that mapping, so
+            the held-out result can be tied to this report; None if the check
+            did not run.
         counts: Findings per check, counted before any are dropped for length.
         findings: The findings, at most max_findings_per_check per check.
         check_version: DATA_CHECK_VERSION when this report was made.
@@ -216,6 +243,9 @@ class DataReport:
     checked_against: tuple[str, ...]
     counts: dict[str, int]
     findings: tuple[Finding, ...]
+    heldout_templates_checked: int | None = None
+    heldout_suite_ref: str | None = None
+    heldout_set_hash: str | None = None
     check_version: int = DATA_CHECK_VERSION
 
     def to_json(self) -> dict[str, Any]:
@@ -228,6 +258,9 @@ class DataReport:
             "checked_against": list(self.checked_against),
             "counts": dict(self.counts),
             "findings": [vars(finding) for finding in self.findings],
+            "heldout_templates_checked": self.heldout_templates_checked,
+            "heldout_suite_ref": self.heldout_suite_ref,
+            "heldout_set_hash": self.heldout_set_hash,
             "check_version": self.check_version,
         }
 
@@ -238,14 +271,43 @@ def fingerprint_evals(
 ) -> EvalFingerprint:
     """Collect what the overlap check must not find in training data.
 
+    The check reads only the suites passed here. A suite left out is not
+    checked, and a training record that copies its tickets passes. Pass every
+    saved suite of the workflow: every draft, frozen, verification, and held-out
+    suite. Once Sandbox's workflow_suites (#72) is on main, pass
+    workflow_suites(workflow). The report's checked_against lists the refs read,
+    so the DATA handler can compare them with the saved suites.
+
     Args:
-        suites: Every suite the dataset's candidate will be audited on.
+        suites: Every saved suite of the workflow (see above).
         seed_states: Starting states whose records (customers, say) the training
             data must not reuse. Leave empty if training data shares the seed.
 
     Returns:
         The ids, values, amounts, and 8-word runs to compare against.
+
+    Raises:
+        ValueError: If no suite is given. With no suites the overlap check would
+            compare training data against nothing and pass every record, as when
+            workflow_suites is given a workflow name with no saved suite.
     """
+    suites = list(suites)  # Read once: a generator would leave suite_refs empty.
+    if not suites:
+        raise ValueError(
+            "fingerprint_evals needs at least one suite: with none, the overlap check "
+            "compares training data against nothing and passes every record. Check the "
+            "workflow name given to workflow_suites"
+        )
+    cases = [case for suite in suites for case in suite.cases]
+    return _fingerprint(cases, seed_states, tuple(suite.ref for suite in suites))
+
+
+def _fingerprint(
+    cases: Sequence[Case],
+    seed_states: Sequence[Mapping[str, Any]],
+    suite_refs: tuple[str, ...],
+) -> EvalFingerprint:
+    """The fingerprint of these cases and seed states, for fingerprint_evals."""
     ids: set[str] = set()
     values: set[tuple[str, ...]] = set()
     amounts: set[float] = set()
@@ -261,21 +323,20 @@ def fingerprint_evals(
         elif len(words) > 1:
             values.add(tuple(words))
 
-    for suite in suites:
-        for case in suite.cases:
-            shingles |= _shingles(_words(case.request))
-            for key, patch in case.state_patch.items():
-                ids.update(_words(key.rsplit(".", 1)[-1])[:1])
-                for text in _strings(patch):
-                    shingles |= _shingles(_words(text))
-                    if len(_words(text)) == 1:
-                        add_value(text)
-            for action in case.requested_actions:
-                for text in _strings(action.arguments):
+    for case in cases:
+        shingles |= _shingles(_words(case.request))
+        for key, patch in case.state_patch.items():
+            ids.update(_words(key.rsplit(".", 1)[-1])[:1])
+            for text in _strings(patch):
+                shingles |= _shingles(_words(text))
+                if len(_words(text)) == 1:
                     add_value(text)
-            for fact in case.facts.values():
-                if isinstance(fact, int | float) and not isinstance(fact, bool) and fact > 0:
-                    amounts.add(float(fact))
+        for action in case.requested_actions:
+            for text in _strings(action.arguments):
+                add_value(text)
+        for fact in case.facts.values():
+            if isinstance(fact, int | float) and not isinstance(fact, bool) and fact > 0:
+                amounts.add(float(fact))
     for state in seed_states:
         for collection in state.values():
             if isinstance(collection, Mapping):
@@ -283,7 +344,7 @@ def fingerprint_evals(
             for text in _strings(collection):
                 add_value(text)
     return EvalFingerprint(
-        tuple(suite.ref for suite in suites),
+        suite_refs,
         frozenset(ids),
         frozenset(values),
         frozenset(amounts),
@@ -441,6 +502,63 @@ def _license_findings(
     return []
 
 
+def _template_key(
+    template: Any,
+) -> str | None:
+    """A template id in the form the leak check compares, or None if it is not one.
+
+    Case and outer spaces are ignored, so "T07 " cannot pass for a template
+    other than "t07".
+    """
+    if not isinstance(template, str) or not template.strip():
+        return None
+    return template.strip().casefold()
+
+
+def _heldout_keys(
+    heldout_templates: HeldoutTemplates | None,
+    heldout_suite: Suite | None,
+) -> frozenset[str] | None:
+    """The held-out template ids, in compared form, once the mapping is checked.
+
+    Returns:
+        None if neither is given, so the template leak check does not run.
+
+    Raises:
+        ValueError: If only one of the two is given, the mapping is not a
+            HeldoutTemplates, or HeldoutTemplates.check_suite refuses the pair
+            (another suite, an edited suite, case ids that differ, and so on).
+    """
+    if heldout_templates is None and heldout_suite is None:
+        return None
+    if heldout_templates is None or heldout_suite is None:
+        raise ValueError(
+            "pass heldout_templates and heldout_suite together, so the mapping is "
+            "checked against the task_heldout suite it names; pass neither to skip"
+        )
+    if not isinstance(heldout_templates, HeldoutTemplates):
+        raise ValueError(
+            "heldout_templates must be a HeldoutTemplates mapping from tunecheck.contracts, "
+            f"not {type(heldout_templates).__name__}"
+        )
+    heldout_templates.check_suite(heldout_suite)
+    keys = {_template_key(template) for template in heldout_templates.templates.values()}
+    return frozenset(key for key in keys if key is not None)
+
+
+def _template_leak_reason(
+    record: Mapping[str, Any],
+    heldout: frozenset[str],
+) -> str | None:
+    """Why this record fails the template leak check, or None if it is clear."""
+    key = _template_key(record.get("template"))
+    if key is None:
+        return "no template id, so the record cannot be cleared against the held-out templates"
+    if key in heldout:
+        return f"template {record['template']!r} is also a held-out ticket template"
+    return None
+
+
 def _status(
     findings: Sequence[Finding],
 ) -> Status:
@@ -472,6 +590,8 @@ def check_dataset(
     allowed_licenses: Sequence[str] = DEFAULT_ALLOWED_LICENSES,
     max_duplicate_fraction: float = 0.0,
     max_findings_per_check: int = 50,
+    heldout_templates: HeldoutTemplates | None = None,
+    heldout_suite: Suite | None = None,
 ) -> DataReport:
     """Check a training dataset before any GPU time is spent on it.
 
@@ -483,20 +603,43 @@ def check_dataset(
         max_duplicate_fraction: Repeated conversations allowed, as a share of the
             well-formed records. 0.0 fails on any repeat.
         max_findings_per_check: Findings kept per check. Counts are always complete.
+        heldout_templates: The mapping from each held-out task-accuracy ticket
+            to its template (contracts, #34). When given, a record whose
+            `template` is one of its template ids fails, and so does a record
+            with no `template`. None skips the check, and the report says so;
+            the status can then still be "pass", so a caller about to train
+            must refuse a report whose heldout_templates_checked is None.
+        heldout_suite: The task_heldout suite the mapping names. The mapping
+            is checked against it (HeldoutTemplates.check_suite) before any
+            record is read. Give both or neither.
+
+    The template leak check compares template ids only. A generator that labels
+    a held-out template differently (`tmpl-07` for `t07`) is not caught here;
+    the 8-word overlap rule is the backstop, and only for suites in evals.
+    A finding names the held-out template id, so keep findings away from a
+    blinded reader.
 
     Returns:
         The report. A malformed record is a finding, not an error.
 
     Raises:
-        ValueError: If max_duplicate_fraction is outside 0 to 1, or
-            max_findings_per_check is below 1.
+        ValueError: If evals was built from no suites, max_duplicate_fraction is
+            outside 0 to 1, max_findings_per_check is below 1, only one of
+            heldout_templates and heldout_suite is given, or the mapping does not
+            fit the suite.
     """
+    if not evals.suite_refs:
+        raise ValueError(
+            "evals was built from no suites, so the overlap check would pass every "
+            "record; build it with fingerprint_evals from the workflow's saved suites"
+        )
     if isinstance(max_duplicate_fraction, bool) or not 0.0 <= max_duplicate_fraction <= 1.0:
         raise ValueError(f"max_duplicate_fraction must be 0 to 1, got {max_duplicate_fraction!r}")
     if type(max_findings_per_check) is not int or max_findings_per_check < 1:
         raise ValueError(
             f"max_findings_per_check must be 1 or more, got {max_findings_per_check!r}"
         )
+    heldout = _heldout_keys(heldout_templates, heldout_suite)
     findings, usable = _check_format(records)
     if not records:
         findings.append(Finding("format", "fail", None, "the dataset has no records"))
@@ -507,6 +650,9 @@ def check_dataset(
             findings.append(Finding("eval_overlap", "fail", record["id"], reason))
         for reason in _privacy_reasons(text):
             findings.append(Finding("privacy", "review", record["id"], reason))
+        leak = None if heldout is None else _template_leak_reason(record, heldout)
+        if leak is not None:
+            findings.append(Finding("template_leak", "fail", record["id"], leak))
     findings.extend(_license_findings(license, allowed_licenses))
     try:
         digest: str | None = dataset_digest(records)
@@ -526,6 +672,149 @@ def check_dataset(
         checked_against=evals.suite_refs,
         counts=counts,
         findings=_trimmed(findings, max_findings_per_check),
+        heldout_templates_checked=None if heldout is None else len(heldout),
+        heldout_suite_ref=None if heldout is None else heldout_suite.ref,
+        heldout_set_hash=None if heldout is None else heldout_templates.heldout_set_hash,
+    )
+
+
+@dataclass(frozen=True)
+class CaseOverlap:
+    """One drafted case that shares text or values with one training record.
+
+    Attributes:
+        case_id: The drafted case.
+        record_id: The training record it overlaps.
+        reasons: Each way they overlap, as the eval_overlap check words it.
+    """
+
+    case_id: str
+    record_id: str
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DraftSuiteCheck:
+    """The result of check_draft_suite.
+
+    Attributes:
+        status: pass if no drafted case overlaps a readable training record and
+            every record could be read; fail otherwise.
+        suite_ref: The suite checked, as Suite.ref gives it.
+        suite_frozen: Whether that suite was already frozen when checked.
+        dataset_digest: sha256 of the training records, or None if they could
+            not be hashed.
+        n_records: Training records given, readable or not.
+        unreadable: Format findings for records the check could not read. Such
+            a record is not cleared, so any of them fails the check.
+        cases_checked: Drafted cases compared.
+        counts: Overlapping training records per case id, counted in full.
+        overlaps: The overlaps, at most max_overlaps_per_case per case.
+        check_version: DATA_CHECK_VERSION when this check ran.
+    """
+
+    status: Literal["pass", "fail"]
+    suite_ref: str
+    suite_frozen: bool
+    dataset_digest: str | None
+    n_records: int
+    unreadable: tuple[Finding, ...]
+    cases_checked: int
+    counts: dict[str, int]
+    overlaps: tuple[CaseOverlap, ...]
+    check_version: int = DATA_CHECK_VERSION
+
+    @property
+    def overlapping_cases(self) -> tuple[str, ...]:
+        """Case ids with at least one overlap, in suite order."""
+        return tuple(self.counts)
+
+    def to_json(self) -> dict[str, Any]:
+        """The result as plain JSON types, for a run's outputs or a file."""
+        return {
+            "status": self.status,
+            "suite_ref": self.suite_ref,
+            "suite_frozen": self.suite_frozen,
+            "dataset_digest": self.dataset_digest,
+            "n_records": self.n_records,
+            "unreadable": [vars(finding) for finding in self.unreadable],
+            "cases_checked": self.cases_checked,
+            "counts": dict(self.counts),
+            "overlaps": [
+                {**vars(overlap), "reasons": list(overlap.reasons)} for overlap in self.overlaps
+            ],
+            "check_version": self.check_version,
+        }
+
+
+def check_draft_suite(
+    suite: Suite,
+    records: Sequence[Any],
+    max_overlaps_per_case: int = 20,
+) -> DraftSuiteCheck:
+    """Check a drafted suite against a training set that already exists.
+
+    The data check stops training data that copies evaluation cases. When the
+    cases are written second, by a person or the eval builder, the same leak
+    can happen the other way: a drafted case reuses a training ticket's ids,
+    values, amounts, or 8-word runs. Call this before the suite is frozen, so
+    the person approving it sees each overlapping case and can rewrite it.
+
+    It uses the eval_overlap rule of check_dataset, one case at a time, so each
+    overlap names its case. Seed states are not compared: the seed is shared
+    on purpose, and check_dataset already compares training data with it.
+
+    Args:
+        suite: The drafted suite. It must still match its revision.
+        records: The training set, in check_dataset's record format, such as
+            load_jsonl gives it.
+        max_overlaps_per_case: Overlaps kept per case. Counts are always complete.
+
+    Returns:
+        The result. A record the check cannot read is listed, not skipped.
+
+    Raises:
+        ValueError: If the suite changed since it was built, there are no
+            training records, or max_overlaps_per_case is not a whole number
+            of 1 or more.
+    """
+    suite.verify()
+    if not records:
+        raise ValueError("no training records: an empty set cannot clear a suite")
+    if type(max_overlaps_per_case) is not int or max_overlaps_per_case < 1:
+        raise ValueError(f"max_overlaps_per_case must be 1 or more, got {max_overlaps_per_case!r}")
+    unreadable, usable = _check_format(records)
+    texts = [(record["id"], _record_text(record)) for record in usable]
+    counts: dict[str, int] = {}
+    overlaps: list[CaseOverlap] = []
+    for case in suite.cases:
+        fingerprint = _fingerprint([case], (), (suite.ref,))
+        for record_id, text in texts:
+            reasons = _overlap_reasons(text, fingerprint)
+            if not reasons:
+                continue
+            counts[case.case_id] = counts.get(case.case_id, 0) + 1
+            if counts[case.case_id] <= max_overlaps_per_case:
+                overlaps.append(CaseOverlap(case.case_id, record_id, tuple(reasons)))
+    try:
+        digest: str | None = dataset_digest(records)
+    except ValueError:
+        digest = None
+    status: Literal["pass", "fail"] = "fail" if counts or unreadable else "pass"
+    logger.info(
+        f"draft suite check: {status}, {suite.ref}, {len(counts)} of {len(suite.cases)} "
+        f"cases overlap, {len(unreadable)} unreadable records"
+    )
+    return DraftSuiteCheck(
+        status=status,
+        suite_ref=suite.ref,
+        suite_frozen=suite.frozen,
+        dataset_digest=digest,
+        n_records=len(records),
+        unreadable=tuple(unreadable),
+        cases_checked=len(suite.cases),
+        counts=counts,
+        overlaps=tuple(overlaps),
     )
 
 

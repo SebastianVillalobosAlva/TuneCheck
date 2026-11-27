@@ -24,6 +24,10 @@ way to PREFLIGHT, which must check the new model (hard rule 1).
 The file's tables are versioned too: PRAGMA user_version counts the migrations
 applied, and opening a database applies the rest.
 
+At the states where a person decides (WAITING_STATES), the person's choice is
+saved in the decisions table with who decided and when. One decision per visit
+to the state: the visit is identified by the move that entered it.
+
 Every handler run is saved with its elapsed time and spend, even if its move is
 then refused or the run already ended: that time and money were still spent.
 Measured time comes from these rows, not from transition timestamps, because
@@ -52,6 +56,7 @@ from tunecheck.platform.states import (
     BRANCHES_STARTED,
     STATE_MACHINE_VERSION,
     TERMINAL_STATES,
+    WAITING_STATES,
     State,
     check_transition,
 )
@@ -70,6 +75,17 @@ _SWITCHES_MODEL: State = State.TRAINING_FAILED
 # from the order of RunConfig's Literal, which promises no order; a test checks
 # this lists exactly the contract's models, so adding one fails loudly.
 MODELS_BY_SIZE: tuple[str, ...] = ("Qwen/Qwen3-4B", "Qwen/Qwen3-8B", "Qwen/Qwen3-14B")
+
+# The Hub commit each supported model is pinned to (hard rule 8). A switch to a
+# smaller model takes its base_revision from here: the run's own base_revision
+# names the larger model's weights, so keeping it would record the wrong version.
+# Read from each repo's main branch on the Hub on 2026-11-20. The 8B entry is the
+# same commit Training pins as BASE_REVISION in training/provenance.py.
+MODEL_REVISIONS: dict[str, str] = {
+    "Qwen/Qwen3-4B": "1cfa9a7208912126459214e8b04321603b3df60c",
+    "Qwen/Qwen3-8B": "b968826d9c46dd6066d109eabc6255188de91218",
+    "Qwen/Qwen3-14B": "40c069824f4251a91eefaf281ebe4c544efd3e18",
+}
 
 _TERMINAL_SQL = ", ".join(f"'{state}'" for state in sorted(TERMINAL_STATES))
 
@@ -117,6 +133,22 @@ _MIGRATIONS: list[list[str]] = [
         # What a handler produced, as JSON, saved with the move it led to.
         "ALTER TABLE transitions ADD COLUMN outputs TEXT NOT NULL DEFAULT '{}'",
     ],
+    [
+        # What a person decided at a waiting state. entered_by is the id of the
+        # move that put the run in that state, so a state visited twice (NEEDS_REVIEW
+        # after DATA, again later) needs one decision per visit.
+        """CREATE TABLE decisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES runs(run_id),
+            state TEXT NOT NULL,
+            entered_by INTEGER NOT NULL REFERENCES transitions(id),
+            choice TEXT NOT NULL,
+            decided_by TEXT NOT NULL,
+            decided_at TEXT NOT NULL,
+            note TEXT,
+            UNIQUE (run_id, entered_by)
+        )""",
+    ],
 ]
 
 
@@ -156,6 +188,10 @@ class MoveRefusedError(ValueError):
     Like IllegalTransitionError, this is the caller's fault. Any other error
     from the database is a platform problem, such as a locked or full file.
     """
+
+
+class DecisionRefusedError(ValueError):
+    """Raised when a decision cannot be saved: wrong state, bad choice, no name, or a repeat."""
 
 
 class RunVersionError(RuntimeError):
@@ -205,12 +241,24 @@ class SpendTotals:
 
 
 @dataclass(frozen=True)
+class StateSpend:
+    """One state's share of a run: its handler runs, and what they cost."""
+
+    totals: SpendTotals
+    handler_runs: int
+    unreported_handler_runs: int = 0
+
+
+@dataclass(frozen=True)
 class RunMeasurements:
     """A run's time and cost (plan section 9). Training is always kept separate.
 
     end_to_end_s covers the whole run, training included, so never compare a run
-    that trained with one that imported an adapter on this number. comparison
-    covers every state except TRAINING, whose work is in training.
+    that trained with one that imported an adapter on this number. It runs from
+    the first move to the later of the last move and the last saved handler run:
+    when one branch ends the run, the other branch's handler may still be running,
+    and it saves its row after the run's last move. comparison covers every state
+    except TRAINING, whose work is in training.
 
     candidate_source is "train", "existing_adapter", or "unknown" if the run never
     saved a config. An existing adapter is never trained, so its training_attempts
@@ -218,7 +266,18 @@ class RunMeasurements:
 
     training_attempts counts every move out of TRAINING of a trained candidate. Of the failed ones,
     training_retries counts those retried on the same model and model_switches
-    those that moved to a smaller model.
+    those that moved to a smaller model. requested_model is the model the run
+    was asked to use and final_model the one it ended on; they differ after a
+    switch, and the summary shows both, so a report cannot hide a switch. Both
+    are None before the run has a config.
+
+    by_state splits the same handler runs by state, for states that had at least
+    one, and counts how many of each state's handler runs reported no usage. Adding
+    up its totals gives comparison plus training, nothing more or less (equal up to
+    floating point rounding, since the amounts are added in a different order).
+
+    state_machine_version is the version stored on the run when it was created,
+    not the version of this code.
     """
 
     run_id: str
@@ -231,6 +290,10 @@ class RunMeasurements:
     training_retries: int
     model_switches: int
     unreported_usage: list[State]
+    requested_model: str | None = None
+    final_model: str | None = None
+    by_state: dict[State, StateSpend] = field(default_factory=dict)
+    state_machine_version: str | None = None
 
     @property
     def total_usd(self) -> float:
@@ -240,7 +303,11 @@ class RunMeasurements:
     def summary(self) -> str:
         """One line for the logs. Says when the spend is incomplete."""
         unreported = ", ".join(self.unreported_usage) or "none"
+        model = self.final_model
+        if self.requested_model != self.final_model:
+            model = f"{self.requested_model}->{self.final_model}"
         return (
+            f"base_model={model} "
             f"end_to_end_s={self.end_to_end_s:.3f} "
             f"comparison_usd={self.comparison.total_usd:.4f} "
             f"training_usd={self.training.total_usd:.4f} "
@@ -252,6 +319,17 @@ class RunMeasurements:
             f"model_switches={self.model_switches} "
             f"unreported_usage={unreported}"
         )
+
+
+@dataclass(frozen=True)
+class Decision:
+    """What a person decided at a waiting state, who they were, and when (UTC)."""
+
+    state: State
+    choice: str
+    decided_by: str
+    decided_at: str
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -287,6 +365,34 @@ def _newest_active(
     active = _active(rows)
     newest_first = dict.fromkeys(row.to_state for row in reversed(rows))
     return [state for state in newest_first if active[state] > 0]
+
+
+def _visit_id(
+    conn: sqlite3.Connection,
+    run_id: str,
+    state: State,
+) -> int:
+    """The id of the newest move into a state: the current visit, if the run is in it."""
+    row = conn.execute(
+        "SELECT MAX(id) FROM transitions WHERE run_id = ? AND to_state = ?", (run_id, state)
+    ).fetchone()
+    return row[0]
+
+
+def _decision_row(
+    conn: sqlite3.Connection,
+    run_id: str,
+    entered_by: int,
+) -> Decision | None:
+    """The decision saved for one visit (identified by the move that began it), or None."""
+    row = conn.execute(
+        "SELECT state, choice, decided_by, decided_at, note FROM decisions"
+        " WHERE run_id = ? AND entered_by = ?",
+        (run_id, entered_by),
+    ).fetchone()
+    if row is None:
+        return None
+    return Decision(State(row[0]), row[1], row[2], row[3], row[4])
 
 
 def _add(
@@ -334,15 +440,23 @@ def _check_model_switch(
     current: RunConfig,
     to_state: State,
 ) -> None:
-    """Raise unless config is current with a smaller base model, on the way to PREFLIGHT."""
+    """Raise unless config is current with a smaller base model, on the way to PREFLIGHT.
+
+    The smaller model must carry its own pinned revision from MODEL_REVISIONS.
+    """
     fields = RunConfig.model_fields
     changed = {name for name in fields if getattr(config, name) != getattr(current, name)}
     if not changed:
         return
-    if changed != {"base_model"}:
+    allowed = {"base_model", "base_revision"}
+    if not changed <= allowed:
         raise MoveRefusedError(
-            f"bad outputs: {_SWITCHES_MODEL} may change only ['base_model'] in the run "
-            f"config, not {sorted(changed - {'base_model'})}"
+            f"bad outputs: {_SWITCHES_MODEL} may change only {sorted(allowed)} in the run "
+            f"config, not {sorted(changed - allowed)}"
+        )
+    if "base_model" not in changed:
+        raise MoveRefusedError(
+            "bad outputs: base_revision may change only with base_model, in a model switch"
         )
     if to_state is not State.PREFLIGHT:
         raise MoveRefusedError(
@@ -356,6 +470,12 @@ def _check_model_switch(
         raise MoveRefusedError(
             f"bad outputs: may switch only to a smaller model, not from "
             f"{current.base_model} to {config.base_model}"
+        )
+    pinned = MODEL_REVISIONS[config.base_model]
+    if config.base_revision != pinned:
+        raise MoveRefusedError(
+            f"bad outputs: {config.base_model} must use its pinned revision {pinned}, "
+            f"not {config.base_revision}"
         )
 
 
@@ -701,18 +821,39 @@ class RunDatabase:
             moves = self._rows(conn, run_id)
             rows = conn.execute(
                 "SELECT state, elapsed_s, usage_reported, hosted_api_usd, gpu_usd,"
-                " input_tokens, output_tokens FROM handler_runs WHERE run_id = ? ORDER BY id",
+                " input_tokens, output_tokens, created_at"
+                " FROM handler_runs WHERE run_id = ? ORDER BY id",
                 (run_id,),
             ).fetchall()
+            stored_version = conn.execute(
+                "SELECT state_machine_version FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone()[0]
         comparison, training = SpendTotals(), SpendTotals()
+        by_state: dict[State, StateSpend] = {}
         for row in rows:
+            state = State(row[0])
+            before = by_state.get(state, StateSpend(SpendTotals(), 0))
+            by_state[state] = StateSpend(
+                _add(before.totals, row),
+                before.handler_runs + 1,
+                before.unreported_handler_runs + (not row[2]),
+            )
             if State(row[0]) in BILLED_AS_TRAINING:
                 training = _add(training, row)
             else:
                 comparison = _add(comparison, row)
+        models = [
+            RunConfig.model_validate(move.outputs[CONFIG_KEY]).base_model
+            for move in moves
+            if CONFIG_KEY in move.outputs
+        ]
         source = _candidate_source(moves)
         first = datetime.fromisoformat(moves[0].created_at)
-        last = datetime.fromisoformat(moves[-1].created_at)
+        # Both columns are written by _now(), so they are comparable.
+        last = max(
+            [datetime.fromisoformat(moves[-1].created_at)]
+            + [datetime.fromisoformat(row[7]) for row in rows]
+        )
         return RunMeasurements(
             run_id=run_id,
             end_to_end_s=(last - first).total_seconds(),
@@ -732,6 +873,10 @@ class RunDatabase:
                 for move in moves
             ),
             unreported_usage=[State(row[0]) for row in rows if not row[2]],
+            requested_model=models[0] if models else None,
+            final_model=models[-1] if models else None,
+            by_state=by_state,
+            state_machine_version=stored_version,
         )
 
     def transitions(
@@ -759,6 +904,131 @@ class RunDatabase:
             run_id: The run to read.
         """
         return _newest_active(self.transitions(run_id))
+
+    def record_decision(
+        self,
+        run_id: str,
+        state: State,
+        choice: str,
+        decided_by: str,
+        note: str | None = None,
+    ) -> Decision:
+        """Save a person's decision at a waiting state, with who decided and when.
+
+        The decision is for the run's current visit to that state. It does not
+        move the run: resume_run does, after checking the handler agrees.
+
+        Args:
+            run_id: The run waiting for the decision.
+            state: The waiting state being decided (a key of WAITING_STATES).
+            choice: One of the choices WAITING_STATES allows for that state.
+            decided_by: Who decided. Must not be blank.
+            note: Optional free text saved with the decision.
+
+        Returns:
+            The saved decision, with its UTC timestamp.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+            RunFinishedError: If the run already ended.
+            DecisionRefusedError: If decided_by is blank, the run is not waiting
+                in that state now, the choice is not allowed there, or this
+                visit already has a decision.
+        """
+        if not isinstance(decided_by, str) or not decided_by.strip():
+            raise DecisionRefusedError("a decision needs the name of who decided")
+        if note is not None and not isinstance(note, str):
+            raise DecisionRefusedError("a decision note must be text or None")
+        with self._connect(write=True) as conn:
+            self._check_version(conn, run_id)
+            rows = self._rows(conn, run_id)
+            finished = [row for row in rows if row.to_state in TERMINAL_STATES]
+            if finished:
+                raise RunFinishedError(f"run {run_id} already ended in {finished[0].to_state}")
+            if state not in _newest_active(rows) or state not in WAITING_STATES:
+                raise DecisionRefusedError(f"run {run_id} is not waiting in {state}")
+            if choice not in WAITING_STATES[state]:
+                allowed = sorted(WAITING_STATES[state])
+                raise DecisionRefusedError(f"{choice!r} is not a choice at {state}; use {allowed}")
+            entered_by = _visit_id(conn, run_id, state)
+            if _decision_row(conn, run_id, entered_by) is not None:
+                raise DecisionRefusedError(f"run {run_id} already has a decision at {state}")
+            decided_at = _now()
+            conn.execute(
+                "INSERT INTO decisions"
+                " (run_id, state, entered_by, choice, decided_by, decided_at, note)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (run_id, state, entered_by, choice, decided_by.strip(), decided_at, note),
+            )
+        logger.info(f"run {run_id}: {state} decided {choice!r} by {decided_by.strip()!r}")
+        return Decision(State(state), choice, decided_by.strip(), decided_at, note)
+
+    def decision_for(
+        self,
+        run_id: str,
+        state: State,
+    ) -> Decision | None:
+        """The decision for the run's current visit to a state, or None if there is none.
+
+        Args:
+            run_id: The run to read.
+            state: The state to look at.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect() as conn:
+            if state not in _newest_active(self._rows(conn, run_id)):
+                return None
+            return _decision_row(conn, run_id, _visit_id(conn, run_id, state))
+
+    def request_for(
+        self,
+        run_id: str,
+    ) -> str:
+        """The request the run was created with.
+
+        Args:
+            run_id: The run to read.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect() as conn:
+            row = conn.execute("SELECT request FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+        if row is None:
+            raise RunNotFoundError(run_id)
+        return row[0]
+
+    def waiting_states(
+        self,
+        run_id: str,
+    ) -> list[State]:
+        """The states in WAITING_STATES the run is in now, newest first. Empty once it ended.
+
+        Args:
+            run_id: The run to read.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        return [state for state in self.active_states(run_id) if state in WAITING_STATES]
+
+    def branches_in(
+        self,
+        run_id: str,
+        state: State,
+    ) -> int:
+        """How many branches are in a state now (0 once the run has ended).
+
+        Args:
+            run_id: The run to read.
+            state: The state to count.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        return _active(self.transitions(run_id))[state]
 
     def terminal_state(
         self,

@@ -8,7 +8,7 @@ import pytest
 
 from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.database import RunDatabase, Transition, Usage
-from tunecheck.platform.graph import run_request
+from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.states import State
@@ -42,6 +42,7 @@ def _run(
     tmp_path: Path,
     config: RunConfig = TRAIN_CONFIG,
     extra: dict[State, Handler] | None = None,
+    choices: dict[State, str] | None = None,
     **options: Any,
 ) -> tuple[Transition, list[Transition]]:
     """One request through Platform's fake run, with Training's fakes plugged in."""
@@ -53,7 +54,7 @@ def _run(
     handlers.update(fake_training_handlers(tmp_path / "jobs", **options))
     handlers.update(extra or {})
     db = RunDatabase(tmp_path / "runs.db")
-    end = run_request("fine-tune and audit", db, handlers)
+    end = run_with_fake_approvals("fine-tune and audit", db, handlers, choices=choices)
     return end, db.transitions(end.run_id)
 
 
@@ -140,16 +141,16 @@ def test_a_dataset_that_needs_review_trains_only_after_the_review(
 def test_a_failed_dataset_is_never_trained_on(
     tmp_path: Path,
 ) -> None:
-    # The stub reviewer sends the run back to DATA, which a real person would not do.
-    # DATA still refuses, so the run ends at its step limit without training.
+    # The fake approver clears every review, which sends the run back to DATA.
+    # DATA still refuses each time, so the run never trains and, when the
+    # approver gives up after its rounds, is still waiting for a person.
     end, rows = _run(tmp_path, data_status="fail")
-    assert end.to_state is State.FAILED
+    assert end.to_state is State.NEEDS_REVIEW
     assert not _moves(rows, State.TRAINING)
-    assert all(row.to_state is State.NEEDS_REVIEW for row in _moves(rows, State.DATA)[:-1])
+    assert all(row.to_state is State.NEEDS_REVIEW for row in _moves(rows, State.DATA))
 
-    block = {State.NEEDS_REVIEW: lambda run: Step(State.BLOCKED, "reviewer: bad data", Usage())}
-    end, rows = _run(tmp_path / "second", data_status="fail", extra=block)
-    assert (end.to_state, end.reason) == (State.BLOCKED, "reviewer: bad data")
+    end, rows = _run(tmp_path / "stopped", data_status="fail", choices={State.NEEDS_REVIEW: "stop"})
+    assert end.to_state is State.BLOCKED
     assert not _moves(rows, State.TRAINING)
 
 
