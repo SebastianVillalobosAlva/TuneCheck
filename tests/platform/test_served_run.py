@@ -945,11 +945,13 @@ def test_a_draft_run_saves_no_flag_k_and_reports_none(
         ("no k", "needs the flag rule's k"),
         ("unknown revision", "no frozen suite"),
         ("other workflow", "is not for workflow"),
+        ("k above the case count", "more than the 25 cases"),
+        ("k of the case count", None),
     ],
 )
 def test_a_frozen_suite_the_run_cannot_use_is_rejected_before_any_gpu_work(
     kind: str,
-    reason: str,
+    reason: str | None,
     server: ScriptedVllmServer,
     adapter_dir: Path,
     hub: Path,
@@ -960,6 +962,8 @@ def test_a_frozen_suite_the_run_cannot_use_is_rejected_before_any_gpu_work(
         "no k": (_frozen_config(revision), None),
         "unknown revision": (_frozen_config("0" * 12), 3),
         "other workflow": (_frozen_config(revision, "customer_support_v2"), 3),
+        "k above the case count": (_frozen_config(revision), 26),
+        "k of the case count": (_frozen_config(revision), 25),
     }[kind]
     db = RunDatabase(tmp_path / "runs.db")
     runs_dir = tmp_path / "runs"
@@ -968,6 +972,9 @@ def test_a_frozen_suite_the_run_cannot_use_is_rejected_before_any_gpu_work(
     )
     move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
 
+    if reason is None:  # A k equal to the case count is allowed, so the run goes on.
+        assert move.to_state != State.REJECTED
+        return
     assert db.terminal_state(move.run_id).to_state == State.REJECTED
     assert reason in move.reason
     assert server.chat_models == []
@@ -987,7 +994,8 @@ def test_a_frozen_suite_file_that_changes_before_the_audit_fails_the_run(
     def changed_after_first_read(*args: Any) -> tuple[Suite, str]:
         suite, digest = real(*args)
         calls.append(digest)
-        return suite, digest if len(calls) == 1 else "f" * 64
+        # Calls 1 and 2 are REQUEST counting the cases and SUITE_CHECK; the audit is the third.
+        return suite, digest if len(calls) <= 2 else "f" * 64
 
     monkeypatch.setattr(served_run, "load_frozen_suite_with_digest", changed_after_first_read)
     db = RunDatabase(tmp_path / "runs.db")

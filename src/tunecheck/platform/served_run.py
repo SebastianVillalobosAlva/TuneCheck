@@ -230,9 +230,10 @@ def frozen_suite_reasons(
 ) -> list[str]:
     """Why a config's named frozen suite cannot run. Empty if none is named or it can.
 
-    Checked at REQUEST, before any GPU work. Loading the suite (which re-checks
-    every expected outcome and the workflow and seed hashes) happens at
-    SUITE_CHECK, so a suite that fails those checks fails the run there.
+    Checked at REQUEST, before any GPU work. Once the other checks pass, the
+    suite is loaded (which re-checks every expected outcome and the workflow and
+    seed hashes) to count its cases against flag_k, so a suite that fails those
+    checks raises here. SUITE_CHECK loads it again and records its digest.
 
     Args:
         config: The run's config.
@@ -254,6 +255,19 @@ def frozen_suite_reasons(
         reasons.append(
             "a frozen suite's report needs the flag rule's k; set serving.flag_k "
             "(chosen on the calibration suite, evals/DESIGN.md)"
+        )
+    if reasons:
+        return reasons
+    # Audit refuses a k above the case count, but only at INVESTIGATE, after the
+    # whole GPU run, so refuse it here.
+    workflow_config = load_workflow(workflow)
+    suite, _ = load_frozen_suite_with_digest(
+        workflow_config, load_seed_state(workflow_config), revision, *_dir(suites_dir)
+    )
+    if target.flag_k > len(suite.cases):
+        reasons.append(
+            f"serving.flag_k is {target.flag_k}, more than the {len(suite.cases)} cases in "
+            f"{config.eval.suite}, so nothing could be flagged"
         )
     return reasons
 
