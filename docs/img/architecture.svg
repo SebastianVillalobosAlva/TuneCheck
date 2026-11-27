@@ -162,7 +162,7 @@
 <text x="980.9" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">vLLM serving</text>
 <text x="980.9" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
 <text x="1245.5" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<text x="1245.5" y="357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 6 in review</text>
+<text x="1245.5" y="357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">2 of 6 in review</text>
 <circle cx="987.9333333333334" cy="375.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 375.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="1000.9" y="379.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ChatModel adapter for a vLLM server</text>
 <circle cx="987.9333333333334" cy="398.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 398.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
@@ -174,9 +174,9 @@
 <rect x="980.9333333333334" y="470.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="996.4" y="482.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#61</text>
 <text x="1017.9" y="482.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Serving for audit runs, same</text>
 <text x="1017.9" y="499.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">weights and precision</text>
-<circle cx="987.9333333333334" cy="518.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="1000.9" y="522.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">End-to-end run uses a served model</text>
-<text x="1000.9" y="539.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">(week 2 milestone)</text>
+<rect x="980.9333333333334" y="510.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="996.4" y="522.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#60</text>
+<text x="1017.9" y="522.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">End-to-end run uses a served model</text>
+<text x="1017.9" y="539.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">(week 2 milestone)</text>
 <circle cx="987.9333333333334" cy="558.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
 <text x="1000.9" y="562.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Laptop path: Qwen3-1.7B on Ollama,</text>
 <text x="1000.9" y="579.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">for trying TuneCheck</text>
