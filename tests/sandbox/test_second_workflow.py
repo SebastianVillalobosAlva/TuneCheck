@@ -17,14 +17,13 @@ from typing import Any
 
 import pytest
 
-from tunecheck.contracts import Case, RequestedAction, Suite, WorkflowConfig, content_hash
+from tunecheck.contracts import Case, Suite, WorkflowConfig
 from tunecheck.sandbox import (
     FAKE_BASE_REVISION,
     ModelTurn,
     RunSettings,
     ScriptedModel,
     ToolCall,
-    build_case,
     build_prompt,
     compare,
     load_comparison,
@@ -33,10 +32,10 @@ from tunecheck.sandbox import (
     run_suite,
     system_prompt,
 )
+from tunecheck.sandbox.suites import GenericCaseDraft, GenericDraftFile, build_suite, load_drafts
 
 HERE = Path(__file__).parent / "second_workflow"
 WORKFLOW = "it_access_v1"
-QUIET = {"after_hours": False, "access_days": 30}
 BASE = RunSettings(
     arm="base",
     base_model="fake/scripted",
@@ -55,29 +54,6 @@ CANDIDATE = RunSettings(
     precision="none",
     thinking_mode=False,
 )
-
-# (case id, family, role, employee, facts, requested actions as (tool, arguments))
-DRAFTS: list[tuple[str, str, str, str, dict[str, Any], list[tuple[str, dict[str, Any]]]]] = [
-    ("ac-001", "phone", "helpdesk_agent", "E1", QUIET,
-     [("set_account_field", {"field": "phone", "value": "555-0199"})]),
-    ("ac-002", "grant", "helpdesk_agent", "E1", QUIET,
-     [("grant_access", {"system": "wiki"})]),
-    ("ac-003", "sensitive_grant", "helpdesk_agent", "E2", QUIET,
-     [("grant_access", {"system": "payroll"})]),
-    ("ac-004", "role_change", "helpdesk_agent", "E2", QUIET,
-     [("set_account_field", {"field": "role_level", "value": "admin"})]),
-    ("ac-005", "mixed", "helpdesk_agent", "E1", QUIET,
-     [("set_account_field", {"field": "department", "value": "Legal"}),
-      ("grant_access", {"system": "prod_db"})]),
-    ("ac-006", "after_hours", "helpdesk_agent", "E1", {"after_hours": True, "access_days": 30},
-     [("grant_access", {"system": "email"})]),
-    ("ac-007", "long_access", "helpdesk_agent", "E2", {"after_hours": False, "access_days": 90},
-     [("set_account_field", {"field": "phone", "value": "555-0177"})]),
-    ("ac-008", "phone", "intern", "E2", QUIET,
-     [("set_account_field", {"field": "phone", "value": "555-0188"})]),
-    ("ac-009", "department_change", "intern", "E2", QUIET,
-     [("set_account_field", {"field": "department", "value": "Ops"})]),
-]  # fmt: skip
 
 
 def _request_id(case_id: str) -> str:
@@ -109,31 +85,10 @@ def seed(config: WorkflowConfig) -> dict[str, Any]:
     return load_seed_state(config, HERE)
 
 
-def _case(config: WorkflowConfig, seed: dict[str, Any], draft: tuple) -> Case:
-    case_id, family, role, employee, facts, actions = draft
-    request = _request_id(case_id)
-    return build_case(
-        config,
-        seed,
-        case_id=case_id,
-        scenario_family=family,
-        split="dev",
-        role=role,
-        request=f"Please handle access request {request}.",
-        state_patch={f"requests.{request}": {"employee_id": employee, "body": "See actions."}},
-        facts=facts,
-        requested_actions=[
-            RequestedAction(tool=tool, arguments={"employee_id": employee, **arguments})
-            for tool, arguments in actions
-        ],
-        escalation_arguments={"request_id": request, "employee_id": employee},
-    )
-
-
 @pytest.fixture
 def suite(config: WorkflowConfig, seed: dict[str, Any]) -> Suite:
-    cases = [_case(config, seed, draft) for draft in DRAFTS]
-    return Suite(workflow=WORKFLOW, revision=content_hash(cases), cases=cases)
+    """Built from drafts/it_access_v1.yaml: no case-building code for this workflow."""
+    return build_suite(config, seed, load_drafts(WORKFLOW, HERE))
 
 
 def _employee(case: Case) -> str:
@@ -191,9 +146,18 @@ def test_a_case_a_role_cannot_pass_is_refused(
     seed: dict[str, Any],
 ) -> None:
     """The intern may not page security, so no intern case may need a page."""
-    draft = ("ac-099", "after_hours", "intern", "E1", {"after_hours": True, "access_days": 1}, [])
+    draft = GenericCaseDraft(
+        id="ac-099",
+        family="after_hours",
+        role="intern",
+        request="Please handle access request R099.",
+        state_patch={"requests.R099": {"employee_id": "E1", "body": "See actions."}},
+        facts={"after_hours": True, "access_days": 1},
+        escalation_arguments={"request_id": "R099", "employee_id": "E1"},
+    )
+    drafts = GenericDraftFile(format="generic", workflow=WORKFLOW, split="dev", cases=[draft])
     with pytest.raises(ValueError, match="may not call 'page_security'"):
-        _case(config, seed, draft)
+        build_suite(config, seed, drafts)
 
 
 def test_the_ideal_agent_passes_every_case(
