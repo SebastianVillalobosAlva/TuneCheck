@@ -1,0 +1,236 @@
+"""audit-run.json: how the audit behind a saved report went (tunecheck.audit.run_record).
+
+Every rule has a side that passes and a side that fails, through the public entry
+points another section calls: write_report and load_audit_run.
+"""
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from tunecheck.audit import (
+    AUDIT_RUN_FILE,
+    REPORT_FILE,
+    AuditRunRecord,
+    ScriptedAuditorModel,
+    llm_auditor,
+    load_audit_run,
+    load_report,
+    pipeline_check_auditor,
+    write_report,
+)
+from tunecheck.audit.run_record import FAKE_STOP_REASON
+from tunecheck.sandbox.fakes import fake_comparison
+
+
+def _saved_dir(
+    tmp_path: Path,
+) -> Path:
+    run_dir = tmp_path / "run-a"
+    fake_comparison("regressed", run_id="run-1", out_dir=run_dir)
+    return run_dir
+
+
+def _write(
+    run_dir: Path,
+    **kwargs,
+) -> Path:
+    return write_report(
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        **kwargs,
+    )
+
+
+def _never_submits():
+    """The agent loop with a model that never submits, so it stops on the 2-turn cap."""
+    return llm_auditor(lambda: ScriptedAuditorModel([]), max_steps=2, max_tokens=1000)
+
+
+def _fake_record(**changes) -> dict:
+    record = {
+        "report_id": "report-1",
+        "report_sha256": "0" * 64,
+        "auditor": "fake",
+        "auditor_model": "fake-auditor@6",
+        "completed": True,
+        "stop_reason": FAKE_STOP_REASON,
+        "steps": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "rejected_submissions": 0,
+    }
+    return {**record, **changes}
+
+
+# ---------------------------------------------------------------- what is recorded
+
+
+def test_the_fake_auditor_is_recorded_as_fake_and_not_investigated(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir)
+
+    record = load_audit_run(run_dir)
+    assert record.auditor == "fake" and record.completed
+    assert record.steps == record.input_tokens == record.output_tokens == 0
+    assert record.investigated is False
+    assert record.report_id == load_report(run_dir).report_id
+
+
+def test_an_agent_audit_that_finishes_is_investigated(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir, auditor=pipeline_check_auditor(max_steps=5, max_tokens=1000))
+
+    record = load_audit_run(run_dir)
+    assert record.auditor == "agent" and record.completed and record.investigated
+    assert record.stop_reason == "submitted"
+    assert record.steps == 2
+    assert record.auditor_model == load_report(run_dir).audit.auditor_model
+
+
+def test_an_agent_audit_that_stops_is_recorded_as_a_fallback(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir, auditor=_never_submits())
+
+    record = load_audit_run(run_dir)
+    report = load_report(run_dir)
+    assert record.auditor == "agent" and not record.completed and not record.investigated
+    assert "2-turn limit" in record.stop_reason
+    assert record.steps == 2
+    # The report still says so in its own words; the record makes it machine-readable.
+    assert "fallback for scripted-auditor" in report.audit.auditor_model
+
+
+def test_the_record_hashes_the_report_bytes_as_saved(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir)
+    saved = json.loads((run_dir / AUDIT_RUN_FILE).read_text(encoding="utf-8"))
+    report_bytes = (run_dir / REPORT_FILE).read_bytes()
+    assert saved["report_sha256"] == hashlib.sha256(report_bytes).hexdigest()
+    assert saved["schema_version"] == 1
+
+
+# ---------------------------------------------------------------- what load_audit_run refuses
+
+
+def test_a_report_with_no_record_is_not_found_never_investigated(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir, auditor=pipeline_check_auditor(max_steps=5, max_tokens=1000))
+    (run_dir / AUDIT_RUN_FILE).unlink()  # As if the run stopped between the two writes.
+
+    with pytest.raises(FileNotFoundError):
+        load_audit_run(run_dir)
+
+
+def test_a_report_edited_after_its_record_is_refused(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir)
+    path = run_dir / REPORT_FILE
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="is not the record of report.json"):
+        load_audit_run(run_dir)
+
+
+def test_a_record_copied_from_another_report_is_refused(tmp_path: Path) -> None:
+    first, second = tmp_path / "a", tmp_path / "b"
+    for run_dir in (first, second):
+        fake_comparison("regressed", run_id="run-1", out_dir=run_dir)
+        _write(run_dir)
+    (first / AUDIT_RUN_FILE).unlink()
+    (first / AUDIT_RUN_FILE).write_bytes((second / AUDIT_RUN_FILE).read_bytes())
+
+    with pytest.raises(ValueError, match="is not the record of report.json"):
+        load_audit_run(first)
+
+
+def test_a_record_edited_to_claim_investigated_is_refused(tmp_path: Path) -> None:
+    # A fallback edited to "completed" no longer matches the report's fallback model name.
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir, auditor=_never_submits())
+    path = run_dir / AUDIT_RUN_FILE
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**saved, "auditor_model": "hosted-model; auditor prompt v8"}))
+
+    with pytest.raises(ValueError, match="does not match report.json"):
+        load_audit_run(run_dir)
+
+
+# ---------------------------------------------------------------- write_report refusals
+
+
+def test_write_report_refuses_an_existing_record_before_paying_for_an_audit(
+    tmp_path: Path,
+) -> None:
+    run_dir = _saved_dir(tmp_path)
+    (run_dir / AUDIT_RUN_FILE).write_text("{}", encoding="utf-8")
+    calls: list[str] = []
+
+    def model_for() -> ScriptedAuditorModel:
+        calls.append("audit")
+        return ScriptedAuditorModel([])
+
+    with pytest.raises(FileExistsError, match="audit records are not overwritten"):
+        _write(run_dir, auditor=llm_auditor(model_for, max_steps=2, max_tokens=1000))
+    assert calls == []
+    assert not (run_dir / REPORT_FILE).exists()
+
+
+def test_a_second_write_report_leaves_both_files_as_they_were(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    _write(run_dir)
+    before = {name: (run_dir / name).read_bytes() for name in (REPORT_FILE, AUDIT_RUN_FILE)}
+
+    with pytest.raises(FileExistsError, match="reports are not overwritten"):
+        _write(run_dir)
+    assert {name: (run_dir / name).read_bytes() for name in before} == before
+    assert load_audit_run(run_dir).auditor == "fake"
+
+
+# ---------------------------------------------------------------- the record's own rules
+
+
+def test_a_valid_fake_record_loads() -> None:
+    assert AuditRunRecord.model_validate(_fake_record()).investigated is False
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"steps": 1},
+        {"input_tokens": 5},
+        {"completed": False},
+        {"stop_reason": "submitted"},
+    ],
+)
+def test_a_fake_record_that_claims_a_model_ran_is_refused(changes: dict) -> None:
+    with pytest.raises(ValidationError, match="a fake audit runs no model"):
+        AuditRunRecord.model_validate(_fake_record(**changes))
+
+
+def test_an_agent_record_with_no_turns_is_refused() -> None:
+    with pytest.raises(ValidationError, match="at least one turn"):
+        AuditRunRecord.model_validate(
+            _fake_record(auditor="agent", stop_reason="submitted", steps=0)
+        )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"input_tokens": -1},
+        {"report_sha256": "not-a-digest"},
+        {"report_id": ""},
+        {"auditor": "llm"},
+        {"schema_version": 2},
+        {"extra": "field"},
+    ],
+)
+def test_bad_record_fields_are_refused(changes: dict) -> None:
+    with pytest.raises(ValidationError):
+        AuditRunRecord.model_validate(_fake_record(**changes))

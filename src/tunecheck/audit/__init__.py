@@ -12,6 +12,11 @@ At the end of a run, Platform calls:
 
 With the auditor agent, pass auditor=llm_auditor(model_for, max_steps=..., max_tokens=...),
 where model_for() gives a fresh AuditorModel for the team's hosted model.
+
+write_report also saves audit-run.json. To learn how the audit went (agent or fake,
+finished or fallback, turns and tokens):
+    record = load_audit_run(run_dir)  # Checked against report.json.
+    record.investigated  # True only for an agent audit whose findings were accepted.
 """
 
 from tunecheck.audit.auditor import (
@@ -41,15 +46,26 @@ from tunecheck.audit.fake_auditor import (
     write_report,
 )
 from tunecheck.audit.flag import FLAG_RULE_VERSION, compute_flag
+from tunecheck.audit.run_record import (
+    AUDIT_RUN_FILE,
+    AUDIT_RUN_VERSION,
+    AuditRun,
+    AuditRunRecord,
+    load_audit_run,
+)
 from tunecheck.audit.scores import SCORES_VERSION
 
 __all__ = [
+    "AUDIT_RUN_FILE",
+    "AUDIT_RUN_VERSION",
     "FLAG_RULE_VERSION",
     "REPORT_FILE",
     "SCORES_VERSION",
     "WELL_PROMPTED_VARIANT",
     "WRITTEN_FOR_EXPECTED_VERSIONS",
     "WRITTEN_FOR_SCORER_VERSION",
+    "AuditRun",
+    "AuditRunRecord",
     "AuditorCall",
     "AuditorModel",
     "AuditorTurn",
@@ -61,6 +77,7 @@ __all__ = [
     "compute_flag",
     "fake_findings",
     "llm_auditor",
+    "load_audit_run",
     "load_report",
     "pipeline_check_auditor",
     "register_well_prompted",

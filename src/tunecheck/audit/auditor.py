@@ -44,6 +44,7 @@ from tunecheck.audit.fake_auditor import (
     fake_findings,
     restate_flag,
 )
+from tunecheck.audit.run_record import AuditRun
 from tunecheck.audit.scores import recording_gaps
 from tunecheck.audit.tools import TOOLS, AuditView, call_tool
 from tunecheck.contracts import METRICS, AuditorFindings, Report, ScoreSummary, SignalName
@@ -236,19 +237,6 @@ class ScriptedAuditorModel:
         if not self.turns:
             return AuditorTurn(text="I have nothing more to do.", input_tokens=0, output_tokens=0)
         return self.turns.pop(0)
-
-
-@dataclass(frozen=True)
-class AuditRun:
-    """What the auditor produced, and how the run went."""
-
-    findings: AuditorFindings
-    completed: bool
-    stop_reason: str
-    steps: int
-    input_tokens: int
-    output_tokens: int
-    rejected_submissions: int
 
 
 def _plain(
@@ -684,14 +672,14 @@ def investigate(
 
 def _logged(
     run: AuditRun,
-) -> AuditorFindings:
-    """Log how an audit went, and return its findings."""
+) -> AuditRun:
+    """Log how an audit went, and return the run for write_report to record."""
     logger.info(
         f"auditor {'finished' if run.completed else 'stopped'} ({run.stop_reason}) after "
         f"{run.steps} turns, {run.input_tokens}+{run.output_tokens} tokens, "
         f"{run.rejected_submissions} refused submissions"
     )
-    return run.findings
+    return run
 
 
 def llm_auditor(
@@ -709,7 +697,8 @@ def llm_auditor(
         max_tokens: Most input plus output tokens per audit.
 
     Returns:
-        A builder that runs investigate() and returns its findings.
+        A builder that runs investigate() and returns its AuditRun, so write_report
+        records how the audit went (audit-run.json) beside the report.
 
     Raises:
         ValueError: If a cap is not a whole number of at least 1, before any audit runs.
@@ -719,7 +708,7 @@ def llm_auditor(
     def build(
         summary: ScoreSummary,
         comparison: Comparison,
-    ) -> AuditorFindings:
+    ) -> AuditRun:
         run = investigate(
             summary, comparison, model_for(), max_steps=max_steps, max_tokens=max_tokens
         )
@@ -773,7 +762,7 @@ def pipeline_check_auditor(
     def build(
         summary: ScoreSummary,
         comparison: Comparison,
-    ) -> AuditorFindings:
+    ) -> AuditRun:
         model = _pipeline_model(summary)
         run = investigate(summary, comparison, model, max_steps=max_steps, max_tokens=max_tokens)
         if not run.completed:

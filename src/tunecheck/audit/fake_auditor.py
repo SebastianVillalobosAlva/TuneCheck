@@ -19,6 +19,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from tunecheck.audit.run_record import (
+    AUDIT_RUN_FILE,
+    REPORT_FILE,
+    AuditRun,
+    audit_run_record,
+)
 from tunecheck.audit.scores import (
     CandidateSource,
     build_score_summary,
@@ -41,11 +47,12 @@ from tunecheck.sandbox import Comparison
 # here and of recording_gaps in tunecheck.audit.scores, which go into every report.
 # Those two also go into the agent's reports: bump AUDITOR_PROMPT_VERSION as well.
 FAKE_AUDITOR_MODEL = "fake-auditor@6"
-REPORT_FILE = "report.json"
 
 # Writes the auditor's half of a report from the code-built scores and the checked
-# comparison. The fake ignores the comparison; tunecheck.audit.auditor.llm_auditor reads it.
-FindingsBuilder = Callable[[ScoreSummary, Comparison], AuditorFindings]
+# comparison. The fake ignores the comparison and returns its findings;
+# tunecheck.audit.auditor.llm_auditor reads it and returns the whole AuditRun, so
+# write_report can save how the audit went (audit-run.json) beside the report.
+FindingsBuilder = Callable[[ScoreSummary, Comparison], AuditorFindings | AuditRun]
 
 _UNTESTED = (
     "Findings come from a fake auditor that restates metric changes; no traces were investigated.",
@@ -121,6 +128,66 @@ def _fsync_dir(
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _write_new(
+    path: Path,
+    text: str,
+    kind: str,
+) -> None:
+    """Write a file that must not exist yet, all at once.
+
+    The text goes to a temporary file, is synced to disk, and is then linked into
+    place, so neither a crash nor a power loss leaves a half-written file, and an
+    existing file is never replaced. The temporary file is removed whatever happens.
+
+    Args:
+        path: Where the file goes.
+        text: Its contents.
+        kind: What it is, in the plural, for the error: "reports" or "audit records".
+
+    Raises:
+        FileExistsError: If path already exists.
+        OSError: If the folder's filesystem cannot hard-link files.
+    """
+    tmp = path.parent / f".{path.name}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with tmp.open("x", encoding="utf-8") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            raise FileExistsError(f"{path} already exists; {kind} are not overwritten") from None
+        except OSError as error:
+            raise OSError(
+                f"could not link {tmp.name} to {path}; the run folder must be on a "
+                f"filesystem with hard links ({error})"
+            ) from error
+        _fsync_dir(path.parent)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _report_and_run(
+    summary: ScoreSummary,
+    comparison: Comparison,
+    report_id: str | None,
+    auditor: FindingsBuilder,
+) -> tuple[Report, AuditRun | None]:
+    """Run the auditor and build the Report, with the agent's run if one ran."""
+    result = auditor(summary, comparison)
+    run = result if isinstance(result, AuditRun) else None
+    report = Report(
+        report_id=f"report-{uuid.uuid4().hex[:8]}" if report_id is None else report_id,
+        run_id=comparison.base.run_id,
+        workflow=comparison.base.workflow,
+        created_at=datetime.now(UTC),
+        scores=summary,
+        audit=result.findings if run is not None else result,
+    )
+    return report, run
 
 
 def fake_findings(
@@ -199,14 +266,8 @@ def build_report(
         sealed_mapping_sha256=sealed_mapping_sha256,
         k=k,
     )
-    return Report(
-        report_id=f"report-{uuid.uuid4().hex[:8]}" if report_id is None else report_id,
-        run_id=comparison.base.run_id,
-        workflow=comparison.base.workflow,
-        created_at=datetime.now(UTC),
-        scores=summary,
-        audit=auditor(summary, comparison),
-    )
+    report, _ = _report_and_run(summary, comparison, report_id, auditor)
+    return report
 
 
 def save_report(
@@ -236,24 +297,7 @@ def save_report(
     if run_digests(run_dir) != {"base": ref.base_sha256, "candidate": ref.candidate_sha256}:
         raise ValueError(f"{run_dir} does not hold the runs this report was built from")
     path = run_dir / REPORT_FILE
-    tmp = run_dir / f".{REPORT_FILE}.{uuid.uuid4().hex[:8]}.tmp"
-    try:
-        with tmp.open("x", encoding="utf-8") as file:
-            file.write(report.model_dump_json(indent=2))
-            file.flush()
-            os.fsync(file.fileno())
-        try:
-            os.link(tmp, path)
-        except FileExistsError:
-            raise FileExistsError(f"{path} already exists; reports are not overwritten") from None
-        except OSError as error:
-            raise OSError(
-                f"could not link {tmp.name} to {path}; the run folder must be on a "
-                f"filesystem with hard links ({error})"
-            ) from error
-        _fsync_dir(run_dir)
-    finally:
-        tmp.unlink(missing_ok=True)
+    _write_new(path, report.model_dump_json(indent=2), "reports")
     return path
 
 
@@ -275,7 +319,9 @@ def write_report(
 ) -> Path:
     """Build the report for a saved comparison and save it beside the runs.
 
-    The one call Platform makes at the end of a run.
+    The one call Platform makes at the end of a run. It saves report.json, then
+    audit-run.json: how the audit went (agent or fake, finished or fallback, turns
+    and tokens), checked against the report by tunecheck.audit.load_audit_run.
 
     Args:
         run_dir: The folder compare(out_dir=...) wrote.
@@ -298,26 +344,29 @@ def write_report(
         ValueError: If Sandbox refuses the runs, a file changed while loading, k is
             not a whole number from 1 to the number of cases, or the arguments do
             not fit candidate_source (a pydantic ValidationError).
-        FileExistsError: If the folder already has a report; reports are not
-            overwritten.
+        FileExistsError: If the folder already has a report or an audit record;
+            neither is overwritten.
         OSError: If the folder's filesystem cannot hard-link files.
 
     With llm_auditor(...), anything the AuditorModel raises (a model server
     failure) also propagates, and no report is saved. A cap below 1 is a
     ValueError. An audit that stops on a cap still saves a report, with the
-    reason in `untested`.
+    reason in `untested`, and its audit record says completed is False.
     """
-    # Checked first so a paid audit is not thrown away. save_report still refuses
-    # atomically, in case a report appears while the audit runs.
-    existing = run_dir / REPORT_FILE
-    if existing.exists():
-        raise FileExistsError(f"{existing} already exists; reports are not overwritten")
-    report = build_report(
+    # Checked first so a paid audit is not thrown away. Each write still refuses
+    # atomically, in case a file appears while the audit runs.
+    for name, kind in ((REPORT_FILE, "reports"), (AUDIT_RUN_FILE, "audit records")):
+        if (run_dir / name).exists():
+            raise FileExistsError(f"{run_dir / name} already exists; {kind} are not overwritten")
+    summary, comparison = build_score_summary(
         run_dir,
         candidate_source=candidate_source,
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
-        auditor=auditor,
         k=k,
     )
-    return save_report(report, run_dir)
+    report, run = _report_and_run(summary, comparison, None, auditor)
+    path = save_report(report, run_dir)
+    record = audit_run_record(report, path.read_bytes(), run)
+    _write_new(run_dir / AUDIT_RUN_FILE, record.model_dump_json(indent=2), "audit records")
+    return path
