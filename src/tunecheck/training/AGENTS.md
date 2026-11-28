@@ -28,6 +28,10 @@ The sandbox, the scorer, or deciding which candidates count as regressions.
 - `check_draft_suite(suite, records)`, exported from `tunecheck.training` with
   `DraftSuiteCheck` and `CaseOverlap`: checks a draft suite against an existing
   training set before a person freezes it (Sandbox's eval builder calls it).
+- `check_adapter_folder(adapter_path, model_id=..., adapter_revision=...)`,
+  exported from `tunecheck.training`: checks an adapter folder with no model
+  server, by the same folder rule the live provenance check uses, so a run can
+  refuse a bad folder before a person is asked to approve it (#120, finding 1).
 
 ## Consumes
 
@@ -54,7 +58,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 The checked GPU pilot and serving items record the October 21, 2026 historical
 smoke runs (2 base cases and 2 cases per parity arm). They predate the revised
-rules (`training-pilot-6`, now `training-pilot-8`, which takes its cases from the
+rules (`training-pilot-6`, now `training-pilot-9`, which takes its cases from the
 workflow's dev suite). The revised guards have CPU coverage; rerunning them
 on the GPU and evaluating a real dataset remain pending.
 

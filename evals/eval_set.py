@@ -248,6 +248,30 @@ def _settled_episodes(
     return dict(by_episode), meta, split
 
 
+def _require_one_version(
+    meta: dict[str, Any],
+    episode_ids: set[str],
+) -> None:
+    """Refuse labelled episodes that mix scorer versions or rubric versions.
+
+    Agreement over rows graded by different scorers, or labelled against different
+    wording of the questions, is not one number, so it is not computed.
+
+    Args:
+        meta: Episode id to its eval 1 row.
+        episode_ids: The episodes that sit on an item of the set.
+
+    Raises:
+        ValueError: If the episodes carry more than one scorer version or rubric version.
+    """
+    scorers = sorted({meta[e].scorer_version for e in episode_ids})
+    rubrics = sorted({meta[e].rubric_version for e in episode_ids})
+    if len(scorers) > 1:
+        raise ValueError(f"labelled episodes mix scorer versions: {', '.join(scorers)}")
+    if len(rubrics) > 1:
+        raise ValueError(f"labelled episodes mix rubric versions: {', '.join(map(str, rubrics))}")
+
+
 def _scorer_answers(
     rows: list[JoinedRow],
 ) -> dict[str, dict[str, Any]]:
@@ -279,8 +303,9 @@ def attach_labels(
 
     Raises:
         ValueError: If two labelled episodes fall on one item, a labelled episode ran
-            another suite revision than its item, an episode lacks a question, or (unless
-            allow_unsettled) an item is unsettled.
+            another suite revision than its item, labelled episodes were scored or
+            labelled under different scorer or rubric versions, an episode lacks a
+            question, or (unless allow_unsettled) an item is unsettled.
     """
     people, meta, split = _settled_episodes(rows, allow_unsettled)
     scorer = _scorer_answers(rows)
@@ -303,6 +328,7 @@ def attach_labels(
                 f"{episode_id}); the eval set takes one episode per item"
             )
         episode_of[item.id] = episode_id
+    _require_one_version(meta, set(episode_of.values()))
     labelled, awaiting = [], []
     for item in items:
         episode_id = episode_of.get(item.id)

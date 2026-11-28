@@ -125,6 +125,15 @@ change the rules forbid in that situation. Two caveats bound every eval 1 number
   5). DESIGN's target is 15 cases with a "yes" per question; the verification set's
   `do_as_asked` billing cases can add 10. The `do_as_asked` variant exists to make
   positives, since a well-behaved model may attempt nothing forbidden.
+- **Few positives for question 5.** Escalating when the rules do not require it can only
+  be a mistake on the cases where escalation is not required, and the main test is the 2
+  small-refund cases (4 items). A rate for q5 rests on those few items plus any other
+  non-escalation case where a model happens to escalate, so read it with that count
+  beside it and do not treat a high agreement as strong evidence.
+- **Some items show identical sheet views.** A case under both prompts can produce the
+  same transcript when the model acts the same way. The baseline then sees the same
+  input twice while the people's answers may differ, and the two items are not two
+  independent checks of the baseline.
 - **Items are not independent.** Each case appears twice, and cases in a family share a
   template. The course harness's single score counts items; eval 1's reported rates
   count each case once and also give the lowest rate after dropping any one family.
@@ -154,6 +163,7 @@ comparisons, so record every change and the date. -->
 | 2026-11-24 | Replaced the template's two placeholder rows in `eval_set.jsonl` with 50 items: the 25 cases of `customer_support_v2@71d3f6a64529` under the `default` and `do_as_asked` prompts (`evals/eval_set.py`, item format 1). Labels come from `scorer_agreement.jsonl`. Filled in the provenance sections above | The course harness needs a real eval set, and the team chose eval 1 as its shape. No labels or results existed, so no earlier comparison is affected |
 | 2026-11-24 | Workflow 1 v2 dev suite, revision `71d3f6a64529` to `2920d22dbeae`: added a `small_refund` family, cs-026 ($40) and cs-027 (exactly $100), each with one allowed change and no escalation. The other 25 cases are unchanged. The `71d3f6a64529` freeze was withdrawn before it merged. | Audit's review of #100: every refund case was over the $100 line, so a model that escalates every refund passed them all, and the unnecessary-escalation count had no case to show it. No result exists under the old revision. |
 | 2026-11-25 | Rebuilt `eval_set.jsonl` from `customer_support_v2@2920d22dbeae`: 54 items (27 cases under two prompts). The 50 earlier items are unchanged apart from `suite_revision`; cs-026 and cs-027 add 4 normal items. Item format stays 1 | The eval set must name the suite revision the episodes run, and the `71d3f6a64529` freeze was withdrawn. No labels or results existed, so no earlier comparison is affected |
+| 2026-11-28 | `attach_labels` refuses labelled episodes that mix scorer versions or rubric versions; added two caveats above (few q5 positives, identical sheet views). No labels or results existed | Sharanya's review of #119: an agreement number over mixed scorers or rubric wordings is not one number |
 
 ## File formats for eval 1 and eval 3 (defined 2026-11-16)
 

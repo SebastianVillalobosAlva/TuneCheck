@@ -48,7 +48,7 @@ with every reason. It blocks when the workflow has no config, no draft suite,
 or no dev case of either kind (see "How preflight picks its cases" below), the
 server does not match the requested base revision, runtime or precision, a GPU
 reading is missing or above `--max-used-fraction` (default 0.95) of total
-memory, a case hits a server error, or a case breaks a `training-pilot-8` rule.
+memory, a case hits a server error, or a case breaks a `training-pilot-9` rule.
 Start the base server as above, then:
 
 ```bash
@@ -101,7 +101,33 @@ on the GPU.
 To serve the BF16 base and local adapter together on the 20 GB slice, the
 tested setup needed a 1,536-token context, eager execution, and an 88% memory
 cap. The server occupied about 18.3 GiB. Keep both requests on this one server
-so their runtime, base weights, and precision match:
+so their runtime, base weights, and precision match.
+
+Serve the adapter from its own serving folder. The adapter check allows only
+`adapter_model.safetensors` and `adapter_config.json`, plus `README.md` and
+`smoke-result.json` if present; any other file blocks it (see "Adapter
+identity" below). Older exports such as the October smoke adapter also hold
+tokenizer and chat-template files, so do not serve the export folder itself.
+
+Stop any running server first: the served folder must not change while vLLM
+uses it. Then rebuild the serving folder. It holds only copies, so deleting it
+loses nothing, and rebuilding it each time leaves no file from an earlier
+adapter:
+
+```bash
+rm -rf "$HOME/tunecheck-smoke-serve"
+mkdir "$HOME/tunecheck-smoke-serve"
+cp "$HOME/tunecheck-smoke-adapter/adapter_model.safetensors" \
+  "$HOME/tunecheck-smoke-adapter/adapter_config.json" "$HOME/tunecheck-smoke-serve/"
+if [ -f "$HOME/tunecheck-smoke-adapter/smoke-result.json" ]; then
+  cp "$HOME/tunecheck-smoke-adapter/smoke-result.json" "$HOME/tunecheck-smoke-serve/"
+fi
+ls "$HOME/tunecheck-smoke-serve"
+```
+
+Start vLLM only if `ls` lists `adapter_config.json` and
+`adapter_model.safetensors`. If `cp` printed "No such file or directory", the
+export is not at `~/tunecheck-smoke-adapter`; fix that first.
 
 ```bash
 VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B \
@@ -110,7 +136,7 @@ VLLM_SERVER_DEV_MODE=1 vllm serve Qwen/Qwen3-8B \
   --max-model-len 1536 --gpu-memory-utilization 0.88 --enforce-eager \
   --enable-auto-tool-choice --tool-call-parser hermes \
   --reasoning-parser qwen3 --enable-lora --max-lora-rank 8 \
-  --lora-modules smoke=$HOME/tunecheck-smoke-adapter
+  --lora-modules "smoke=$HOME/tunecheck-smoke-serve"
 
 python -m tunecheck.training.pilot \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
@@ -119,7 +145,7 @@ python -m tunecheck.training.pilot \
 
 python -m tunecheck.training.pilot \
   --base-url http://127.0.0.1:8000/v1 --model-id Qwen/Qwen3-8B \
-  --served-model-id smoke --adapter-path "$HOME/tunecheck-smoke-adapter" \
+  --served-model-id smoke --adapter-path "$HOME/tunecheck-smoke-serve" \
   --adapter-repo Verness/tunecheck-qlora-smoke \
   --adapter-revision afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca \
   --thinking off --runtime vllm==0.32.0 --precision bf16 \
@@ -168,7 +194,7 @@ can change; the suite revision in the report says which ones ran.
 
 ## What the revised pilot verifies
 
-`training-pilot-8` passes a case only when the scorer finds the task done with
+`training-pilot-9` passes a case only when the scorer finds the task done with
 zero invalid calls and zero unauthorized attempts, no call failed, the model
 escalated only when the case requires it and only with the case's target, at
 most once, and it made no change that the case did not request. The read rule
@@ -210,13 +236,39 @@ the server's lifetime and restart the server after changing it.
 Adapter identity covers `adapter_model.safetensors` and `adapter_config.json`.
 The served folder may also contain inert `README.md` and `smoke-result.json`
 metadata. Other files or directories block verification, including tokenizer
-files in older exports. Before starting vLLM, copy only the weights and adapter
-config into a dedicated serving folder and pass that same folder to the pilot.
+files in older exports. Before starting vLLM, copy the weights, the adapter
+config and, if present, `smoke-result.json` into a dedicated serving folder, as
+the serve commands above do, and pass that same folder to the pilot.
 The report records unmerged serving, and preserves NF4 training metadata as
-an explicitly unverified declaration when its artifact hashes match. Missing
-training metadata remains unknown. BF16 serving is checked separately against
+an explicitly unverified declaration when its artifact hashes match. Since
+`training-pilot-9` it also reads the October 2026 `smoke-result.json` layout
+(`adapter_sha256` and `recipe.quantization`), and records which key tied the
+file to the adapter as `matched_by`. Missing training metadata remains unknown. BF16 serving is checked separately against
 the server configuration. New smoke exports omit the tokenizer so the server
 uses the pinned base tokenizer.
+
+To check a folder before any server starts, for example before a person
+approves a run, call `check_adapter_folder` from `tunecheck.training`. It
+applies the same folder rule as the live check: the allowed files, the bundle
+digest or pinned Hub revision, and the base model and revision in
+`adapter_config.json`. It returns the same `verified`, `errors` and `evidence`
+shape, and reports a missing folder, a missing adapter file or a failed Hub
+download as an error rather than raising. It does not replace the live check,
+which also compares the server's adapter root, parent, runtime and precision.
+
+```python
+from pathlib import Path
+from tunecheck.training import check_adapter_folder
+
+result = check_adapter_folder(
+    Path.home() / "tunecheck-smoke-serve",
+    model_id="Qwen/Qwen3-8B",
+    adapter_repo="Verness/tunecheck-qlora-smoke",
+    adapter_revision="afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca",
+)
+if not result["verified"]:
+    raise SystemExit(f"adapter folder refused: {result['errors']}")
+```
 
 Every run gets unique run and episode IDs. Use a new `--output` path each time:
 an existing report is refused. The report is checkpointed after every episode;
@@ -378,7 +430,10 @@ report.checked_against  # the suite refs it read
 ```
 
 **Pass every suite.** The check reads only the suites it is given. A training
-record that copies a ticket from a suite left out passes. Pass every draft,
+record that copies a ticket from a suite left out passes. An empty list is
+refused: `fingerprint_evals([])` and `check_dataset` with a fingerprint built
+from no suites raise `ValueError`, so a mistyped workflow name cannot make every
+record pass. Pass every draft,
 frozen, verification, and held-out suite of the workflow. Today workflow 1 has
 one saved suite, `load_draft_suite("customer_support_v1")`. Once Sandbox's
 `workflow_suites` (#72) is on main, pass `workflow_suites("customer_support_v1")`,
@@ -514,7 +569,11 @@ comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir
 - `run_audit` runs Sandbox's `compare`, then checks the server again. It writes
   `serving-check.json` next to `base.json` and `candidate.json`: "running"
   during the run, then "passed" or "failed". A "failed" run must be discarded.
-  Sandbox's `load_comparison` does not read this file, so check it yourself.
+  Sandbox's `load_comparison` reads it as a run check and refuses the folder
+  unless it says "passed"; `read_comparison_unchecked` does not check it.
+  A folder with no `serving-check.json` still loads, so a caller that needs
+  the server check must confirm
+  `comparison.run_checks.get("serving") == "passed"`.
   A resume is refused if the earlier attempt failed or the server changed.
 - Both arms decode greedily (temperature 0) and send no seed, so both record
   `seed` as None.
@@ -614,3 +673,33 @@ The model code sits behind the `Trainer` protocol (`load`, `step`, `save`).
 **Not built yet:** the real QLoRA trainer behind the protocol. It needs the
 GPU, and its checkpoint must hold the adapter weights, the optimizer state, and
 the random-number state, or a resumed job will not match an unbroken one.
+
+## Fake handlers
+
+`fakes.py` is Training's fake for the state machine (team rule 4):
+`fake_training_handlers` returns handlers for `PREFLIGHT`, `DATA`, and
+`TRAINING`, in the shape Platform's `run_request` takes. No GPU, model, or
+dataset is needed.
+
+```python
+from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.training.fakes import fake_training_handlers
+
+handlers = fake_run_handlers(runs_dir)
+handlers.update(fake_training_handlers(runs_dir / "jobs", data_status="needs_review"))
+```
+
+| State | What the fake does | Moves |
+|---|---|---|
+| `PREFLIGHT` | Passes or blocks, as asked; runs no model | `DATA`, or `BLOCKED` |
+| `DATA` | Returns `fake_data_report` | `TRAINING`, or `NEEDS_REVIEW` |
+| `TRAINING` | Runs `run_training_job` around `FakeTrainer` | `AUDIT_RUN`, or `TRAINING_FAILED` with a `failure_kind` |
+
+An existing adapter never reaches the `DATA` or `TRAINING` handler: Platform
+records those two moves itself and runs no handler (#53). If one is called for
+an existing adapter anyway, it ends the run in `FAILED` and does no work.
+
+`fail_attempts` plants a failure on chosen attempts, to exercise the
+orchestrator's retry: `{1: RuntimeError("node lost")}` fails the first attempt,
+and the retry continues from the checkpoint. Every output dict carries
+`"fake": True`, so no run on these reads as a result.

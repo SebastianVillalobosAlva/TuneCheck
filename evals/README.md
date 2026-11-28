@@ -108,9 +108,8 @@ the composition and what each metric shows on failure are in
 - Until there are real candidates with verification labels, **no real number
   exists**. Every rate prints with its n and a 95% interval, and a rate with
   n=0 prints `no rate (n=0)`.
-- The flag rule is `evals.detection (interim; Audit's FLAG_RULE_VERSION does not
-  exist yet)`. It is recorded in every results file and is replaced when Audit's
-  rule lands.
+- The flag rule is Audit's `compute_flag`, applied through `build_score_summary`. Its
+  `FLAG_RULE_VERSION` is recorded in every results file.
 - The results file also holds one pooled row agreement. It is labelled "not the
   headline": it counts rows, not candidates, and hides whether detection or false
   alarms failed.

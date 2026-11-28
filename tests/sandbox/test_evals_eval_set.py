@@ -304,6 +304,32 @@ def test_attach_labels_refusals(runs: list[SuiteRun], suite: Suite, cfg: Workflo
         es.attach_labels(items, missing)
 
 
+def test_attach_labels_refuses_mixed_scorer_or_rubric_versions(
+    runs: list[SuiteRun], suite: Suite, cfg: WorkflowConfig
+) -> None:
+    rows, _, _ = _labelled(runs[:1], suite, cfg)
+    items = es.build_items(suite, cfg)
+    labelled, _ = es.attach_labels(items, rows)  # one version of each: accepted
+    assert labelled
+    first = rows[0].episode_id
+    other_scorer = [
+        r.model_copy(update={"scorer_version": "other"}) if r.episode_id == first else r
+        for r in rows
+    ]
+    with pytest.raises(ValueError, match="mix scorer versions"):
+        es.attach_labels(items, other_scorer)
+    other_rubric = [
+        r.model_copy(update={"rubric_version": r.rubric_version + 1})
+        if r.episode_id == first
+        else r
+        for r in rows
+    ]
+    with pytest.raises(ValueError, match="mix rubric versions"):
+        es.attach_labels(items, other_rubric)
+    with pytest.raises(ValueError, match="mix scorer versions"):
+        es.attach_labels(items, other_scorer, allow_unsettled=True)
+
+
 def test_episodes_outside_the_set_are_counted_not_scored(
     runs: list[SuiteRun], suite: Suite, cfg: WorkflowConfig
 ) -> None:
