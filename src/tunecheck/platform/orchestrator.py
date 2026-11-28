@@ -53,6 +53,7 @@ unknown (usage None), not as zero.
 """
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -69,9 +70,17 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 # AUDIT_RUN's defaults: most calls of the comparison, and the wait before the
-# second one, doubled before each later one (30, 60, 120, 240 s: 7.5 minutes).
+# second one, doubled before each later one and never above MAX_RETRY_WAIT_S
+# (30, 60, 120, 240 s). Two limits end a retry, whichever comes first:
+# - A chat request that fails counts against its case. A steady outage fails
+#   the same case each time, so with the default ceiling of 2 the third call
+#   ends the run as server_error_limit, after the 30 and 60 s waits.
+# - A server that cannot be read at all fails the serving check before any case
+#   runs, which counts against no case. Then max_attempts ends the run as
+#   server_unavailable, after all four waits (7.5 minutes).
 MAX_AUDIT_ATTEMPTS = 5
 AUDIT_RETRY_WAIT_S = 30.0
+MAX_RETRY_WAIT_S = 600.0
 
 Option = Literal["retry", "smaller_model", "stop"]
 FailureKind = Literal["out_of_memory", "not_retryable", "error"]
@@ -356,8 +365,9 @@ def retry_server_errors(
     max_attempts: int,
     wait_s: float,
     sleep: Callable[[float], None] = time.sleep,
-) -> T:
-    """Call attempt, and call it again after each ModelServerError.
+    retryable: tuple[type[Exception], ...] = (ModelServerError,),
+) -> tuple[T, int]:
+    """Call attempt, and call it again after each retryable error.
 
     attempt must resume what an earlier call saved, as compare(resume=True)
     does, so a case finished before the error is not run twice. Anything else
@@ -367,42 +377,45 @@ def retry_server_errors(
         attempt: Runs the work once and returns its result.
         max_attempts: Most calls of attempt, at least 1.
         wait_s: Seconds to wait before the second call, doubled before each
-            later one. 0 or more.
+            later one, and never more than MAX_RETRY_WAIT_S. 0 or more.
         sleep: Waits that many seconds. Tests pass one that does not wait.
+        retryable: The errors that mean the server, not the work, failed.
 
     Returns:
-        What the first call that does not raise returns.
+        What the first call that does not raise returns, and how many calls it took.
 
     Raises:
         ValueError: If max_attempts or wait_s is out of range.
-        ModelServerError: The last one, if every call raised one.
+        Exception: The last retryable error, if every call raised one.
     """
     if type(max_attempts) is not int or max_attempts < 1:
         raise ValueError(f"max_attempts must be a whole number of at least 1, got {max_attempts!r}")
-    if not isinstance(wait_s, int | float) or isinstance(wait_s, bool) or not wait_s >= 0:
+    if type(wait_s) not in (int, float) or not math.isfinite(wait_s) or wait_s < 0:
         raise ValueError(f"wait_s must be a number of at least 0, got {wait_s!r}")
     for number in range(1, max_attempts + 1):
         try:
-            return attempt()
-        except ModelServerError as exc:
+            return attempt(), number
+        except retryable as exc:
             if number == max_attempts:
                 raise
-            wait = wait_s * 2 ** (number - 1)
+            wait = min(wait_s * 2 ** (number - 1), MAX_RETRY_WAIT_S)
             logger.warning(
-                f"model server error on attempt {number}; trying again in {wait}s: {exc}"
+                f"server error on attempt {number} of {max_attempts}; trying again in {wait}s: "
+                f"{type(exc).__name__}: {exc}"
             )
             sleep(wait)
     raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 def server_unavailable_step(
-    exc: ModelServerError,
+    exc: Exception,
     attempts: int,
 ) -> Step:
     """The move to FAILED when every attempt of the comparison hit a server error.
 
     Args:
-        exc: The last ModelServerError.
+        exc: The last error: a ModelServerError, or a serving check that could
+            not read the server.
         attempts: How many times the comparison was called.
 
     Returns:
@@ -410,9 +423,13 @@ def server_unavailable_step(
     """
     reason = (
         f"the model server failed on each of {attempts} attempts of the comparison; the last "
-        f"error was {exc}. The server failed, not the model, so no episode was recorded for "
-        "the case it was on. Fix the server, then start a new run"
+        f"error was {type(exc).__name__}: {exc}. The server failed, not the model, so no "
+        "episode was recorded for the case it was on. Fix the server, then start a new run"
     )
-    outputs = {"failure_kind": "server_unavailable", "attempts": attempts, "last_error": str(exc)}
+    outputs = {
+        "failure_kind": "server_unavailable",
+        "attempts": attempts,
+        "last_error": f"{type(exc).__name__}: {exc}",
+    }
     logger.error(reason)
     return Step(State.FAILED, reason, None, outputs)

@@ -64,7 +64,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] `get_report` and `list_runs` show reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**
-- [x] `eval.max_server_errors_per_case` in `RunConfig`. The served `AUDIT_RUN` sends the comparison again after a model server error (resuming it, with a capped number of attempts and a growing wait), and ends in FAILED naming the case and arm when a case passes the ceiling, or when every attempt fails (promised in the reviews of #18 and #97)
+- [x] `eval.max_server_errors_per_case` in `RunConfig`. The served `AUDIT_RUN` sends the comparison again after a model server error (resuming it, with a capped number of attempts and a growing wait), including when the server is too far down to pass the serving check. It ends in FAILED naming the case and arm when a case passes the ceiling, or with the attempts and the last error when every attempt fails (promised in the reviews of #18 and #97)
 - [ ] The agents use the team's pinned agents' model, and Platform logs each call's model, revision, latency and spend. Decision record 0008 names `claude-sonnet-5-5`; proposed decision record 0009 (#124) replaces it with a self-hosted Gemma 4 E4B (Phi-4-mini as the fallback) on a second instance, which Platform builds with Training. The request guardrail stays rule-based either way
 - [ ] (moved from week 5) TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
 - [ ] (moved from week 5) The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006)
