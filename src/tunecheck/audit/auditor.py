@@ -32,19 +32,18 @@ import json
 import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol, get_args
 
 from pydantic import ValidationError
 
 from tunecheck.audit.fake_auditor import (
-    FAKE_AUDITOR_MODEL,
     FindingsBuilder,
     fake_findings,
     restate_flag,
 )
-from tunecheck.audit.run_record import AuditRun
+from tunecheck.audit.run_record import FALLBACK_PREFIX, PIPELINE_CHECK_MODEL, AuditRun
 from tunecheck.audit.scores import recording_gaps
 from tunecheck.audit.tools import TOOLS, AuditView, call_tool
 from tunecheck.contracts import METRICS, AuditorFindings, Report, ScoreSummary, SignalName
@@ -57,7 +56,9 @@ logger = logging.getLogger(__name__)
 # text code adds to its findings (restate_flag, recording_gaps, the fallback note).
 # Reports from before and after can then be told apart; it is in every report's
 # auditor_model, including a fallback's.
-AUDITOR_PROMPT_VERSION = "8"
+# 9: case_scores and list_cases show protected_field_changes and wrong_target_escalations;
+# restate_flag names every signal; flag_status says what a null flag rule means.
+AUDITOR_PROMPT_VERSION = "9"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000
@@ -427,8 +428,7 @@ def _fallback(
         {
             **fake.model_dump(),
             "auditor_model": (
-                f"{FAKE_AUDITOR_MODEL}, fallback for {model_name}; "
-                f"auditor prompt v{AUDITOR_PROMPT_VERSION}"
+                f"{FALLBACK_PREFIX}{model_name}; auditor prompt v{AUDITOR_PROMPT_VERSION}"
             ),
             "untested": [note, *fake.untested],
         }
@@ -578,13 +578,14 @@ class _Tally:
         if not completed:
             logger.warning(f"auditor stopped: {reason}")
         return AuditRun(
-            findings,
-            completed,
-            reason,
-            self.steps,
-            self.input_tokens,
-            self.output_tokens,
-            self.rejected,
+            findings=findings,
+            auditor="model",
+            completed=completed,
+            stop_reason=reason,
+            steps=self.steps,
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            rejected_submissions=self.rejected,
         )
 
     def stopped(
@@ -737,7 +738,7 @@ def _pipeline_model(
             calls=(AuditorCall("c3", SUBMIT_TOOL, submission),), input_tokens=0, output_tokens=0
         ),
     ]
-    return ScriptedAuditorModel(turns=turns, name="pipeline-check-auditor")
+    return ScriptedAuditorModel(turns=turns, name=PIPELINE_CHECK_MODEL)
 
 
 def pipeline_check_auditor(
@@ -767,6 +768,7 @@ def pipeline_check_auditor(
         run = investigate(summary, comparison, model, max_steps=max_steps, max_tokens=max_tokens)
         if not run.completed:
             raise RuntimeError(f"the pipeline check did not finish: {run.stop_reason}")
-        return _logged(run)
+        # Recorded as a pipeline check, never as a model audit, so eval 3 leaves it out.
+        return _logged(replace(run, auditor="pipeline_check"))
 
     return build

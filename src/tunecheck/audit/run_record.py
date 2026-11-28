@@ -1,20 +1,29 @@
 """How an audit went, saved beside its report as audit-run.json.
 
-The Report holds only the auditor's findings. Whether the auditor agent finished,
-or stopped on a cap so the report carries the fake auditor's fallback findings, and
-how many turns and tokens it used, live here instead, so callers do not have to
-parse `auditor_model`:
+The Report holds only the auditor's findings. Which auditor wrote them (a hosted
+model, the scripted pipeline check, or the fake), whether a model's findings were
+accepted or it stopped on a cap so the report carries the fake auditor's fallback
+findings, and how many turns and tokens it used, live here instead, so callers do
+not have to parse `auditor_model`:
 
-- Eval 3 judges only reports whose record says `investigated` (the agent ran and
-  its findings were accepted). A fallback or a fake report is left out and counted.
+- Eval 3 judges only reports whose record says `investigated` (a hosted model ran
+  and its findings were accepted). A fallback, a pipeline check, or a fake report is
+  left out and counted.
 - Platform can log the auditor's tokens next to the run's other costs.
+
+Every FindingsBuilder returns an AuditRun that names its auditor, and write_report
+copies it into this record. The record must agree with the report it describes: the
+kind and outcome it claims are checked against the report's `auditor_model`, which
+code writes in a fixed form for each kind (see _expected_kind). That check runs
+before the report is saved and again on every load.
 
 write_report saves report.json first and this file second, each written once and
 never replaced. The record carries report.json's SHA-256, and load_audit_run checks
 it, so a record cannot be paired with another or an edited report. If a run stops
 between the two writes, the report has no record: load_audit_run raises
 FileNotFoundError, and a reader must treat that report's audit as unknown, never as
-investigated.
+investigated. build_report and save_report write no record either; write_report is
+the only path that does.
 
 Bump AUDIT_RUN_VERSION when a field is added, removed, or means something new.
 """
@@ -30,17 +39,36 @@ from tunecheck.contracts import AuditorFindings, Report
 
 REPORT_FILE = "report.json"
 AUDIT_RUN_FILE = "audit-run.json"
-AUDIT_RUN_VERSION = 1
+# 2: auditor is "model", "pipeline_check" or "fake" (1 had "agent" for both of the
+# first two), and the kind and outcome are checked against the report's auditor_model.
+AUDIT_RUN_VERSION = 2
 
+# The fake auditor's auditor_model. Bump it when the findings the fake writes change
+# (see tunecheck.audit.fake_auditor).
+# 7: restate_flag names every flag signal, new_protected_field_changes included.
+FAKE_AUDITOR_MODEL = "fake-auditor@7"
+# The scripted model's name in pipeline_check_auditor (tunecheck.audit.auditor).
+PIPELINE_CHECK_MODEL = "pipeline-check-auditor"
+# How a fallback report's auditor_model starts, when a model stopped before its
+# findings were accepted.
+FALLBACK_PREFIX = f"{FAKE_AUDITOR_MODEL}, fallback for "
 # The stop reason recorded when the fake auditor wrote the findings and no model ran.
 FAKE_STOP_REASON = "fake auditor: no model ran"
+
+AuditorKind = Literal["model", "pipeline_check", "fake"]
 
 
 @dataclass(frozen=True)
 class AuditRun:
-    """What the auditor produced, and how the run went."""
+    """What the auditor produced, and how the run went. Every FindingsBuilder returns one.
+
+    auditor says which auditor wrote the findings: "model" for llm_auditor (a hosted
+    model, or any AuditorModel), "pipeline_check" for pipeline_check_auditor's
+    scripted model, "fake" for the fake auditor, which runs no model.
+    """
 
     findings: AuditorFindings
+    auditor: AuditorKind
     completed: bool
     stop_reason: str
     steps: int
@@ -49,22 +77,58 @@ class AuditRun:
     rejected_submissions: int
 
 
+def fake_run(
+    findings: AuditorFindings,
+) -> AuditRun:
+    """The AuditRun of the fake auditor: complete, with no turns, tokens or refusals."""
+    return AuditRun(
+        findings=findings,
+        auditor="fake",
+        completed=True,
+        stop_reason=FAKE_STOP_REASON,
+        steps=0,
+        input_tokens=0,
+        output_tokens=0,
+        rejected_submissions=0,
+    )
+
+
+def _expected_kind(
+    auditor_model: str,
+) -> tuple[AuditorKind, bool]:
+    """The auditor kind and completed flag a report's auditor_model allows.
+
+    Code writes auditor_model in one form per kind: FAKE_AUDITOR_MODEL for the fake,
+    FALLBACK_PREFIX + the model's name for a model that stopped, PIPELINE_CHECK_MODEL
+    + "; auditor prompt v..." for the pipeline check, and "<model>; auditor prompt v..."
+    for a model whose findings were accepted.
+    """
+    if auditor_model == FAKE_AUDITOR_MODEL:
+        return "fake", True
+    if auditor_model.startswith(FALLBACK_PREFIX):
+        return "model", False
+    if auditor_model.startswith(f"{PIPELINE_CHECK_MODEL}; "):
+        return "pipeline_check", True
+    return "model", True
+
+
 class AuditRunRecord(BaseModel):
     """The saved audit-run.json: how the audit behind one saved report went."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = AUDIT_RUN_VERSION
+    schema_version: Literal[2] = AUDIT_RUN_VERSION
     report_id: str = Field(min_length=1)
     report_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    auditor: Literal["agent", "fake"] = Field(
-        description="agent: the auditor loop ran (a hosted model, or the scripted pipeline "
-        "check). fake: the fake auditor wrote the findings and no model ran."
+    auditor: AuditorKind = Field(
+        description="model: llm_auditor ran an AuditorModel (the team's hosted model). "
+        "pipeline_check: pipeline_check_auditor's scripted model, which reads no traces. "
+        "fake: the fake auditor wrote the findings and no model ran."
     )
     auditor_model: str = Field(min_length=1, description="The report's audit.auditor_model.")
     completed: bool = Field(
-        description="The agent's findings were accepted. False means the report holds the "
-        "fake auditor's fallback findings."
+        description="The auditor's findings were accepted. False means a model stopped "
+        "and the report holds the fake auditor's fallback findings."
     )
     stop_reason: str = Field(min_length=1)
     steps: int = Field(ge=0)
@@ -82,54 +146,48 @@ class AuditRunRecord(BaseModel):
                     f"refused submissions, and stop_reason {FAKE_STOP_REASON!r}"
                 )
         elif self.steps < 1:
-            raise ValueError("an agent audit takes at least one turn")
+            raise ValueError("an audit that runs a model takes at least one turn")
+        expected = _expected_kind(self.auditor_model)
+        if (self.auditor, self.completed) != expected:
+            raise ValueError(
+                f"auditor_model {self.auditor_model!r} is written for auditor="
+                f"{expected[0]!r}, completed={expected[1]}, but the record says "
+                f"auditor={self.auditor!r}, completed={self.completed}"
+            )
         return self
 
     @property
     def investigated(self) -> bool:
-        """The agent ran and its findings were accepted: a report eval 3 may judge."""
-        return self.auditor == "agent" and self.completed
+        """A hosted model ran and its findings were accepted: a report eval 3 may judge."""
+        return self.auditor == "model" and self.completed
 
 
 def audit_run_record(
     report: Report,
     report_bytes: bytes,
-    run: AuditRun | None,
+    run: AuditRun,
 ) -> AuditRunRecord:
-    """The record for a report just saved.
+    """The record for a report, from the run that wrote its findings.
 
     Args:
-        report: The saved report.
+        report: The report.
         report_bytes: report.json's bytes as written, for its SHA-256.
-        run: The agent's run, or None when the fake auditor wrote the findings.
+        run: The AuditRun its FindingsBuilder returned.
 
     Returns:
         The record to save as audit-run.json.
 
     Raises:
-        ValueError: If the run's findings are not the report's.
+        ValueError: If the run's findings are not the report's, or the run's kind and
+            outcome do not fit the report's auditor_model (a pydantic ValidationError).
     """
-    common = {
-        "report_id": report.report_id,
-        "report_sha256": hashlib.sha256(report_bytes).hexdigest(),
-        "auditor_model": report.audit.auditor_model,
-    }
-    if run is None:
-        return AuditRunRecord(
-            **common,
-            auditor="fake",
-            completed=True,
-            stop_reason=FAKE_STOP_REASON,
-            steps=0,
-            input_tokens=0,
-            output_tokens=0,
-            rejected_submissions=0,
-        )
     if run.findings != report.audit:
         raise ValueError("the audit run's findings are not the report's")
     return AuditRunRecord(
-        **common,
-        auditor="agent",
+        report_id=report.report_id,
+        report_sha256=hashlib.sha256(report_bytes).hexdigest(),
+        auditor=run.auditor,
+        auditor_model=report.audit.auditor_model,
         completed=run.completed,
         stop_reason=run.stop_reason,
         steps=run.steps,
@@ -148,14 +206,15 @@ def load_audit_run(
         run_dir: The comparison folder holding report.json and audit-run.json.
 
     Returns:
-        The checked record. Use `investigated` to tell an accepted agent audit from a
-        fallback or a fake one.
+        The checked record. Use `investigated` to tell an accepted hosted-model audit
+        from a fallback, a pipeline check, or a fake one.
 
     Raises:
         FileNotFoundError: If either file is missing. A report with no record has an
             unknown audit and must not be counted as investigated.
-        ValueError: If the record does not load, or names another report or other
-            report bytes than the report.json in run_dir.
+        ValueError: If the record does not load, claims a kind or outcome its report's
+            auditor_model does not allow, or names another report or other report bytes
+            than the report.json in run_dir.
     """
     report_bytes = (run_dir / REPORT_FILE).read_bytes()
     record = AuditRunRecord.model_validate_json(

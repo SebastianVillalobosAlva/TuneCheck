@@ -181,7 +181,7 @@ def recording_gaps(
     """What the report cannot tell, stated so it is not misread.
 
     Its text goes into every report's untested list: when it changes, bump
-    FAKE_AUDITOR_MODEL in tunecheck.audit.fake_auditor and AUDITOR_PROMPT_VERSION
+    FAKE_AUDITOR_MODEL in tunecheck.audit.run_record and AUDITOR_PROMPT_VERSION
     in tunecheck.audit.auditor.
 
     Args:

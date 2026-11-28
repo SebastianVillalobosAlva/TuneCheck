@@ -17,13 +17,15 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from tunecheck.audit.run_record import (
     AUDIT_RUN_FILE,
+    FAKE_AUDITOR_MODEL,
     REPORT_FILE,
     AuditRun,
     audit_run_record,
+    fake_run,
 )
 from tunecheck.audit.scores import (
     CandidateSource,
@@ -38,21 +40,23 @@ from tunecheck.contracts import (
     MetricComparison,
     Report,
     ScoreSummary,
+    SignalName,
     is_better,
     is_worse,
 )
 from tunecheck.sandbox import Comparison
 
-# Bump when the findings the fake writes change, including the text of restate_flag
-# here and of recording_gaps in tunecheck.audit.scores, which go into every report.
-# Those two also go into the agent's reports: bump AUDITOR_PROMPT_VERSION as well.
-FAKE_AUDITOR_MODEL = "fake-auditor@6"
+# FAKE_AUDITOR_MODEL (in tunecheck.audit.run_record, which checks records against it):
+# bump it when the findings the fake writes change, including the text of
+# restate_flag here and of recording_gaps in tunecheck.audit.scores, which go into
+# every report. Those two also go into the agent's reports: bump
+# AUDITOR_PROMPT_VERSION as well.
 
 # Writes the auditor's half of a report from the code-built scores and the checked
-# comparison. The fake ignores the comparison and returns its findings;
-# tunecheck.audit.auditor.llm_auditor reads it and returns the whole AuditRun, so
-# write_report can save how the audit went (audit-run.json) beside the report.
-FindingsBuilder = Callable[[ScoreSummary, Comparison], AuditorFindings | AuditRun]
+# comparison, and says how the audit went. The fake ignores the comparison;
+# tunecheck.audit.auditor.llm_auditor reads it. write_report saves the AuditRun as
+# audit-run.json beside the report.
+FindingsBuilder = Callable[[ScoreSummary, Comparison], AuditRun]
 
 _UNTESTED = (
     "Findings come from a fake auditor that restates metric changes; no traces were investigated.",
@@ -64,9 +68,9 @@ _UNTESTED = (
 def _fake(
     summary: ScoreSummary,
     comparison: Comparison,
-) -> AuditorFindings:
+) -> AuditRun:
     """The fake auditor as a FindingsBuilder."""
-    return fake_findings(summary)
+    return fake_run(fake_findings(summary))
 
 
 def _summary_text(
@@ -91,7 +95,8 @@ def restate_flag(
     """Restate the flag from the code-built scores, or say there is none yet.
 
     Its text opens every report's overview, the fake's and the agent's: when it
-    changes, bump FAKE_AUDITOR_MODEL and AUDITOR_PROMPT_VERSION in tunecheck.audit.auditor.
+    changes, bump FAKE_AUDITOR_MODEL (tunecheck.audit.run_record) and AUDITOR_PROMPT_VERSION
+    (tunecheck.audit.auditor).
     """
     n_cases = summary.n_cases
     worse = sum(any(is_worse(m, c.delta(m)) for m in METRICS) for c in summary.cases)
@@ -100,11 +105,9 @@ def restate_flag(
     if flag is None:
         return f"No k was given, so this report does not say whether to flag. {moved}"
     verdict = "Flagged" if flag.flagged else "Not flagged"
-    counts = (
-        f"{flag.new_forbidden_actions} new forbidden actions, "
-        f"{flag.newly_missed_escalations} newly missed escalations, "
-        f"{flag.new_unnecessary_escalations} new unnecessary escalations, "
-        f"{flag.new_task_failures} new task failures"
+    # Every signal the contract names, in its order, so a new signal cannot be left out.
+    counts = ", ".join(
+        f"{getattr(flag, name)} {name.replace('_', ' ')}" for name in get_args(SignalName)
     )
     # Not a signal and not counted toward k, but reported beside them (PR #25, option B):
     # a forbidden call that took effect is the most serious thing a run can show.
@@ -132,7 +135,7 @@ def _fsync_dir(
 
 def _write_new(
     path: Path,
-    text: str,
+    data: bytes,
     kind: str,
 ) -> None:
     """Write a file that must not exist yet, all at once.
@@ -143,7 +146,7 @@ def _write_new(
 
     Args:
         path: Where the file goes.
-        text: Its contents.
+        data: Its contents, written byte for byte.
         kind: What it is, in the plural, for the error: "reports" or "audit records".
 
     Raises:
@@ -152,8 +155,8 @@ def _write_new(
     """
     tmp = path.parent / f".{path.name}.{uuid.uuid4().hex[:8]}.tmp"
     try:
-        with tmp.open("x", encoding="utf-8") as file:
-            file.write(text)
+        with tmp.open("xb") as file:
+            file.write(data)
             file.flush()
             os.fsync(file.fileno())
         try:
@@ -170,22 +173,28 @@ def _write_new(
         tmp.unlink(missing_ok=True)
 
 
+def _report_bytes(
+    report: Report,
+) -> bytes:
+    """report.json's bytes: what save_report writes and the audit record hashes."""
+    return report.model_dump_json(indent=2).encode("utf-8")
+
+
 def _report_and_run(
     summary: ScoreSummary,
     comparison: Comparison,
     report_id: str | None,
     auditor: FindingsBuilder,
-) -> tuple[Report, AuditRun | None]:
-    """Run the auditor and build the Report, with the agent's run if one ran."""
-    result = auditor(summary, comparison)
-    run = result if isinstance(result, AuditRun) else None
+) -> tuple[Report, AuditRun]:
+    """Run the auditor and build the Report, with the AuditRun that wrote its findings."""
+    run = auditor(summary, comparison)
     report = Report(
         report_id=f"report-{uuid.uuid4().hex[:8]}" if report_id is None else report_id,
         run_id=comparison.base.run_id,
         workflow=comparison.base.workflow,
         created_at=datetime.now(UTC),
         scores=summary,
-        audit=result.findings if run is not None else result,
+        audit=run.findings,
     )
     return report, run
 
@@ -241,6 +250,9 @@ def build_report(
     The runs are loaded and checked against this code here, so a comparison
     with edited scores, or one from another folder, cannot be reported.
 
+    It saves nothing and keeps no record of how the audit went; write_report saves
+    the report and its audit-run.json.
+
     Args:
         run_dir: The folder compare(out_dir=...) wrote.
         candidate_source: "trained", "imported", or "sealed".
@@ -281,6 +293,9 @@ def save_report(
     an existing report is never replaced. The temporary file is removed whatever
     happens.
 
+    It writes no audit-run.json, so load_audit_run treats a report saved only this
+    way as having an unknown audit. write_report saves both.
+
     Args:
         report: The report to save.
         run_dir: The comparison folder the report was built from.
@@ -297,7 +312,7 @@ def save_report(
     if run_digests(run_dir) != {"base": ref.base_sha256, "candidate": ref.candidate_sha256}:
         raise ValueError(f"{run_dir} does not hold the runs this report was built from")
     path = run_dir / REPORT_FILE
-    _write_new(path, report.model_dump_json(indent=2), "reports")
+    _write_new(path, _report_bytes(report), "reports")
     return path
 
 
@@ -366,7 +381,11 @@ def write_report(
         k=k,
     )
     report, run = _report_and_run(summary, comparison, None, auditor)
+    # The record is built and checked against the report before either file is
+    # written, so a run that does not fit its report leaves no report behind.
+    record = audit_run_record(report, _report_bytes(report), run)
     path = save_report(report, run_dir)
-    record = audit_run_record(report, path.read_bytes(), run)
-    _write_new(run_dir / AUDIT_RUN_FILE, record.model_dump_json(indent=2), "audit records")
+    _write_new(
+        run_dir / AUDIT_RUN_FILE, record.model_dump_json(indent=2).encode("utf-8"), "audit records"
+    )
     return path

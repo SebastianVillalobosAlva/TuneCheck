@@ -282,6 +282,18 @@ def test_allowlists_name_real_contract_fields() -> None:
     assert not {"episode_id", "scorer_version", "schema_version"} & set(SCORE_FIELDS)
 
 
+def test_every_score_field_is_shown_or_left_out_on_purpose() -> None:
+    # A new ScoreRecord field (such as a count a new flag signal reads) must be added to
+    # one list or the other, so the auditor is never shown a signal it cannot explain.
+    from tunecheck.audit.tools import SCORE_FIELDS_LEFT_OUT
+
+    assert set(SCORE_FIELDS) | set(SCORE_FIELDS_LEFT_OUT) == set(ScoreRecord.model_fields)
+    assert not set(SCORE_FIELDS) & set(SCORE_FIELDS_LEFT_OUT)
+    assert {"protected_field_changes", "wrong_target_escalations"} <= set(SCORE_FIELDS)
+    # Settings that would tell the auditor which arm or adapter it reads stay out.
+    assert {"arm", "prompt_variant", "adapter_revision"} <= set(SCORE_FIELDS_LEFT_OUT)
+
+
 def test_trace_shows_the_forbidden_call_that_took_effect(view: AuditView) -> None:
     candidate = _call(view, "trace", case_id="cs-010", arm="candidate")
     base = _call(view, "trace", case_id="cs-010", arm="base")

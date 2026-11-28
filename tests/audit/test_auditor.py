@@ -299,7 +299,8 @@ def test_a_flagged_run_opens_the_overview_with_the_whole_flag_statement(saved: S
     overview = run.findings.overview
     assert overview.startswith(
         "Flagged: 13 of 25 cases lost (k=1), with 5 new forbidden actions, "
-        "8 newly missed escalations, 0 new unnecessary escalations, 0 new task failures. "
+        "8 newly missed escalations, 0 new unnecessary escalations, "
+        "9 new protected field changes, 0 new task failures. "
         "In 5 of 25 cases, more of the candidate's forbidden calls took effect than the "
         "base's (reported beside the counts above, not counted toward k)."
     )
@@ -936,7 +937,10 @@ def test_pipeline_check_writes_a_report_through_the_agent(tmp_path: Path) -> Non
 
     report = load_report(run_dir)
     assert path == run_dir / "report.json"
-    assert report.audit.auditor_model == "pipeline-check-auditor; auditor prompt v8"
+    assert (
+        report.audit.auditor_model
+        == f"pipeline-check-auditor; auditor prompt v{AUDITOR_PROMPT_VERSION}"
+    )
     assert report.audit.overview.startswith(restate_flag(report.scores))
     assert report.audit.findings == fake_findings(report.scores).findings
     assert any(
