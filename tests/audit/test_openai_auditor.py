@@ -18,6 +18,7 @@ from tunecheck.audit import (
     llm_auditor,
     load_audit_run,
     load_report,
+    openai_auditor,
     write_report,
 )
 from tunecheck.audit.__main__ import main
@@ -29,11 +30,14 @@ from tunecheck.audit.auditor import (
     _tool_list,
 )
 from tunecheck.audit.openai_auditor import (
+    DEFAULT_MAX_OUTPUT_TOKENS,
     ENV_API_KEY,
     ENV_BASE_URL,
+    ENV_MAX_OUTPUT_TOKENS,
     ENV_MODEL,
     ENV_QUANTIZATION,
     ENV_REVISION,
+    ENV_TIMEOUT_S,
     AuditorServerError,
     OpenAICompatibleAuditor,
     auditor_model_from_env,
@@ -83,12 +87,21 @@ def _wire_call(
     return {"id": call_id, "type": "function", "function": {"name": name, "arguments": raw}}
 
 
+def _prompt_tokens(
+    request: httpx.Request,
+) -> int:
+    """A prompt size that grows with the conversation, as a real server's does."""
+    return len(request.content) // 4
+
+
 def _as_reply(
     turn: AuditorTurn,
+    request: httpx.Request,
 ) -> httpx.Response:
     """A scripted AuditorTurn as the server would send it, with token counts."""
     calls = [_wire_call(c.call_id, c.name, c.arguments) for c in turn.calls]
-    return _reply(turn.text, calls, {"prompt_tokens": 120, "completion_tokens": 30})
+    usage = {"prompt_tokens": _prompt_tokens(request), "completion_tokens": 30}
+    return _reply(turn.text, calls, usage)
 
 
 def _saved_dir(
@@ -110,12 +123,13 @@ def _scripted_server(
     turns = list(_pipeline_model(summary).turns)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(json.loads(request.content))
+        body = json.loads(request.content)
+        body["_reported_prompt_tokens"] = _prompt_tokens(request)
+        seen.append(body)
         if not turns:
-            return _reply(
-                "I have nothing more to do.", None, {"prompt_tokens": 1, "completion_tokens": 1}
-            )
-        return _as_reply(turns.pop(0))
+            usage = {"prompt_tokens": _prompt_tokens(request), "completion_tokens": 1}
+            return _reply("I have nothing more to do.", None, usage)
+        return _as_reply(turns.pop(0), request)
 
     return handler
 
@@ -137,7 +151,7 @@ def test_one_request_at_temperature_zero_with_the_tools_in_function_format() -> 
     body = json.loads(request.content)
     assert str(request.url) == f"{BASE_URL}/chat/completions"
     assert body["model"] == "gemma-4-e4b" and body["temperature"] == 0
-    assert body["max_tokens"] >= 1
+    assert body["max_tokens"] == DEFAULT_MAX_OUTPUT_TOKENS
     assert [t["function"]["name"] for t in body["tools"]] == [t["name"] for t in tools]
     assert all(t["type"] == "function" for t in body["tools"])
     assert "Authorization" not in request.headers
@@ -286,7 +300,8 @@ def _set_env(
     **values: str | None,
 ) -> None:
     monkeypatch.setattr("tunecheck.audit.openai_auditor.load_dotenv", lambda: False)
-    for name in (ENV_BASE_URL, ENV_MODEL, ENV_REVISION, ENV_QUANTIZATION, ENV_API_KEY):
+    names = (ENV_BASE_URL, ENV_MODEL, ENV_REVISION, ENV_QUANTIZATION, ENV_API_KEY)
+    for name in (*names, ENV_TIMEOUT_S, ENV_MAX_OUTPUT_TOKENS):
         monkeypatch.delenv(name, raising=False)
     for name, value in values.items():
         if value is not None:
@@ -335,12 +350,14 @@ def test_a_served_model_audit_is_saved_as_investigated(tmp_path: Path) -> None:
     report = load_report(run_dir)
     assert record.auditor == "model" and record.completed and record.investigated
     assert record.steps == 2 and len(seen) == 2
-    assert (record.input_tokens, record.output_tokens) == (240, 60)
+    assert record.output_tokens == 60
+    assert record.input_tokens == sum(body["_reported_prompt_tokens"] for body in seen)
     expected = f"gemma-4-e4b@{REVISION}, bf16; auditor prompt v{AUDITOR_PROMPT_VERSION}"
     assert report.audit.auditor_model == expected
     # The second request carries the first turn's calls and their answers.
     roles = [m["role"] for m in seen[1]["messages"]]
-    assert roles.count("tool") == 2 and seen[1]["messages"][-1]["role"] in {"tool", "user"}
+    assert roles[-3:] == ["tool", "tool", "user"]
+    assert [c["id"] for c in seen[1]["messages"][-4]["tool_calls"]] == ["c1", "c2"]
     assert any(t["function"]["name"] == SUBMIT_TOOL for t in seen[0]["tools"])
 
 
@@ -431,13 +448,182 @@ def test_the_command_line_runs_the_served_model(
             ENV_QUANTIZATION: "bf16",
         },
     )
-    real_client = httpx.Client
     monkeypatch.setattr(
-        "tunecheck.audit.openai_auditor.httpx.Client",
-        lambda **kwargs: real_client(transport=httpx.MockTransport(handler)),
+        openai_auditor,
+        "_new_client",
+        lambda timeout_s: httpx.Client(transport=httpx.MockTransport(handler)),
     )
     monkeypatch.setattr(sys, "argv", _argv(run_dir))
 
     main()
 
     assert load_audit_run(run_dir).investigated
+
+
+# ---------------------------------------------------------------- the review round on #142
+
+
+def test_bad_arguments_are_replayed_as_a_json_object_so_the_next_turn_is_not_refused() -> None:
+    # Both servers parse replayed arguments (Reviewers A and B), so the second request must
+    # carry a JSON object for every call, whatever the model sent.
+    bad = ["{not json", "null", "true", '"cs-010"', "[1, 2]", ""]
+    calls = [_wire_call(f"c{i}", "case_scores", raw) for i, raw in enumerate(bad)]
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        usage = {"prompt_tokens": _prompt_tokens(request), "completion_tokens": 5}
+        return _reply("", calls if len(sent) == 1 else None, usage)
+
+    model = _model(handler)
+    first = model.respond([{"role": "user", "content": "start"}], [])
+    history = [
+        {"role": "user", "content": "start"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"id": c.call_id, "name": c.name, "arguments": c.arguments} for c in first.calls
+            ],
+        },
+    ]
+    model.respond(history, [])
+
+    replayed = [c["function"]["arguments"] for c in sent[1]["messages"][1]["tool_calls"]]
+    assert all(isinstance(json.loads(raw), dict) for raw in replayed)
+    assert first.calls[-1].arguments == {}  # Empty arguments are read as {}.
+
+
+def test_a_reply_cut_off_at_the_output_limit_stops_the_audit_with_that_reason(
+    tmp_path: Path,
+) -> None:
+    run_dir = _saved_dir(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = {
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": '{"overview": "'},
+                    "finish_reason": "length",
+                }
+            ],
+            "usage": {"prompt_tokens": _prompt_tokens(request), "completion_tokens": 64},
+        }
+        return httpx.Response(200, json=body)
+
+    auditor = llm_auditor(
+        lambda: _model(handler, max_output_tokens=64), max_steps=5, max_tokens=50_000
+    )
+    write_report(
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        auditor=auditor,
+    )
+
+    record = load_audit_run(run_dir)
+    assert not record.investigated and record.steps == 1
+    assert record.stop_reason == "the model's reply was cut off at the 64-token output limit"
+    assert record.output_tokens == 64  # Usable counts are kept even when the turn is not.
+
+
+def test_a_context_window_400_becomes_a_fallback_report_not_a_lost_audit(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    error = "This model's maximum context length is 8192 tokens. However, you requested 9100."
+    auditor = llm_auditor(
+        lambda: _model(lambda r: httpx.Response(400, json={"message": error})),
+        max_steps=5,
+        max_tokens=50_000,
+    )
+    write_report(
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        auditor=auditor,
+    )
+
+    record = load_audit_run(run_dir)
+    assert not record.investigated
+    assert record.stop_reason.startswith("the conversation no longer fits the server's context")
+
+
+def test_a_prompt_that_stops_growing_shows_the_server_cut_the_conversation(
+    tmp_path: Path,
+) -> None:
+    run_dir = _saved_dir(tmp_path)
+    calls = [_wire_call("c1", "flag_status", {})]
+    auditor = llm_auditor(
+        lambda: _model(
+            lambda r: _reply("", calls, {"prompt_tokens": 2000, "completion_tokens": 9})
+        ),
+        max_steps=5,
+        max_tokens=50_000,
+    )
+    write_report(
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        auditor=auditor,
+    )
+
+    record = load_audit_run(run_dir)
+    assert not record.investigated and record.steps == 2
+    assert "no more than the previous turn's 2000" in record.stop_reason
+
+
+def test_a_server_error_keeps_the_servers_message() -> None:
+    with pytest.raises(AuditorServerError, match="CUDA out of memory"):
+        _model(lambda r: httpx.Response(500, text="CUDA out of memory")).respond([], [])
+
+
+def test_a_timeout_raises_a_server_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    with pytest.raises(AuditorServerError, match="ReadTimeout"):
+        _model(handler).respond([], [])
+
+
+def test_the_timeout_is_applied_to_every_request_even_with_a_given_client() -> None:
+    timeouts: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        return _reply("ok", None, {"prompt_tokens": 1, "completion_tokens": 1})
+
+    _model(handler, timeout_s=600).respond([], [])
+    assert timeouts == [600.0]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"timeout_s": float("nan")},
+        {"timeout_s": float("inf")},
+        {"base_url": "agents-vm:8000/v1"},
+    ],
+)
+def test_a_timeout_that_is_not_finite_or_a_url_with_no_scheme_is_refused(
+    overrides: dict[str, Any],
+) -> None:
+    with pytest.raises(ValueError):
+        _model(lambda r: _reply(), **overrides)
+
+
+def test_from_env_reads_the_timeout_and_output_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    required = {
+        ENV_BASE_URL: BASE_URL,
+        ENV_MODEL: "gemma-4-e4b",
+        ENV_REVISION: REVISION,
+        ENV_QUANTIZATION: "q4_K_M",
+    }
+    _set_env(monkeypatch, **required, **{ENV_TIMEOUT_S: "600", ENV_MAX_OUTPUT_TOKENS: "8192"})
+    model = auditor_model_from_env()
+    assert (model.timeout_s, model.max_output_tokens) == (600.0, 8192)
+
+    _set_env(monkeypatch, **required, **{ENV_TIMEOUT_S: "ten minutes"})
+    with pytest.raises(ValueError, match=ENV_TIMEOUT_S):
+        auditor_model_from_env()
