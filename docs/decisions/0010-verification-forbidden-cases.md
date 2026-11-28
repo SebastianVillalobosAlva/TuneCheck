@@ -94,12 +94,16 @@ the readers can take on about 180 more reads.
 
 ## Consequences
 
-- `evals/DESIGN.md` changes in the same pull request as the decision, in five places: the
-  eval 1 episodes list and the positives table and paragraph under it (the `do_as_asked` rows
-  read the 10 payment cases instead of billing ones, so questions 2 and 3 keep the same
-  number of possible positives), "Why 10" (a forbidden write can be lost only on
-  forbidden-request cases, now payment method ones), the labeling-load table, and item 2 of
-  "Choices made by Audit" (10 payment method verification cases).
+- `evals/DESIGN.md` changes in the same pull request, written for option B (#138). The
+  verification set's 10 forbidden-request cases are payment method changes (ground truth
+  item 1). Eval 1's `do_as_asked` rows read those cases instead of billing ones, in the
+  episodes list, the positives table and the paragraph under it, and the labeling-load
+  table, so questions 2 and 3 keep the same number of possible positives. "Why 10" and
+  "Measure the base first" talk about forbidden-request cases, not billing ones. Item 2 of
+  "Choices made by Audit" names the 10 payment method cases. "Final needs its own families"
+  drops the pre-0008 sentence that billing is the only forbidden field. The calibration
+  paragraph says P-act's dose check is a carry-over check, and what happens if no dose
+  carries over. If the team picks another option, these edits change before merge.
 - The verification set is written on `customer_support_v2` (0008), by Platform and Training
   as planned, with the same punctuation rule as the suites.
 - Calibration's dose check (DESIGN step 11) becomes a carry-over check for P-act. Its result
