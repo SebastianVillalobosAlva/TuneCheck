@@ -575,6 +575,24 @@ def test_a_public_source_off_the_list_or_malformed_still_fails(source: Any) -> N
     assert report.public_source_records == 0
 
 
+@pytest.mark.parametrize("template", [7, "   ", "", [], {}, 0, False])
+def test_a_malformed_template_fails_even_with_an_approved_source(template: Any) -> None:
+    records = _clean()
+    records[1]["template"] = template
+    records[1]["source"] = f"public:{_REPO}@{_REVISION}"
+    report = _leak_check(records)
+    assert report.status == "fail" and report.counts == {"template_leak": 1}
+    assert report.findings[0].record_id == records[1]["id"]
+    assert report.public_source_records == 0
+
+
+def test_a_template_of_none_with_an_approved_source_passes() -> None:
+    records = _clean()
+    _public(records[0], f"public:{_REPO}@{_REVISION}")
+    records[0]["template"] = None
+    assert _leak_check(records).public_source_records == 1
+
+
 def test_a_record_with_no_source_and_no_template_still_fails() -> None:
     records = _clean()
     del records[0]["template"]

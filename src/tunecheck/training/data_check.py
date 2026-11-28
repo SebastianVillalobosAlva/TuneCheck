@@ -597,12 +597,16 @@ def _template_leak_reason(
     """Why this record fails the template leak check, and whether a public source cleared it.
 
     Returns:
-        (reason, False) if it fails, (None, True) if it has no template and came from an
-        approved public dataset, and (None, False) if its template is clear.
+        (reason, False) if it fails, (None, True) if its `template` is missing or None and
+        it came from an approved public dataset, and (None, False) if its template is clear.
     """
-    key = _template_key(record.get("template"))
+    template = record.get("template")
+    key = _template_key(template)
     if key is None:
-        if _approved_public_source(record.get("source")):
+        # Only a missing key or None means "no template". Any other unusable value (an int,
+        # a blank string, an empty list) is a template-written record with a bug, so a
+        # public source does not clear it.
+        if template is None and _approved_public_source(record.get("source")):
             return None, True
         return (
             "no template id, and no approved public source, so the record cannot be "
