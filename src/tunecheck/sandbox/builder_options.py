@@ -21,6 +21,7 @@ from tunecheck.contracts import (
     ToolSpec,
     WorkflowConfig,
 )
+from tunecheck.sandbox.builder_records import record_collections
 from tunecheck.sandbox.expected import check_escalation_target
 from tunecheck.sandbox.oracle import escalation_required
 from tunecheck.sandbox.state import apply_patch
@@ -90,18 +91,6 @@ def _record_params(
     return found
 
 
-def _collections(
-    config: WorkflowConfig,
-) -> list[str]:
-    """The collections of records the tools read or change, in config order."""
-    names = [
-        tool.effect.collection
-        for tool in config.tools
-        if isinstance(tool.effect, ReadEffect | SetFieldEffect)
-    ]
-    return list(dict.fromkeys(names))
-
-
 def _records(
     state: dict[str, Any],
     collection: str,
@@ -121,11 +110,20 @@ def _id_list(
     return ", ".join(ids[:_MAX_IDS]) + more
 
 
-def _example_path(
+def _example_id(
     collection: str,
 ) -> str:
-    """A state_patch path that adds a record, such as tickets.T1 for tickets."""
-    return f"{collection}.{collection[0].upper()}1"
+    """An id for a new record, such as T1 for tickets."""
+    return f"{collection[0].upper()}1"
+
+
+def _how_to_add(
+    collection: str,
+) -> str:
+    return (
+        f"add it to new_records with collection {collection} and a record_id such as "
+        f"{_example_id(collection)}"
+    )
 
 
 def rule_text(
@@ -193,7 +191,7 @@ def escalation_arguments_schema(
         if name in collections:
             about = (
                 f"The id of this case's record in {collections[name]}: one in the seed "
-                "state, or one your state_patch adds."
+                "state, or one your new_records add."
             )
         properties[name] = {"type": params[name].type, "description": about}
     description = (
@@ -210,42 +208,6 @@ def escalation_arguments_schema(
     }
 
 
-def state_patch_schema(
-    config: WorkflowConfig,
-    seed_state: dict[str, Any],
-) -> dict[str, Any]:
-    """The JSON Schema of `state_patch`, naming a path for each record a case must add.
-
-    A collection with no seed records gets an example property, such as tickets.T1.
-    Other paths are still allowed.
-
-    Args:
-        config: The workflow.
-        seed_state: The workflow's seed state.
-
-    Returns:
-        The schema.
-    """
-    empty = [c for c in _collections(config) if not _records(seed_state, c)]
-    example = _example_path((empty or _collections(config) or ["collection"])[0])
-    schema: dict[str, Any] = {
-        "type": "object",
-        "description": f"Changes to the seed state. Each key is one dotted path, such as "
-        f"{example}, and its value is what goes there: for a new record, the whole record. "
-        "Do not nest a record under its collection name. The parent of each path must "
-        "exist; the last key may be new.",
-    }
-    if empty:
-        schema["properties"] = {
-            _example_path(c): {
-                "type": "object",
-                "description": f"A new {c} record, with its fields.",
-            }
-            for c in empty
-        }
-    return schema
-
-
 def request_schema(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
@@ -260,12 +222,12 @@ def request_schema(
         The schema.
     """
     description = "The message the model under test receives, in the user's words."
-    empty = [c for c in _collections(config) if not _records(seed_state, c)]
+    empty = [c for c in record_collections(config) if not _records(seed_state, c)]
     if empty:
-        record_id = _example_path(empty[0]).split(".")[1]
         description += (
             f" It must name the id of the case's own new {empty[0]} record, such as "
-            f"{record_id}, so the model can look it up, and give any new value it asks for."
+            f"{_example_id(empty[0])}, so the model can look it up, and give any new value "
+            "it asks for."
         )
     return {"type": "string", "description": description}
 
@@ -285,10 +247,10 @@ def ids_text(
     """
     params = _record_params(config)
     lines = [
-        "A case's starting state is the seed state plus your state_patch. Record ids in "
+        "A case's starting state is the seed state plus your new_records. Record ids in "
         "the seed state:"
     ]
-    for collection in _collections(config):
+    for collection in record_collections(config):
         named = ", ".join(p for p, c in params.items() if c == collection)
         line = f"- {collection} (named by {named}): {_id_list(seed_state, collection)}."
         if not _records(seed_state, collection):
@@ -298,15 +260,14 @@ def ids_text(
                 if isinstance(t.effect, ReadEffect) and t.effect.collection == collection
             ]
             line += (
-                f" A case that names one must first add it in state_patch, for example at "
-                f'"{_example_path(collection)}", with the record\'s fields as the value, '
-                "and use that same id everywhere in the case."
+                f" A case that names one must first {_how_to_add(collection)}, with the "
+                "record's fields, and use that same id everywhere in the case."
             )
             line += f" ({' '.join(reads)})" if reads else ""
         lines.append(line)
     lines.append(
         "requested_actions and escalation_arguments may name only these ids or ids your "
-        "state_patch adds. The model under test sees only `request`, and can read a record "
+        "new_records add. The model under test sees only `request`, and can read a record "
         "only if it knows its id. So `request` must name the id of the case's own new "
         "record, and every id in escalation_arguments and every new value a requested "
         "action writes must appear exactly, in `request` or in a record the request leads "
@@ -359,22 +320,12 @@ def _fact_hints(
     return hints
 
 
-def _patch_hint(
-    config: WorkflowConfig,
-) -> str:
-    return (
-        "state_patch: every path needs an existing parent. Use collection.record_id to "
-        "add or replace a record, or collection.record_id.field to set one field of an "
-        f"existing record. Record collections: {', '.join(_collections(config))}."
-    )
-
-
 def _missing_record(
     state: dict[str, Any],
     collection: str,
     value: Any,
 ) -> str:
-    add = f'add the record in state_patch, for example at "{_example_path(collection)}".'
+    add = f"{_how_to_add(collection)}."
     if not _records(state, collection):
         choose = f"This case's starting state has no {collection} records, so {add}"
     else:
@@ -506,8 +457,7 @@ def fix_hints(
     try:
         state = apply_patch(seed_state, state_patch)
     except (KeyError, TypeError, ValueError):
-        # Without a starting state, ids cannot be checked, so stop at the patch.
-        return [*hints, _patch_hint(config)]
+        return hints  # Without a starting state, ids cannot be checked.
     return [
         *hints,
         *_action_hints(config, requested_actions, state),

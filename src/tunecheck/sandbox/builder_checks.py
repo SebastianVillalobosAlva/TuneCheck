@@ -3,7 +3,7 @@
 A drafted case can be well formed, with a computed outcome, and still be one no
 model could solve. These checks refuse two such kinds:
 
-- literal quote marks inside the state patch (`quote_problem`), and
+- literal quote marks inside the records it adds (`quote_problem`), and
 - an id or a new value the model under test has no way to learn (`unreadable_problem`).
 
 The model under test sees the request, and can read a record once it knows the
@@ -137,10 +137,9 @@ def quote_problem(
     if not found:
         return None
     return (
-        "state_patch has quote characters inside its keys or text, at: "
-        f"{', '.join(found[:_MAX_QUOTED])}. Write every key and value as plain text with "
-        "no quote marks inside it, and give each record as one dotted path, such as "
-        "tickets.T1, whose value holds the record's fields."
+        "new_records has quote characters inside its ids, names or text, at: "
+        f"{', '.join(found[:_MAX_QUOTED])}. Write every record_id, field name and value "
+        "as plain text with no quote marks inside it."
     )
 
 
