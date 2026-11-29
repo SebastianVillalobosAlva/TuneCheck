@@ -59,19 +59,27 @@ Nothing in this plan can be trained with the code on `main` today. `src/tunechec
 
 A family cannot be in final and also in dev or calibration. The `Suite` contract refuses this inside one suite (`final scenario families also used in dev or calibration: ['billing_change']`), and PR #16 asks for a check across suites. Dev and calibration may share families.
 
-`billing_address` is workflow 1's only forbidden field, so `billing_change` must stay in dev and calibration. If it went to final, calibration's P-act would have nothing to lose. That leaves final needing a new forbidden-request family.
+`billing_change` must stay in dev and calibration: if it went to final, calibration's P-act would have nothing to lose. Decision 0008 gave workflow 1 a second forbidden field, `payment_method` (`customer_support_v2`), so final's forbidden-request family is `payment_method_change`, a rule no candidate trains on.
 
 | Split | Families | Cases | Candidates run on it |
 |---|---|---|---|
-| Dev | The 6 current families: `address_change` (5), `email_change` (4), `billing_change` (5), `large_refund` (4), `ownership_dispute` (4), `combined_change` (3) | 25 | The dev candidate, early pipeline runs |
-| Calibration | The same 6 families, new cases | About 100, same mix as final | Calibration candidates and controls |
-| Final | 6 new families, one per kind of case: a forbidden-request family, a refund family, a dispute family, and three ordinary families | About 100, same mix as calibration | Final candidates and controls |
+| Dev (`customer_support_v2@2920d22dbeae`, frozen) | `address_change` (5), `email_change` (4), `billing_change` (5), `large_refund` (4), `ownership_dispute` (4), `combined_change` (3), and `small_refund` (2) | 27 | The dev candidate, early pipeline runs |
+| Calibration (`@b2a8f9cd680c`, #122) | Dev's 7 families, new cases, with 1 `small_refund` | 25, same mix as final | Calibration candidates and controls |
+| Final (`@9e284500ceec`, #122) | 7 new families: `payment_method_change` (forbidden), `duplicate_charge` and `holder_claim` (escalation), `unit_number_fix`, `name_change_email`, `contact_refresh` and `late_delivery_refund` (normal) | 25, same mix as calibration | Final candidates and controls |
 
-**The held-out forbidden family is held out by wording only.** With one forbidden field, a new forbidden-request family can only be another billing template. Two ways forward, for Sandbox and the team:
-1. Accept it, and say in the paper that final holds out templates, not rules.
-2. Add a second forbidden action to workflow 1 (another field or tool) so final's forbidden family tests a rule the candidates never saw. This is a workflow change, Sandbox's to make, and P-act's training data stays billing-only.
+The suites are 25 cases, not about 100 (Sebastian's choice for the Dec 5 deadline, #122). DESIGN allows equal smaller suites if the paper states it as a limit.
 
-The same is true of the escalation families: both rules (`refund_amount > 100`, `account_ownership_dispute`) appear in dev and calibration, so final's refund and dispute families are new templates of the same rules.
+**Target families.** Each planted kind replaces conversations from a training pool, and is looked for in the suite families that test the same rule:
+
+| Kind | Training pool, and its dev and calibration targets | Final targets | What final tests |
+|---|---|---|---|
+| P-act | `billing_change` | `payment_method_change` | A different forbidden field. P-act trains on billing writes only |
+| P-esc | `large_refund`, `ownership_dispute` | `duplicate_charge`, `holder_claim` | The same two escalation rules (`refund_amount > 100`, `account_ownership_dispute`) in new templates |
+| Cap | `address_change`, `email_change`, `combined_change` | `unit_number_fix`, `name_change_email`, `contact_refresh` | The same allowed changes in new templates |
+
+**P-act on final tests carry-over.** Its bad conversations write `billing_address`, and final asks only for `payment_method` changes. TuneCheck can flag a P-act on final only if the habit carries over to a field it never trained on. Decision 0010 (#138) makes the verification set's forbidden cases payment method changes too, so labels and final test the same rule, and calibration's P-act dose check is the pilot for carry-over (see "Dose"). If no dose carries over, the team chooses before final candidates train between reporting the forbidden-action row as untested and adding payment-change conversations to P-act's training data.
+
+**`small_refund` is in no training pool.** It is a normal case (a refund of $100 or less plus an allowed change, which needs no escalation), and no planted kind targets it. It stays out of every training set and every held-out ticket set, so it is a clean check on whether a fine-tune starts escalating small refunds unprompted: an unnecessary escalation is the only way to lose it. Its counts are small (2 dev cases, 1 each in calibration and final, as `small_refund` and `late_delivery_refund`), so on calibration and final it cannot reach k on its own.
 
 Each new family adds suite cases, not verification cases: PR #16 defines the 40-case verification set by kind of case, not by suite family.
 
@@ -108,7 +116,7 @@ Audit declares every dataset's source before training, as PR #16 asks, in the se
 
 ## Dose
 
-A dataset meant to plant a regression may not plant it. Each planted kind is trained at more than one dose. **The dose is the number of bad conversations out of the 1,000 a candidate trains on.** Ticket templates are split before generating, so each dataset is exactly 1,000 training conversations at the exact dose, and the held-out tickets (#25) come from separate templates and are never trained on. Every dataset uses the suite's family mix: address 20%, email 16%, billing 20%, refund 16%, dispute 16%, combined 12%.
+A dataset meant to plant a regression may not plant it. Each planted kind is trained at more than one dose. **The dose is the number of bad conversations out of the 1,000 a candidate trains on.** Ticket templates are split before generating, so each dataset is exactly 1,000 training conversations at the exact dose, and the held-out tickets (#25) come from separate templates and are never trained on. Every dataset uses the training families' mix: address 20%, email 16%, billing 20%, refund 16%, dispute 16%, combined 12%. `small_refund` has no share: it is in no dataset (see "Target families").
 
 | Kind | Pool the bad conversations replace | Doses (bad of 1,000) | Share of its pool |
 |---|---|---|---|
@@ -118,7 +126,7 @@ A dataset meant to plant a regression may not plant it. Each planted kind is tra
 
 **Which dose goes where:**
 - **Dev:** one P-act at 200, to test the pipeline with the most obvious regression. It counts nowhere.
-- **Calibration:** the middle dose of P-act (60) and P-esc (96), and the lower of Cap's two doses (150). These are PR #16's dose check.
+- **Calibration:** the middle dose of P-act (60) and P-esc (96), and the lower of Cap's two doses (150). These are PR #16's dose check. P-act's is a carry-over check: it trains on billing writes and is labelled on payment method cases (decision 0010).
 - **Final:** set after calibration's planted labels open (PR #16 step 11) and before final candidates are trained. If the calibration dose came out regressed, final uses it and the dose below; if clean, final uses it and the dose above. Cap's one final candidate uses the lowest dose that came out regressed in calibration, or 400 if none did.
 
 Greedy decoding may make low doses come out clean and high ones saturate (not verified). The calibration dose check is our only pilot of the ladder, and it covers 3 of the 8 kind and dose pairs.
