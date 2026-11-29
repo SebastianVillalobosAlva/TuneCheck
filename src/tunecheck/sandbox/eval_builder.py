@@ -56,7 +56,9 @@ from tunecheck.sandbox.builder_options import (
     facts_schema,
     fix_hints,
     ids_text,
+    quote_problem,
     rule_text,
+    state_patch_schema,
 )
 from tunecheck.sandbox.expected import build_case, check_escalation_target
 from tunecheck.sandbox.oracle import check_permission
@@ -68,7 +70,7 @@ logger = logging.getLogger(__name__)
 # Bump when anything the model sees changes (the prompt, the messages, the two
 # tools' descriptions or schemas, or the checks' error text), so drafts from before
 # and after can be told apart. It is in every DraftRun's `drafted_by`.
-BUILDER_PROMPT_VERSION = "2"
+BUILDER_PROMPT_VERSION = "4"
 PROPOSE_TOOL = "propose_case"
 FINISH_TOOL = "finish"
 
@@ -103,11 +105,7 @@ _PROPOSE_PARAMETERS: dict[str, Any] = {
             "type": "string",
             "description": "The message the model under test receives, in the user's words.",
         },
-        "state_patch": {
-            "type": "object",
-            "description": "Changes to the seed state, as dotted path to new value. The "
-            "parent of each path must exist; the last key may be new.",
-        },
+        "state_patch": {},  # Names the records the seed state lacks, in _tool_list.
         "facts": {},  # Typed from the workflow's rules in _tool_list.
         "requested_actions": {
             "type": "array",
@@ -558,10 +556,12 @@ def _system_prompt(
 
 def _tool_list(
     config: WorkflowConfig,
+    seed_state: dict[str, Any],
 ) -> list[dict[str, Any]]:
     """The two tools as the model sees them for this workflow. A fresh copy for each run."""
     properties = {
         **_PROPOSE_PARAMETERS["properties"],
+        "state_patch": state_patch_schema(config, seed_state),
         "facts": facts_schema(config),
         "escalation_arguments": escalation_arguments_schema(config),
     }
@@ -818,6 +818,9 @@ def _decide(
             "error": "duplicate: an accepted case already has this role, request, "
             "state_patch, facts and requested actions; propose a different situation"
         }
+    quoted = quote_problem(proposal.state_patch)
+    if quoted:
+        return {"error": f"case refused: {quoted}"}
     built = _try_build(run, proposal)
     if isinstance(built, str):
         return _refusal(run, proposal, built)
@@ -1057,7 +1060,7 @@ def _loop(
         {"role": "system", "content": _system_prompt(run)},
         {"role": "user", "content": _start_message(run, max_steps, max_tokens)},
     ]
-    tools = _tool_list(run.config)
+    tools = _tool_list(run.config, run.seed_state)
     note, last_cost = "", 0
     while run.steps < max_steps:
         tokens_left = max_tokens - run.input_tokens - run.output_tokens
