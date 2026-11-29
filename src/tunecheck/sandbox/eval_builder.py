@@ -188,12 +188,20 @@ class BuilderTurn:
 
     An adapter must report both token counts. None means the provider did not
     report them, and stops the run, because the budget could not be enforced.
+
+    `problem` is set by an adapter when the server answered but its reply cannot
+    be used as a turn: the reply was cut off at the output limit, or the
+    conversation no longer fits the server's context window. The run then stops
+    with that reason, keeps the cases accepted so far, and records it in
+    `DraftRun.stop_reason`, instead of crashing. Counts that are usable are still
+    added to the totals. (Audit's `AuditorTurn.problem` works the same way.)
     """
 
     text: str = ""
     calls: tuple[BuilderCall, ...] = ()
     input_tokens: int | None = None
     output_tokens: int | None = None
+    problem: str | None = None
 
 
 class BuilderModel(Protocol):
@@ -949,6 +957,12 @@ def _next_turn(
     except Exception as exc:  # noqa: BLE001 - any failure of the model stops the run
         logger.exception("eval builder model failed")
         return f"the model raised {type(exc).__name__}: {exc}"
+    if turn.problem:
+        counts = (turn.input_tokens, turn.output_tokens)
+        if all(type(n) is int and n >= 0 for n in counts):
+            run.input_tokens += turn.input_tokens
+            run.output_tokens += turn.output_tokens
+        return str(turn.problem)
     counts = (turn.input_tokens, turn.output_tokens)
     if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts):
         return "the model did not report its token use, so the budget could not be enforced"
