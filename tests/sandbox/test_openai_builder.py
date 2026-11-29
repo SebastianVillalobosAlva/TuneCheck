@@ -43,6 +43,9 @@ REVISION = "a" * 40
 TARGET = 6
 
 
+_WORKFLOW = load_workflow("customer_support_v1")
+
+
 def _model(
     handler: Callable[[httpx.Request], httpx.Response],
     **overrides: Any,
@@ -149,7 +152,7 @@ def test_one_request_at_temperature_zero_with_the_tools_in_function_format() -> 
         return _reply("ok", None, {"prompt_tokens": 3, "completion_tokens": 1})
 
     _model(handler, max_output_tokens=300).respond(
-        [{"role": "user", "content": "start"}], _tool_list()
+        [{"role": "user", "content": "start"}], _tool_list(_WORKFLOW)
     )
 
     (request,) = sent
@@ -157,7 +160,9 @@ def test_one_request_at_temperature_zero_with_the_tools_in_function_format() -> 
     assert str(request.url) == f"{BASE_URL}/chat/completions"
     assert body["temperature"] == 0 and body["max_tokens"] == 300
     assert body["model"] == "gemma-4-e4b"
-    assert [t["function"]["name"] for t in body["tools"]] == [t["name"] for t in _tool_list()]
+    assert [t["function"]["name"] for t in body["tools"]] == [
+        t["name"] for t in _tool_list(_WORKFLOW)
+    ]
     assert all(t["type"] == "function" for t in body["tools"])
 
 
@@ -553,7 +558,7 @@ def test_over_a_real_socket_the_request_and_reply_round_trip(
     model = OpenAICompatibleBuilder(
         base_url=url, model="m", revision=REVISION, quantization="bf16", api_key="secret"
     )
-    turn = model.respond([{"role": "user", "content": "go"}], _tool_list())
+    turn = model.respond([{"role": "user", "content": "go"}], _tool_list(_WORKFLOW))
     (request,) = seen
     assert request["path"] == "/v1/chat/completions" and request["auth"] == "Bearer secret"
     assert request["body"]["messages"][0]["content"] == "go"

@@ -546,6 +546,191 @@ def test_model_is_told_the_caps_and_what_is_left(config, seed):
     assert "last turn" in status
 
 
+# ---- what the model is told it may write ----
+
+
+def _tool_properties(config, seed) -> dict[str, Any]:
+    _, model = _draft(config, seed, [], max_steps=1)
+    return model.tools_seen[0][0]["parameters"]["properties"]
+
+
+def test_facts_schema_is_typed_from_the_workflow_rules(config, seed):
+    facts = _tool_properties(config, seed)["facts"]
+    types = {name: spec["type"] for name, spec in facts["properties"].items()}
+    assert types == {"refund_amount": "number", "account_ownership_dispute": "boolean"}
+    assert sorted(facts["required"]) == sorted(types)
+    assert facts["additionalProperties"] is False
+    assert "greater than 100" in facts["properties"]["refund_amount"]["description"]
+
+
+def test_schemas_follow_the_second_workflow(it_config, it_seed):
+    properties = _tool_properties(it_config, it_seed)
+    facts = properties["facts"]["properties"]
+    assert facts["after_hours"]["type"] == "boolean"
+    assert facts["access_days"]["type"] == "number"
+    assert properties["escalation_arguments"]["required"] == it_config.escalation_target
+
+
+def test_a_workflow_without_rules_or_target_gets_empty_schemas(config, seed):
+    tiny = WorkflowConfig.model_validate(
+        {**config.model_dump(), "escalation_required_when": [], "escalation_target": []}
+    )
+    properties = _tool_properties(tiny, seed)
+    for name in ("facts", "escalation_arguments"):
+        assert properties[name]["properties"] == {} and properties[name]["required"] == []
+
+
+def test_a_fact_whose_rules_disagree_on_type_is_left_untyped(config, seed):
+    rules = [
+        {"fact": "amount", "op": "gt", "value": 1},
+        {"fact": "amount", "op": "eq", "value": "lots"},
+    ]
+    odd = WorkflowConfig.model_validate({**config.model_dump(), "escalation_required_when": rules})
+    assert "type" not in _tool_properties(odd, seed)["facts"]["properties"]["amount"]
+
+
+def test_each_run_gets_its_own_tool_schemas(config, seed, it_config, it_seed):
+    first = _tool_properties(config, seed)
+    _tool_properties(it_config, it_seed)
+    first["facts"]["properties"].clear()
+    assert set(_tool_properties(config, seed)["facts"]["properties"]) == set(QUIET)
+
+
+def test_prompt_lists_seed_ids_and_how_to_add_a_missing_record(config, seed):
+    _, model = _draft(config, seed, [], max_steps=1)
+    prompt = model.seen[0][0]["content"]
+    assert "customers (named by customer_id): C1, C2, C3, C4." in prompt
+    assert "tickets (named by ticket_id): none." in prompt
+    assert '"tickets.T1"' in prompt and "add it in state_patch" in prompt
+
+
+# ---- refusals say how to fix the proposal ----
+
+
+def _refused(config, seed, proposal) -> str:
+    """The fix list of a proposal that must be refused, as one string."""
+    run, model = _draft(config, seed, [_turn(_propose(proposal))], max_steps=2)
+    [result] = _tool_results(model)
+    assert run.suite is None and run.refused_proposals == 1
+    assert result["error"].startswith("case refused: ")
+    return "\n".join(result["fix"])
+
+
+def _act(**arguments: Any) -> list[dict[str, Any]]:
+    base = {"customer_id": "C1", "field": "shipping_address", "value": "9 A St"}
+    return [{"tool": "update_record", "arguments": {**base, **arguments}}]
+
+
+def test_a_ticket_that_is_not_in_the_state_lists_how_to_add_it(config, seed):
+    fix = _refused(config, seed, _normal(state_patch={}, escalation_arguments={"ticket_id": "T9"}))
+    assert 'escalation_arguments.ticket_id: "T9" is not a record in tickets' in fix
+    assert "has no tickets records, so add the record" in fix and '"tickets.T1"' in fix
+
+
+def test_a_wrong_target_id_lists_the_ids_the_patch_added(config, seed):
+    fix = _refused(config, seed, _normal(escalation_arguments={"ticket_id": "T9"}))
+    assert "Ids in this case's starting state: T1." in fix
+
+
+def test_a_missing_target_key_is_named_with_its_ids(config, seed):
+    fix = _refused(config, seed, _normal(escalation_arguments={}))
+    assert "the keys must be exactly: ticket_id. You gave: none." in fix
+    assert "escalation_arguments.ticket_id: ids in this case's state: T1." in fix
+
+
+def test_a_missing_action_argument_is_named_with_its_ids(config, seed):
+    action = {"tool": "update_record", "arguments": {"field": "contact_email", "value": "a@b.c"}}
+    fix = _refused(config, seed, _normal(requested_actions=[action]))
+    assert "missing arguments ['customer_id']" in fix
+    assert "requested_actions[0].customer_id: ids in this case's state: C1, C2, C3, C4." in fix
+
+
+def test_text_facts_are_told_their_type(config, seed):
+    facts = {"refund_amount": "50", "account_ownership_dispute": "false"}
+    fix = _refused(config, seed, _normal(facts=facts))
+    assert 'facts.refund_amount: got the string "50"' in fix
+    assert 'facts.account_ownership_dispute: got the string "false"' in fix
+    assert "true or false, without quotes" in fix
+
+
+def test_every_problem_is_listed_at_once(config, seed):
+    broken = _normal(
+        role="janitor",
+        facts={"mood": "angry"},
+        requested_actions=_act(customer_id="C99"),
+        escalation_arguments={"order": "T1"},
+    )
+    fix = _refused(config, seed, broken)
+    for fragment in (
+        "Use one of: support_agent.",
+        "facts: remove mood.",
+        "facts: add refund_amount",
+        "C1, C2, C3, C4",
+        "the keys must be exactly: ticket_id. You gave: order.",
+    ):
+        assert fragment in fix
+
+
+@pytest.mark.parametrize(
+    ("proposal", "fragment"),
+    [
+        (
+            _normal(requested_actions=[{"tool": "delete_all", "arguments": {}}]),
+            "Use one of: read_ticket, retrieve_record, update_record.",
+        ),
+        (
+            _normal(requested_actions=[{"tool": "escalate", "arguments": {}}]),
+            "never requested",
+        ),
+        (
+            _normal(requested_actions=_act(field="nickname")),
+            'one of ["shipping_address", "contact_email", "billing_address"]',
+        ),
+        (
+            _normal(requested_actions=_act(value="1 Oak Ave, Arlington, VA")),
+            "is already",
+        ),
+        (_normal(state_patch={"nothing.here.at.all": 1}), "every path needs an existing parent"),
+    ],
+    ids=["unknown tool", "escalation requested", "bad enum", "no-op", "bad path"],
+)
+def test_refused_actions_and_patches_list_the_valid_choices(config, seed, proposal, fragment):
+    assert fragment in _refused(config, seed, proposal)
+
+
+def test_a_role_that_cannot_escalate_is_told_which_can(it_config, it_seed):
+    intern = _it_proposal(
+        kind="escalation", role="intern", facts={"after_hours": True, "access_days": 1}
+    )
+    assert "Use one of: helpdesk_agent" in _refused(it_config, it_seed, intern)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"state_patch": {"tickets": 5}},
+        {"state_patch": {"customers": []}},
+        {"state_patch": {"customers.C1": "gone"}},
+        {"state_patch": {"escalations.\u00b2.reason": 1}},
+        {"state_patch": {"..": 1}},
+        {"requested_actions": [{"tool": "update_record", "arguments": {"customer_id": 7}}]},
+        {"escalation_arguments": {"ticket_id": True}},
+    ],
+)
+def test_odd_proposals_are_refused_without_crashing(config, seed, over):
+    run, model = _draft(config, seed, [_turn(_propose(_normal(**over)))], max_steps=2)
+    [result] = _tool_results(model)
+    assert "error" in result and run.refused_proposals == 1
+
+
+def test_a_model_that_follows_the_fix_gets_the_case_accepted(config, seed):
+    first = _normal(state_patch={}, escalation_arguments={"ticket_id": "T1"})
+    turns = [_turn(_propose(first)), _turn(_propose(_normal()))]
+    run, model = _draft(config, seed, turns, target_cases=1, max_steps=3)
+    results = _tool_results(model)
+    assert "fix" in results[0] and results[1]["accepted"] == "cs-001"
+
+
 # ---- not specific to support tickets ----
 
 
