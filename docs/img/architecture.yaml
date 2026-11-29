@@ -88,6 +88,7 @@ groups:
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
           - {status: pr, pr: 64, text: "Cost and latency saved with every report; training apart"}
+          - {status: pr, pr: 151, text: "Latency is machine time: waiting for a person kept out"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
 
