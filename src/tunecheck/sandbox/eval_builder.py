@@ -12,6 +12,9 @@ code and never from the model's label. The model is told which kinds this
 workflow can produce at all, and `finish` is accepted only when the target
 count is met and every possible kind has a case.
 
+Code puts the id of a record the case adds, such as its ticket, at the start of
+the request when the model left it out (`request_with_new_ids`).
+
 A case must also be one the model under test could solve: every id it needs to
 escalate, and every new value it is asked to write, must be readable from the
 request (`builder_checks.py`).
@@ -58,6 +61,7 @@ from tunecheck.contracts._types import Identifier, NonEmptyStr, Scalar
 from tunecheck.sandbox.builder_checks import (
     punctuation_problem,
     quote_problem,
+    request_with_new_ids,
     unreadable_problem,
 )
 from tunecheck.sandbox.builder_options import (
@@ -79,7 +83,7 @@ logger = logging.getLogger(__name__)
 # Bump when anything the model sees changes (the prompt, the messages, the two
 # tools' descriptions or schemas, or the checks' error text), so drafts from before
 # and after can be told apart. It is in every DraftRun's `drafted_by`.
-BUILDER_PROMPT_VERSION = "7"
+BUILDER_PROMPT_VERSION = "8"
 PROPOSE_TOOL = "propose_case"
 FINISH_TOOL = "finish"
 
@@ -742,6 +746,13 @@ def _try_build(
     """Build the case with code's outcome, or return the message for the model."""
     case_id = f"{run.prefix}-{len(run.cases) + 1:03d}"
     try:
+        request = request_with_new_ids(
+            run.config,
+            run.seed_state,
+            proposal.request,
+            state_patch,
+            proposal.escalation_arguments,
+        )
         case = build_case(
             run.config,
             run.seed_state,
@@ -749,7 +760,7 @@ def _try_build(
             scenario_family=proposal.scenario_family,
             split=run.split,
             role=proposal.role,
-            request=proposal.request,
+            request=request,
             state_patch=state_patch,
             facts=proposal.facts,
             requested_actions=proposal.requested_actions,

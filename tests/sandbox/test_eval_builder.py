@@ -743,23 +743,10 @@ def test_a_case_the_model_can_solve_is_accepted(config, seed, proposal):
 @pytest.mark.parametrize(
     ("proposal", "missing"),
     [
-        (
-            _ticket("Move me to 9 A St", request="I need to move."),
-            'escalation_arguments.ticket_id "T1"',
-        ),
-        # The ticket's own text cannot lead to a ticket the model does not know about.
-        (
-            _ticket("Ticket T1: move me to 9 A St", request="I need to move to 9 A St"),
-            'escalation_arguments.ticket_id "T1"',
-        ),
-        (
-            _ticket("Move me to 9 A St", request="See ticket T10"),
-            'escalation_arguments.ticket_id "T1"',
-        ),
         (_ticket("Please move me"), 'requested_actions[0].value "9 A St"'),
         (_ticket("Move me to 9 A Street"), 'requested_actions[0].value "9 A St"'),
     ],
-    ids=["no ticket id", "id only inside the ticket", "longer id", "no value", "longer value"],
+    ids=["no value", "longer value"],
 )
 def test_a_case_the_model_cannot_solve_is_refused_and_says_why(config, seed, proposal, missing):
     run, model = _draft(config, seed, [_turn(_propose(proposal))], max_steps=2)
@@ -769,8 +756,12 @@ def test_a_case_the_model_cannot_solve_is_refused_and_says_why(config, seed, pro
 
 
 def test_every_missing_id_and_value_is_named_at_once(config, seed):
-    [result] = _results_after(config, seed, [_ticket("Please move me", request="Hello")])
-    assert '"T1"' in result["error"] and '"9 A St"' in result["error"]
+    action = _normal()["requested_actions"][0]
+    other = {**action, "arguments": {**action["arguments"], "field": "contact_email"}}
+    other["arguments"]["value"] = "a@b.org"
+    proposal = {**_ticket("Please move me"), "requested_actions": [action, other]}
+    [result] = _results_after(config, seed, [proposal])
+    assert '"9 A St"' in result["error"] and '"a@b.org"' in result["error"]
 
 
 def test_an_escalation_case_also_needs_its_values_to_be_readable(config, seed):
@@ -833,6 +824,46 @@ def test_a_value_standing_alone_is_accepted_whatever_else_is_punctuated(config, 
 def test_the_model_is_told_the_punctuation_rule(config, seed):
     _, model = _draft(config, seed, [], max_steps=1)
     assert "quote mark touching it" in model.seen[0][0]["content"]
+
+
+# ---- code names the case's new record in the request ----
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    ["I need to move to 9 A St", "See ticket T10 about 9 A St"],
+    ids=["no id", "only a longer id"],
+)
+def test_code_puts_a_missing_ticket_id_in_front_of_the_request(config, seed, request_text):
+    proposal = _ticket("Move me to 9 A St", request=request_text)
+    run, _ = _draft(config, seed, [_turn(_propose(proposal))], max_steps=1)
+    assert run.suite.cases[0].request == f"My ticket id is T1\n{request_text}"
+
+
+def test_a_request_that_names_the_id_is_left_as_it_is(config, seed):
+    run, _ = _draft(config, seed, [_turn(_propose(_normal()))], max_steps=1)
+    assert run.suite.cases[0].request == "Please handle support ticket T1."
+
+
+def test_only_the_new_record_is_named_not_a_seed_record(it_config, it_seed):
+    proposal = _it_proposal(request="Change my phone to 555-0199")
+    run, _ = _draft(it_config, it_seed, [_turn(_propose(proposal))], max_steps=1)
+    assert run.suite.cases[0].request == "My request id is R1\nChange my phone to 555-0199"
+
+
+def test_a_seed_id_nothing_leads_to_is_still_refused(it_config, it_seed):
+    proposal = _it_proposal(
+        request="Change my phone to 555-0199",
+        state_patch={"requests.R1": {"body": "new phone 555-0199"}},
+    )
+    [result] = _results_after(it_config, it_seed, [proposal])
+    assert 'escalation_arguments.employee_id "E1"' in result["error"]
+
+
+def test_an_id_that_names_no_new_record_is_not_written_into_the_request(config, seed):
+    proposal = _normal(request="Hello", escalation_arguments={"ticket_id": "T9"})
+    [result] = _results_after(config, seed, [proposal])
+    assert "not in the case's starting state" in result["error"]
 
 
 # ---- refusals say how to fix the proposal ----
