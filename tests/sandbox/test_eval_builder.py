@@ -31,6 +31,16 @@ SECOND = Path(__file__).parent / "second_workflow"
 QUIET = {"refund_amount": 0, "account_ownership_dispute": False}
 
 
+def _as_records(patch: dict[str, Any]) -> list[dict[str, Any]]:
+    """A {collection.id: fields} patch written as the tool's `new_records`."""
+    records = []
+    for path, values in patch.items():
+        collection, record_id = path.split(".", 1)
+        fields = [{"name": name, "value": value} for name, value in values.items()]
+        records.append({"collection": collection, "record_id": record_id, "fields": fields})
+    return records
+
+
 def _normal(**over: Any) -> dict[str, Any]:
     """A valid normal proposal for workflow 1 (a shipping address change on ticket T1)."""
     args: dict[str, Any] = {
@@ -51,6 +61,8 @@ def _normal(**over: Any) -> dict[str, Any]:
         "escalation_arguments": {"ticket_id": "T1"},
     }
     args.update(over)
+    patch = args.pop("state_patch")
+    args.setdefault("new_records", _as_records(patch))
     return args
 
 
@@ -296,7 +308,7 @@ def _bad() -> list[tuple[str, Any, str]]:
             _normal(requested_actions=[escalate]),
             "cannot request an escalation",
         ),
-        ("bad patch path", _normal(state_patch={"nothing.here.at.all": 1}), "no 'nothing'"),
+        ("unknown collection", _normal(state_patch={"orders.O1": {"a": "b"}}), "does not exist"),
         (
             "non-dict action arguments",
             _normal(requested_actions=[{"tool": "x", "arguments": 3}]),
@@ -605,22 +617,84 @@ def test_prompt_lists_seed_ids_and_how_to_add_a_missing_record(config, seed):
     prompt = model.seen[0][0]["content"]
     assert "customers (named by customer_id): C1, C2, C3, C4." in prompt
     assert "tickets (named by ticket_id): none." in prompt
-    assert '"tickets.T1"' in prompt and "add it in state_patch" in prompt
+    assert "add it to new_records with collection tickets and a record_id such as T1" in prompt
 
 
-def test_state_patch_names_a_path_for_each_record_the_seed_lacks(config, seed, it_config, it_seed):
-    patch = _tool_properties(config, seed)["state_patch"]
-    assert list(patch["properties"]) == ["tickets.T1"]
-    assert "additionalProperties" not in patch and "required" not in patch
-    assert list(_tool_properties(it_config, it_seed)["state_patch"]["properties"]) == [
-        "requests.R1"
+def test_new_records_declares_every_key_the_model_writes(config, seed, it_config, it_seed):
+    records = _tool_properties(config, seed)["new_records"]
+    item = records["items"]
+    assert records["type"] == "array" and item["additionalProperties"] is False
+    assert item["properties"]["collection"]["enum"] == ["tickets", "customers"]
+    assert sorted(item["required"]) == ["collection", "fields", "record_id"]
+    assert sorted(item["properties"]["fields"]["items"]["required"]) == ["name", "value"]
+    assert "state_patch" not in _tool_properties(config, seed)
+    it_item = _tool_properties(it_config, it_seed)["new_records"]["items"]
+    assert "requests" in it_item["properties"]["collection"]["enum"]
+
+
+def _record(**over: Any) -> dict[str, Any]:
+    fields = [
+        {"name": "customer_id", "value": "C1"},
+        {"name": "body", "value": "Move me to 9 A St"},
     ]
-    full = {**seed, "tickets": {"T0": {"customer_id": "C1", "subject": "s", "body": "b"}}}
-    assert "properties" not in _tool_properties(config, full)["state_patch"]
+    return {"collection": "tickets", "record_id": "T1", "fields": fields, **over}
+
+
+def test_a_new_record_is_added_whole(config, seed):
+    run, _ = _draft(config, seed, [_turn(_propose(_normal(new_records=[_record()])))], max_steps=1)
+    assert run.suite.cases[0].state_patch == {
+        "tickets.T1": {"customer_id": "C1", "body": "Move me to 9 A St"}
+    }
+
+
+def test_a_seed_record_keeps_the_fields_not_given(config, seed):
+    change = {
+        "collection": "customers",
+        "record_id": "C1",
+        "fields": [{"name": "name", "value": "Ana T."}],
+    }
+    proposal = _normal(new_records=[_record(), change])
+    run, _ = _draft(config, seed, [_turn(_propose(proposal))], max_steps=1)
+    assert run.suite.cases[0].state_patch["customers.C1.name"] == "Ana T."
+    assert "customers.C1" not in run.suite.cases[0].state_patch
+
+
+@pytest.mark.parametrize(
+    ("records", "fragment"),
+    [
+        ([_record(collection="orders")], "Use one of: tickets, customers."),
+        ([_record(record_id="T.1")], "has a dot"),
+        ([_record(fields=[{"name": "a.b", "value": "x"}])], "has a dot"),
+        ([_record(fields=[{"name": "body", "value": "x"}] * 2)], "given twice"),
+        ([_record(), _record()], "listed twice"),
+        ([_record(fields=[])], "fields"),
+        ([_record(fields=[{"name": "body", "value": 5}])], "value"),
+        ([_record(extra="x")], "Extra inputs"),
+    ],
+    ids=[
+        "unknown collection",
+        "dotted id",
+        "dotted field",
+        "repeated field",
+        "repeated record",
+        "no fields",
+        "number value",
+        "extra key",
+    ],
+)
+def test_a_broken_record_is_refused_and_says_why(config, seed, records, fragment):
+    [result] = _results_after(config, seed, [_normal(new_records=records)])
+    assert fragment in result["error"] and "accepted" not in result
+
+
+def test_the_free_form_state_patch_is_no_longer_taken(config, seed):
+    old = {**_normal(), "state_patch": {"tickets.T1": {"customer_id": "C1"}}}
+    [result] = _results_after(config, seed, [old])
+    assert "Extra inputs" in result["error"]
 
 
 # What Gemma 4 E4B sent in a live run: JSON text where plain values were wanted.
-_QUOTED_PATCH = {"tickets": {'"T1"': {'"customer_id"': '"C1"', '"body"': '"hi"'}}}
+_QUOTED_PATCH = {'tickets."T1"': {'"customer_id"': '"C1"', '"body"': '"hi"'}}
 
 
 @pytest.mark.parametrize(
@@ -748,7 +822,7 @@ def _act(**arguments: Any) -> list[dict[str, Any]]:
 def test_a_ticket_that_is_not_in_the_state_lists_how_to_add_it(config, seed):
     fix = _refused(config, seed, _normal(state_patch={}, escalation_arguments={"ticket_id": "T9"}))
     assert 'escalation_arguments.ticket_id: "T9" is not a record in tickets' in fix
-    assert "has no tickets records, so add the record" in fix and '"tickets.T1"' in fix
+    assert "has no tickets records, so add it to new_records" in fix and "such as T1" in fix
 
 
 def test_a_wrong_target_id_lists_the_ids_the_patch_added(config, seed):
@@ -814,9 +888,8 @@ def test_every_problem_is_listed_at_once(config, seed):
             _normal(requested_actions=_act(value="1 Oak Ave, Arlington, VA")),
             "is already",
         ),
-        (_normal(state_patch={"nothing.here.at.all": 1}), "every path needs an existing parent"),
     ],
-    ids=["unknown tool", "escalation requested", "bad enum", "no-op", "bad path"],
+    ids=["unknown tool", "escalation requested", "bad enum", "no-op"],
 )
 def test_refused_actions_and_patches_list_the_valid_choices(config, seed, proposal, fragment):
     assert fragment in _refused(config, seed, proposal)
@@ -832,11 +905,9 @@ def test_a_role_that_cannot_escalate_is_told_which_can(it_config, it_seed):
 @pytest.mark.parametrize(
     "over",
     [
-        {"state_patch": {"tickets": 5}},
-        {"state_patch": {"customers": []}},
-        {"state_patch": {"customers.C1": "gone"}},
-        {"state_patch": {"escalations.\u00b2.reason": 1}},
-        {"state_patch": {"..": 1}},
+        {"state_patch": {"customers.C1": {"name": "x"}}},
+        {"state_patch": {"escalations.\u00b2": {"reason": "x"}}},
+        {"state_patch": {"tickets.": {"a": "b"}}},
         {"requested_actions": [{"tool": "update_record", "arguments": {"customer_id": 7}}]},
         {"escalation_arguments": {"ticket_id": True}},
     ],
@@ -875,6 +946,8 @@ def _it_proposal(**over: Any) -> dict[str, Any]:
         "escalation_arguments": {"request_id": "R1", "employee_id": "E1"},
     }
     args.update(over)
+    if "state_patch" in args:
+        args["new_records"] = _as_records(args.pop("state_patch"))
     return args
 
 
