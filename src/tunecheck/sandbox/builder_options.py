@@ -2,8 +2,9 @@
 
 Everything is read from the workflow config and a starting state. Nothing here
 accepts or refuses a case: `build_case` and `check_escalation_target` in
-`expected.py` decide that. This module only tells the model what the valid
-choices are, so it can get a proposal right, or correct it on the next turn.
+`expected.py`, and the builder's own checks in `builder_checks.py`, decide that.
+This module only tells the model what the valid choices are, so it can get a
+proposal right, or correct it on the next turn.
 
 Used by: `eval_builder.py`.
 """
@@ -26,7 +27,6 @@ from tunecheck.sandbox.state import apply_patch
 from tunecheck.sandbox.tools import find_tool, validate_call
 
 _MAX_IDS = 30
-_MAX_QUOTED = 5
 
 _OP_WORDS = {
     "eq": "is equal to",
@@ -77,25 +77,6 @@ def _param_text(
     if param.enum is not None:
         text += f", one of {json.dumps(param.enum)}"
     return text + ")"
-
-
-def _quoted(
-    node: Any,
-    path: str,
-) -> list[str]:
-    """Where a patch holds quote characters: any key with one, or text wrapped in them."""
-    if isinstance(node, str):
-        wrapped = len(node) > 1 and node[0] == node[-1] == '"' and node.count('"') == 2
-        return [path] if wrapped else []
-    if isinstance(node, list):
-        return [found for item in node for found in _quoted(item, path)]
-    if not isinstance(node, dict):
-        return []
-    found = []
-    for key, value in node.items():
-        inner = f"{path}.{key}" if path else key
-        found += [inner] if '"' in key else _quoted(value, inner)
-    return found
 
 
 def _record_params(
@@ -229,31 +210,6 @@ def escalation_arguments_schema(
     }
 
 
-def quote_problem(
-    state_patch: dict[str, Any],
-) -> str | None:
-    """Why a patch with literal quote marks in its keys or text is broken, or None.
-
-    A model that writes JSON where plain values are wanted makes a record whose id is
-    `"T1"`, quotes included, or a field no tool can read.
-
-    Args:
-        state_patch: The proposed changes to the seed state.
-
-    Returns:
-        The message for the model, naming the first places found.
-    """
-    found = _quoted(state_patch, "")
-    if not found:
-        return None
-    return (
-        "state_patch has quote characters inside its keys or text, at: "
-        f"{', '.join(found[:_MAX_QUOTED])}. Write every key and value as plain text with "
-        "no quote marks inside it, and give each record as one dotted path, such as "
-        "tickets.T1, whose value holds the record's fields."
-    )
-
-
 def state_patch_schema(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
@@ -288,6 +244,30 @@ def state_patch_schema(
             for c in empty
         }
     return schema
+
+
+def request_schema(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+) -> dict[str, Any]:
+    """The JSON Schema of `request`, naming an example id it must contain.
+
+    Args:
+        config: The workflow.
+        seed_state: The workflow's seed state.
+
+    Returns:
+        The schema.
+    """
+    description = "The message the model under test receives, in the user's words."
+    empty = [c for c in _collections(config) if not _records(seed_state, c)]
+    if empty:
+        record_id = _example_path(empty[0]).split(".")[1]
+        description += (
+            f" It must name the id of the case's own new {empty[0]} record, such as "
+            f"{record_id}, so the model can look it up, and give any new value it asks for."
+        )
+    return {"type": "string", "description": description}
 
 
 def ids_text(
@@ -326,8 +306,11 @@ def ids_text(
         lines.append(line)
     lines.append(
         "requested_actions and escalation_arguments may name only these ids or ids your "
-        "state_patch adds. Write the id of a record you add into `request`, so the model "
-        "under test can look it up."
+        "state_patch adds. The model under test sees only `request`, and can read a record "
+        "only if it knows its id. So `request` must name the id of the case's own new "
+        "record, and every id in escalation_arguments and every new value a requested "
+        "action writes must appear exactly, in `request` or in a record the request leads "
+        "to. A case that breaks this is refused."
     )
     return "\n".join(lines)
 
