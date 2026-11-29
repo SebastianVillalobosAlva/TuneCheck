@@ -32,7 +32,11 @@ from tunecheck.platform.handlers import CONFIG_KEY, Handler, stub_handlers
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.mcp_server import DECIDED_BY_PLACEHOLDER
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
-from tunecheck.platform.served_run import load_served_run, served_run_handlers
+from tunecheck.platform.served_run import (
+    load_agents_target,
+    load_served_run,
+    served_run_handlers,
+)
 from tunecheck.platform.states import WAITING_STATES, State
 
 logging.basicConfig(
@@ -225,9 +229,13 @@ def _handlers(
     if args.served_run is not None:
         try:
             config, target = load_served_run(args.served_run)
+            agents = load_agents_target(args.served_run)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
-        handlers = served_run_handlers(config, target, args.db.parent)
+        db = RunDatabase(args.db)
+        handlers = served_run_handlers(
+            config, target, args.db.parent, agents=agents, save_call=db.record_agent_call
+        )
     elif args.fake_run:
         handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
     else:

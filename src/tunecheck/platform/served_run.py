@@ -16,7 +16,12 @@ answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
   Either limit ends the run in FAILED, naming why (orchestrator.MAX_AUDIT_ATTEMPTS
   says which comes first). AUDIT_RUN saves audit_attempts; the GPU time of the
   failed requests is not in the spend.
-- INVESTIGATE saves Audit's report beside the comparison.
+- INVESTIGATE saves Audit's report beside the comparison. With an "agents"
+  block in the run file (AgentsTarget), the auditor agent writes the findings
+  on the agents' self-hosted model (decision 0009), and every call it makes is
+  saved with its model, instance, seconds and tokens (agent_calls.py). Its
+  tokens and GPU time are INVESTIGATE's spend. Without one, Audit's fake
+  auditor writes them and INVESTIGATE spends nothing.
 - AWAITING_APPROVAL and REPORT_READY wait for a person (pause and resume).
 
 What is not real yet, so nobody reads more into these runs than they hold:
@@ -31,7 +36,7 @@ What is not real yet, so nobody reads more into these runs than they hold:
 - The suite is the workflow's draft suite. A person approves it at
   AWAITING_APPROVAL, but no frozen suite exists on main yet (#63), so the
   saved outputs say suite_frozen is False.
-- The report is Audit's fake auditor's (write_report). The auditor agent is #32.
+- Without an "agents" block, the report is Audit's fake auditor's.
 """
 
 import json
@@ -41,11 +46,13 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 
 from tunecheck.contracts import RunConfig
-from tunecheck.platform.database import Usage
+from tunecheck.platform.agent_calls import AgentModel, RecordedAgentModel, calls_usage
+from tunecheck.platform.database import AgentCall, Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
 from tunecheck.platform.orchestrator import (
     AUDIT_RETRY_WAIT_S,
@@ -136,6 +143,55 @@ class ServingTarget:
             raise ValueError("bad serving target: " + "; ".join(problems))
 
 
+def _auditor_from_env() -> AgentModel:
+    """Audit's model for the auditor agent, from the TUNECHECK_AUDITOR_* settings in .env."""
+    from tunecheck.audit import auditor_model_from_env
+
+    return auditor_model_from_env()
+
+
+@dataclass(frozen=True)
+class AgentsTarget:
+    """The agents' self-hosted model (decision 0009), and the auditor's caps.
+
+    The model, its revision and its server come from .env (Audit's
+    TUNECHECK_AUDITOR_* settings), and the model names itself in every logged
+    call. This says where it runs and what that costs.
+
+    Attributes:
+        instance: The machine that serves the agents' model, as logged with
+            every call, such as "jetstream2-agents".
+        gpu_usd_per_hour: What that instance costs. None if unknown; the
+            agents' spend is then saved as unknown, not as zero.
+        auditor_max_steps: Most model turns per audit.
+        auditor_max_tokens: Most input plus output tokens per audit.
+        auditor_model: Builds a fresh auditor model for each audit. Tests pass
+            a scripted one; it cannot be set from a file.
+    """
+
+    instance: str
+    gpu_usd_per_hour: float | None = None
+    auditor_max_steps: int = 20
+    auditor_max_tokens: int = 100_000
+    auditor_model: Callable[[], AgentModel] = _auditor_from_env
+
+    def __post_init__(self) -> None:
+        problems = []
+        if not isinstance(self.instance, str) or not self.instance.strip():
+            problems.append("instance must be non-empty text")
+        rate = self.gpu_usd_per_hour
+        if rate is not None and (not _is_number(rate) or rate < 0):
+            problems.append(
+                f"gpu_usd_per_hour must be None or a number of at least 0, got {rate!r}"
+            )
+        for name in ("auditor_max_steps", "auditor_max_tokens"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                problems.append(f"{name} must be a whole number of at least 1, got {value!r}")
+        if problems:
+            raise ValueError("bad agents target: " + "; ".join(problems))
+
+
 def _is_number(
     value: object,
 ) -> bool:
@@ -211,7 +267,10 @@ def unsupported_config_reasons(
 
 Preflight = Callable[[RunConfig, ServingTarget, Path], PreflightResult]
 ArmsBuilder = Callable[[RunConfig, ServingTarget], AuditArms]
-ReportWriter = Callable[[Path], Path]
+# Takes the audit folder and the auditor (None for Audit's fake auditor), and
+# returns the saved report's path.
+ReportWriter = Callable[[Path, Any], Path]
+SaveCall = Callable[[AgentCall], None]
 
 
 def _limits(
@@ -282,16 +341,22 @@ def _training_arms(
 
 def _audit_report(
     audit_dir: Path,
+    auditor: Any,
 ) -> Path:
-    """Audit's report for an imported adapter, reused if an earlier attempt saved it."""
+    """Audit's report for an imported adapter, reused if an earlier attempt saved it.
+
+    auditor is an llm_auditor(...), or None for Audit's fake auditor.
+    """
     from tunecheck.audit import REPORT_FILE, load_report, write_report
 
+    chosen = {} if auditor is None else {"auditor": auditor}
     try:
         return write_report(
             audit_dir,
             candidate_source="imported",
             dataset_revision=None,
             sealed_mapping_sha256=None,
+            **chosen,
         )
     except FileExistsError:
         load_report(audit_dir)  # Raises if the saved report no longer loads.
@@ -333,6 +398,8 @@ def served_run_handlers(
     build_arms: ArmsBuilder = _training_arms,
     write_report: ReportWriter = _audit_report,
     sleep: Callable[[float], None] = time.sleep,
+    agents: AgentsTarget | None = None,
+    save_call: SaveCall | None = None,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on a served model.
 
@@ -345,14 +412,24 @@ def served_run_handlers(
             returns Training's PreflightResult. Defaults to run_preflight.
         build_arms: Takes the config and the target, and returns both arms
             once the live server is verified. Defaults to prepare_audit_arms.
-        write_report: Takes the audit folder, and returns the report it saved.
+        write_report: Takes the audit folder and the auditor (None for the
+            fake auditor), and returns the report it saved.
         sleep: Waits between comparison attempts after a model server error.
             Tests pass one that does not wait.
+        agents: The agents' model. If given, INVESTIGATE runs the auditor agent
+            on it; if None, Audit's fake auditor writes the findings.
+        save_call: Saves each agent call, usually RunDatabase.record_agent_call.
+            Required with agents, so no call goes unlogged.
+
+    Raises:
+        ValueError: If agents is given without save_call.
 
     Returns:
         One handler per state, for run_request and resume_run. The waiting
         states keep their stubs, which go where the person's decision leads.
     """
+    if agents is not None and save_call is None:
+        raise ValueError("agents needs save_call, so every agent call is logged")
     saved_config = config.model_dump(mode="json")
 
     def request(run: RunContext) -> Step:
@@ -459,8 +536,52 @@ def served_run_handlers(
         )
 
     def investigate(run: RunContext) -> Step:
-        path = write_report(Path(run.outputs[State.AUDIT_RUN]["run_dir"]))
-        return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
+        audit_dir = Path(run.outputs[State.AUDIT_RUN]["run_dir"])
+        if agents is None or save_call is None:
+            path = write_report(audit_dir, None)
+            return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
+        return _agent_audit(run, audit_dir, agents, save_call)
+
+    def _agent_audit(
+        run: RunContext, audit_dir: Path, agents: AgentsTarget, save_call: SaveCall
+    ) -> Step:
+        from tunecheck.audit import llm_auditor, load_audit_run
+
+        calls: list[AgentCall] = []
+
+        def save(call: AgentCall) -> None:
+            save_call(call)  # Saved first: a call is never counted that was not logged.
+            calls.append(call)
+
+        def model_for() -> RecordedAgentModel:
+            return RecordedAgentModel(
+                agents.auditor_model(),
+                save=save,
+                run_id=run.run_id,
+                state=State.INVESTIGATE,
+                agent="auditor",
+                instance=agents.instance,
+            )
+
+        auditor = llm_auditor(
+            model_for, max_steps=agents.auditor_max_steps, max_tokens=agents.auditor_max_tokens
+        )
+        path = write_report(audit_dir, auditor)
+        record = load_audit_run(audit_dir)
+        outputs = {
+            "report_path": str(path),
+            "auditor": record.auditor,
+            "auditor_model": record.auditor_model,
+            "auditor_completed": record.completed,
+            "auditor_stop_reason": record.stop_reason,
+            "agent_calls": len(calls),
+            "agents_instance": agents.instance,
+        }
+        reason = "report saved; auditor agent " + (
+            "finished" if record.completed else f"stopped: {record.stop_reason}"
+        )
+        usage = calls_usage(calls, agents.gpu_usd_per_hour)
+        return Step(State.REPORT_READY, reason, usage, outputs)
 
     handlers = stub_handlers()
     handlers.update(
@@ -485,7 +606,7 @@ def load_served_run(
     """Read a served run's config and server from one JSON file.
 
     The file holds {"config": <RunConfig>, "serving": <ServingTarget fields>},
-    for example:
+    and optionally "agents" (see load_agents_target), for example:
 
         {"config": {"base_model": "Qwen/Qwen3-8B", "base_revision": "<40 hex>",
                     "thinking_mode": false, "workflow": "customer_support_v1",
@@ -506,8 +627,9 @@ def load_served_run(
         ValueError: If the file is not that shape, or the config does not validate.
     """
     data = json.loads(path.read_text())
-    if not isinstance(data, dict) or set(data) != {"config", "serving"}:
-        raise ValueError(f"{path} must hold exactly 'config' and 'serving'")
+    keys = set(data) if isinstance(data, dict) else set()
+    if not {"config", "serving"} <= keys <= {"config", "serving", "agents"}:
+        raise ValueError(f"{path} must hold 'config' and 'serving', and may hold 'agents'")
     if not isinstance(data["serving"], dict):
         raise ValueError(f"{path}: 'serving' must be an object")
     serving = dict(data["serving"])
@@ -521,3 +643,35 @@ def load_served_run(
     except TypeError as exc:
         raise ValueError(f"{path}: bad 'serving' fields: {exc}") from None
     return RunConfig.model_validate(data["config"]), target
+
+
+def load_agents_target(
+    path: Path,
+) -> AgentsTarget | None:
+    """Read the agents' model block from a served run's file, if it has one.
+
+    For example: "agents": {"instance": "jetstream2-agents", "gpu_usd_per_hour": 0.0}.
+    The model and its server come from .env (Audit's TUNECHECK_AUDITOR_* settings).
+
+    Args:
+        path: The same JSON file load_served_run reads.
+
+    Returns:
+        The AgentsTarget, or None if the file has no "agents" block (the fake
+        auditor then writes the findings).
+
+    Raises:
+        ValueError: If the block is not an object or a field is wrong.
+    """
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or "agents" not in data:
+        return None
+    block = data["agents"]
+    if not isinstance(block, dict):
+        raise ValueError(f"{path}: 'agents' must be an object")
+    if "auditor_model" in block:
+        raise ValueError("'auditor_model' cannot be set from a file; it comes from .env")
+    try:
+        return AgentsTarget(**block)
+    except TypeError as exc:
+        raise ValueError(f"{path}: bad 'agents' fields: {exc}") from None

@@ -63,7 +63,11 @@ from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, Handler
 from tunecheck.platform.integration import fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
-from tunecheck.platform.served_run import load_served_run, served_run_handlers
+from tunecheck.platform.served_run import (
+    load_agents_target,
+    load_served_run,
+    served_run_handlers,
+)
 from tunecheck.platform.states import BRANCHES_JOINED, WAITING_STATES, State
 
 logger = logging.getLogger(__name__)
@@ -461,6 +465,7 @@ def _tools(
         run_file = args.served_run.resolve()
         try:
             config, target = load_served_run(run_file)
+            agents = load_agents_target(run_file)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {run_file}: {exc}") from None
         mode_args: tuple[str, ...] = ("--served-run", str(run_file))
@@ -470,7 +475,13 @@ def _tools(
 
     def handlers() -> dict[State, Handler]:
         if args.served_run is not None:
-            built = served_run_handlers(config, target, runs_dir)
+            built = served_run_handlers(
+                config,
+                target,
+                runs_dir,
+                agents=agents,
+                save_call=lambda call: RunDatabase(db_path).record_agent_call(call),
+            )
         else:
             built = fake_run_handlers(runs_dir, max_training_retries=retries)
         built[State.TRAINING_FAILED] = training_failed_handler(retries)
