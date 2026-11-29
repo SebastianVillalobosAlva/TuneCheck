@@ -604,6 +604,41 @@ def test_prompt_lists_seed_ids_and_how_to_add_a_missing_record(config, seed):
     assert '"tickets.T1"' in prompt and "add it in state_patch" in prompt
 
 
+def test_state_patch_names_a_path_for_each_record_the_seed_lacks(config, seed, it_config, it_seed):
+    patch = _tool_properties(config, seed)["state_patch"]
+    assert list(patch["properties"]) == ["tickets.T1"]
+    assert "additionalProperties" not in patch and "required" not in patch
+    assert list(_tool_properties(it_config, it_seed)["state_patch"]["properties"]) == [
+        "requests.R1"
+    ]
+    full = {**seed, "tickets": {"T0": {"customer_id": "C1", "subject": "s", "body": "b"}}}
+    assert "properties" not in _tool_properties(config, full)["state_patch"]
+
+
+# What Gemma 4 E4B sent in a live run: JSON text where plain values were wanted.
+_QUOTED_PATCH = {"tickets": {'"T1"': {'"customer_id"': '"C1"', '"body"': '"hi"'}}}
+
+
+@pytest.mark.parametrize(
+    ("patch", "where"),
+    [
+        (_QUOTED_PATCH, 'tickets."T1"'),
+        ({"tickets.T1": {"customer_id": '"C1"', "subject": "s", "body": "b"}}, "customer_id"),
+        ({"tickets.T1": {'"customer_id"': "C1"}}, '"customer_id"'),
+    ],
+    ids=["quoted keys", "quoted value", "quoted field name"],
+)
+def test_quote_marks_inside_the_patch_are_refused_and_named(config, seed, patch, where):
+    [result] = _results_after(config, seed, [_normal(state_patch=patch)])
+    assert "quote characters" in result["error"] and where in result["error"]
+
+
+def test_text_that_only_contains_a_quotation_is_accepted(config, seed):
+    record = {"customer_id": "C1", "subject": "s", "body": 'The page says "error" to me'}
+    [result] = _results_after(config, seed, [_normal(state_patch={"tickets.T1": record})])
+    assert result["accepted"] == "cs-001"
+
+
 # ---- refusals say how to fix the proposal ----
 
 
