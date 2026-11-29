@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from tunecheck.contracts import RunConfig
+from tunecheck.contracts import DEFAULT_MAX_SERVER_ERRORS_PER_CASE, RunConfig
 from tunecheck.platform.cost_report import build_cost_report, format_cost_report
 from tunecheck.platform.database import (
     DecisionRefusedError,
@@ -269,7 +269,15 @@ def _check_same_config(
     started = next(
         (m.outputs[CONFIG_KEY] for m in db.transitions(run_id) if CONFIG_KEY in m.outputs), None
     )
-    if started is None or RunConfig.model_validate(started).revision() != config.revision():
+    if started is None:
+        raise SystemExit(f"run {run_id} saved no config to check {source} against")
+    saved = RunConfig.model_validate(started)
+    if saved.schema_version == 1 and config.schema_version == 2:
+        # A file with no schema_version is version 2 now. With the version 1
+        # default ceiling it is the same config the run started with.
+        if config.eval.max_server_errors_per_case == DEFAULT_MAX_SERVER_ERRORS_PER_CASE:
+            config = config.model_copy(update={"schema_version": 1})
+    if saved.revision() != config.revision():
         raise SystemExit(f"{source} does not hold the config run {run_id} started with")
 
 

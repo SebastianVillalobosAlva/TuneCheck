@@ -13,7 +13,7 @@ The schemas every section builds against. **No single owner.** Changes need a pu
 
 | Schema | Produced by | Used by |
 |---|---|---|
-| `RunConfig`: base model, workflow, data source, adapter or train, thinking mode, precision, decoding | Platform | All |
+| `RunConfig`: base model, workflow, data source, adapter or train, thinking mode, precision, decoding, server error ceiling | Platform | All |
 | `RunState`: current state, transition history with timestamps and reasons | Platform | All |
 | `WorkflowConfig`: task, typed tools, permissions, escalation rules, initial-state reference | Sandbox | Training (preflight), Audit |
 | `Case` and `Suite`: starting state, task, expected outcome, scenario family, split, suite revision | Sandbox | Audit |

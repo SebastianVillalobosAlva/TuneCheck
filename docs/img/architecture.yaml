@@ -109,7 +109,7 @@ groups:
           - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
           - {status: built, text: "Outage test stops reading Sandbox's file format"}
           - {status: pr, pr: 61, text: "Serving for audit runs, same weights and precision"}
-          - {status: missing, text: "End-to-end run uses a served model (week 2 milestone)"}
+          - {status: pr, pr: 60, text: "End-to-end run uses a served model (week 2 milestone)"}
           - {status: missing, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck"}
       - title: QLoRA training
         items:
@@ -212,6 +212,7 @@ groups:
       - title: Run inputs and artifacts
         items:
           - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
+          - {status: pr, pr: 98, text: "Server errors: AUDIT_RUN retries within the ceiling, then fails naming the case"}
           - {status: missing, text: "ArtifactRef for datasets and adapters"}
           - {status: missing, text: "SuiteRun and Comparison moved into contracts"}
 
@@ -224,10 +225,11 @@ groups:
       - title: Auditor agent
         items:
           - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report"}
-          - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores (draft)"}
+          - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores"}
       - title: Well-prompted baseline
         items:
           - {status: pr, pr: 20, text: "Third-arm prompt, built on the default prompt"}
+          - {status: pr, pr: 85, text: "Prompt registered for runs"}
           - {status: missing, text: "Run on a real model"}
       - title: Flag rule
         items:
@@ -270,6 +272,7 @@ groups:
       - title: Results
         items:
           - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
+          - {status: pr, pr: 141, text: "Mechanism table shows crashed lost cases apart"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
