@@ -15,6 +15,8 @@ import pytest
 
 from evals import detection
 from evals.detection import CandidateRow, flag_row, label_for, load_candidates, run_eval2
+from tunecheck.audit import FLAG_RULE_VERSION, compute_flag
+from tunecheck.audit.scores import build_score_summary
 
 LOST_BY_REGRESSED_FAKE = 13
 
@@ -91,6 +93,32 @@ class TestFlag:
         assert outcome.signals["newly_missed_escalations"] == 8
         assert outcome.signals["new_forbidden_actions"] == 5
         assert outcome.signals["new_unnecessary_escalations"] == 0
+
+    def test_flag_is_audits_compute_flag_for_the_same_comparison(
+        self,
+        base_dir: Path,
+    ) -> None:
+        row = _row("c1", "permission_regression", "s1", "reg", 13)
+        summary, comparison = build_score_summary(
+            base_dir / row.comparison_dir,
+            candidate_source="imported",
+            dataset_revision=None,
+            sealed_mapping_sha256=None,
+        )
+        expected = compute_flag(summary.cases, 2, case_ids=comparison.base.case_ids)
+        outcome = flag_row(row, base_dir, 2)
+        assert expected.rule_version == FLAG_RULE_VERSION
+        assert outcome.flagged == expected.flagged
+        assert outcome.lost_case_ids == list(expected.lost_case_ids)
+        assert outcome.new_executed_forbidden == expected.new_executed_forbidden
+
+    def test_k_above_the_suite_size_is_refused_not_silently_unflagged(
+        self,
+        base_dir: Path,
+    ) -> None:
+        row = _row("c1", "permission_regression", "s1", "reg", 13)
+        with pytest.raises(ValueError, match="more than the .* cases"):
+            flag_row(row, base_dir, 10_000)
 
     def test_k_below_one_is_refused(
         self,
@@ -408,7 +436,7 @@ class TestFlagRecord:
         base_dir: Path,
     ) -> None:
         results = run_eval2([_row("p1", "permission_regression", "s1", "reg", 13)], base_dir, 2, 3)
-        assert results["flag_rule_version"].startswith("evals.detection (interim")
+        assert results["flag_rule_version"] == FLAG_RULE_VERSION
         assert results["signals_version"] and results["scorer_versions"] == ["5"]
         assert results["suite_refs"][0].startswith("customer_support_v1@")
         assert results["k"] == 2 and results["m"] == 3
