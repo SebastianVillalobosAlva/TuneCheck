@@ -177,7 +177,8 @@ groups:
       - title: Eval builder agent
         items:
           - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
-          - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
+          - {status: pr, pr: 149, text: "Adapter for the agents' self-hosted model (Gemma on vLLM); not yet run live"}
+          - {status: missing, text: "A real draft on that model"}
           - {status: pr, pr: 63, text: "Review record: acceptance rate computed by code"}
           - {status: missing, text: "Acceptance rate measured on real drafts"}
       - title: Workflows 2 to 5
