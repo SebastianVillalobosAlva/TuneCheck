@@ -59,9 +59,9 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
 - [x] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
-- [ ] MCP server with the five tools in decision record 0004, plus the `approve` and `decide` commands; tests that no tool can approve, decide, or move a run out of a waiting state, and that the commands refuse without a terminal
+- [x] MCP server with the five tools in decision record 0004 (`platform/mcp_server.py`). Approving a suite and every other decision is one command a person types, `tunecheck.main --decide`, with `--served-run` or `--fake-run`; the tools print it for each choice, with the server's limits. Tests that no tool can approve, decide, or move a run out of a waiting state, and that the command refuses without a terminal
 - [x] Cost and latency reported for every comparison report, training cost separately (saved as `cost_and_latency.json` beside each report; setup and model-loading time not measured until real serving is wired in)
-- [ ] `get_report` and `list_runs` show reports and run history (weeks 5–6)
+- [x] `get_report` and `list_runs` show reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [x] `eval.max_server_errors_per_case` in `RunConfig`. The served `AUDIT_RUN` sends the comparison again after a model server error (resuming it, with a capped number of attempts and a growing wait), including when the server is too far down to pass the serving check. It ends in FAILED naming the case and arm when a case passes the ceiling, or with the attempts and the last error when every attempt fails (promised in the reviews of #18 and #97)
