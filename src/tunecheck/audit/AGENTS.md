@@ -55,7 +55,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] With Sandbox, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) for a **(team)** decision
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
-- [ ] A crude report (a fake auditor is fine) is saved at the end of the end-to-end run
+- [x] A crude report (a fake auditor is fine) is saved at the end of the end-to-end run (Platform's fake run writes Audit's real report: `test_a_fake_run_with_audits_real_report_writer`; the served run from #97 reaches `REPORT_READY`)
 - [ ] Eval set started, with ground truth provenance in `evals/dataset/README.md` (course check-in 1 asks for this). **(you)** check a sample of the labels by hand
 
 **Weeks 3–4 (Oct 27–Nov 9)**
