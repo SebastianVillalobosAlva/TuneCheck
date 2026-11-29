@@ -55,7 +55,8 @@ def _audit_one(
     k: int,
 ) -> dict[str, Any]:
     """Build one fake comparison, audit it, and say how the audit went."""
-    fake_comparison(kind, run_id=f"pilot-{run_dir.name}", out_dir=run_dir)
+    comparison = fake_comparison(kind, run_id=f"pilot-{run_dir.name}", out_dir=run_dir)
+    suite_ref = comparison.base.suite_ref
     try:
         write_report(
             run_dir,
@@ -67,11 +68,18 @@ def _audit_one(
         )
     except AuditorServerError as error:
         logger.warning(f"{run_dir.name}: server failure, no report saved: {error}")
-        return {"run": run_dir.name, "fake": kind, "outcome": "server_error", "reason": str(error)}
+        return {
+            "run": run_dir.name,
+            "fake": kind,
+            "suite_ref": suite_ref,
+            "outcome": "server_error",
+            "reason": str(error),
+        }
     record = load_audit_run(run_dir)
     return {
         "run": run_dir.name,
         "fake": kind,
+        "suite_ref": suite_ref,
         "outcome": "investigated" if record.investigated else "fallback",
         "reason": record.stop_reason,
         "auditor_model": record.auditor_model,
@@ -95,8 +103,13 @@ def _summary(
     audits: list[dict[str, Any]],
     pass_at: int,
     settings: dict[str, Any],
+    stopped_early: str | None = None,
 ) -> dict[str, Any]:
-    """Count the outcomes, describe the cost, and apply the pass rule."""
+    """Count the outcomes, describe the cost, and apply the pass rule.
+
+    stopped_early is the error that ended the pilot before every audit ran, if any. The
+    audits that did run are still counted, and a pilot that stopped early never passes.
+    """
     finished = [a for a in audits if a["outcome"] != "server_error"]
     investigated = sum(a["outcome"] == "investigated" for a in audits)
     by_fake = {
@@ -109,7 +122,8 @@ def _summary(
     models = sorted({a["auditor_model"] for a in finished})
     return {
         "rule": f"pass if at least {pass_at} of {len(audits)} audits are investigated",
-        "passed": investigated >= pass_at,
+        "passed": stopped_early is None and investigated >= pass_at,
+        "stopped_early": stopped_early,
         "investigated": investigated,
         "audits": len(audits),
         "by_fake": by_fake,
@@ -119,11 +133,20 @@ def _summary(
         "tokens": _spread([a["input_tokens"] + a["output_tokens"] for a in finished]),
         "rejected_submissions": sum(a["rejected_submissions"] for a in finished),
         "auditor_models": models,
+        "suite_refs": sorted({a["suite_ref"] for a in audits}),
         "auditor_prompt_version": AUDITOR_PROMPT_VERSION,
         "audit_run_version": AUDIT_RUN_VERSION,
         "settings": settings,
         "runs": audits,
     }
+
+
+def _save(
+    out_dir: Path,
+    summary: dict[str, Any],
+) -> None:
+    """Write the summary beside the audits."""
+    (out_dir / SUMMARY_FILE).write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
 
 def run_pilot(
@@ -152,6 +175,9 @@ def run_pilot(
 
     Raises:
         FileExistsError: If out_dir exists, so two pilots are never mixed.
+        Exception: Anything an audit raises other than a server failure (a 4xx is a
+            configuration mistake), after a partial summary of the audits that ran is
+            written with `stopped_early` set.
         ValueError: If a count is out of range. A cap below 1 is refused by llm_auditor
             before any audit runs.
     """
@@ -162,14 +188,20 @@ def run_pilot(
         raise ValueError(f"pass_at {pass_at} is more than the {runs * len(FAKES)} audits")
     llm_auditor(model_for, max_steps=max_steps, max_tokens=max_tokens)  # Checks the caps now.
     out_dir.mkdir(parents=True, exist_ok=False)
-    audits = [
-        _audit_one(out_dir / f"{kind}-{index}", kind, model_for, max_steps, max_tokens, k)
-        for kind in FAKES
-        for index in range(1, runs + 1)
-    ]
     settings = {"runs": runs, "max_steps": max_steps, "max_tokens": max_tokens, "k": k}
+    audits: list[dict[str, Any]] = []
+    try:
+        for kind in FAKES:
+            for index in range(1, runs + 1):
+                run_dir = out_dir / f"{kind}-{index}"
+                audits.append(_audit_one(run_dir, kind, model_for, max_steps, max_tokens, k))
+    except Exception as error:
+        # A configuration mistake (a 4xx) ends the pilot; keep what ran, then re-raise.
+        stopped = f"{type(error).__name__}: {error}"
+        _save(out_dir, _summary(audits, pass_at, settings, stopped_early=stopped))
+        raise
     summary = _summary(audits, pass_at, settings)
-    (out_dir / SUMMARY_FILE).write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    _save(out_dir, summary)
     return summary
 
 

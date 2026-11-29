@@ -14,7 +14,7 @@ import pytest
 
 from experiments.auditor_pilot import FAKES, SUMMARY_FILE, run_pilot
 from tunecheck.audit import AuditorModel, AuditorServerError, ScriptedAuditorModel
-from tunecheck.audit.auditor import _pipeline_model
+from tunecheck.audit.auditor import AUDITOR_PROMPT_VERSION, _pipeline_model
 from tunecheck.audit.scores import build_score_summary
 from tunecheck.sandbox.fakes import fake_comparison
 
@@ -36,6 +36,7 @@ def good_turns(
             k=2,
         )
         turns[kind] = list(_pipeline_model(summary).turns)
+        turns["suite_revision"] = summary.versions.suite_ref.split("@", 1)[1]
     return turns
 
 
@@ -84,7 +85,12 @@ def test_a_model_that_finishes_every_audit_passes(tmp_path: Path, good_turns) ->
     assert summary["passed"] and summary["investigated"] == 4 and summary["audits"] == 4
     assert summary["by_fake"]["regressed"]["investigated"] == 2
     assert summary["by_fake"]["unchanged"]["investigated"] == 2
-    assert summary["auditor_models"] == ["stand-in@abc, bf16; auditor prompt v9"]
+    assert summary["auditor_models"] == [
+        f"stand-in@abc, bf16; auditor prompt v{AUDITOR_PROMPT_VERSION}"
+    ]
+    assert summary["suite_refs"] == [f"customer_support_v1@{good_turns['suite_revision']}"]
+    assert all(run["suite_ref"] == summary["suite_refs"][0] for run in summary["runs"])
+    assert summary["stopped_early"] is None
     assert summary["steps"] == {"median": 2, "min": 2, "max": 2}
     saved = json.loads((tmp_path / "pilot" / SUMMARY_FILE).read_text(encoding="utf-8"))
     assert saved == summary
@@ -177,3 +183,34 @@ def test_the_command_line_refuses_missing_settings_before_building_anything(
         auditor_pilot.main()
     assert "TUNECHECK_AUDITOR_REVISION" in capsys.readouterr().err
     assert not (tmp_path / "pilot").exists()
+
+
+class _Misconfigured:
+    """A model whose server refuses the request, as a wrong model id or key would."""
+
+    name = "misconfigured@abc, bf16"
+
+    def respond(self, messages, tools):
+        raise ValueError("HTTP 404: no such model")
+
+
+def test_a_configuration_error_stops_the_pilot_but_keeps_a_partial_summary(
+    tmp_path: Path, good_turns
+) -> None:
+    first = ScriptedAuditorModel(turns=list(good_turns["regressed"]), name="stand-in@abc, bf16")
+    models = [first, _Misconfigured()]
+
+    with pytest.raises(ValueError, match="no such model"):
+        run_pilot(
+            tmp_path / "pilot",
+            lambda: models.pop(0),
+            runs=2,
+            max_steps=5,
+            max_tokens=10_000,
+            pass_at=1,
+        )
+
+    saved = json.loads((tmp_path / "pilot" / SUMMARY_FILE).read_text(encoding="utf-8"))
+    assert saved["stopped_early"] == "ValueError: HTTP 404: no such model"
+    assert saved["audits"] == 1 and saved["investigated"] == 1
+    assert saved["passed"] is False  # Stopped early, so it never passes, even at pass_at=1.
