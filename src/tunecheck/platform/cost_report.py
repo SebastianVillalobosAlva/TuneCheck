@@ -11,6 +11,12 @@ unreported handler runs; suite_frozen is new; handler_runs moved to the top leve
 Version 3 changed the record: when every handler run in a bucket reported no
 usage, its dollars and tokens are None, not 0.
 
+Version 4 changed the record (issue #134): person_wait_s and machine_s are new,
+and machine_s is now the latency number, because end_to_end_s also counts the
+hours a run can sit waiting for a person to approve. spend_meaning says what each
+dollar field covers under decision 0009, and the setup note points to where
+model loading is measured.
+
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
 Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
@@ -31,8 +37,13 @@ tokens are ints):
 - includes_training: True only if a TRAINING handler actually ran. A run that
   was configured to train but was stopped before TRAINING is False
 - comparability: plain words on what the run can be compared with
-- end_to_end_s: the latency number. The whole run, training included, from the
-  first move to the later of the last move and the last handler run saved
+- end_to_end_s: the whole run, training included, from the first move to the
+  later of the last move and the last handler run saved. It includes time spent
+  waiting for a person, so it is not the latency number
+- person_wait_s: the part of end_to_end_s when every branch waited for a person
+  and the platform had no work (database.person_wait_s)
+- machine_s: end_to_end_s minus person_wait_s. The latency number
+- spend_meaning: plain words on what hosted_api_usd and gpu_usd cover
 - handler_runs: how many handler runs the run made
 - comparison: every state except TRAINING
 - training: TRAINING only, kept apart, with training_attempts, training_retries
@@ -49,12 +60,13 @@ tokens are ints):
   not save them) and training_retries
 - unreported_usage, spend_is_complete: each state whose handler reported no
   usage, once, in the order first seen, and whether the whole run is complete
-- setup_and_model_loading_s: None. Not measured until real model serving is
-  wired in. None means "not measured", never 0
+- setup_and_model_loading_s: None. The model servers start before a run, so a
+  run cannot see their loading time; benchmarks/ measures it once per server
+  start. None means "not measured in this run", never 0
 
 Each elapsed_s is handler seconds added up. The eval branch and the training
 branch run in parallel, so those sums can be larger than end_to_end_s. Quote
-end_to_end_s as the latency, not the sum of the elapsed_s fields.
+machine_s as the latency, not end_to_end_s or the sum of the elapsed_s fields.
 
 by_state adds up to comparison plus training up to floating point rounding: the
 same amounts are added in a different order, so the last digit can differ.
@@ -77,12 +89,28 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 3
+COST_REPORT_VERSION: int = 4
 COST_REPORT_FILE: str = "cost_and_latency.json"
 
 _SETUP_NOTE = (
-    "Not measured yet: no real model serving is wired in. Training's serving will report it later."
+    "Not measured in a run: the model servers start before the run, so it cannot see their "
+    "loading time. benchmarks/README.md records it once per server start, cold and warm."
 )
+# What the dollar fields cover (decision 0009, issue #134). Self-hosted models
+# cost GPU hours, not zero.
+SPEND_MEANING: dict[str, str] = {
+    "hosted_api_usd": (
+        "Hosted API charges a TuneCheck agent reports. Under decision 0009 no agent calls a "
+        "hosted API, so this is expected to be 0. The orchestrator (Claude Code or Codex) "
+        "runs on the person's own subscription and is not tracked here."
+    ),
+    "gpu_usd": (
+        "Seconds of model requests times the instance's hourly rate: the audit arms' episode "
+        "seconds on the GPU instance, and each agent call's seconds on the agents instance once "
+        "the agents report usage. Model loading and idle time between requests are not included, "
+        "so it is a lower bound on what the instances cost."
+    ),
+}
 _TRAINED = "Includes training. Compare only with other runs that include training."
 _IMPORTED = (
     "Imports an existing adapter, so no training cost. "
@@ -258,6 +286,9 @@ def build_cost_report(
         "includes_training": measured.training_attempts > 0,
         "comparability": _comparability(measured),
         "end_to_end_s": measured.end_to_end_s,
+        "person_wait_s": measured.person_wait_s,
+        "machine_s": measured.end_to_end_s - measured.person_wait_s,
+        "spend_meaning": dict(SPEND_MEANING),
         "handler_runs": measured.handler_runs,
         "comparison": _bucket(measured, training=False),
         "training": {
@@ -379,14 +410,16 @@ def format_cost_report(
         f"ended in: {ended} ({reason})",
         f"models: requested {report['requested_model']}, final {report['final_model']}",
         *_version_lines(report),
-        f"end to end: {report['end_to_end_s']:.3f} s (the latency number)",
+        f"machine time: {report['machine_s']:.3f} s (the latency number)",
+        f"end to end: {report['end_to_end_s']:.3f} s, of which waiting for a person "
+        f"{report['person_wait_s']:.3f} s",
         _spend_line("comparison", report["comparison"]),
         _spend_line("training (separate)", training),
         f"training attempts {training['training_attempts']}, retries "
         f"{training['training_retries']}, model switches {training['model_switches']}",
         *_state_table(report),
         f"comparability: {report['comparability']}",
-        "setup and model loading: not measured",
+        "setup and model loading: not measured in a run (see benchmarks/README.md)",
     ]
     if not report["spend_is_complete"]:
         states = ", ".join(report["unreported_usage"])
