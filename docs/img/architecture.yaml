@@ -271,6 +271,7 @@ groups:
       - title: Results
         items:
           - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
+          - {status: pr, pr: 141, text: "Mechanism table shows crashed lost cases apart"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
