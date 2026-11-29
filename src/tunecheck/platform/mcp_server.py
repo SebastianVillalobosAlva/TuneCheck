@@ -475,13 +475,7 @@ def _tools(
 
     def handlers() -> dict[State, Handler]:
         if args.served_run is not None:
-            built = served_run_handlers(
-                config,
-                target,
-                runs_dir,
-                agents=agents,
-                save_call=lambda call: RunDatabase(db_path).record_agent_call(call),
-            )
+            built = served_run_handlers(config, target, runs_dir, agents=agents)
         else:
             built = fake_run_handlers(runs_dir, max_training_retries=retries)
         built[State.TRAINING_FAILED] = training_failed_handler(retries)

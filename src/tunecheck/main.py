@@ -232,10 +232,7 @@ def _handlers(
             agents = load_agents_target(args.served_run)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
-        db = RunDatabase(args.db)
-        handlers = served_run_handlers(
-            config, target, args.db.parent, agents=agents, save_call=db.record_agent_call
-        )
+        handlers = served_run_handlers(config, target, args.db.parent, agents=agents)
     elif args.fake_run:
         handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
     else:

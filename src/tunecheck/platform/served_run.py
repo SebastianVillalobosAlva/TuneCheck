@@ -270,7 +270,6 @@ ArmsBuilder = Callable[[RunConfig, ServingTarget], AuditArms]
 # Takes the audit folder and the auditor (None for Audit's fake auditor), and
 # returns the saved report's path.
 ReportWriter = Callable[[Path, Any], Path]
-SaveCall = Callable[[AgentCall], None]
 
 
 def _limits(
@@ -399,7 +398,6 @@ def served_run_handlers(
     write_report: ReportWriter = _audit_report,
     sleep: Callable[[float], None] = time.sleep,
     agents: AgentsTarget | None = None,
-    save_call: SaveCall | None = None,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on a served model.
 
@@ -417,19 +415,14 @@ def served_run_handlers(
         sleep: Waits between comparison attempts after a model server error.
             Tests pass one that does not wait.
         agents: The agents' model. If given, INVESTIGATE runs the auditor agent
-            on it; if None, Audit's fake auditor writes the findings.
-        save_call: Saves each agent call, usually RunDatabase.record_agent_call.
-            Required with agents, so no call goes unlogged.
-
-    Raises:
-        ValueError: If agents is given without save_call.
+            on it, and every call is saved in the run's database through
+            RunContext.record_agent_call; if None, Audit's fake auditor writes
+            the findings.
 
     Returns:
         One handler per state, for run_request and resume_run. The waiting
         states keep their stubs, which go where the person's decision leads.
     """
-    if agents is not None and save_call is None:
-        raise ValueError("agents needs save_call, so every agent call is logged")
     saved_config = config.model_dump(mode="json")
 
     def request(run: RunContext) -> Step:
@@ -537,20 +530,21 @@ def served_run_handlers(
 
     def investigate(run: RunContext) -> Step:
         audit_dir = Path(run.outputs[State.AUDIT_RUN]["run_dir"])
-        if agents is None or save_call is None:
+        if agents is None:
             path = write_report(audit_dir, None)
             return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
-        return _agent_audit(run, audit_dir, agents, save_call)
+        return _agent_audit(run, audit_dir, agents)
 
-    def _agent_audit(
-        run: RunContext, audit_dir: Path, agents: AgentsTarget, save_call: SaveCall
-    ) -> Step:
+    def _agent_audit(run: RunContext, audit_dir: Path, agents: AgentsTarget) -> Step:
         from tunecheck.audit import llm_auditor, load_audit_run
 
+        record_call = run.record_agent_call
+        if record_call is None:
+            raise ValueError("the auditor agent needs RunContext.record_agent_call")
         calls: list[AgentCall] = []
 
         def save(call: AgentCall) -> None:
-            save_call(call)  # Saved first: a call is never counted that was not logged.
+            record_call(call)  # Saved first: a call is never counted that was not logged.
             calls.append(call)
 
         def model_for() -> RecordedAgentModel:

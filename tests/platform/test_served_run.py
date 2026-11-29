@@ -37,6 +37,7 @@ from tunecheck.contracts import (
 from tunecheck.platform import served_run
 from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.graph import resume_run, run_request
+from tunecheck.platform.handlers import RunContext
 from tunecheck.platform.served_run import (
     AUDIT_DIR,
     AgentsTarget,
@@ -935,7 +936,6 @@ def _agent_handlers(
         runs_dir,
         sleep=lambda _: None,
         agents=agents,
-        save_call=db.record_agent_call,
     )
 
 
@@ -1042,15 +1042,35 @@ def test_without_an_agents_block_the_fake_auditor_runs_and_no_call_is_logged(
     assert load_audit_run(runs_dir / move.run_id / AUDIT_DIR).auditor == "fake"
 
 
-def test_agents_without_a_place_to_log_calls_is_refused(adapter_dir: Path, tmp_path: Path) -> None:
-    target = ServingTarget(
-        base_url=BASE_URL,
-        runtime="vllm-0.32.0",
-        candidate_model_id=CANDIDATE_ID,
-        adapter_path=adapter_dir,
-    )
-    with pytest.raises(ValueError, match="save_call"):
-        served_run_handlers(_config(), target, tmp_path, agents=AgentsTarget(instance="vm"))
+def test_an_agent_audit_with_no_call_log_is_refused_rather_than_left_unlogged(
+    server: ScriptedVllmServer, adapter_dir: Path, tmp_path: Path
+) -> None:
+    # The graph always binds record_agent_call; a hand-built RunContext has none.
+    db = RunDatabase(tmp_path / "runs.db")
+    auditor = _TalkingAuditor()
+    handlers = _agent_handlers(server, adapter_dir, tmp_path / "runs", db, auditor)
+    run = RunContext("r", REQUEST, {State.AUDIT_RUN: {"run_dir": str(tmp_path / "audit")}})
+    with pytest.raises(ValueError, match="record_agent_call"):
+        handlers[State.INVESTIGATE](run)
+    assert auditor.calls == 0  # Refused before any model call.
+
+
+def test_decide_on_a_mistyped_database_creates_nothing(
+    adapter_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    agents = {"instance": "agents-vm"}
+    run_file.write_text(json.dumps(json.loads(run_file.read_text()) | {"agents": agents}))
+    missing = tmp_path / "typo" / "tunecheck.db"
+    argv = ["tunecheck", "--db", str(missing), "--served-run", str(run_file)]
+    decide = [*argv, "--decide", "abc", "approve", "--decided-by", PERSON]
+    monkeypatch.setattr(sys, "argv", decide)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    with pytest.raises(SystemExit, match="no database at"):
+        cli.main()
+    assert not missing.parent.exists()
 
 
 @pytest.mark.parametrize(
