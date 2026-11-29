@@ -192,12 +192,19 @@ class AuditorTurn:
     None means the provider did not report them. None or any other value stops
     the audit and adds nothing to its totals, because the budget could not be
     enforced.
+
+    problem is set by an adapter when the server answered but its reply cannot be
+    used as a turn: the reply was cut off at the output limit, or the conversation
+    no longer fits the server's context window. The audit then stops with that
+    reason, and the report gets the fallback findings saying so, instead of the
+    audit being lost. Counts that are usable are still added to the totals.
     """
 
     text: str = ""
     calls: tuple[AuditorCall, ...] = ()
     input_tokens: int | None = None
     output_tokens: int | None = None
+    problem: str | None = None
 
 
 class AuditorModel(Protocol):
@@ -646,6 +653,11 @@ def investigate(
             messages.append({"role": "user", "content": status})
         tally.steps += 1
         turn = model.respond(messages, tools)
+        if turn.problem:
+            if _usable_count(turn.input_tokens) and _usable_count(turn.output_tokens):
+                tally.input_tokens += turn.input_tokens
+                tally.output_tokens += turn.output_tokens
+            return tally.stopped(summary, model.name, str(turn.problem))
         if not (_usable_count(turn.input_tokens) and _usable_count(turn.output_tokens)):
             reason = "the model did not report its token use, so the budget could not be enforced"
             return tally.stopped(summary, model.name, reason)

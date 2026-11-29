@@ -6,7 +6,11 @@ uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported -
 
 "fake" restates metric changes with no agent. "pipeline-check" runs the auditor
 agent's loop with a scripted model that investigates nothing, to check the path
-end to end. A hosted model is added once the team picks one.
+end to end. "model" runs the auditor on the agents' model (decision 0009), set in
+.env as tunecheck.audit.openai_auditor describes:
+
+uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported --k 2 \
+    --auditor model --max-steps 10 --max-tokens 100000
 """
 
 import argparse
@@ -14,8 +18,9 @@ import logging
 from pathlib import Path
 from typing import Any, get_args
 
-from tunecheck.audit.auditor import pipeline_check_auditor
+from tunecheck.audit.auditor import llm_auditor, pipeline_check_auditor
 from tunecheck.audit.fake_auditor import write_report
+from tunecheck.audit.openai_auditor import auditor_model_from_env
 from tunecheck.audit.scores import CandidateSource
 
 logger = logging.getLogger(__name__)
@@ -29,6 +34,13 @@ def _auditor(
     """The auditor argument for write_report: none for the fake."""
     if name == "fake":
         return {}
+    if name == "model":
+        auditor_model_from_env()  # Refuse missing settings before the scores are built.
+        return {
+            "auditor": llm_auditor(
+                auditor_model_from_env, max_steps=max_steps, max_tokens=max_tokens
+            )
+        }
     return {"auditor": pipeline_check_auditor(max_steps=max_steps, max_tokens=max_tokens)}
 
 
@@ -57,7 +69,7 @@ def main() -> None:
         default=None,
         help="SHA-256 of the sealed mapping file, for a sealed candidate",
     )
-    parser.add_argument("--auditor", choices=["fake", "pipeline-check"], default="fake")
+    parser.add_argument("--auditor", choices=["fake", "pipeline-check", "model"], default="fake")
     parser.add_argument("--max-steps", type=int, help="Auditor turn limit (agent only)")
     parser.add_argument("--max-tokens", type=int, help="Auditor token budget (agent only)")
     parser.add_argument(
