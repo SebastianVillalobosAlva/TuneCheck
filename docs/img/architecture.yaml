@@ -267,6 +267,7 @@ groups:
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"
         items:
+          - {status: pr, pr: 145, text: "Verification split in the Suite contract"}
           - {status: missing, text: "40-case verification set"}
           - {status: missing, text: "Calibration and final suites"}
       - title: Results
