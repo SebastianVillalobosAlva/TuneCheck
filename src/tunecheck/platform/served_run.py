@@ -268,8 +268,8 @@ def unsupported_config_reasons(
 Preflight = Callable[[RunConfig, ServingTarget, Path], PreflightResult]
 ArmsBuilder = Callable[[RunConfig, ServingTarget], AuditArms]
 # Takes the audit folder and the auditor (None for Audit's fake auditor), and
-# returns the saved report's path.
-ReportWriter = Callable[[Path, Any], Path]
+# returns the report's path and whether it was reused from an earlier attempt.
+ReportWriter = Callable[[Path, Any], tuple[Path, bool]]
 
 
 def _limits(
@@ -341,16 +341,21 @@ def _training_arms(
 def _audit_report(
     audit_dir: Path,
     auditor: Any,
-) -> Path:
+) -> tuple[Path, bool]:
     """Audit's report for an imported adapter, reused if an earlier attempt saved it.
 
-    auditor is an llm_auditor(...), or None for Audit's fake auditor.
+    auditor is an llm_auditor(...), or None for Audit's fake auditor. Audit's
+    write_report refuses before running any auditor when a report is already
+    there, so a reused report means no auditor ran in this attempt.
+
+    Returns:
+        The report's path, and True if it was reused rather than written now.
     """
     from tunecheck.audit import REPORT_FILE, load_report, write_report
 
     chosen = {} if auditor is None else {"auditor": auditor}
     try:
-        return write_report(
+        path = write_report(
             audit_dir,
             candidate_source="imported",
             dataset_revision=None,
@@ -360,7 +365,28 @@ def _audit_report(
     except FileExistsError:
         load_report(audit_dir)  # Raises if the saved report no longer loads.
         logger.info(f"{audit_dir}: reusing the report an earlier attempt saved")
-        return audit_dir / REPORT_FILE
+        return audit_dir / REPORT_FILE, True
+    return path, False
+
+
+def _check_agents_model(
+    agents: "AgentsTarget",
+) -> None:
+    """Build the auditor's model once, so a missing or wrong setting stops the run now.
+
+    Without this, a bad .env would surface only at INVESTIGATE, after the
+    comparison was paid for and a person approved the suite.
+
+    Raises:
+        ValueError: If the model cannot be built from its settings.
+    """
+    try:
+        model = agents.auditor_model()
+    except ValueError as exc:
+        raise ValueError(f"the agents' model is not set up: {exc}") from None
+    name = getattr(model, "name", None)
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"the agents' model has no name to log, got {name!r}")
 
 
 def _audit_usage(
@@ -423,6 +449,8 @@ def served_run_handlers(
         One handler per state, for run_request and resume_run. The waiting
         states keep their stubs, which go where the person's decision leads.
     """
+    if agents is not None:
+        _check_agents_model(agents)
     saved_config = config.model_dump(mode="json")
 
     def request(run: RunContext) -> Step:
@@ -531,8 +559,10 @@ def served_run_handlers(
     def investigate(run: RunContext) -> Step:
         audit_dir = Path(run.outputs[State.AUDIT_RUN]["run_dir"])
         if agents is None:
-            path = write_report(audit_dir, None)
-            return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
+            path, reused = write_report(audit_dir, None)
+            reason = "report reused from an earlier attempt" if reused else "report saved"
+            outputs = {"report_path": str(path), "report_reused": reused}
+            return Step(State.REPORT_READY, reason, Usage(), outputs)  # The fake spends nothing.
         return _agent_audit(run, audit_dir, agents)
 
     def _agent_audit(run: RunContext, audit_dir: Path, agents: AgentsTarget) -> Step:
@@ -560,10 +590,13 @@ def served_run_handlers(
         auditor = llm_auditor(
             model_for, max_steps=agents.auditor_max_steps, max_tokens=agents.auditor_max_tokens
         )
-        path = write_report(audit_dir, auditor)
+        path, reused = write_report(audit_dir, auditor)
+        if reused:
+            return _reused_step(path, audit_dir, agents, len(calls))
         record = load_audit_run(audit_dir)
         outputs = {
             "report_path": str(path),
+            "report_reused": False,
             "auditor": record.auditor,
             "auditor_model": record.auditor_model,
             "auditor_completed": record.completed,
@@ -576,6 +609,39 @@ def served_run_handlers(
         )
         usage = calls_usage(calls, agents.gpu_usd_per_hour)
         return Step(State.REPORT_READY, reason, usage, outputs)
+
+    def _reused_step(path: Path, audit_dir: Path, agents: AgentsTarget, calls: int) -> Step:
+        """INVESTIGATE when an earlier attempt already saved the report.
+
+        No auditor ran now. Whether the earlier attempt's spend was saved depends
+        on where it stopped, so this attempt's spend is unknown, not 0. The saved
+        audit record is read if it is there, but a missing one does not fail it.
+        """
+        from tunecheck.audit import load_audit_run
+
+        outputs: dict[str, Any] = {
+            "report_path": str(path),
+            "report_reused": True,
+            "agent_calls": calls,
+            "agents_instance": agents.instance,
+        }
+        try:
+            record = load_audit_run(audit_dir)
+        except (OSError, ValueError) as exc:
+            outputs |= {"auditor": None, "audit_run_problem": f"{type(exc).__name__}: {exc}"}
+        else:
+            outputs |= {
+                "auditor": record.auditor,
+                "auditor_model": record.auditor_model,
+                "auditor_completed": record.completed,
+                "auditor_stop_reason": record.stop_reason,
+            }
+        reason = (
+            f"report reused from an earlier attempt (written by the {outputs['auditor']} "
+            "auditor); no auditor call in this attempt, and whether the earlier attempt's "
+            "spend was saved is unknown"
+        )
+        return Step(State.REPORT_READY, reason, None, outputs)
 
     handlers = stub_handlers()
     handlers.update(

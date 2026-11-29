@@ -230,9 +230,10 @@ def _handlers(
         try:
             config, target = load_served_run(args.served_run)
             agents = load_agents_target(args.served_run)
+            # Builds the agents' model too, so a bad .env stops here, before any GPU work.
+            handlers = served_run_handlers(config, target, args.db.parent, agents=agents)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
-        handlers = served_run_handlers(config, target, args.db.parent, agents=agents)
     elif args.fake_run:
         handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
     else:

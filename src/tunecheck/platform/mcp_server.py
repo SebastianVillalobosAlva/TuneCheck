@@ -466,6 +466,8 @@ def _tools(
         try:
             config, target = load_served_run(run_file)
             agents = load_agents_target(run_file)
+            # Builds the agents' model once, so a bad .env stops the server at startup.
+            served_run_handlers(config, target, runs_dir, agents=agents)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {run_file}: {exc}") from None
         mode_args: tuple[str, ...] = ("--served-run", str(run_file))

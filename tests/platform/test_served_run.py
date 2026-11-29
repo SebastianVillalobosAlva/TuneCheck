@@ -25,7 +25,13 @@ import httpx
 import pytest
 
 from tunecheck import main as cli
-from tunecheck.audit import AuditorServerError, AuditorTurn, load_audit_run
+from tunecheck.audit import (
+    AUDIT_RUN_FILE,
+    AuditorServerError,
+    AuditorTurn,
+    load_audit_run,
+    openai_auditor,
+)
 from tunecheck.contracts import (
     CandidateConfig,
     Case,
@@ -34,8 +40,8 @@ from tunecheck.contracts import (
     Suite,
     content_hash,
 )
-from tunecheck.platform import served_run
-from tunecheck.platform.database import RunDatabase, Transition
+from tunecheck.platform import mcp_server, served_run
+from tunecheck.platform.database import RunDatabase, Transition, Usage
 from tunecheck.platform.graph import resume_run, run_request
 from tunecheck.platform.handlers import RunContext
 from tunecheck.platform.served_run import (
@@ -1061,8 +1067,6 @@ def test_decide_on_a_mistyped_database_creates_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     run_file = _served_run_file(tmp_path, adapter_dir)
-    agents = {"instance": "agents-vm"}
-    run_file.write_text(json.dumps(json.loads(run_file.read_text()) | {"agents": agents}))
     missing = tmp_path / "typo" / "tunecheck.db"
     argv = ["tunecheck", "--db", str(missing), "--served-run", str(run_file)]
     decide = [*argv, "--decide", "abc", "approve", "--decided-by", PERSON]
@@ -1154,3 +1158,160 @@ def test_the_cli_runs_the_auditor_agent_from_the_run_files_agents_block(
 
     calls = RunDatabase(db_path).agent_calls(run_id)
     assert len(calls) == 2 and {call.instance for call in calls} == {"agents-vm"}
+
+
+# A bad .env stops the run before any GPU work, not at INVESTIGATE
+
+
+def _target(adapter_dir: Path) -> ServingTarget:
+    return ServingTarget(
+        base_url=BASE_URL,
+        runtime="vllm-0.32.0",
+        candidate_model_id=CANDIDATE_ID,
+        adapter_path=adapter_dir,
+    )
+
+
+@pytest.fixture
+def no_auditor_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No auditor settings in the environment, and no .env file read."""
+    monkeypatch.setattr(openai_auditor, "load_dotenv", lambda: None)
+    for name in openai_auditor._REQUIRED_ENV:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_a_missing_auditor_setting_is_refused_when_the_handlers_are_built(
+    adapter_dir: Path, tmp_path: Path, no_auditor_env: None
+) -> None:
+    with pytest.raises(ValueError, match="not set up") as raised:
+        served_run_handlers(_config(), _target(adapter_dir), tmp_path, agents=AgentsTarget("vm"))
+    assert openai_auditor._REQUIRED_ENV[0] in str(raised.value)
+
+
+def test_complete_auditor_settings_build_the_handlers(
+    adapter_dir: Path,
+    tmp_path: Path,
+    no_auditor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = ["http://localhost:8001/v1", "google/gemma-4-e4b-it", "abc123", "bf16"]
+    for name, value in zip(openai_auditor._REQUIRED_ENV, values, strict=True):
+        monkeypatch.setenv(name, value)
+    handlers = served_run_handlers(
+        _config(), _target(adapter_dir), tmp_path, agents=AgentsTarget("vm")
+    )
+    assert State.INVESTIGATE in handlers
+
+
+@pytest.mark.parametrize("name", [None, "", 5])
+def test_an_auditor_model_with_no_name_to_log_is_refused(
+    adapter_dir: Path, tmp_path: Path, name: Any
+) -> None:
+    class Nameless:
+        pass
+
+    model = Nameless()
+    model.name = name  # type: ignore[attr-defined]
+    agents = AgentsTarget("vm", auditor_model=lambda: model)
+    with pytest.raises(ValueError, match="no name"):
+        served_run_handlers(_config(), _target(adapter_dir), tmp_path, agents=agents)
+
+
+def test_the_cli_refuses_a_bad_env_before_creating_any_run(
+    adapter_dir: Path,
+    tmp_path: Path,
+    no_auditor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    run_file.write_text(
+        json.dumps(json.loads(run_file.read_text()) | {"agents": {"instance": "vm"}})
+    )
+    db_path = tmp_path / "runs" / "tunecheck.db"
+    argv = ["tunecheck", "--db", str(db_path), "--served-run", str(run_file), "--task", REQUEST]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match="not set up"):
+        cli.main()
+    assert not db_path.exists()
+
+
+def test_the_mcp_server_refuses_a_bad_env_at_startup(
+    adapter_dir: Path, tmp_path: Path, no_auditor_env: None
+) -> None:
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    run_file.write_text(
+        json.dumps(json.loads(run_file.read_text()) | {"agents": {"instance": "vm"}})
+    )
+    args = mcp_server._parse_args(["--db", str(tmp_path / "t.db"), "--served-run", str(run_file)])
+    with pytest.raises(SystemExit, match="not set up"):
+        mcp_server._tools(args)
+
+
+# A report an earlier attempt saved is reused honestly
+
+
+def _investigate_again(handlers: dict, db: RunDatabase, run_id: str, audit_dir: Path) -> Any:
+    run = RunContext(
+        run_id,
+        REQUEST,
+        {State.AUDIT_RUN: {"run_dir": str(audit_dir)}},
+        record_agent_call=db.record_agent_call,
+    )
+    return handlers[State.INVESTIGATE](run)
+
+
+def test_a_reused_agent_report_has_unknown_spend_and_says_it_was_reused(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    auditor = _TalkingAuditor()
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, auditor)
+    move = _to_report(db, handlers, runs_dir)
+    assert _outputs(db, move.run_id, State.INVESTIGATE)["report_reused"] is False
+
+    step = _investigate_again(handlers, db, move.run_id, runs_dir / move.run_id / AUDIT_DIR)
+    assert step.usage is None  # Not a known $0.
+    assert step.outputs["report_reused"] is True and step.outputs["agent_calls"] == 0
+    assert step.outputs["auditor"] == "model"
+    assert "reused" in step.reason and "finished" not in step.reason
+    assert auditor.calls == 3  # No model call in the second attempt.
+    assert len(db.agent_calls(move.run_id)) == 3
+
+
+def test_a_reused_fake_report_is_not_described_as_the_agent_finishing(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = _to_report(db, _handlers(server, adapter_dir, runs_dir), runs_dir)  # Fake auditor.
+    agent_handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor())
+    step = _investigate_again(agent_handlers, db, move.run_id, runs_dir / move.run_id / AUDIT_DIR)
+    assert step.outputs["auditor"] == "fake"
+    assert "fake auditor" in step.reason and "finished" not in step.reason
+
+
+def test_a_reused_report_with_no_audit_record_still_reaches_report_ready(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor())
+    move = _to_report(db, handlers, runs_dir)
+    audit_dir = runs_dir / move.run_id / AUDIT_DIR
+    (audit_dir / AUDIT_RUN_FILE).unlink()  # A crash between the report and its record.
+    step = _investigate_again(handlers, db, move.run_id, audit_dir)
+    assert step.next_state is State.REPORT_READY and step.usage is None
+    assert step.outputs["auditor"] is None
+    assert "FileNotFoundError" in step.outputs["audit_run_problem"]
+
+
+def test_a_reused_fake_report_without_agents_still_spends_nothing(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir)
+    move = _to_report(db, handlers, runs_dir)
+    step = _investigate_again(handlers, db, move.run_id, runs_dir / move.run_id / AUDIT_DIR)
+    assert step.outputs["report_reused"] is True and step.usage == Usage()
