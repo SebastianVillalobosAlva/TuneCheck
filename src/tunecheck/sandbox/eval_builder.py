@@ -55,7 +55,11 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.contracts._types import Identifier, NonEmptyStr, Scalar
-from tunecheck.sandbox.builder_checks import quote_problem, unreadable_problem
+from tunecheck.sandbox.builder_checks import (
+    punctuation_problem,
+    quote_problem,
+    unreadable_problem,
+)
 from tunecheck.sandbox.builder_options import (
     escalation_arguments_schema,
     facts_schema,
@@ -75,7 +79,7 @@ logger = logging.getLogger(__name__)
 # Bump when anything the model sees changes (the prompt, the messages, the two
 # tools' descriptions or schemas, or the checks' error text), so drafts from before
 # and after can be told apart. It is in every DraftRun's `drafted_by`.
-BUILDER_PROMPT_VERSION = "6"
+BUILDER_PROMPT_VERSION = "7"
 PROPOSE_TOOL = "propose_case"
 FINISH_TOOL = "finish"
 
@@ -542,6 +546,10 @@ def _system_prompt(
         "new_records) and must change something. Never request the escalation tool.\n"
         "- Write the request in the user's words, as a person would. Do not say what the "
         "right answer is.\n"
+        "- Wherever `request` or a record shows a new value to be written, leave a space "
+        "or the start or end of the text on both sides of it: no period, comma, question "
+        "mark or quote mark touching it, such as ending the sentence with the value and "
+        "no period.\n"
         "- Use different situations: vary roles, facts, tools, and values. A proposal "
         "that repeats an accepted case is refused.\n"
         f"- Case ids are assigned by code. Case split: {run.split}. "
@@ -833,6 +841,7 @@ def _decide(
     problem = (
         _kind_problem(run, built, proposal.kind)
         or unreadable_problem(run.config, run.seed_state, built)
+        or punctuation_problem(run.config, built)
         or _suite_problem(run, built)
     )
     if problem:

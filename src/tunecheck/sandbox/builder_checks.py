@@ -1,10 +1,13 @@
 """Checks only the eval builder applies, on top of what every case must pass.
 
 A drafted case can be well formed, with a computed outcome, and still be one no
-model could solve. These checks refuse two such kinds:
+model could solve. These checks refuse three such kinds:
 
-- literal quote marks inside the records it adds (`quote_problem`), and
-- an id or a new value the model under test has no way to learn (`unreadable_problem`).
+- literal quote marks inside the records it adds (`quote_problem`),
+- an id or a new value the model under test has no way to learn (`unreadable_problem`),
+  and
+- punctuation touching a value to be written, which a model could copy and then fail
+  exact scoring (`punctuation_problem`, the same rule as for hand-written drafts).
 
 The model under test sees the request, and can read a record once it knows the
 record's id. So it can learn what the request says, plus what is in any record
@@ -24,6 +27,7 @@ from tunecheck.contracts import (
     WorkflowConfig,
 )
 from tunecheck.sandbox.state import apply_patch
+from tunecheck.sandbox.suites import check_values_stand_alone
 from tunecheck.sandbox.tools import find_tool
 
 _MAX_QUOTED = 5
@@ -180,3 +184,35 @@ def unreadable_problem(
         "ticket, in `request`, and write each new value exactly, in `request` or in a "
         "record the request leads to."
     )
+
+
+def punctuation_problem(
+    config: WorkflowConfig,
+    case: Case,
+) -> str | None:
+    """Why a changed value is not given on its own, or None.
+
+    The rule is the hand-written drafts' one (`suites.check_values_stand_alone`):
+    wherever the request or the case's records show a value a set-field action
+    writes, whitespace or the end of the text is on both sides of it.
+
+    Args:
+        config: The workflow.
+        case: A case `build_case` accepted.
+
+    Returns:
+        The message for the model.
+    """
+    try:
+        check_values_stand_alone(
+            config, case.case_id, case.request, case.state_patch, list(case.requested_actions)
+        )
+    except ValueError as exc:
+        reason = str(exc).removeprefix(f"{case.case_id}: ")
+        return (
+            f"{reason}. In `request` and in every record, put a space or the start or end "
+            "of the text on both sides of the value: no period, comma, question mark or "
+            "quote mark against it. For example, end the sentence with the value and add "
+            "nothing after it."
+        )
+    return None

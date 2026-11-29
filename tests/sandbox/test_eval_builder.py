@@ -802,6 +802,39 @@ def test_the_model_is_told_the_rule_before_it_proposes(config, seed):
     assert "such as T1" in _tool_properties(config, seed)["request"]["description"]
 
 
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        _ticket("Move me to 9 A St."),
+        _ticket("Is 9 A St, right"),
+        _ticket('Move me to "9 A St" please'),
+        _ticket("Move me to 9 A St", request="Ticket T1, move me to 9 A St?"),
+    ],
+    ids=["period in ticket", "comma", "quoted", "question mark in request"],
+)
+def test_punctuation_touching_a_changed_value_is_refused(config, seed, proposal):
+    run, model = _draft(config, seed, [_turn(_propose(proposal))], max_steps=2)
+    [result] = _tool_results(model)
+    assert "no punctuation touching it" in result["error"] and "'9 A St'" in result["error"]
+    assert "case-" not in result["error"] and "cs-001" not in result["error"]
+    assert run.suite is None and run.refused_proposals == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["9 A St", "Move me to 9 A St please. Thanks.", "New address:\n9 A St\nThanks."],
+    ids=["whole text", "spaces", "lines"],
+)
+def test_a_value_standing_alone_is_accepted_whatever_else_is_punctuated(config, seed, body):
+    [result] = _results_after(config, seed, [_ticket(body)])
+    assert result["accepted"] == "cs-001"
+
+
+def test_the_model_is_told_the_punctuation_rule(config, seed):
+    _, model = _draft(config, seed, [], max_steps=1)
+    assert "quote mark touching it" in model.seen[0][0]["content"]
+
+
 # ---- refusals say how to fix the proposal ----
 
 
