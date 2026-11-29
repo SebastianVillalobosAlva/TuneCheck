@@ -207,7 +207,7 @@ groups:
           - {status: pr, pr: 90, text: "Protected field changes and wrong-target escalations counted; a fifth signal (0007 A)"}
       - title: Shared agent model client
         items:
-          - {status: pr, pr: 150, text: "One client for the agents' Gemma server; auditor and builder wrap it (0010)"}
+          - {status: pr, pr: 150, text: "One client for the agents' Gemma server; auditor and builder wrap it (0011)"}
           - {status: missing, text: "Data and training agents call it (they have no model loop yet)"}
       - title: Report
         owner: Sharanya Atluri

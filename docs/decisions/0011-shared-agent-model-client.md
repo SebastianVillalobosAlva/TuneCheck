@@ -1,4 +1,4 @@
-# 0010. One client for every agent's model
+# 0011. One client for every agent's model
 
 Date: 2026-11-29
 Status: proposed. Needs approval from every section (Platform, Training, Sandbox, Audit), because all four import it.

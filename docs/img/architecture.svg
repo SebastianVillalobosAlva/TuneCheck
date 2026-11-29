@@ -416,7 +416,7 @@
 <rect x="985.6" y="1277.0" width="38" height="16" rx="8" fill="#0969DA"/><text x="1004.6" y="1289.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#150</text>
 <text x="1029.6" y="1289.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">One client for the agents&#x27; Gemma</text>
 <text x="1029.6" y="1306.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">server; auditor and builder wrap</text>
-<text x="1029.6" y="1323.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">it (0010)</text>
+<text x="1029.6" y="1323.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">it (0011)</text>
 <circle cx="992.6" cy="1342.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
 <text x="1005.6" y="1346.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Data and training agents call it</text>
 <text x="1005.6" y="1363.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">(they have no model loop yet)</text>

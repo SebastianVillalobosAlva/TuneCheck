@@ -43,7 +43,7 @@ Read the plan before making design decisions. If this file and the plan disagree
 | 3. Sandbox | `src/tunecheck/sandbox/`, `workflows/`, `suites/`, `evals/` (with Audit) | Sandbox engine, permission oracle, scorer, eval builder agent, suite freezing | Sebastian Villalobos (`@sv642-hub`) |
 | 4. Audit | `src/tunecheck/audit/`, `experiments/`, `evals/` (with Sandbox) | Auditor agent, report content, regression candidates, evaluation analysis, ModelLens probe | Sharanya Atluri (`@saiatl2354`) |
 | Shared | `src/tunecheck/contracts/` | Data schemas every section builds against | Everyone |
-| Shared | `src/tunecheck/agent_model/` | The one client every agent uses to reach the self-hosted agents' model (decision 0010); no workflow, scoring or run logic | Everyone |
+| Shared | `src/tunecheck/agent_model/` | The one client every agent uses to reach the self-hosted agents' model (decision 0011); no workflow, scoring or run logic | Everyone |
 
 Each section directory has its own `AGENTS.md` with that section's scope, interfaces, and deliverables. Read it before working in that directory.
 
@@ -77,7 +77,7 @@ uv run ruff check . && uv run ruff format .
 
 1. **Stay in your section.** Only edit files in the section you're working on. If you need a change in another section, stop and describe the change so the owner can make it (or open an issue).
 2. **Contracts are shared.** Changes to `src/tunecheck/contracts/` need a pull request approved by every section that uses the changed schema. Never change a contract silently to make your code work.
-3. **Build against contracts, not against other sections' internals.** Import only from `tunecheck.contracts`, from `tunecheck.agent_model` (the shared model client, decision 0010), and from another section's documented public interface.
+3. **Build against contracts, not against other sections' internals.** Import only from `tunecheck.contracts`, from `tunecheck.agent_model` (the shared model client, decision 0011), and from another section's documented public interface.
 4. **Every section ships a fake.** Each section provides a stub implementation of its public interface early, so others can develop and test without waiting.
 5. **Branch per task, pull request per change.** No direct commits to `main`. At least one other teammate reviews.
 
