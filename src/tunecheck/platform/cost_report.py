@@ -14,8 +14,8 @@ usage, its dollars and tokens are None, not 0.
 Version 4 changed the record (issue #134): person_wait_s and machine_s are new,
 and machine_s is now the latency number, because end_to_end_s also counts the
 hours a run can sit waiting for a person to approve. spend_meaning says what each
-dollar field covers under decision 0009, and the setup note points to where
-model loading is measured.
+dollar field covers in the code as it is now, and the setup note points to
+where model loading is measured.
 
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
@@ -96,19 +96,23 @@ _SETUP_NOTE = (
     "Not measured in a run: the model servers start before the run, so it cannot see their "
     "loading time. benchmarks/README.md records it once per server start, cold and warm."
 )
-# What the dollar fields cover (decision 0009, issue #134). Self-hosted models
-# cost GPU hours, not zero.
+# What the dollar fields cover today (issue #134). Saved in every record, so it
+# says only what the code does now: change it, and COST_REPORT_VERSION, when a
+# handler starts reporting new spend.
 SPEND_MEANING: dict[str, str] = {
     "hosted_api_usd": (
-        "Hosted API charges a TuneCheck agent reports. Under decision 0009 no agent calls a "
-        "hosted API, so this is expected to be 0. The orchestrator (Claude Code or Codex) "
-        "runs on the person's own subscription and is not tracked here."
+        "Hosted model API charges a handler reported. No handler calls a hosted API yet: the "
+        "agents are meant to run on a self-hosted model (decision 0009, proposed), so this is 0 "
+        "unless an agent is pointed at a hosted model. The coding agent the person drives "
+        "(Claude Code or Codex) runs on their own subscription and is not tracked here."
     ),
     "gpu_usd": (
-        "Seconds of model requests times the instance's hourly rate: the audit arms' episode "
-        "seconds on the GPU instance, and each agent call's seconds on the agents instance once "
-        "the agents report usage. Model loading and idle time between requests are not included, "
-        "so it is a lower bound on what the instances cost."
+        "GPU time a handler reported, at the instance's hourly rate. Only AUDIT_RUN reports it "
+        "yet: the summed episode seconds of both audit arms (model requests and the tool calls "
+        "inside each episode) times serving.gpu_usd_per_hour. Model loading, scoring, idle time "
+        "and requests a server failure threw away are not included, so it is a lower bound. With "
+        "no hourly rate set, AUDIT_RUN's spend is saved as unknown (unreported_usage), not as 0. "
+        "Training does not report GPU cost yet."
     ),
 }
 _TRAINED = "Includes training. Compare only with other runs that include training."

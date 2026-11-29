@@ -19,8 +19,9 @@ from tunecheck.platform.cost_report import (
     build_cost_report,
     format_cost_report,
 )
-from tunecheck.platform.database import RunDatabase, Transition, person_wait_s
+from tunecheck.platform.database import RunDatabase, Transition, Usage, person_wait_s
 from tunecheck.platform.graph import resume_run, run_request
+from tunecheck.platform.handlers import Handler, RunContext, Step, stub_handlers
 from tunecheck.platform.states import State
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
@@ -146,33 +147,75 @@ def test_no_moves_or_one_move_waited_zero() -> None:
 # Through the public entry points
 
 
-def test_the_cost_report_takes_a_persons_wait_out_of_machine_time(db: RunDatabase) -> None:
-    paused = run_request(REQUEST, db)
+def _slow_training(seconds: float) -> dict[State, Handler]:
+    """Stubs, with a TRAINING handler that works for the given seconds."""
+
+    def training(run: RunContext) -> Step:
+        time.sleep(seconds)
+        return Step(State.AUDIT_RUN, "trained", Usage())
+
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = training
+    return handlers
+
+
+def test_training_while_the_suite_waits_stays_machine_time_through_the_real_graph(
+    db: RunDatabase,
+) -> None:
+    # The suite reaches AWAITING_APPROVAL before training starts its 0.5 s of work,
+    # and the person approves 0.1 s after training ends. Counting the whole approval
+    # stretch as waiting would give about 0.6 s; the rule gives about 0.1 s.
+    handlers = _slow_training(0.5)
+    paused = run_request(REQUEST, db, handlers)
     assert paused.to_state is State.AWAITING_APPROVAL
+    time.sleep(0.1)
+    db.record_decision(paused.run_id, State.AWAITING_APPROVAL, "approve", "alice@example.com")
+    paused = resume_run(paused.run_id, db, handlers)
+    assert paused.to_state is State.REPORT_READY
+    db.record_decision(paused.run_id, State.REPORT_READY, "ship", "alice@example.com")
+    end = resume_run(paused.run_id, db, handlers)
+    assert end.to_state is State.DONE
+
+    report = build_cost_report(db, end.run_id)
+    assert report["cost_report_version"] == COST_REPORT_VERSION == 4
+    assert 0.1 <= report["person_wait_s"] < 0.45
+    assert report["machine_s"] >= 0.5
+    assert report["machine_s"] == pytest.approx(report["end_to_end_s"] - report["person_wait_s"])
+    assert report["machine_s"] <= report["end_to_end_s"]
+    text = format_cost_report(report)
+    assert "machine time:" in text and "(the latency number)" in text
+    assert "waiting for a person" in text
+
+
+def test_a_persons_wait_through_the_real_graph_is_counted_and_kept_out_of_machine_time(
+    db: RunDatabase,
+) -> None:
+    paused = run_request(REQUEST, db)
     time.sleep(0.3)
     db.record_decision(paused.run_id, State.AWAITING_APPROVAL, "approve", "alice@example.com")
     paused = resume_run(paused.run_id, db)
-    assert paused.to_state is State.REPORT_READY
     time.sleep(0.2)
     db.record_decision(paused.run_id, State.REPORT_READY, "ship", "alice@example.com")
     end = resume_run(paused.run_id, db)
     assert end.to_state is State.DONE
 
     report = build_cost_report(db, end.run_id)
-    assert report["cost_report_version"] == COST_REPORT_VERSION == 4
     assert report["person_wait_s"] >= 0.5
-    assert report["machine_s"] == pytest.approx(report["end_to_end_s"] - report["person_wait_s"])
-    assert 0 <= report["machine_s"] < report["person_wait_s"]
-    text = format_cost_report(report)
-    assert "machine time:" in text and "(the latency number)" in text
-    assert "waiting for a person" in text
+    assert 0 <= report["machine_s"] <= report["end_to_end_s"] - 0.5
 
 
-def test_a_run_with_no_wait_has_machine_time_equal_to_end_to_end(db: RunDatabase) -> None:
-    end = run_request(REQUEST, db)  # Stops at the first person's step.
+def test_a_run_that_never_waits_has_machine_time_equal_to_end_to_end(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.SUITE_CHECK] = lambda run: Step(State.SUITE_FROZEN, "frozen suite", Usage())
+    handlers[State.PREFLIGHT] = lambda run: Step(State.BLOCKED, "tool calls failed", Usage())
+    end = run_request(REQUEST, db, handlers)
+    assert db.terminal_state(end.run_id).to_state is State.BLOCKED
+    states = {move.to_state for move in db.transitions(end.run_id)}
+    assert not states & {State.AWAITING_APPROVAL, State.NEEDS_REVIEW, State.REPORT_READY}
+
     report = build_cost_report(db, end.run_id)
     assert report["person_wait_s"] == 0
-    assert report["machine_s"] == report["end_to_end_s"]
+    assert report["machine_s"] == report["end_to_end_s"] > 0
 
 
 def test_the_report_says_what_each_dollar_field_covers(db: RunDatabase) -> None:
@@ -180,8 +223,11 @@ def test_the_report_says_what_each_dollar_field_covers(db: RunDatabase) -> None:
     report = build_cost_report(db, end.run_id)
     assert report["spend_meaning"] == SPEND_MEANING
     assert set(SPEND_MEANING) == {"hosted_api_usd", "gpu_usd"}
-    assert "not tracked" in SPEND_MEANING["hosted_api_usd"]
-    assert "lower bound" in SPEND_MEANING["gpu_usd"]
+    hosted, gpu = SPEND_MEANING["hosted_api_usd"], SPEND_MEANING["gpu_usd"]
+    # Only what the code does today: 0009 is proposed, and gpu_usd is episode seconds.
+    assert "not tracked" in hosted and "0009, proposed" in hosted
+    assert "episode seconds" in gpu and "tool calls" in gpu and "lower bound" in gpu
+    assert "unknown" in gpu and "not as 0" in gpu
     assert report["setup_and_model_loading_s"] is None
     assert "benchmarks/README.md" in report["setup_and_model_loading_note"]
     # The report is a copy: changing it cannot change the next report.

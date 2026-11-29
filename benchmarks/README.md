@@ -37,13 +37,12 @@ Quote only `machine_s` as latency. `latency_p50_s` and `latency_p95_s` in
 `evals/harness.py` time the scorer's replay of one recorded item, not a model, so
 they say nothing about model speed.
 
-What the dollar fields mean (decision 0009): `hosted_api_usd` is hosted API
-charges a TuneCheck agent reports, expected to be 0 because the agents run on a
-self-hosted model. The coding agent the person drives (Claude Code or Codex) runs
-on their own subscription and is not counted. `gpu_usd` is seconds of model
-requests times the instance's hourly rate, so it leaves out model loading and
-idle time and is a lower bound on what the instances cost. Each report carries
-these sentences in its `spend_meaning` field.
+What the dollar fields cover is saved with each report, in its `spend_meaning`
+field (`SPEND_MEANING` in `src/tunecheck/platform/cost_report.py`); read it there
+rather than here, since it changes when a handler starts reporting new spend. In
+short, today: `gpu_usd` is AUDIT_RUN's episode seconds at the GPU's hourly rate, a
+lower bound, and unknown if no rate is set; `hosted_api_usd` is 0, because no
+handler calls a hosted API yet.
 
 No latency, throughput or cost numbers are recorded here yet: none have been
 measured on real models.
