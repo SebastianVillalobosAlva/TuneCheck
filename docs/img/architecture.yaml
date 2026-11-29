@@ -81,7 +81,7 @@ groups:
           - {status: pr, pr: 55, text: "Request guardrail, with refusal rates measured"}
       - title: MCP server and skill
         items:
-          - {status: missing, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
+          - {status: pr, pr: 129, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
           - {status: missing, text: "Approve and decide typed by a person; refused without a terminal"}
           - {status: missing, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
       - title: Cost, latency and deployment
@@ -212,6 +212,7 @@ groups:
       - title: Run inputs and artifacts
         items:
           - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
+          - {status: pr, pr: 98, text: "Server errors: AUDIT_RUN retries within the ceiling, then fails naming the case"}
           - {status: missing, text: "ArtifactRef for datasets and adapters"}
           - {status: missing, text: "SuiteRun and Comparison moved into contracts"}
 
@@ -224,7 +225,7 @@ groups:
       - title: Auditor agent
         items:
           - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report"}
-          - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores (draft)"}
+          - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores"}
       - title: Well-prompted baseline
         items:
           - {status: pr, pr: 20, text: "Third-arm prompt, built on the default prompt"}
@@ -272,6 +273,7 @@ groups:
       - title: Results
         items:
           - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
+          - {status: pr, pr: 141, text: "Mechanism table shows crashed lost cases apart"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:

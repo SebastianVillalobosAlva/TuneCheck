@@ -55,11 +55,12 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] With Sandbox, propose how TuneCheck maps onto the course `evals/` folder (eval set, baseline, metrics) for a **(team)** decision
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
-- [ ] A crude report (a fake auditor is fine) is saved at the end of the end-to-end run
+- [x] A crude report (a fake auditor is fine) is saved at the end of the end-to-end run (Platform's fake run writes Audit's real report: `test_a_fake_run_with_audits_real_report_writer`; the served run from #97 reaches `REPORT_READY`)
 - [ ] Eval set started, with ground truth provenance in `evals/dataset/README.md` (course check-in 1 asks for this). **(you)** check a sample of the labels by hand
 
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [ ] Auditor agent: reads scored episodes, finds what changed, writes the report with every finding linked to its episodes
+  - Loop, read-only tools, checked findings and caps are in `tunecheck.audit.auditor` (any `AuditorModel`). The adapter for the agents' model (decision 0009) is `tunecheck.audit.openai_auditor`, for any OpenAI-compatible server (vLLM or Ollama), set from `.env`. Tick this once it has run on that model: run it on the fake comparisons (the #124 pilot: at least 8 of 10 audits `investigated`), then freeze `AUDITOR_PROMPT_VERSION` before calibration audits (PR #16 step 12)
 - [ ] Build the regression candidates with Training
 - [ ] Verify each planted regression independently before it counts as ground truth
 - [ ] Write the workflow 5 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)

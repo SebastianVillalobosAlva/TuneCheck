@@ -263,6 +263,11 @@ today. Without this, any record could set the field and skip the check, includin
 Audit's template-written planted data or a data-agent mistake. The follow-up pull
 request builds the list and tests a pair on it, a pair off it, and a malformed value.
 
+*Built* in `APPROVED_PUBLIC_SOURCES` in `src/tunecheck/training/data_check.py`, with
+`DATA_CHECK_VERSION` 3 and a `public_source_records` count on the report. The list holds
+the five repo and revision pairs in the table above, and a test keeps it in step with
+this record.
+
 ## Consequences
 
 - **License.** APIGen-MT-5k is cc-by-nc-4.0, and its dataset card adds two terms. It
