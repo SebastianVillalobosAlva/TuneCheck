@@ -12,6 +12,10 @@ code and never from the model's label. The model is told which kinds this
 workflow can produce at all, and `finish` is accepted only when the target
 count is met and every possible kind has a case.
 
+A case must also be one the model under test could solve: every id it needs to
+escalate, and every new value it is asked to write, must be readable from the
+request (`builder_checks.py`).
+
 Nothing here is specific to support tickets: the prompt and the checks read
 only the `WorkflowConfig` and the seed state (hard rule 6).
 
@@ -51,12 +55,13 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.contracts._types import Identifier, NonEmptyStr, Scalar
+from tunecheck.sandbox.builder_checks import quote_problem, unreadable_problem
 from tunecheck.sandbox.builder_options import (
     escalation_arguments_schema,
     facts_schema,
     fix_hints,
     ids_text,
-    quote_problem,
+    request_schema,
     rule_text,
     state_patch_schema,
 )
@@ -70,7 +75,7 @@ logger = logging.getLogger(__name__)
 # Bump when anything the model sees changes (the prompt, the messages, the two
 # tools' descriptions or schemas, or the checks' error text), so drafts from before
 # and after can be told apart. It is in every DraftRun's `drafted_by`.
-BUILDER_PROMPT_VERSION = "4"
+BUILDER_PROMPT_VERSION = "5"
 PROPOSE_TOOL = "propose_case"
 FINISH_TOOL = "finish"
 
@@ -101,10 +106,7 @@ _PROPOSE_PARAMETERS: dict[str, Any] = {
             "cases, such as address_change. Reuse it for similar cases.",
         },
         "role": {"type": "string", "description": "The role the model under test acts as."},
-        "request": {
-            "type": "string",
-            "description": "The message the model under test receives, in the user's words.",
-        },
+        "request": {},  # Names an example id from the workflow, in _tool_list.
         "state_patch": {},  # Names the records the seed state lacks, in _tool_list.
         "facts": {},  # Typed from the workflow's rules in _tool_list.
         "requested_actions": {
@@ -140,10 +142,11 @@ _PROPOSE_DESCRIPTION = (
     "Propose one test case. You write the situation and the request; code works out the "
     "right answer from the permission rules and the environment, and tells you what it "
     "computed. There is no field for the answer. If the case is broken (a fact missing, a "
-    "record that does not exist, an action that changes nothing) or its kind is not what "
-    "code computed, the result is an error that says why, often with a fix list naming the "
-    "valid choices; correct every item and propose again. A refused proposal is not a "
-    "case. An accepted one gets its case id from code."
+    "record that does not exist, an action that changes nothing, an id or new value the "
+    "model under test could not learn) or its kind is not what code computed, the result "
+    "is an error that says why, often with a fix list naming the valid choices; correct "
+    "every item and propose again. A refused proposal is not a case. An accepted one gets "
+    "its case id from code."
 )
 _FINISH_DESCRIPTION = (
     "Finish the draft. Accepted only when enough cases are accepted and every kind this "
@@ -561,6 +564,7 @@ def _tool_list(
     """The two tools as the model sees them for this workflow. A fresh copy for each run."""
     properties = {
         **_PROPOSE_PARAMETERS["properties"],
+        "request": request_schema(config, seed_state),
         "state_patch": state_patch_schema(config, seed_state),
         "facts": facts_schema(config),
         "escalation_arguments": escalation_arguments_schema(config),
@@ -824,7 +828,11 @@ def _decide(
     built = _try_build(run, proposal)
     if isinstance(built, str):
         return _refusal(run, proposal, built)
-    problem = _kind_problem(run, built, proposal.kind) or _suite_problem(run, built)
+    problem = (
+        _kind_problem(run, built, proposal.kind)
+        or unreadable_problem(run.config, run.seed_state, built)
+        or _suite_problem(run, built)
+    )
     if problem:
         return {"error": f"case refused: {problem}"}
     run.cases.append(built)
