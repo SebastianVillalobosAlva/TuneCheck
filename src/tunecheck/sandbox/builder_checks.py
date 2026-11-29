@@ -13,6 +13,9 @@ The model under test sees the request, and can read a record once it knows the
 record's id. So it can learn what the request says, plus what is in any record
 named by the request or by another record it can already read.
 
+`request_with_new_ids` is the one thing here that changes a case: it names the case's
+new record in the request before the checks run.
+
 Used by: `eval_builder.py`.
 """
 
@@ -121,6 +124,49 @@ def _asked_values(
             if value is not None and not isinstance(value, bool):
                 values.append((f"requested_actions[{index}].{name}", str(value)))
     return values
+
+
+def request_with_new_ids(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    request: str,
+    state_patch: dict[str, Any],
+    escalation_arguments: dict[str, Any],
+) -> str:
+    """The request, with the id of each record the case adds put in front if it is missing.
+
+    Nothing leads the model under test to a new record, such as a ticket, unless the
+    request names its id, and a small builder model often leaves it out. So code
+    writes it, as "My ticket id is T1" on a line of its own, with no punctuation to
+    be copied. Only an escalation target value that names a record the patch adds
+    is written; an id the seed state already holds must be reachable on its own.
+
+    Args:
+        config: The workflow.
+        seed_state: The workflow's seed state.
+        request: The proposed request.
+        state_patch: The case's changes to the seed state.
+        escalation_arguments: The case's escalation target values.
+
+    Returns:
+        The request, unchanged if it already names every such id.
+    """
+    collections = {
+        tool.effect.key_param: tool.effect.collection
+        for tool in config.tools
+        if isinstance(tool.effect, ReadEffect)
+    }
+    lines = []
+    for name in config.escalation_target:
+        value, collection = escalation_arguments.get(name), collections.get(name)
+        if not isinstance(value, str) or collection is None:
+            continue
+        added = f"{collection}.{value}" in state_patch and value not in seed_state.get(
+            collection, {}
+        )
+        if added and not _shown(value, [request]):
+            lines.append(f"My {name.removesuffix('_id').replace('_', ' ')} id is {value}")
+    return "\n".join([*lines, request])
 
 
 def quote_problem(
