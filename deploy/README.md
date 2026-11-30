@@ -7,22 +7,23 @@ most setup:
 |---|---|---|
 | A. Fake run | A laptop | The whole state machine end to end on scripted stand-ins. Nothing is a result |
 | B. Laptop trial | A laptop and Ollama | A small real model (Qwen3-1.7B) on a few cases, scored. Not a TuneCheck run, not a result |
-| C. Real run | SSH access to the GPU VM | Qwen3-8B base vs. a fine-tuned adapter on vLLM. The only path whose numbers count |
+| C. Real run | SSH access to the GPU VM, and uv on your laptop | Qwen3-8B base vs. a fine-tuned adapter on vLLM. The only path whose numbers count |
 
 Any path can be driven from the command line, or from Claude Code or Codex through the MCP
 server and the skill (section 4).
 
 ## 1. Get the code
 
-You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Linux or
-macOS 14 or newer (the pinned PyTorch has no macOS 13 build). uv installs Python 3.12 for
-you.
+You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and either
+Linux (x86_64 or arm64, glibc 2.28 or newer) or an Apple silicon Mac on macOS 14 or newer.
+The pinned PyTorch has no build for Intel Macs or for macOS 13, so `uv sync` fails there;
+path C's laptop side has a way around that (section 5). uv installs Python 3.12 for you.
 
 ```bash
 git clone https://github.com/gu-dsan6725/fall-2026-final-project-team-04.git tunecheck
 cd tunecheck
 uv sync --all-extras
-uv run pytest -q          # should end in "passed"; a few GPU-only tests skip
+uv run pytest -q          # should end in "passed"; a few tests that download models skip
 ```
 
 ## 2. Path A: a fake run, no GPU
@@ -32,7 +33,7 @@ uv run python -m tunecheck.main --fake-run \
     --task "Audit our support adapter against Qwen3-8B on customer support."
 ```
 
-It prints `run <id> ended in DONE`. On the command line a fake approver stands in for the
+It prints `run <id> ended in DONE: <reason>`. On the command line a fake approver stands in for the
 person at each approval, so the run goes straight to the end. Its files are in
 `runs/<id>/` (`report.json`, `cost_and_latency.json`, the two arms' episodes). Then:
 
@@ -57,11 +58,21 @@ ollama pull qwen3:1.7b         # about 1.4 GB
 uv run python -m tunecheck.platform.laptop_trial --cases 3
 ```
 
-It prints a short summary: the model, its quantization and revision, and per-case counts
-with n beside them. `--max-turns` and `--max-tokens` cap each episode. If Ollama returns
-reasoning while thinking is off, the trial stops with an error rather than scoring it as
-the model's failure (see `src/tunecheck/training/README.md`, "Ollama, for laptop trials
-only").
+`--model qwen3:0.6b` runs decision 0006's fallback if 1.7B is too slow; no other model is
+accepted, so the run always records which model it was. It prints a short summary: the
+model and its quantization, totals over the n cases it finished, how many episodes ended
+in an error, and the folder (under `runs/laptop-trial/`) where each episode and its score
+were saved as it finished. `--max-turns` caps the turns in an episode, `--max-tokens` the
+tokens in one reply, and `--max-elapsed-s` the seconds in an episode.
+
+Two kinds of failure look different:
+
+- An episode that ended in an error (a reply cut off at `--max-tokens`, a request Ollama
+  refused, the time limit) is scored as a task failure, but the summary counts these apart
+  because they usually mean a setup problem. Read the episode file before blaming the model.
+- If Ollama fails, or returns reasoning while thinking is off, the trial stops at that
+  case (see `src/tunecheck/training/README.md`, "Ollama, for laptop trials only"). The
+  summary still covers the cases finished before it, and says where it stopped.
 
 ## 4. Claude Code or Codex
 
@@ -87,11 +98,29 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
 
 **On the VM, once:**
 
-1. Clone the repo and run `uv sync --all-extras`, as in section 1.
-2. Start vLLM 0.32.0 serving Qwen3-8B with the candidate adapter loaded as `candidate`.
-   Training owns this step: see `src/tunecheck/training/README.md`, "Serving for audit
-   runs" (`serve_command` prints the exact command).
-3. Write a served run file, for example `run.json` in the repo. Its shape is in
+1. Clone the repo and run `uv sync --all-extras`, as in section 1. Use `tmux` on the VM
+   for anything that has to outlive your SSH connection (`tmux new -A -s tunecheck`); a
+   dropped connection otherwise stops it.
+2. Install vLLM 0.32.0 in its own environment (not the project's; see the top of
+   `src/tunecheck/training/README.md`) and run `vllm download-kernels` there once.
+3. Download the candidate adapter at its pinned commit:
+   ```bash
+   uv run hf download <owner>/<repo> --revision <40 hex> --local-dir /home/exouser/adapters/candidate
+   ```
+4. Print the exact `vllm serve` command for the base model and that adapter (Training's
+   `serve_command`; this only builds the command, it starts nothing):
+   ```bash
+   uv run python -c 'import shlex; from pathlib import Path
+   from tunecheck.training.audit_serving import serve_command
+   print(shlex.join(serve_command("Qwen/Qwen3-8B", "<40 hex base revision>",
+         {"candidate": Path("/home/exouser/adapters/candidate")})))'
+   ```
+   Run what it prints from the vLLM environment, inside `tmux`, with
+   `VLLM_SERVER_DEV_MODE=1` set in front of it. Without that variable the server hides
+   `/server_info`, the serving check cannot confirm what it serves, and every run ends
+   `BLOCKED` at preflight. Training owns serving; "Serving for audit runs" in its README
+   explains the checks.
+5. Write a served run file, for example `run.json` in the repo. Its shape is in
    `src/tunecheck/platform/served_run.py` (`load_served_run`):
    ```json
    {"config": {"base_model": "Qwen/Qwen3-8B", "base_revision": "<40 hex>",
@@ -106,7 +135,7 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    ```
    Set `gpu_usd_per_hour` to the instance's rate if you know it. Left null, spend is saved
    as unknown, never as zero.
-4. Optional, for the auditor agent (once PR #152 is merged): add `"agents": {"instance": "<agents VM name>",
+6. Optional, for the auditor agent (once PR #152 is merged): add `"agents": {"instance": "<agents VM name>",
    "gpu_usd_per_hour": null}` to the file, and set the `TUNECHECK_AUDITOR_*` variables in
    `.env` (see `.env.example`). Without the block, the fake auditor writes the findings. A
    missing setting stops the run at the start, before any GPU work.
@@ -122,18 +151,22 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    If that prints `uv: command not found`, the VM adds uv to the path only for interactive
    shells. Move the line that adds `~/.local/bin` to the top of `~/.bashrc` on the VM,
    above the line that returns early for non-interactive shells.
-2. Install the skill and print the command that registers the server over SSH:
+2. Install the skill and print the command that registers the server over SSH. The
+   installer needs only Python's standard library, so it runs without the full install
+   (and works on a Mac that cannot install PyTorch); run this from the clone:
    ```bash
-   uv run python -m tunecheck.platform.install_skill --client claude \
+   uv run --no-project --python 3.12 src/tunecheck/platform/install_skill.py --client claude \
        --vm exouser@<gpu-vm> --remote-repo /home/exouser/tunecheck --served-run run.json
    ```
    `--remote-repo` is the absolute path of the checkout on the VM. Run the command it
    prints.
 
 **Each run:** ask your coding agent to audit the adapter. When the run waits for you, it
-shows a `--decide` command. Open your own terminal on the VM (`ssh -t exouser@<gpu-vm>`)
-and type it there, with your name. That command carries the run on (the audit itself, on
-the GPU), so keep the terminal open until it returns. The result names the machine to
+shows a `--decide` command. Open a terminal on the VM inside `tmux`
+(`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`) and type it there, with your name.
+That command carries the run on (the audit itself, on the GPU), and a run whose terminal
+closes cannot be resumed today. Inside `tmux` it keeps going if your laptop sleeps or the
+connection drops; reattach with the same command. The result names the machine to
 type it on as `run_on_host`, which is the VM's own hostname; use the SSH address you
 registered with, not that name.
 
@@ -168,13 +201,15 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
 
 | Symptom | Likely cause |
 |---|---|
-| `uv sync` fails on torch, on a Mac | macOS 13 or older; use macOS 14+, or Linux |
+| `uv sync` fails on torch, on a Mac | An Intel Mac, or macOS 13 or older. Use Linux or an Apple silicon Mac on macOS 14+; for path C's laptop side, use the installer command in section 5 |
 | The coding agent says the TuneCheck tools are missing | The server was registered in another folder; register again with `--scope user` |
 | The MCP server fails to start over SSH | `ssh -o BatchMode=yes <vm> 'uv --version'` fails (section 5) |
 | `cannot use run.json: the agents' model is not set up` | A `TUNECHECK_AUDITOR_*` variable is missing in the VM's `.env` (with #152) |
 | `--decide must be typed by a person in a terminal` | The command was run by an agent or without a terminal; type it yourself |
 | A run ends `BLOCKED` at preflight | Read the run's reason (`get_run`, or the run folder's `preflight-*.json`): the model failed the tool-use or memory check, or the server could not be verified |
-| A run shows `running` and nothing moves | The terminal that carried it was closed; the run is not resumable today |
+| A run shows `running` and nothing moves | The terminal that carried it was closed; the run is not resumable today. Use `tmux` (section 5) |
+| Every run ends `BLOCKED` at preflight, "server could not be verified" | vLLM was started without `VLLM_SERVER_DEV_MODE=1` |
+| The laptop trial counts most episodes as errors | Read an episode file: usually `--max-tokens` or `--max-elapsed-s` is too low for the laptop |
 | `laptop trial stopped: cannot reach Ollama` | Start Ollama (`ollama serve`) |
 
 ## What is not checked yet
@@ -183,5 +218,6 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   access. The SSH path is tested only with commands built in tests.
 - No Claude Code or Codex session has loaded the skill yet. The MCP server was checked by
   hand over stdio on the fakes.
-- Path B is tested against a scripted Ollama server; a live run is recorded in Training's
-  README for one case on 2026-11-11.
+- `laptop_trial` has run only against a scripted Ollama server, never a live one. The
+  connector it uses ran one case live on 2026-11-11, before this command existed (Training's
+  README).
