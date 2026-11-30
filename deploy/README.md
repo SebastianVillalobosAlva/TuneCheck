@@ -140,7 +140,7 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    ```
    Set `gpu_usd_per_hour` to the instance's rate if you know it. Left null, spend is saved
    as unknown, never as zero.
-6. Optional, for the auditor agent (once PR #152 is merged): add `"agents": {"instance": "<agents VM name>",
+6. Optional, for the auditor agent: add `"agents": {"instance": "<agents VM name>",
    "gpu_usd_per_hour": null}` to the file, and set the `TUNECHECK_AUDITOR_*` variables in
    `.env` (see `.env.example`). Without the block, the fake auditor writes the findings. A
    missing setting stops the run at the start, before any GPU work.
@@ -179,6 +179,40 @@ whose terminal closes cannot be resumed today; inside `tmux` it keeps going if y
 sleeps or the connection drops, and the same line reattaches. The server builds that line
 from the SSH address you registered it with; `run_on_host`, the VM's own hostname, often
 does not resolve from a laptop.
+
+### Benchmark day, in order
+
+The benchmarks deliverable needs numbers from this VM (`benchmarks/README.md`). With the
+steps above done once, this is the whole session; run every step inside `tmux`.
+
+1. **Time a cold model load.** Start vLLM through the timer instead of directly, right
+   after the VM boots (or after dropping the page cache), with the command step 4 printed:
+   ```bash
+   VLLM_SERVER_DEV_MODE=1 uv run python -m benchmarks.model_loading --state cold \
+       --base-url http://localhost:8000/v1 --label "Qwen3-8B bf16 + adapter, g3.large" \
+       -- <the vllm serve command from step 4>
+   ```
+   It prints the README row, appends the measurement to
+   `benchmarks/results/model_loading.jsonl`, and leaves the server running for the batch.
+   Run the timer from the vLLM environment, or give the full path to its `vllm`.
+2. **One run first.** `uv run python -m benchmarks.run_batch --served-run run.json --count 1
+   --task "audit the support adapter" --runs-dir runs/bench-<date>-try --label "try"`.
+   It should end at `REPORT_READY`. If it stops, the printed reason says where.
+3. **The batch.** The same command with `--count 5` (or more), a new `--runs-dir`, the
+   real label (model, precision, runtime, instance), and
+   `--out benchmarks/results/<date>.json`. It runs one at a time and stops at the first
+   run that does not make a report. **Until #123 is merged, every served run waits at
+   `AWAITING_APPROVAL`** for a person to approve the draft suite, so the batch stops after
+   run 1. Until then: start each run with `uv run python -m tunecheck.main --db
+   runs/bench-<date>/tunecheck.db --served-run run.json --task "..."`, approve it with the
+   `--decide` command it prints, then `uv run python -m benchmarks.summarize --runs-dir
+   runs/bench-<date> --label "..." --out benchmarks/results/<date>.json`. The time spent
+   waiting for you is not counted as latency.
+4. **Time a warm load.** Stop the server (`kill <pid>`, printed in step 1), then run step
+   1 again with `--state warm --stop`.
+5. **Commit the numbers.** Copy the printed rows into the tables in `benchmarks/README.md`,
+   and commit them with `benchmarks/results/<date>.json` and
+   `benchmarks/results/model_loading.jsonl` in one pull request.
 
 ### The agents VM (Gemma)
 
