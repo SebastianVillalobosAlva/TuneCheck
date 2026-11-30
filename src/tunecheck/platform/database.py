@@ -327,6 +327,10 @@ class RunMeasurements:
     and it saves its row after the run's last move. comparison covers every state
     except TRAINING, whose work is in training.
 
+    person_wait_s is the part of end_to_end_s the run spent waiting for a person,
+    with no machine work going on (see person_wait_s()). end_to_end_s minus it is
+    the run's machine time, the latency number.
+
     candidate_source is "train", "existing_adapter", or "unknown" if the run never
     saved a config. An existing adapter is never trained, so its training_attempts
     is 0 and its training spend is 0: read it as imported, not as a free training.
@@ -349,6 +353,7 @@ class RunMeasurements:
 
     run_id: str
     end_to_end_s: float
+    person_wait_s: float
     comparison: SpendTotals
     training: SpendTotals
     handler_runs: int
@@ -367,6 +372,11 @@ class RunMeasurements:
         """Everything the run spent, training included."""
         return self.comparison.total_usd + self.training.total_usd
 
+    @property
+    def machine_s(self) -> float:
+        """end_to_end_s without the time spent waiting for a person: the latency number."""
+        return self.end_to_end_s - self.person_wait_s
+
     def summary(self) -> str:
         """One line for the logs. Says when the spend is incomplete."""
         unreported = ", ".join(self.unreported_usage) or "none"
@@ -376,6 +386,8 @@ class RunMeasurements:
         return (
             f"base_model={model} "
             f"end_to_end_s={self.end_to_end_s:.3f} "
+            f"person_wait_s={self.person_wait_s:.3f} "
+            f"machine_s={self.machine_s:.3f} "
             f"comparison_usd={self.comparison.total_usd:.4f} "
             f"training_usd={self.training.total_usd:.4f} "
             f"training_s={self.training.elapsed_s:.3f} "
@@ -432,6 +444,57 @@ def _active(
             branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
         branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
     return branches
+
+
+def _machine_has_work(
+    branches: Counter[State],
+) -> bool:
+    """True if some branch is in a state where the platform, not a person, acts.
+
+    A branch at a person's step waits for a person. A branch that reached a join
+    alone (one of the two branches at AUDIT_RUN) waits for the other branch, so it
+    has no work of its own either.
+    """
+    return any(
+        count > 0 and state not in WAITING_STATES and count >= BRANCHES_JOINED.get(state, 1)
+        for state, count in branches.items()
+    )
+
+
+def person_wait_s(
+    moves: list[Transition],
+) -> float:
+    """Seconds the run spent waiting for a person, from its saved moves.
+
+    A stretch between two moves counts only when no branch had work the
+    platform could do: every branch was at a person's step (AWAITING_APPROVAL,
+    NEEDS_REVIEW, REPORT_READY) or waiting at the join for one that was. Training
+    that runs while the suite waits for approval is machine time, not waiting.
+    The wait lasts until the run moves on, so a decision saved but not yet
+    resumed still counts as waiting. A run paused now has no move after its
+    last one, so its current wait is not counted, as end_to_end_s does not
+    count it either.
+
+    Args:
+        moves: The run's transitions, oldest first.
+
+    Returns:
+        The seconds, 0.0 for a run that never waited.
+    """
+    branches: Counter[State] = Counter()
+    waited = 0.0
+    for move, following in zip(moves, moves[1:], strict=False):
+        if move.to_state in TERMINAL_STATES:
+            break
+        if move.from_state is not None:
+            branches[move.from_state] -= _branches_used(move.from_state, move.to_state)
+        branches[move.to_state] += BRANCHES_STARTED.get(move.to_state, 1)
+        if _machine_has_work(branches):
+            continue
+        gap = datetime.fromisoformat(following.created_at) - datetime.fromisoformat(move.created_at)
+        # A wall clock stepped back (NTP) would make the gap negative; it waited 0, not less.
+        waited += max(gap.total_seconds(), 0.0)
+    return waited
 
 
 def _newest_active(
@@ -993,6 +1056,7 @@ class RunDatabase:
         return RunMeasurements(
             run_id=run_id,
             end_to_end_s=(last - first).total_seconds(),
+            person_wait_s=person_wait_s(moves),
             comparison=comparison,
             training=training,
             handler_runs=len(rows),

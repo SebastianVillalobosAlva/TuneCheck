@@ -22,6 +22,7 @@ from tunecheck.contracts.report import (
     ScoreSummary,
 )
 from tunecheck.platform import install_skill as installer
+from tunecheck.platform import mcp_server
 from tunecheck.platform.database import RunDatabase
 from tunecheck.platform.graph import resume_run
 from tunecheck.platform.install_skill import (
@@ -97,7 +98,7 @@ def test_the_fields_the_skill_reads_are_in_a_real_waiting_result(tools: TuneChec
     assert "run_id" in result and "get_run(run_id)" in SKILL
     for key in ("mode", "config", "status", "pending"):
         assert key in result and f"`{key}`" in SKILL
-    for key in ("choices", "person_types_one_of", "run_on_host"):
+    for key in ("choices", "person_types_one_of", "open_terminal", "run_on_host"):
         assert key in entry and f"`{key}`" in SKILL
     assert DECIDED_BY_PLACEHOLDER in next(iter(entry["person_types_one_of"].values()))
     assert f"`{DECIDED_BY_PLACEHOLDER}`" in SKILL
@@ -261,29 +262,61 @@ def test_a_copy_the_installer_did_not_write_is_not_overwritten_without_force(
 # The server command
 
 
-def test_the_local_command_runs_the_fakes_from_this_checkout(tmp_path: Path) -> None:
+def _server_args(command: list[str]) -> list[str]:
+    """The MCP server's own arguments, after `-m tunecheck.platform.mcp_server`."""
+    return command[command.index("tunecheck.platform.mcp_server") + 1 :]
+
+
+def _on_vm(command: list[str], vm: str = "vm") -> list[str]:
+    """What the VM runs: ssh's remote string, then the login shell's -c string, unquoted."""
+    assert command[:5] == ["ssh", "-T", "-o", "BatchMode=yes", vm]  # The host it connects to.
+    shell = shlex.split(command[5])  # What the VM's shell parses.
+    assert shell[:2] == ["bash", "-lc"] and len(shell) == 3
+    return shlex.split(shell[2])  # What bash -lc runs.
+
+
+def test_the_local_command_runs_the_fakes_on_their_own_database(tmp_path: Path) -> None:
     command = server_command(repo=tmp_path)
     assert command[:4] == ["uv", "run", "--project", str(tmp_path)]
-    assert command[-3:] == ["--db", str(tmp_path / "runs" / "tunecheck.db"), "--fake-run"]
-    assert "tunecheck.platform.mcp_server" in command
+    args = mcp_server._parse_args(_server_args(command))  # The server accepts what we print.
+    assert args.fake_run and args.db == tmp_path / "runs" / "mcp-fake" / "tunecheck.db"
+    assert args.ssh_host is None
 
 
-def test_the_vm_command_runs_a_served_run_over_ssh_with_the_remote_part_quoted() -> None:
+def test_the_vm_command_fails_fast_finds_uv_and_names_the_ssh_host() -> None:
     command = server_command("exouser@gpu-vm", "/home/exouser/tune check", "run.json")
-    assert command[:2] == ["ssh", "exouser@gpu-vm"]
-    remote = shlex.split(command[2])  # What the VM's shell will see.
+    remote = _on_vm(command, vm="exouser@gpu-vm")
     assert remote[:4] == ["uv", "run", "--project", "/home/exouser/tune check"]
-    assert remote[-4:] == [
-        "--db",
-        "/home/exouser/tune check/runs/tunecheck.db",
-        "--served-run",
-        "/home/exouser/tune check/run.json",  # The remote shell starts in home, not the repo.
-    ]
+    args = mcp_server._parse_args(_server_args(remote))
+    assert args.db == Path("/home/exouser/tune check/runs/tunecheck.db")
+    # The remote shell starts in home, not the repo, so a relative run file is the repo's.
+    assert args.served_run == Path("/home/exouser/tune check/run.json")
+    assert args.ssh_host == "exouser@gpu-vm"
 
 
 def test_an_absolute_run_file_on_the_vm_is_kept_as_given() -> None:
-    command = server_command("vm", "/repo", "/data/runs/run.json")
-    assert shlex.split(command[2])[-1] == "/data/runs/run.json"
+    remote = _on_vm(server_command("vm", "/repo", "/data/runs/run.json"))
+    assert mcp_server._parse_args(_server_args(remote)).served_run == Path("/data/runs/run.json")
+
+
+@pytest.mark.parametrize(
+    ("vm", "remote_repo", "served_run", "names"),
+    [
+        ("vm", "~/tunecheck", "run.json", "absolute"),
+        ("vm", "tunecheck", "run.json", "absolute"),
+        ("vm", "", "run.json", "absolute"),
+        ("vm", "/repo", "  ", "--served-run"),
+        ("vm", "/repo", "~/run.json", "--served-run"),
+        ("-oProxyCommand=x", "/repo", "run.json", "SSH address"),
+        ("exo user@vm", "/repo", "run.json", "SSH address"),
+        ("", "/repo", "run.json", "SSH address"),
+    ],
+)
+def test_vm_settings_that_cannot_work_are_refused_by_name(
+    vm: str, remote_repo: str, served_run: str, names: str
+) -> None:
+    with pytest.raises(ValueError, match=names):
+        server_command(vm, remote_repo, served_run)
 
 
 @pytest.mark.parametrize(
@@ -354,3 +387,49 @@ def test_the_cli_refuses_to_overwrite_an_edited_skill(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="--force"):
         installer.main(["--home", str(tmp_path)])
     assert destination.read_text() == "edited"
+
+
+def test_a_tilde_inside_an_absolute_path_is_allowed() -> None:
+    remote = _on_vm(server_command("vm", "/home/a~b/repo", "run.json"))
+    assert mcp_server._parse_args(_server_args(remote)).db == Path(
+        "/home/a~b/repo/runs/tunecheck.db"
+    )
+
+
+def test_a_trailing_slash_does_not_double_up_in_the_paths() -> None:
+    args = mcp_server._parse_args(_server_args(_on_vm(server_command("vm", "/repo/", "run.json"))))
+    assert (str(args.db), str(args.served_run)) == ("/repo/runs/tunecheck.db", "/repo/run.json")
+
+
+def test_a_path_under_this_laptops_home_is_flagged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: Path("/Users/someone"))
+    server_command("vm", "/Users/someone/tunecheck", "run.json")  # What `~/tunecheck` becomes.
+    assert any("laptop's home" in record.getMessage() for record in caplog.records)
+    caplog.clear()
+    server_command("vm", "/home/exouser/tunecheck", "run.json")
+    assert not any("laptop's home" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.parametrize("remote", [("", None), (None, "")])
+def test_an_empty_vm_setting_without_vm_is_refused_not_ignored(remote: tuple) -> None:
+    with pytest.raises(ValueError, match="need --vm"):
+        server_command(None, *remote)
+
+
+def test_the_cli_refuses_a_vm_that_is_not_an_address(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        installer.main(
+            [
+                "--print-mcp",
+                "--vm=-oProxyCommand=x",
+                "--remote-repo",
+                "/r",
+                "--served-run",
+                "r.json",
+            ]
+        )
+    assert "SSH address" in capsys.readouterr().err
