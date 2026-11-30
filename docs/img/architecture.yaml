@@ -75,7 +75,7 @@ groups:
           - {status: pr, pr: 123, text: "A served run audits a frozen suite, file digest checked end to end"}
       - title: Orchestrator agent and guardrail
         items:
-          - {status: missing, text: "Turns a request into a run config"}
+          - {status: pr, pr: 167, text: "Turns a request into a run config: checked against the previewed config"}
           - {status: built, text: "On failure: retry, propose a smaller model, or stop"}
           - {status: built, text: "Request guardrail, with refusal rates measured"}
       - title: MCP server and skill
@@ -88,6 +88,7 @@ groups:
           - {status: built, text: "Elapsed time and cost per run; budget enforced"}
           - {status: built, text: "Cost and latency saved with every report; training apart"}
           - {status: built, text: "Latency is machine time: waiting for a person kept out"}
+          - {status: pr, pr: 152, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
