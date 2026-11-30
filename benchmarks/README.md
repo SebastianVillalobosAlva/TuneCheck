@@ -68,6 +68,26 @@ is about even. An average hides that.
 Measure under realistic concurrency, not one sequential client. Tail latency gets worse
 under load, which is the condition anyone using your system will be in.
 
+## Producing the numbers
+
+After a batch of real runs, summarize their saved cost files into one row of the table
+below:
+
+```bash
+uv run python -m benchmarks.summarize --runs-dir runs --label "Qwen3-8B bf16, vllm-0.32.0, g3.large" \
+    --concurrency 1 --out benchmarks/results/<date>.json
+```
+
+It counts only runs that produced a report, never mixes runs that trained with runs that
+imported an adapter, and leaves fake runs out unless `--include-fake` is given (then the
+row says FAKE). Latency is `machine_s`, the run's time without waits for a person; a
+record from before cost report version 4 falls back to `end_to_end_s` and is named in
+the notes. p50 and p95 use the nearest-rank method, with n beside each. Throughput is
+reports per minute of machine time, so make the runs back to back at the stated
+concurrency. Reports with unknown spend are left out of the dollar figures and counted;
+incomplete spend makes the dollars a lower bound. The module docstring in
+`benchmarks/summarize.py` has the full rules. Commit the JSON in `results/` with the row.
+
 ## What to record
 
 Put raw runs in `results/` and the summary in this file.
