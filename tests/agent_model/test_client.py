@@ -225,6 +225,15 @@ def test_a_continuation_with_a_shorter_prompt_is_flagged_after_an_independent_on
     )
 
 
+def test_interleaved_conversations_compare_with_their_own_previous_turn() -> None:
+    client = _sized([100, 50, 90, 80])
+    assert client.chat(_conversation(1, first="a"), []).problem is None
+    assert client.chat(_conversation(1, first="b"), []).problem is None
+    problem = client.chat(_conversation(3, first="a"), []).problem
+    assert "no more than the previous turn's 100" in (problem or "")
+    assert client.chat(_conversation(3, first="b"), []).problem is None
+
+
 def test_a_turn_with_no_prompt_count_resets_the_comparison() -> None:
     replies = iter([_usage(100), {"completion_tokens": 1}, _usage(50)])
     client = _client(lambda r: _reply("", None, next(replies)))
