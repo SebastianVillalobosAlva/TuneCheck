@@ -161,9 +161,10 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   `.env.example`). Once PR #150 lands, all four agents share one set of `TUNECHECK_AGENT_*`
   variables instead. That PR is still pending, so this guide changes then; until it merges,
   follow `.env.example` on your branch.
-- Use `--max-tokens 120000` for audits on it. The 5 audits of the unchanged fake in the
+- Use `--max-tokens 150000` for audits on it. The 5 audits of the unchanged fake in the
   auditor pilot used about 86k tokens each and submitted on step 20 of 20, so a 60k cap
-  would have ended them in a fallback. The cap is summed over all turns of one audit; the
+  would have ended them in a fallback. On prompt v10, 5 audits of a regressed candidate
+  used 106k to 119k tokens (laptop runs, not a server pilot), one only 192 under 120k. The cap is summed over all turns of one audit; the
   16k context limit applies to each single prompt.
 
 ## 6. When something goes wrong
