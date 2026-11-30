@@ -7,31 +7,45 @@ file, which the person sees in preview_run and confirms (#161). So the request
 cannot choose a config the person never saw. Instead, at REQUEST, code reads what
 the request names and checks it against the config the run is about to use:
 
-- a base model ("Qwen3-8B", "qwen3 4b", "Qwen/Qwen3-14B");
-- a workflow id ("customer_support_v2": lowercase words joined by _, ending _v<n>);
-- adapter or dataset refs (<owner>/<name>@<revision>);
-- the thinking setting ("thinking off", "with thinking", "no thinking").
+- refs, <owner>/<name>@<revision>: the base model at its revision
+  (Qwen/Qwen3-8B@<commit>, as preview_run shows it), the adapter, or the dataset.
+  Refs are read first and taken out of the text, so a model or workflow name
+  inside a repo name is not read twice;
+- a base model ("Qwen3-8B", "qwen3 4b", "qwen3:8b", "Qwen/Qwen3-14B");
+- a workflow id, only one that exists as workflows/<id>.yaml, so other
+  snake_case words ("prompt_v10", "support_adapter_v3") are not read as one;
+- the thinking setting, only in tight forms ("thinking off", "thinking: on",
+  "no thinking", "enable thinking"). Anything looser is not read.
 
 A request that names something the config does not hold ends the run in REJECTED
-with the reason, before PREFLIGHT spends anything: a model the config does not
-use, a model TuneCheck does not support, two different models or workflows, a
-ref that is not the config's adapter or dataset, a ref pinned to a branch or
-short hash, or another thinking setting. A request that names nothing is not
-refused: the config holds every field. What the request named is saved with the
-CONFIGURED move, so the record shows what was asked and what ran.
+with every reason, before PREFLIGHT spends anything: one model the config does not
+use, a model TuneCheck does not support, another workflow, a ref that is not the
+config's base model, adapter or dataset (or is not pinned to a full lowercase
+commit), or another thinking setting. A request that names nothing is not
+refused: the config holds every field. The REJECTED move saves what was named and
+the config it was checked against, with its revision; the CONFIGURED move saves
+what was named.
 
 The rules are code, so their reasons can be read and they never invent a field.
-They read words, so a request can name a model in a form they miss ("the eight
-billion one"); that request is then checked on nothing, as before this existed.
-Whether the candidate is trained or imported is not read: "fine-tune" and
-"audit" are both used for either, so reading them would refuse legitimate
-requests. TuneCheck does not certify that a request means what the rules read.
+They read words, not meaning:
+
+- A request naming two or more different models (a comparison, or "8B, not
+  4B") is ambiguous, so its model is checked on nothing, and the names are saved.
+  A request naming one other model ("compare with our Qwen3-4B results") is
+  refused: the rules cannot tell a reference from a request.
+- A model in a form the rules miss ("the eight billion one") is checked on
+  nothing, as before this existed.
+- Whether the candidate is trained or imported is not read: "fine-tune" and
+  "audit" are both used for either.
+
+TuneCheck does not certify that a request means what the rules read.
 """
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, get_args
 
 from pydantic import ValidationError
@@ -44,32 +58,43 @@ from tunecheck.platform.states import State
 logger = logging.getLogger(__name__)
 
 # Bump when a rule changes, so runs read before and after can be told apart.
-READER_VERSION: str = "1"
-# The key the CONFIGURED (or REJECTED) move saves what the request named under.
+READER_VERSION: str = "2"
+# What the request named, saved with the CONFIGURED or REJECTED move.
 REQUESTED_KEY = "requested"
+# On REJECTED: the config the request was checked against, and its revision.
+CHECKED_KEY = "checked_against"
 
 SUPPORTED_MODELS: tuple[str, ...] = get_args(SupportedBaseModel)
+WORKFLOWS_DIR = Path(__file__).resolve().parents[3] / "workflows"
 
 # "Qwen3-8B", "qwen3 8b", "qwen3:8b", "Qwen/Qwen3-1.7B", "QWEN-3-14B": the size is group 1.
 _MODEL = re.compile(r"\b(?:qwen/)?qwen[\s-]*3[\s:-]*(\d+(?:\.\d+)?)\s*b\b", re.IGNORECASE)
-# A workflow id: lowercase words joined by underscores, ending in _v<number>.
-# The recipe ids (qlora_v1) have the same shape and are not workflows.
-_WORKFLOW = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_v\d+\b")
-# A test keeps this equal to CandidateConfig.recipe's choices.
-RECIPE_IDS: frozenset[str] = frozenset({"qlora_v1"})
-# A Hub ref: <owner>/<name>@<revision>. The revision is checked separately.
-_REF = re.compile(r"\b([A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*)@([\w.-]+)")
+_WORD = re.compile(r"\b[a-z][a-z0-9_]*\b")
+# A Hub ref: <owner>/<name>@<revision>. The revision never ends in "." or "-",
+# so a ref at the end of a sentence keeps its full stop out of the revision.
+_REF = re.compile(r"\b([A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*)@([\w-]+(?:\.[\w-]+)*)")
 _FULL_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+_UPPER_COMMIT = re.compile(r"^[0-9a-fA-F]{40}$")
+_SETTING_END = r"(?![\w-])"  # "thinking off" but not "thinking off-the-cuff".
 _THINKING_OFF = re.compile(
-    r"\b(?:thinking\s*(?:mode\s*)?(?:off|disabled|false)|(?:no|without)\s+thinking)\b",
+    r"\b(?:thinking\s*(?:mode\s*)?(?:[:=]\s*)?(?:off|disabled|false)"
+    + _SETTING_END
+    + r"|(?:no|without)\s+thinking\b|disable\s+thinking\b)",
     re.IGNORECASE,
 )
-# "with thinking" is on unless a setting follows it ("with thinking off").
 _THINKING_ON = re.compile(
-    r"\b(?:thinking\s*(?:mode\s*)?(?:on|enabled|true)"
-    r"|with\s+thinking(?!\s*(?:mode\s*)?(?:off|disabled|false)))\b",
+    r"\b(?:thinking\s*(?:mode\s*)?(?:[:=]\s*)?(?:on|enabled|true)"
+    + _SETTING_END
+    + r"|enable\s+thinking\b)",
     re.IGNORECASE,
 )
+
+
+def known_workflows(
+    workflows_dir: Path = WORKFLOWS_DIR,
+) -> frozenset[str]:
+    """The workflow ids that exist: the stems of workflows_dir/*.yaml."""
+    return frozenset(path.stem for path in workflows_dir.glob("*.yaml"))
 
 
 def _model_name(
@@ -92,8 +117,8 @@ class RequestedConfig:
     """What a request names, read by rules. Every field is empty when it names nothing.
 
     Attributes:
-        models: Hub ids of the Qwen3 models named, in the order first named.
-        workflows: Workflow ids named, in order.
+        models: Hub ids of the Qwen3 models named outside refs, in order.
+        workflows: Existing workflow ids named, in order.
         refs: <owner>/<name>@<revision> refs named, in order.
         thinking_mode: The thinking setting named, or None.
     """
@@ -111,23 +136,27 @@ class RequestedConfig:
 
 def read_request(
     request: str,
+    workflows: Iterable[str] | None = None,
 ) -> RequestedConfig:
-    """Read the base model, workflow, refs and thinking setting a request names.
+    """Read the refs, base model, workflow and thinking setting a request names.
 
     Args:
         request: The developer's request, in their words.
+        workflows: The workflow ids that exist. Defaults to known_workflows().
 
     Returns:
         What it names; empty fields for what it does not.
     """
-    models = dict.fromkeys(_model_name(size) for size in _MODEL.findall(request))
-    workflows = dict.fromkeys(w for w in _WORKFLOW.findall(request) if w not in RECIPE_IDS)
+    known = known_workflows() if workflows is None else frozenset(workflows)
     refs = dict.fromkeys(f"{repo}@{revision}" for repo, revision in _REF.findall(request))
+    rest = _REF.sub(" ", request)  # A name inside a repo id is not read again.
+    models = dict.fromkeys(_model_name(size) for size in _MODEL.findall(rest))
+    named = dict.fromkeys(word for word in _WORD.findall(rest) if word in known)
     return RequestedConfig(
         models=tuple(models),
-        workflows=tuple(workflows),
+        workflows=tuple(named),
         refs=tuple(refs),
-        thinking_mode=_thinking(request),
+        thinking_mode=_thinking(rest),
     )
 
 
@@ -135,10 +164,8 @@ def _model_problems(
     models: tuple[str, ...],
     config: RunConfig,
 ) -> list[str]:
-    if len(models) > 1:
-        return [f"the request names more than one model ({', '.join(models)}); name one"]
-    if not models:
-        return []
+    if len(models) != 1:
+        return []  # None named, or several: a comparison is checked on nothing.
     [model] = models
     if model not in SUPPORTED_MODELS:
         return [f"{model} is not a supported model (supported: {', '.join(SUPPORTED_MODELS)})"]
@@ -147,22 +174,25 @@ def _model_problems(
     return []
 
 
-def _ref_problems(
-    refs: tuple[str, ...],
+def _ref_problem(
+    ref: str,
     config: RunConfig,
-) -> list[str]:
+) -> str | None:
+    repo, revision = ref.rsplit("@", 1)
+    if _UPPER_COMMIT.match(revision) and not _FULL_COMMIT.match(revision):
+        return f"{ref} has an uppercase commit; Hub commits are lowercase"
+    if not _FULL_COMMIT.match(revision):
+        return f"{ref} is not pinned to a full 40-character commit"
+    base = f"{config.base_model}@{config.base_revision}"
+    if repo in SUPPORTED_MODELS or repo == config.base_model:
+        return None if ref == base else f"the request names {ref}, but this run audits {base}"
     held = {config.candidate.adapter, config.candidate.dataset} - {None}
-    problems = []
-    for ref in refs:
-        revision = ref.rsplit("@", 1)[1]
-        if not _FULL_COMMIT.match(revision):
-            problems.append(f"{ref} is not pinned to a full 40-character commit")
-        elif ref not in held:
-            problems.append(
-                f"the request names {ref}, which is not this run's adapter or dataset "
-                f"({', '.join(sorted(held))})"
-            )
-    return problems
+    if ref in held:
+        return None
+    return (
+        f"the request names {ref}, which is not this run's adapter or dataset "
+        f"({', '.join(sorted(held))})"
+    )
 
 
 def check_request(
@@ -185,7 +215,7 @@ def check_request(
         problems.append(f"the request names more than one workflow ({', '.join(workflows)})")
     elif workflows and workflows[0] != config.workflow:
         problems.append(f"the request names {workflows[0]}, but this run audits {config.workflow}")
-    problems += _ref_problems(requested.refs, config)
+    problems += [p for ref in requested.refs if (p := _ref_problem(ref, config)) is not None]
     thinking = requested.thinking_mode
     if thinking is not None and thinking != config.thinking_mode:
         problems.append(
@@ -197,20 +227,19 @@ def check_request(
 
 def read_then_check(
     handler: Handler,
-    reader: Callable[[str], RequestedConfig] = read_request,
 ) -> Handler:
     """Wrap a REQUEST handler so the config it chooses is checked against the request.
 
     Args:
         handler: The REQUEST handler, which chooses the config.
-        reader: Reads what a request names. Defaults to read_request.
 
     Returns:
         A handler that runs handler, then moves to REJECTED with every reason
         if the request names something the chosen config does not hold. A step
         that is not a move to CONFIGURED with a config passes through
         unchanged, so the graph still refuses a bad one. What the request named
-        is added to the outputs either way.
+        is added to the outputs either way; on REJECTED, so is the config it
+        was checked against and that config's revision.
     """
 
     def checked(
@@ -225,13 +254,18 @@ def read_then_check(
             config = RunConfig.model_validate(step.outputs[CONFIG_KEY])
         except ValidationError:
             return step  # The graph refuses the config with its own reason.
-        requested = reader(run.request)
+        known = known_workflows() | {config.workflow}
+        requested = read_request(run.request, known)
         saved = {REQUESTED_KEY: requested.saved()}
         problems = check_request(requested, config)
-        if problems:
-            reason = "request and config disagree: " + "; ".join(problems)
-            logger.info(f"run {run.run_id}: {reason}")
-            return Step(State.REJECTED, reason, step.usage, saved)
-        return Step(step.next_state, step.reason, step.usage, step.outputs | saved)
+        if not problems:
+            return Step(step.next_state, step.reason, step.usage, step.outputs | saved)
+        reason = "request and config disagree: " + "; ".join(problems)
+        logger.info(f"run {run.run_id}: {reason}")
+        checked_against = {
+            "config": config.model_dump(mode="json"),
+            "config_revision": config.revision(),
+        }
+        return Step(State.REJECTED, reason, step.usage, saved | {CHECKED_KEY: checked_against})
 
     return checked

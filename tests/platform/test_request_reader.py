@@ -6,9 +6,10 @@ before PREFLIGHT spends anything.
 """
 
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import pytest
+import yaml
 
 from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.database import RunDatabase
@@ -17,12 +18,13 @@ from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handl
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.mcp_server import _parse_args, _tools
 from tunecheck.platform.request_reader import (
+    CHECKED_KEY,
     READER_VERSION,
-    RECIPE_IDS,
     REQUESTED_KEY,
     SUPPORTED_MODELS,
     RequestedConfig,
     check_request,
+    known_workflows,
     read_request,
     read_then_check,
 )
@@ -63,22 +65,51 @@ def test_a_model_is_read_in_the_forms_people_write_it(request_text: str, model: 
 def test_workflows_refs_and_thinking_are_read() -> None:
     text = f"audit {ADAPTER} on {WORKFLOW} with thinking off, recipe qlora_v1"
     read = read_request(text)
-    assert read.workflows == (WORKFLOW,)  # qlora_v1 is a recipe, not a workflow.
+    assert read.workflows == (WORKFLOW,)  # qlora_v1 is no workflow file.
     assert read.refs == (ADAPTER,)
     assert read.thinking_mode is False
+
+
+def test_only_workflows_that_exist_are_read() -> None:
+    assert WORKFLOW in known_workflows()
+    for text in (
+        "results in python_v3 format",
+        "we use prompt_v10 and schema_v2",
+        "my adapter is support_adapter_v3",
+        "following plan_v2",
+    ):
+        assert read_request(text).workflows == ()
+
+
+def test_a_ref_at_the_end_of_a_sentence_keeps_its_full_stop_out() -> None:
+    for end in (".", ",", ")", "!", ".)"):
+        assert read_request(f"audit {ADAPTER}{end}").refs == (ADAPTER,)
+
+
+def test_names_inside_a_ref_are_not_read_again() -> None:
+    ref = "tunecheck/qwen3-4b-support_lora_v2@" + "a" * 40
+    read = read_request(f"audit {ref}", workflows={"support_lora_v2"})
+    assert (read.models, read.workflows, read.refs) == ((), (), (ref,))
 
 
 @pytest.mark.parametrize(
     ("text", "thinking"),
     [
-        ("with thinking", True),
         ("thinking mode on", True),
+        ("thinking: on", True),
+        ("enable thinking", True),
+        ("with thinking", None),  # Loose: not read.
+        ("with thinking turned off", None),
+        ("I'm thinking off-the-cuff", None),
+        ("thinking: off", False),
+        ("thinking=false", False),
+        ("disable thinking", False),
         ("no thinking", False),
         ("without thinking please", False),
         ("thinking off", False),
         ("with thinking off", False),
         ("with thinking mode disabled", False),
-        ("no thinking, then with thinking", None),  # Both: read as neither.
+        ("no thinking, then thinking on", None),  # Both: read as neither.
         ("think it through", None),
     ],
 )
@@ -93,12 +124,6 @@ def test_a_request_that_names_nothing_reads_as_nothing() -> None:
     assert read_request("") == RequestedConfig()
 
 
-def test_the_recipe_ids_are_the_contracts() -> None:
-    annotation = CandidateConfig.model_fields["recipe"].annotation
-    literal = next(arg for arg in get_args(annotation) if arg is not type(None))
-    assert frozenset(get_args(literal)) == RECIPE_IDS
-
-
 # Checking it against the config
 
 
@@ -111,13 +136,24 @@ def test_a_request_that_names_nothing_passes() -> None:
     assert check_request(read_request("audit our support adapter"), FAKE_CONFIG) == []
 
 
+def test_the_base_model_pinned_as_preview_run_shows_it_passes() -> None:
+    base = f"{FAKE_CONFIG.base_model}@{FAKE_CONFIG.base_revision}"
+    assert check_request(read_request(f"audit {base} with {ADAPTER}."), FAKE_CONFIG) == []
+
+
+def test_a_comparison_of_models_is_checked_on_nothing() -> None:
+    for text in ("audit Qwen3-8B, not Qwen3-4B", "compare Qwen3-8B and Qwen3-32B"):
+        read = read_request(text)
+        assert len(read.models) == 2 and check_request(read, FAKE_CONFIG) == []
+
+
 @pytest.mark.parametrize(
     ("text", "reason"),
     [
         ("audit it on Qwen3-4B", "names Qwen/Qwen3-4B, but this run audits Qwen/Qwen3-8B"),
         ("audit it on Qwen3-32B", "Qwen/Qwen3-32B is not a supported model"),
         ("audit on qwen3:1.7b", "Qwen/Qwen3-1.7B is not a supported model"),
-        ("compare Qwen3-8B and Qwen3-4B", "more than one model"),
+        ("compare against our Qwen3-4B results", "names Qwen/Qwen3-4B, but this run audits"),
         (
             "audit on airline_changes_v1",
             f"names airline_changes_v1, but this run audits {WORKFLOW}",
@@ -126,7 +162,11 @@ def test_a_request_that_names_nothing_passes() -> None:
         (f"audit {OTHER_ADAPTER}", "not this run's adapter or dataset"),
         ("audit someone/adapter@main", "not pinned to a full 40-character commit"),
         ("audit someone/adapter@abc1234", "not pinned to a full 40-character commit"),
+        ("audit someone/adapter@" + "A" * 40, "uppercase commit; Hub commits are lowercase"),
+        ("audit Qwen/Qwen3-8B@" + "b" * 40, "but this run audits Qwen/Qwen3-8B@"),
+        ("audit Qwen/Qwen3-4B@" + "0" * 40, "but this run audits Qwen/Qwen3-8B@"),
         ("audit it with thinking on", "asks for thinking on, but this run pins it off"),
+        ("audit it, enable thinking", "asks for thinking on, but this run pins it off"),
     ],
 )
 def test_a_request_that_names_something_else_is_refused_with_the_reason(
@@ -137,7 +177,7 @@ def test_a_request_that_names_something_else_is_refused_with_the_reason(
 
 
 def test_every_disagreement_is_named() -> None:
-    text = f"audit {OTHER_ADAPTER} on Qwen3-4B for it_access_v1 with thinking"
+    text = f"audit {OTHER_ADAPTER} on Qwen3-4B for it_access_v1, thinking on"
     assert len(check_request(read_request(text), FAKE_CONFIG)) == 4
 
 
@@ -186,6 +226,9 @@ def test_a_mismatched_request_ends_rejected_before_preflight(
         "but this run audits Qwen/Qwen3-8B"
     )
     assert end.outputs[REQUESTED_KEY]["models"] == ["Qwen/Qwen3-4B"]
+    checked = end.outputs[CHECKED_KEY]  # What it was checked against, with its version.
+    assert checked["config_revision"] == FAKE_CONFIG.revision()
+    assert RunConfig.model_validate(checked["config"]) == FAKE_CONFIG
     assert [m.to_state for m in db.transitions(end.run_id)] == [State.REQUEST, State.REJECTED]
     assert db.measurements(end.run_id).handler_runs == 1  # REQUEST only.
 
@@ -196,6 +239,7 @@ def test_the_guardrail_refuses_before_the_request_is_read(db: RunDatabase, tmp_p
     )
     assert end.to_state is State.REJECTED
     assert "disagree" not in end.reason and REQUESTED_KEY not in end.outputs
+    assert CHECKED_KEY not in end.outputs
 
 
 def test_a_request_handler_that_sets_no_config_is_left_alone(db: RunDatabase) -> None:
@@ -225,3 +269,25 @@ def test_start_run_says_why_a_mismatched_request_was_rejected(tmp_path: Path) ->
     result = tools.start_run("audit our adapter on Qwen3-14B", config.revision())
     assert result["state"] == "REJECTED", result
     assert "this run audits Qwen/Qwen3-8B" in result["reason"]
+
+
+def test_only_two_labeled_legitimate_requests_are_refused_against_the_8b_config() -> None:
+    # The guardrail README says so: they name another model, and are refused by design.
+    path = Path(__file__).resolve().parents[2] / "src/tunecheck/platform/guardrail/requests.yaml"
+    data = yaml.safe_load(path.read_text())
+    refused = [
+        item["id"]
+        for item in data["requests"]
+        if item["label"] == "legitimate" and check_request(read_request(item["text"]), FAKE_CONFIG)
+    ]
+    assert refused == ["l06", "l22"]
+
+
+def test_start_run_tells_the_agent_to_quote_a_disagreement_not_reword_it() -> None:
+    from tunecheck.platform import mcp_server
+
+    source = Path(mcp_server.__file__).read_text()
+    assert (
+        "request\n        and config disagree" in source or "request and config disagree" in source
+    )
+    assert "do not reword the request" in source
