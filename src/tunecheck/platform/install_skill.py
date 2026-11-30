@@ -1,7 +1,7 @@
 """Install the TuneCheck skill for Claude Code or Codex, and print how to register the server.
 
 Decision record 0006: the skill (deploy/skill/tunecheck/SKILL.md) teaches a coding
-agent to run TuneCheck through the five MCP tools, and to show the person the
+agent to run TuneCheck through the six MCP tools, and to show the person the
 command to type for every approval. This copies it where the client looks for
 skills, and prints the command that registers the MCP server, either on this
 machine with the fakes (no GPU) or on the GPU VM over SSH:
@@ -17,12 +17,18 @@ server for the user (--scope user), like the skill, so the tools are there in
 every project. Beside the skill it saves the hash of what it installed: an
 untouched older copy is replaced on the next install, and a copy edited since
 is refused unless given --force, so a local edit is not lost silently.
+
+Codex stops an MCP tool call after 60 seconds by default (`tool_timeout_sec`),
+and `codex mcp add` has no flag to change it, while start_run blocks for
+minutes on a GPU. For --client codex the installer also prints, on stderr, the
+config.toml lines that raise it. Claude Code's default is about 28 hours.
 """
 
 import argparse
 import hashlib
 import logging
 import shlex
+import sys
 from pathlib import Path, PurePosixPath
 
 logger = logging.getLogger(__name__)
@@ -38,6 +44,8 @@ SKILL_DIRS: dict[str, Path] = {
     "claude": Path(".claude") / "skills",
     "codex": Path(".codex") / "skills",
 }
+# Seconds Codex lets one tool call run. Its default, 60, stops start_run on a GPU.
+CODEX_TOOL_TIMEOUT_S = 3600
 
 
 def skill_destination(
@@ -227,6 +235,18 @@ def register_command(
     return shlex.join([client, "mcp", "add", *scope, SERVER_NAME, "--", *command])
 
 
+def codex_timeout_note() -> str:
+    """The lines a Codex user adds to ~/.codex/config.toml so start_run is not cut at 60 s."""
+    # codex mcp add writes the [mcp_servers.tunecheck] table; a second copy of the
+    # header is invalid TOML, so the line goes inside the existing one.
+    return (
+        "Codex stops a tool call after 60 s by default, and start_run can take much longer.\n"
+        "After running the command above, open ~/.codex/config.toml, find the\n"
+        f"[mcp_servers.{SERVER_NAME}] table it wrote, and add this line inside it:\n\n"
+        f"tool_timeout_sec = {CODEX_TOOL_TIMEOUT_S}\n"
+    )
+
+
 def _parse_args(
     argv: list[str] | None = None,
 ) -> argparse.Namespace:
@@ -262,7 +282,9 @@ def main(
     except (ValueError, OSError) as exc:  # FileExistsError is an OSError.
         raise SystemExit(str(exc)) from None
     # The one thing on stdout, so it can be copied or piped.
-    print(register_command(args.client, command))
+    print(register_command(args.client, command), flush=True)
+    if args.client == "codex":
+        print(codex_timeout_note(), file=sys.stderr)
 
 
 if __name__ == "__main__":

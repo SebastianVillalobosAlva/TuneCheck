@@ -1,7 +1,7 @@
 """The TuneCheck skill and its installer (decision record 0006).
 
 The skill is a prompt, so these tests check that it stays true to the server it
-teaches: the same five tools, the same result fields, every choice a person can
+teaches: the same six tools, the same result fields, every choice a person can
 make, and the rule that the agent never types a decision itself.
 """
 
@@ -433,3 +433,53 @@ def test_the_cli_refuses_a_vm_that_is_not_an_address(
             ]
         )
     assert "SSH address" in capsys.readouterr().err
+
+
+# Asking before a run, the trigger, and Codex's tool timeout
+
+
+def test_the_skill_loads_only_when_the_developer_names_tunecheck() -> None:
+    description = _frontmatter(SKILL)["description"]
+    assert "Use only when the developer names TuneCheck" in description
+    assert "Not for fine-tuning or model questions that do not mention TuneCheck" in description
+
+
+def test_the_skill_previews_and_asks_before_it_starts_a_run() -> None:
+    start = SKILL[SKILL.index("## Starting an audit") : SKILL.index("## What the result means")]
+    assert start.index("Call `preview_run`") < start.index("request to `start_run`")
+    assert "never call `start_run` until the\n   person has said yes" in start
+    assert "Start only on a clear yes" in start
+    assert "`limits.max_budget_usd`" in start
+    assert "Start a run the person has not said yes to" in SKILL
+
+
+def test_the_preview_fields_the_skill_reads_are_in_a_real_preview(tools: TuneCheckTools) -> None:
+    preview = tools.preview_run()
+    assert "max_budget_usd" in preview["limits"]
+    for key in ("mode", "config", "limits"):
+        assert key in preview and f"`{key}" in SKILL
+
+
+def test_codex_gets_the_timeout_line_on_stderr_and_stdout_stays_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installer.main(["--client", "codex", "--home", str(tmp_path)])
+    captured = capsys.readouterr()
+    assert len(captured.out.strip().splitlines()) == 1
+    assert f"tool_timeout_sec = {installer.CODEX_TOOL_TIMEOUT_S}" in captured.err
+    # codex mcp add writes the table; a second [mcp_servers.tunecheck] header is invalid TOML.
+    assert "[mcp_servers.tunecheck]" not in [line.strip() for line in captured.err.splitlines()]
+
+
+def test_claude_gets_no_codex_timeout_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installer.main(["--client", "claude", "--home", str(tmp_path)])
+    assert "tool_timeout_sec" not in capsys.readouterr().err
+
+
+def test_the_codex_timeout_in_the_docs_matches_the_installer() -> None:
+    line = f"tool_timeout_sec = {installer.CODEX_TOOL_TIMEOUT_S}"
+    assert line in (installer.REPO_ROOT / "deploy" / "skill" / "README.md").read_text()
+    assert f"`{line}`" in (installer.REPO_ROOT / "deploy" / "README.md").read_text()
+    assert "`tool_timeout_sec`" in SKILL and "60 seconds" in SKILL

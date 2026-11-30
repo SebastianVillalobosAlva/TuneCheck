@@ -1,8 +1,9 @@
 # The TuneCheck skill
 
-`tunecheck/SKILL.md` teaches Claude Code or Codex to run TuneCheck through its five MCP
+`tunecheck/SKILL.md` teaches Claude Code or Codex to run TuneCheck through its six MCP
 tools (decision records 0004 and 0006). The coding agent starts and follows runs and reads
-reports. It never approves or decides anything: when a run waits for a person, it shows the
+reports. It loads only when you name TuneCheck, and before it starts a run it shows what
+the run would audit (`preview_run`) and asks you. It never approves or decides anything: when a run waits for a person, it shows the
 command to type, and the person types it in their own terminal.
 
 ## Set it up
@@ -31,6 +32,18 @@ uv run python -m tunecheck.platform.install_skill --print-mcp \
 `--served-run` is the served run file on the VM (see `src/tunecheck/platform/served_run.py`
 for its shape), relative to the repo there or absolute. SSH must log in without a password
 prompt (a key), because the client cannot type one.
+
+**Codex only:** Codex stops a tool call after 60 seconds by default, and `codex mcp add` has
+no flag to change it, so a GPU `start_run` would be cut off. After step 2, open
+`~/.codex/config.toml` and add one line inside the `[mcp_servers.tunecheck]` table that
+`codex mcp add` wrote (do not add a second `[mcp_servers.tunecheck]` header):
+
+```toml
+tool_timeout_sec = 3600
+```
+
+The installer prints this reminder for `--client codex`. Claude Code needs nothing: its
+default tool timeout is about 28 hours.
 
 Then ask your coding agent something like "audit the support adapter with TuneCheck".
 When the run waits for approval, it shows commands such as:

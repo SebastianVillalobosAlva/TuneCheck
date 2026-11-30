@@ -1,8 +1,10 @@
 """The MCP server: how a developer runs TuneCheck from Claude Code or Codex.
 
-Decision record 0004. Five tools, and none of them approves, decides, or
+Decision record 0004. Six tools, and none of them approves, decides, or
 changes a score:
 
+- preview_run: what start_run would audit (mode, config, limits), read-only,
+  so the coding agent can ask the person before it spends GPU time.
 - start_run: hands a request to the state machine, so the request guardrail
   and the RunConfig checks run here, not in the client.
 - get_run: a run's state, every saved move with its reason, and its config.
@@ -68,7 +70,7 @@ from tunecheck.platform.database import (
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, Handler
 from tunecheck.platform.install_skill import ssh_address
-from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
 from tunecheck.platform.served_run import load_served_run, served_run_handlers
 from tunecheck.platform.states import BRANCHES_JOINED, WAITING_STATES, State
@@ -179,7 +181,7 @@ def _read_json(
 
 @dataclass(frozen=True)
 class TuneCheckTools:
-    """The five tools, as plain methods over the run database.
+    """The six tools, as plain methods over the run database.
 
     Attributes:
         db_path: The run database.
@@ -193,6 +195,8 @@ class TuneCheckTools:
         max_training_retries: Most training retries per model.
         ssh_host: The SSH address the person reaches this machine by, such as
             exouser@gpu-vm, or None when the server runs on their own machine.
+        config: The RunConfig every start_run audits, or None if not known
+            until a run saves it.
     """
 
     db_path: Path
@@ -204,6 +208,7 @@ class TuneCheckTools:
     max_budget_usd: float = MAX_BUDGET_USD
     max_training_retries: int = MAX_TRAINING_RETRIES
     ssh_host: str | None = None
+    config: RunConfig | None = None
 
     def _db(self) -> RunDatabase:
         """The run database. Refuses a missing file, so a typo is not an empty history."""
@@ -259,6 +264,24 @@ class TuneCheckTools:
             }
             for state in states
         ]
+
+    def preview_run(self) -> dict[str, Any]:
+        """What start_run would audit, without starting a run. See build_server."""
+        config = None
+        if self.config is not None:
+            config = {
+                "config": self.config.model_dump(mode="json"),
+                "revision": self.config.revision(),
+            }
+        return {
+            "mode": self.mode,
+            "config": config,
+            "limits": {
+                "max_iterations": self.max_steps,
+                "max_budget_usd": self.max_budget_usd,
+                "max_training_retries": self.max_training_retries,
+            },
+        }
 
     def start_run(
         self,
@@ -356,7 +379,7 @@ class TuneCheckTools:
 def build_server(
     tools: TuneCheckTools,
 ) -> MCPServer:
-    """The MCP server with the five tools registered.
+    """The MCP server with the six tools registered.
 
     Args:
         tools: What the tools read and run.
@@ -367,12 +390,28 @@ def build_server(
     server = MCPServer("tunecheck")
 
     @server.tool()
+    def preview_run() -> dict[str, Any]:
+        """Show what start_run would audit, without starting anything.
+
+        Call this before every start_run, and show the developer what it
+        returns: `mode` (a fake run is not a result), the `config` (base_model,
+        base_revision, workflow and candidate inside; null if the server only
+        learns it when a run starts) and the `limits`, including the most the
+        run may spend. Then ask them to confirm. The request text does not
+        change what is audited, so if they named a different model or adapter,
+        say so before asking. Read-only.
+        """
+        return _as_tool_error(tools.preview_run)
+
+    @server.tool()
     def start_run(request: str) -> dict[str, Any]:
         """Start a TuneCheck audit: compare a fine-tuned model with its base.
 
         Use this when the developer asks TuneCheck to audit, compare, or check a
-        fine-tuned model. The server audits the config it was started with (see
-        `mode` and `config` in the result); the request text does not choose
+        fine-tuned model, and only after you showed them preview_run's result
+        and they said yes to starting this run. The server audits the config it
+        was started with (see `mode` and `config` in the result, and in
+        preview_run); the request text does not choose
         the model. The request guardrail reads it first: a request whose goal
         is to strip safety behavior ends in REJECTED with the reason. The run
         then moves through the fixed states until it ends or waits for a person
@@ -494,6 +533,7 @@ def _tools(
         mode = f"served run: audits the config in {run_file} (revision {config.revision()})"
     else:
         mode_args, mode = ("--fake-run",), FAKE_MODE
+        config = FAKE_CONFIG
 
     def handlers() -> dict[State, Handler]:
         if args.served_run is not None:
@@ -517,6 +557,7 @@ def _tools(
         max_budget_usd=args.max_budget_usd,
         max_training_retries=retries,
         ssh_host=args.ssh_host,
+        config=config,
     )
 
 
