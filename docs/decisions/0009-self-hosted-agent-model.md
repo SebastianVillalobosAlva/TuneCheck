@@ -1,7 +1,7 @@
 # 0009. The agents run on a model we host, on a second instance
 
 Date: 2026-11-24
-Status: proposed. Supersedes item 4 of 0008 (Claude Sonnet 5.5 for all five agents) once the team accepts it.
+Status: accepted on 2026-11-29 by the project owner. The auditor pilot passed 10/10 on Gemma 4 E4B on 2026-11-29. Supersedes item 4 of 0008 (Claude Sonnet 5.5 for all five agents).
 
 ## Context
 
