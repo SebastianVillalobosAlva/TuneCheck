@@ -90,6 +90,7 @@ groups:
           - {status: pr, pr: 64, text: "Cost and latency saved with every report; training apart"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
+          - {status: pr, pr: 154, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH"}
 
   training:
     title: Training
