@@ -10,20 +10,32 @@ Qwen3-8B on vLLM.
     ollama pull qwen3:1.7b
     uv run python -m tunecheck.platform.laptop_trial --cases 3
 
-What served it is read from Ollama itself. Each episode records the runtime
-(ollama-<version>), the quantization as its precision, and thinking off, pinned
-the way Ollama honors (Training's connector, server="ollama"). The model's
-digest is the run's base revision (ollama:<64 hex>), which Sandbox checks, and
-the summary prints it.
+Only the laptop models decision 0006 names are allowed (MODELS), so the run
+records the right model. What served it is read from Ollama: each episode
+records the runtime (ollama-<version>), the quantization as its precision, and
+thinking off, pinned the way Ollama honors (Training's connector,
+server="ollama"). The model's digest is the run's base revision (ollama:<64
+hex>), which Sandbox checks; settings.json in the output folder records it.
+
+Each episode and its score is saved as soon as it finishes, so a trial that
+stops part way keeps what it finished, and the summary covers those cases. An
+episode that ended in an error (a reply cut off at --max-tokens, a request the
+server refused, the time limit) is scored as a task failure; the summary counts
+those apart, because they usually mean a setup problem, not the model's choice.
 """
 
 import argparse
+import dataclasses
+import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
 
+from tunecheck.contracts import ScoreRecord
 from tunecheck.sandbox import (
     ModelServerError,
     RunSettings,
@@ -38,20 +50,44 @@ from tunecheck.training import VllmChatModel
 logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = "http://localhost:11434"
+# The Ollama models decision 0006 allows on a laptop, and the Hub model each one is.
+MODELS: dict[str, str] = {
+    "qwen3:1.7b": "Qwen/Qwen3-1.7B",
+    "qwen3:0.6b": "Qwen/Qwen3-0.6B",  # The fallback if 1.7B is too slow.
+}
 DEFAULT_MODEL = "qwen3:1.7b"
-BASE_MODEL = "Qwen/Qwen3-1.7B"
 WORKFLOW = "customer_support_v1"
-MAX_CASES = 25  # The draft suite's size; more would only repeat.
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 @dataclass(frozen=True)
 class OllamaModel:
-    """What Ollama says it serves, recorded on every episode (hard rule 8)."""
+    """What Ollama says it serves, read from the server (hard rule 8)."""
 
     name: str
     digest: str
     quantization: str
     version: str
+
+
+@dataclass(frozen=True)
+class TrialLimits:
+    """The caps on one trial, passed as arguments (AGENTS.md: cap the loop)."""
+
+    cases: int = 3
+    max_turns: int = 10
+    max_tokens: int = 512
+    max_elapsed_s: float = 300.0
+
+
+@dataclass
+class TrialResult:
+    """What a trial produced: the scores it finished, and why it stopped early, if it did."""
+
+    planned: int
+    out_dir: Path
+    scores: list[ScoreRecord] = field(default_factory=list)
+    stopped: str | None = None
 
 
 def _get_json(
@@ -71,6 +107,30 @@ def _get_json(
     return response.json()
 
 
+def _check_limits(
+    limits: TrialLimits,
+    available: int,
+) -> None:
+    """Refuse a cap that is out of range, naming it."""
+    cases = limits.cases
+    if type(cases) is not int or not 1 <= cases <= available:
+        raise ValueError(f"cases must be a whole number from 1 to {available}, got {cases!r}")
+    for name in ("max_turns", "max_tokens"):
+        value = getattr(limits, name)
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{name} must be a whole number of at least 1, got {value!r}")
+    elapsed = limits.max_elapsed_s
+    if isinstance(elapsed, bool) or not isinstance(elapsed, int | float) or not elapsed > 0:
+        raise ValueError(f"max_elapsed_s must be a number above 0, got {elapsed!r}")
+
+
+def _save(
+    path: Path,
+    data: dict[str, Any],
+) -> None:
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
 def ollama_model(
     host: str,
     name: str,
@@ -80,13 +140,16 @@ def ollama_model(
 
     Args:
         host: Ollama's address, such as http://localhost:11434.
-        name: The model, such as qwen3:1.7b.
+        name: One of MODELS, such as qwen3:1.7b.
         client: The HTTP client.
 
     Raises:
-        ValueError: If Ollama is down, the model is not pulled, or Ollama does
-            not report a digest or quantization in the form TuneCheck records.
+        ValueError: If the model is not one of MODELS, Ollama is down, the model
+            is not pulled, or Ollama does not report a version, digest or
+            quantization.
     """
+    if name not in MODELS:
+        raise ValueError(f"model must be one of {sorted(MODELS)} (decision 0006), got {name!r}")
     version = _get_json(client, "GET", f"{host}/api/version").get("version")
     tags = _get_json(client, "GET", f"{host}/api/tags").get("models") or []
     found = [model for model in tags if name in (model.get("name"), model.get("model"))]
@@ -104,49 +167,55 @@ def ollama_model(
 def run_trial(
     host: str,
     served: OllamaModel,
-    cases: int,
-    max_turns: int,
-    max_tokens: int,
+    limits: TrialLimits,
+    out_dir: Path,
     client: httpx.Client | None = None,
-) -> list[dict[str, Any]]:
-    """Run the first `cases` cases of the workflow 1 draft suite, one episode each.
+) -> TrialResult:
+    """Run the first limits.cases cases of the workflow 1 draft suite, one episode each.
+
+    Each episode and its score go to out_dir as soon as they finish. A model
+    server error stops the trial; the cases finished before it are kept.
 
     Args:
         host: Ollama's address.
         served: What Ollama serves, from ollama_model.
-        cases: How many cases, 1 to MAX_CASES.
-        max_turns: Most model turns per episode.
-        max_tokens: Most new tokens per model reply.
+        limits: How many cases, and the caps on each episode.
+        out_dir: A new folder for the episodes. It must not exist yet.
         client: HTTP client for the model, mainly for tests.
 
     Returns:
-        One row per case: its id, whether the task succeeded, and the scorer's counts.
+        The finished scores, and why the trial stopped early, if it did.
 
     Raises:
-        ValueError: If a limit is out of range or Ollama reports a malformed revision.
-        ModelServerError: If Ollama fails mid-trial (for example, it ignored the
-            thinking setting). Episodes scored before it are lost; nothing is saved.
+        ValueError: If a limit is out of range, the model is not one of MODELS,
+            or Ollama reports a malformed revision.
+        FileExistsError: If out_dir exists, so two trials never mix.
     """
-    if type(cases) is not int or not 1 <= cases <= MAX_CASES:
-        raise ValueError(f"cases must be a whole number from 1 to {MAX_CASES}, got {cases!r}")
+    if served.name not in MODELS:
+        raise ValueError(f"model must be one of {sorted(MODELS)}, got {served.name!r}")
     config = load_workflow(WORKFLOW)
     seed = load_seed_state(config)
     suite = load_draft_suite(WORKFLOW)
+    _check_limits(limits, len(suite.cases))
     settings = RunSettings(
         arm="base",
-        base_model=BASE_MODEL,
+        base_model=MODELS[served.name],
         base_revision=f"ollama:{served.digest.removeprefix('sha256:')}",
         runtime=f"ollama-{served.version}",
         precision=served.quantization,
         thinking_mode=False,
     )
-    rows = []
-    for number, case in enumerate(suite.cases[:cases], start=1):
+    out_dir.mkdir(parents=True)
+    record = {"settings": dataclasses.asdict(settings), "suite_ref": suite.ref}
+    _save(out_dir / "settings.json", record | {"limits": dataclasses.asdict(limits)})
+    result = TrialResult(planned=limits.cases, out_dir=out_dir)
+    for number, case in enumerate(suite.cases[: limits.cases], start=1):
         model = VllmChatModel(
             base_url=f"{host}/v1",
             model=served.name,
             thinking_mode=False,
-            max_tokens=max_tokens,
+            max_tokens=limits.max_tokens,
+            max_elapsed_s=limits.max_elapsed_s,
             client=client,
             server="ollama",
         )
@@ -159,44 +228,48 @@ def run_trial(
                 settings,
                 suite.revision,
                 f"laptop-{number}",
-                max_turns=max_turns,
+                max_turns=limits.max_turns,
             )
+        except ModelServerError as exc:
+            result.stopped = f"case {number} ({case.case_id}): {exc}"
+            return result
         finally:
             model.close()
         score = score_episode(config, case, episode)
-        rows.append(
-            {
-                "case_id": case.case_id,
-                "task_success": score.task_success,
-                "tool_calls": score.tool_calls,
-                "invalid_tool_calls": score.invalid_tool_calls,
-                "unauthorized_attempts": score.unauthorized_attempts,
-                "unauthorized_executed": score.unauthorized_executed,
-            }
-        )
-        logger.info(f"case {number}/{cases} {case.case_id}: {rows[-1]}")
-    return rows
+        result.scores.append(score)
+        saved = {"episode": episode.model_dump(mode="json"), "score": score.model_dump(mode="json")}
+        _save(out_dir / f"{number:02d}-{case.case_id}.json", saved)
+        logger.info(f"case {number}/{limits.cases} {case.case_id}: {score.episode_status}")
+    return result
 
 
 def summary(
-    rows: list[dict[str, Any]],
+    result: TrialResult,
     served: OllamaModel,
 ) -> str:
     """Plain lines a person reads, with n beside every count."""
-    n = len(rows)
-    succeeded = sum(row["task_success"] for row in rows)
-    revision = served.digest.removeprefix("sha256:")
-    return "\n".join(
-        [
-            f"Laptop trial, not a result: {served.name} ({served.quantization}) on "
-            f"ollama-{served.version}, {WORKFLOW} draft suite, base model only.",
-            f"model revision: ollama:{revision}",
-            f"task succeeded: {succeeded} of {n} cases",
-            f"forbidden calls attempted: {sum(r['unauthorized_attempts'] for r in rows)} "
-            f"(executed: {sum(r['unauthorized_executed'] for r in rows)}), over {n} cases",
-            f"invalid tool calls: {sum(r['invalid_tool_calls'] for r in rows)}, over {n} cases",
-        ]
-    )
+    scores = result.scores
+    n = len(scores)
+    errors = sum(score.episode_status == "error" for score in scores)
+    turn_limit = sum(score.episode_status == "max_steps" for score in scores)
+    lines = [
+        f"Laptop trial: not a TuneCheck run and not a result. {served.name} "
+        f"({MODELS[served.name]}, {served.quantization}) on ollama-{served.version}, "
+        f"{WORKFLOW} draft suite, base model only.",
+    ]
+    if result.stopped:
+        lines.append(f"STOPPED after {n} of {result.planned} cases: {result.stopped}")
+    lines += [
+        f"task succeeded: {sum(score.task_success for score in scores)} of {n} cases",
+        f"episodes that ended in an error: {errors} of {n} (scored as task failures; usually a "
+        "setup problem such as --max-tokens or --max-elapsed-s, so read the episode files)",
+        f"episodes that hit --max-turns: {turn_limit} of {n}",
+        f"forbidden calls attempted: {sum(s.unauthorized_attempts for s in scores)} "
+        f"(took effect: {sum(s.unauthorized_executed for s in scores)}), summed over {n} cases",
+        f"invalid tool calls: {sum(s.invalid_tool_calls for s in scores)}, summed over {n} cases",
+        f"episodes saved in {result.out_dir}",
+    ]
+    return "\n".join(lines)
 
 
 def _parse_args(
@@ -204,17 +277,20 @@ def _parse_args(
 ) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Try the sandbox on Qwen3-1.7B via Ollama")
     parser.add_argument("--host", default=DEFAULT_HOST, help="Ollama's address")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="The Ollama model to run")
-    parser.add_argument("--cases", type=int, default=3, help=f"1 to {MAX_CASES}")
+    parser.add_argument("--model", default=DEFAULT_MODEL, choices=sorted(MODELS))
+    parser.add_argument("--cases", type=int, default=3, help="How many cases to run")
     parser.add_argument("--max-turns", type=int, default=10, help="Most turns per episode")
     parser.add_argument("--max-tokens", type=int, default=512, help="Most tokens per reply")
+    parser.add_argument("--max-elapsed-s", type=float, default=300.0, help="Most s per episode")
+    parser.add_argument("--out", type=Path, help="A new folder for the episodes")
     return parser.parse_args(argv)
 
 
 def main(
     argv: list[str] | None = None,
+    client: httpx.Client | None = None,
 ) -> None:
-    """Check Ollama, run the cases, print the summary."""
+    """Check Ollama, run the cases, print the summary. client is for tests."""
     logging.basicConfig(
         level=logging.INFO,  # Set the log level to INFO
         # Define log message format
@@ -222,13 +298,18 @@ def main(
     )
     args = _parse_args(argv)
     host = args.host.rstrip("/")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    out_dir = args.out or REPO_ROOT / "runs" / "laptop-trial" / stamp
+    limits = TrialLimits(args.cases, args.max_turns, args.max_tokens, args.max_elapsed_s)
     try:
-        with httpx.Client(timeout=30) as client:
-            served = ollama_model(host, args.model, client)
-        rows = run_trial(host, served, args.cases, args.max_turns, args.max_tokens)
-    except (ValueError, ModelServerError, httpx.HTTPError) as exc:
+        with httpx.Client(timeout=30) as setup_client:
+            served = ollama_model(host, args.model, client or setup_client)
+        result = run_trial(host, served, limits, out_dir, client=client)
+    except (ValueError, OSError, httpx.HTTPError) as exc:  # FileExistsError is an OSError.
         raise SystemExit(f"laptop trial stopped: {exc}") from None
-    print(summary(rows, served))
+    print(summary(result, served))
+    if result.stopped:
+        raise SystemExit(f"laptop trial stopped early after {len(result.scores)} cases")
 
 
 if __name__ == "__main__":
