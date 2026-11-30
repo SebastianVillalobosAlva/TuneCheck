@@ -88,6 +88,7 @@ groups:
           - {status: built, text: "Elapsed time and cost per run; budget enforced"}
           - {status: built, text: "Cost and latency saved with every report; training apart"}
           - {status: built, text: "Latency is machine time: waiting for a person kept out"}
+          - {status: pr, pr: 152, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
