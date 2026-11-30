@@ -633,6 +633,73 @@ def test_running_low_on_tokens_brings_the_last_turn_early(saved: Saved) -> None:
     )
 
 
+SUBMIT_SOON_TEXT = "Submit your findings now."
+
+
+def test_the_last_quarter_of_turns_asks_for_a_submission(saved: Saved) -> None:
+    # With 20 turns, the turns with 4, 3 and 2 left ask for a submission; 1 left is the last.
+    turns = [_turn(_call("flag_status", n), tokens=5) for n in range(20)]
+    _, model = _run(saved, turns, max_steps=20, max_tokens=100_000)
+    statuses = {20 - i: seen[-1]["content"] for i, seen in enumerate(model.seen[1:], start=1)}
+
+    assert all(SUBMIT_SOON_TEXT not in statuses[left] for left in range(5, 20))
+    for left in (4, 3, 2):
+        assert statuses[left].startswith(f"You have {left} turns and ")
+        assert statuses[left].endswith(
+            f"your previous turn used 10. {SUBMIT_SOON_TEXT} Cite only cases you have seen "
+            "move that way in list_cases or case_scores. If the submission is refused, fix "
+            "what the error names and submit again in the turns you have left."
+        )
+    assert statuses[1].endswith(
+        "This is your last turn: call submit_findings now with what you have found."
+    )
+
+
+@pytest.mark.parametrize(
+    ("max_steps", "asked_at"), [(3, []), (8, [2]), (12, [3, 2]), (40, [4, 3, 2])]
+)
+def test_the_submit_window_is_a_quarter_of_the_turns_and_at_most_four(
+    saved: Saved,
+    max_steps: int,
+    asked_at: list[int],
+) -> None:
+    turns = [_turn(_call("flag_status", n), tokens=5) for n in range(max_steps)]
+    _, model = _run(saved, turns, max_steps=max_steps, max_tokens=1_000_000)
+    asked = [
+        max_steps - i
+        for i, seen in enumerate(model.seen[1:], start=1)
+        if SUBMIT_SOON_TEXT in seen[-1]["content"]
+    ]
+    assert asked == asked_at
+
+
+def test_the_submit_request_drops_a_note_that_asks_for_more_calls(saved: Saved) -> None:
+    turns = [_turn(_call("flag_status", n), tokens=5) for n in range(15)]
+    turns.append(AuditorTurn(text="Let me think.", input_tokens=5, output_tokens=5))
+    _, model = _run(saved, turns, max_steps=20, max_tokens=100_000)
+    status = model.seen[16][-1]["content"]
+    assert status.startswith("You have 4 turns")
+    assert SUBMIT_SOON_TEXT in status
+    assert "Call a tool" not in status
+
+
+def test_a_submission_refused_in_the_window_can_be_fixed_before_the_limit(saved: Saved) -> None:
+    # The dry run's failure: a regression cited 4 cases that did not move on its metric.
+    # Submitting when asked leaves turns to fix it.
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = [*BILLING, "cs-019", "cs-020", "cs-021", "cs-022"]
+    turns = [_turn(_call("flag_status", n)) for n in range(16)]
+    turns += [
+        _turn(_call(SUBMIT_TOOL, "s1", **bad)),
+        _turn(_call(SUBMIT_TOOL, "s2", **_good_findings(saved[0]))),
+    ]
+    run, model = _run(saved, turns, max_steps=20, max_tokens=100_000)
+
+    assert SUBMIT_SOON_TEXT in model.seen[16][-1]["content"]
+    assert (run.completed, run.steps, run.rejected_submissions) == (True, 18, 1)
+    assert "did not move that way" in _tool_results(model)[-1]["error"]
+
+
 def test_the_last_turn_warning_counts_growth_and_room_to_submit(saved: Saved) -> None:
     # Two more turns like the last would cost 40 tokens, but the tool result adds about
     # 500 to the next one, so only one more turn fits.

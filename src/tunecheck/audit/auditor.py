@@ -58,7 +58,9 @@ logger = logging.getLogger(__name__)
 # auditor_model, including a fallback's.
 # 9: case_scores and list_cases show protected_field_changes and wrong_target_escalations;
 # restate_flag names every signal; flag_status says what a null flag rule means.
-AUDITOR_PROMPT_VERSION = "9"
+# 10: in the last quarter of its turns (at most 4), the status asks the model to submit,
+# leaving turns to fix a refused submission.
+AUDITOR_PROMPT_VERSION = "10"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000
@@ -115,6 +117,15 @@ sentences. If the call is refused, read the error, fix the findings, and call it
 
 _NUDGE = "Call a tool to investigate, or call submit_findings to finish."
 _LAST_TURN = "This is your last turn: call submit_findings now with what you have found."
+# The most turns before the end at which the model is asked to submit. A local
+# Gemma 4 E4B dry run read lost cases one by one, submitted on its 20th and last
+# turn, and was refused for 4 cases it had not read, with no turn left to fix them.
+SUBMIT_SOON_TURNS = 4
+_SUBMIT_SOON = (
+    "Submit your findings now. Cite only cases you have seen move that way in "
+    "list_cases or case_scores. If the submission is refused, fix what the error names "
+    "and submit again in the turns you have left."
+)
 _BAD_IDS = (
     "None of your tool calls ran: each call needs its own non-empty id. "
     "Make the calls again with unique ids."
@@ -295,6 +306,13 @@ def _start(
     return f"{text} After each turn you are told how many turns and tokens are left."
 
 
+def _submit_soon_turns(
+    max_steps: int,
+) -> int:
+    """Turns left at which the model is asked to submit: the last quarter, at most 4."""
+    return min(SUBMIT_SOON_TURNS, max_steps // 4)
+
+
 def _status(
     turns_left: int,
     tokens_left: int,
@@ -302,13 +320,14 @@ def _status(
     next_cost: int,
     reserve: int,
     note: str,
+    submit_soon_turns: int,
 ) -> str:
     """The message before each turn after the first: any note, then what is left.
 
     It is the last turn when one turn is left, or when the tokens left would not
     cover the next turn, one after it that grows by as much, and the reserve for a
     submission. The last-turn message drops the note, which could ask for more tool
-    calls.
+    calls. With submit_soon_turns or fewer left, the model is asked to submit.
     """
     text = (
         f"You have {_turns(turns_left)} and {tokens_left} tokens left; "
@@ -317,6 +336,8 @@ def _status(
     turn_after = next_cost + (next_cost - last_cost)
     if turns_left == 1 or tokens_left < next_cost + turn_after + reserve:
         return f"{text} {_LAST_TURN}"
+    if turns_left <= submit_soon_turns:
+        return f"{text} {_SUBMIT_SOON}"
     return f"{note} {text}" if note else text
 
 
@@ -564,7 +585,8 @@ def _before_turn(
         return "", reason
     reserve = min(_SUBMISSION_RESERVE_TOKENS, max_tokens // 10)
     turns_left = max_steps - tally.steps
-    return _status(turns_left, tokens_left, last_cost, next_cost, reserve, note), ""
+    submit_soon = _submit_soon_turns(max_steps)
+    return _status(turns_left, tokens_left, last_cost, next_cost, reserve, note, submit_soon), ""
 
 
 @dataclass
