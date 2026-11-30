@@ -228,6 +228,9 @@ groups:
         items:
           - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report"}
           - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores"}
+          - {status: built, text: "Adapter for the agents' model on vLLM or Ollama (#142)"}
+          - {status: built, text: "Pilot: 10 of 10 audits on Gemma 4 E4B (#143, run Nov 29)"}
+          - {status: pr, pr: 162, text: "Asks the auditor to submit near the turn limit"}
       - title: Well-prompted baseline
         items:
           - {status: pr, pr: 20, text: "Third-arm prompt, built on the default prompt"}
