@@ -83,7 +83,7 @@ groups:
         items:
           - {status: pr, pr: 129, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
           - {status: missing, text: "Approve and decide typed by a person; refused without a terminal"}
-          - {status: missing, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
+          - {status: pr, pr: 153, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
       - title: Cost, latency and deployment
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
@@ -91,6 +91,7 @@ groups:
           - {status: pr, pr: 152, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
+          - {status: pr, pr: 154, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH"}
 
   training:
     title: Training
@@ -135,7 +136,7 @@ groups:
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
           - {status: pr, pr: 126, text: "Adapter folder checked with no server, before approval"}
-          - {status: missing, text: "ArtifactRef for every dataset and adapter"}
+          - {status: pr, pr: 42, text: "ArtifactRef for every dataset and adapter"}
           - {status: missing, text: "A stranger can rerun training and serving from the docs"}
 
   sandbox:
@@ -214,7 +215,7 @@ groups:
         items:
           - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
           - {status: pr, pr: 98, text: "Server errors: AUDIT_RUN retries within the ceiling, then fails naming the case"}
-          - {status: missing, text: "ArtifactRef for datasets and adapters"}
+          - {status: pr, pr: 42, text: "ArtifactRef for datasets and adapters"}
           - {status: missing, text: "SuiteRun and Comparison moved into contracts"}
 
   audit:
