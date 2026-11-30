@@ -1,7 +1,7 @@
 # 0009. The agents run on a model we host, on a second instance
 
 Date: 2026-11-24
-Status: proposed. Supersedes item 4 of 0008 (Claude Sonnet 5.5 for all five agents) once the team accepts it.
+Status: accepted. Supersedes item 4 of 0008 (Claude Sonnet 5.5 for all five agents). 
 
 ## Context
 
