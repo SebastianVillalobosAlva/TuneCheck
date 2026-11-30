@@ -84,7 +84,7 @@ anything itself. Full details are in [skill/README.md](skill/README.md). In shor
 uv run python -m tunecheck.platform.install_skill --client claude   # or --client codex
 # then run the one command it prints, for example:
 claude mcp add --scope user tunecheck -- uv run --project <repo> python -m tunecheck.platform.mcp_server \
-    --db <repo>/runs/tunecheck.db --fake-run
+    --db <repo>/runs/mcp-fake/tunecheck.db --fake-run
 ```
 
 Restart your client, then ask it to "audit the support adapter with TuneCheck". With the
@@ -142,15 +142,17 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
 
 **On your laptop, once:**
 
-1. Make sure SSH logs in with a key and no prompt, and that `uv` is on the VM's path for a
-   non-interactive shell. Both must work, because the coding agent cannot type a password
-   or answer a host key question:
+1. Make sure SSH logs in with a key and no prompt, and that a login shell on the VM finds
+   `uv`. The registered command runs exactly this way (`BatchMode` makes it fail at once
+   instead of waiting at a prompt nobody can answer):
    ```bash
-   ssh -o BatchMode=yes exouser@<gpu-vm> 'uv --version'
+   ssh -o BatchMode=yes exouser@<gpu-vm> "bash -lc 'uv --version'"
    ```
-   If that prints `uv: command not found`, the VM adds uv to the path only for interactive
-   shells. Move the line that adds `~/.local/bin` to the top of `~/.bashrc` on the VM,
-   above the line that returns early for non-interactive shells.
+   It must print only uv's version line: anything else a login script prints would break
+   the MCP connection, which shares that output. `Host key verification failed`: log in
+   once with plain `ssh exouser@<gpu-vm>` and accept the key. `uv: command not found`: add
+   `export PATH="$HOME/.local/bin:$PATH"` to `~/.bash_profile` on the VM if it has one, or
+   else to `~/.profile` (a login shell reads only the first of these it finds).
 2. Install the skill and print the command that registers the server over SSH. The
    installer needs only Python's standard library, so it runs without the full install
    (and works on a Mac that cannot install PyTorch); run this from the clone:
@@ -158,17 +160,20 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    uv run --no-project --python 3.12 src/tunecheck/platform/install_skill.py --client claude \
        --vm exouser@<gpu-vm> --remote-repo /home/exouser/tunecheck --served-run run.json
    ```
-   `--remote-repo` is the absolute path of the checkout on the VM. Run the command it
-   prints.
+   `--remote-repo` is the absolute path of the checkout on the VM (quote it if you use `~`,
+   or your laptop's shell turns it into your laptop's home). Run the command it prints. If
+   `tunecheck` is already registered, remove it first (`claude mcp remove tunecheck`, or
+   `codex mcp remove tunecheck`): `mcp add` refuses a name that exists, and an older
+   registration does not pass the SSH address the approvals need.
 
 **Each run:** ask your coding agent to audit the adapter. When the run waits for you, it
-shows a `--decide` command. Open a terminal on the VM inside `tmux`
-(`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`) and type it there, with your name.
-That command carries the run on (the audit itself, on the GPU), and a run whose terminal
-closes cannot be resumed today. Inside `tmux` it keeps going if your laptop sleeps or the
-connection drops; reattach with the same command. The result names the machine to
-type it on as `run_on_host`, which is the VM's own hostname; use the SSH address you
-registered with, not that name.
+shows a `--decide` command and, first, the line to open a terminal for it (`open_terminal`):
+`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`. Run that, then type the command there,
+with your name. The command carries the run on (the audit itself, on the GPU), and a run
+whose terminal closes cannot be resumed today; inside `tmux` it keeps going if your laptop
+sleeps or the connection drops, and the same line reattaches. The server builds that line
+from the SSH address you registered it with; `run_on_host`, the VM's own hostname, often
+does not resolve from a laptop.
 
 ### The agents VM (Gemma)
 
@@ -203,7 +208,8 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
 |---|---|
 | `uv sync` fails on torch, on a Mac | An Intel Mac, or macOS 13 or older. Use Linux or an Apple silicon Mac on macOS 14+; for path C's laptop side, use the installer command in section 5 |
 | The coding agent says the TuneCheck tools are missing | The server was registered in another folder; register again with `--scope user` |
-| The MCP server fails to start over SSH | `ssh -o BatchMode=yes <vm> 'uv --version'` fails (section 5) |
+| The MCP server fails to start over SSH | `ssh -o BatchMode=yes <vm> "bash -lc 'uv --version'"` fails, or prints more than uv's version (section 5) |
+| An approval shows no `open_terminal` line | The server was registered without the SSH address: remove it and register again (section 5) |
 | `cannot use run.json: the agents' model is not set up` | A `TUNECHECK_AUDITOR_*` variable is missing in the VM's `.env` (with #152) |
 | `--decide must be typed by a person in a terminal` | The command was run by an agent or without a terminal; type it yourself |
 | A run ends `BLOCKED` at preflight | Read the run's reason (`get_run`, or the run folder's `preflight-*.json`): the model failed the tool-use or memory check, or the server could not be verified |

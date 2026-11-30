@@ -17,7 +17,7 @@ uv run python -m tunecheck.platform.install_skill --client claude   # or --clien
 # 2. Run the printed command once. On a laptop it registers the server on the fakes:
 #    no GPU, and nothing a fake run makes is a result.
 claude mcp add --scope user tunecheck -- uv run --project <repo> python -m tunecheck.platform.mcp_server \
-    --db <repo>/runs/tunecheck.db --fake-run
+    --db <repo>/runs/mcp-fake/tunecheck.db --fake-run
 ```
 
 For real runs, the server runs on the GPU VM and the client reaches it over SSH, so no port
@@ -36,12 +36,17 @@ Then ask your coding agent something like "audit the support adapter with TuneCh
 When the run waits for approval, it shows commands such as:
 
 ```bash
-uv run --project <repo> python -m tunecheck.main --db <repo>/runs/tunecheck.db --fake-run \
+uv run --project <repo> python -m tunecheck.main --db <repo>/runs/mcp-fake/tunecheck.db --fake-run \
     ... --decide <run_id> approve --decided-by 'YOUR NAME'
 ```
 
-Type one yourself, with your name, on the machine the result names (`ssh -t <gpu-vm>` for a
-VM run).
+Type one yourself, with your name. For a VM run the agent first shows `open_terminal`,
+the line that opens a `tmux` session on the VM (`ssh -t <gpu-vm> tmux new -A -s
+tunecheck`); type the command there. Without it, type the command on `run_on_host`.
+
+Already registered `tunecheck` before? Remove it (`claude mcp remove tunecheck`, or `codex
+mcp remove tunecheck`) and add it again with the printed command: `mcp add` refuses a name
+that exists, and an older registration does not pass the SSH address approvals need.
 
 ## Updating it
 

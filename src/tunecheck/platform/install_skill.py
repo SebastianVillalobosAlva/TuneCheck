@@ -105,6 +105,59 @@ def install_skill(
     return True
 
 
+def ssh_address(
+    value: str,
+) -> str:
+    """Return value if it can be an SSH address, for argparse's type= and the checks here.
+
+    The MCP server's --ssh-host uses this same check, so the address the installer
+    passes is always one the server accepts.
+
+    Raises:
+        argparse.ArgumentTypeError: If it is empty, holds whitespace, or starts with
+            "-", which ssh would read as an option.
+    """
+    if not value or value.startswith("-") or any(c.isspace() for c in value):
+        raise argparse.ArgumentTypeError(
+            f"must be an SSH address such as exouser@gpu-vm, got {value!r}"
+        )
+    return value
+
+
+def _check_vm_settings(
+    vm: str,
+    remote_repo: str,
+    served_run: str,
+) -> None:
+    """Refuse VM settings that would build a command that cannot work, naming each.
+
+    A path under this laptop's home folder is allowed but logged: a laptop shell
+    expands an unquoted ~ to the laptop's home before the installer sees it.
+    """
+    try:
+        ssh_address(vm)
+    except argparse.ArgumentTypeError as exc:
+        raise ValueError(f"--vm {exc}") from None
+    # A leading ~ is never expanded: the path reaches the VM's shell quoted.
+    if not remote_repo.startswith("/"):
+        raise ValueError(
+            f"--remote-repo must be the absolute path of the checkout on the VM, such as "
+            f"/home/exouser/tunecheck, got {remote_repo!r}"
+        )
+    if not served_run.strip() or served_run.startswith("~"):
+        raise ValueError(
+            f"--served-run must be the run file, relative to --remote-repo or absolute "
+            f"on the VM, got {served_run!r}"
+        )
+    home = str(Path.home())
+    for name, value in (("--remote-repo", remote_repo), ("--served-run", served_run)):
+        if value == home or value.startswith(home + "/"):
+            logger.warning(
+                f"{name} {value} is under this laptop's home folder: if you typed ~, your "
+                f"shell expanded it here. Give the path on the VM, such as /home/exouser/..."
+            )
+
+
 def server_command(
     vm: str | None = None,
     remote_repo: str | None = None,
@@ -113,40 +166,52 @@ def server_command(
 ) -> list[str]:
     """The command a client runs to start TuneCheck's MCP server over stdio.
 
-    Without vm, it runs here on the fakes: no GPU, and nothing it makes is a
-    result. With vm, it runs on the GPU VM over SSH on a served run file, so no
-    port is opened (decision records 0004 and 0006).
+    Without vm, it runs here on the fakes, with its own database (runs/mcp-fake/),
+    so fake runs never share history with real ones: no GPU, and nothing it makes is
+    a result. With vm, it runs on the GPU VM over SSH on a served run file, so no
+    port is opened (decision records 0004 and 0006). The SSH command:
+    - fails at once instead of waiting at a password or host-key prompt nobody can
+      answer (-o BatchMode=yes), and sends no terminal (-T: stdio carries MCP);
+    - runs the server in a login shell (bash -lc), which reads ~/.bash_profile, or
+      else ~/.profile, where uv's installer adds its PATH line; a plain ssh command
+      reads neither. Login scripts must print nothing, since stdout carries MCP;
+    - passes --ssh-host, so every approval comes with the ready `ssh -t` line.
 
     Args:
-        vm: The SSH host of the GPU VM, such as "exouser@gpu-vm", or None.
-        remote_repo: The TuneCheck checkout on the VM. Required with vm.
+        vm: The SSH address of the GPU VM, such as "exouser@gpu-vm", or None.
+        remote_repo: The checkout's absolute path on the VM. Required with vm.
         served_run: The served run file on the VM, relative to remote_repo or
             absolute. Required with vm.
         repo: This checkout, for the local command.
 
     Raises:
-        ValueError: If vm is given without remote_repo and served_run, or they
-            are given without vm.
+        ValueError: If vm is given without remote_repo and served_run, they are
+            given without vm, or a setting cannot work (see _check_vm_settings).
     """
     remote = (remote_repo, served_run)
     if vm is None:
-        if any(remote):
+        if any(value is not None for value in remote):
             raise ValueError("--remote-repo and --served-run need --vm")
-        database = repo / "runs" / "tunecheck.db"
+        database = repo / "runs" / "mcp-fake" / "tunecheck.db"
         return [
             *("uv", "run", "--project", str(repo), "python", "-m", "tunecheck.platform.mcp_server"),
             *("--db", str(database), "--fake-run"),
         ]
     if remote_repo is None or served_run is None:
         raise ValueError("--vm needs --remote-repo and --served-run")
+    _check_vm_settings(vm, remote_repo, served_run)
     # The remote shell starts in the home folder, so a relative run file is the repo's.
-    run_file = str(PurePosixPath(remote_repo) / served_run)
+    repo_on_vm = PurePosixPath(remote_repo)
+    run_file = str(repo_on_vm / served_run)
+    database = str(repo_on_vm / "runs" / "tunecheck.db")
     on_vm = [
         *("uv", "run", "--project", remote_repo, "python", "-m", "tunecheck.platform.mcp_server"),
-        *("--db", f"{remote_repo}/runs/tunecheck.db", "--served-run", run_file),
+        *("--db", database, "--served-run", run_file),
+        *("--ssh-host", vm),
     ]
-    # ssh joins its arguments into one string for the remote shell, so quote it once here.
-    return ["ssh", vm, shlex.join(on_vm)]
+    # ssh joins its arguments into one string for the remote shell: quote it once there.
+    login_shell = shlex.join(["bash", "-lc", shlex.join(on_vm)])
+    return ["ssh", "-T", "-o", "BatchMode=yes", vm, login_shell]
 
 
 def register_command(
@@ -172,7 +237,7 @@ def _parse_args(
     parser.add_argument(
         "--print-mcp", action="store_true", help="Only print the server registration command"
     )
-    parser.add_argument("--vm", help="SSH host of the GPU VM, for real runs")
+    parser.add_argument("--vm", type=ssh_address, help="SSH address of the GPU VM, for real runs")
     parser.add_argument("--remote-repo", help="The TuneCheck checkout on the VM")
     parser.add_argument("--served-run", help="The served run file on the VM")
     return parser.parse_args(argv)
