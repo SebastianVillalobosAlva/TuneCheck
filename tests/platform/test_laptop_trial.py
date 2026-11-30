@@ -5,26 +5,45 @@ Training's connector in Ollama mode, Sandbox's runner and scorer.
 """
 
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
 from tunecheck.platform import laptop_trial
-from tunecheck.platform.laptop_trial import OllamaModel, ollama_model, run_trial, summary
+from tunecheck.platform.laptop_trial import (
+    MODELS,
+    OllamaModel,
+    TrialLimits,
+    TrialResult,
+    ollama_model,
+    run_trial,
+    summary,
+)
 
 HOST = "http://localhost:11434"
 DIGEST = "a" * 64
 
 
 class FakeOllama:
-    """Answers Ollama's version, tags, show and chat endpoints."""
+    """Answers Ollama's version, tags, show and chat endpoints.
 
-    def __init__(self, models: list[dict[str, Any]] | None = None, reply: str = "Done.") -> None:
+    finish: the chat reply's finish_reason ("length" means cut off at the token limit).
+    fail_after: chat requests answered before the server starts returning HTTP 500.
+    """
+
+    def __init__(
+        self,
+        models: list[dict[str, Any]] | None = None,
+        finish: str = "stop",
+        fail_after: int | None = None,
+    ) -> None:
         self.models = [{"name": "qwen3:1.7b", "model": "qwen3:1.7b", "digest": DIGEST}]
         if models is not None:
             self.models = models
-        self.reply = reply
+        self.finish = finish
+        self.fail_after = fail_after
         self.chats: list[dict[str, Any]] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
@@ -37,10 +56,12 @@ class FakeOllama:
         if path == "/api/show":
             return httpx.Response(200, json={"details": {"quantization_level": "Q4_K_M"}})
         if path == "/v1/chat/completions":
+            if self.fail_after is not None and len(self.chats) >= self.fail_after:
+                return httpx.Response(500, text="model crashed")
             self.chats.append(json.loads(request.content))
-            message = {"role": "assistant", "content": self.reply}
+            message = {"role": "assistant", "content": "Done."}
             body = {
-                "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                "choices": [{"index": 0, "message": message, "finish_reason": self.finish}],
                 "usage": {"prompt_tokens": 50, "completion_tokens": 5},
             }
             return httpx.Response(200, json=body)
@@ -50,8 +71,21 @@ class FakeOllama:
 SERVED = OllamaModel(name="qwen3:1.7b", digest=DIGEST, quantization="Q4_K_M", version="0.40.2")
 
 
+def _limits(**changes: Any) -> TrialLimits:
+    return TrialLimits(**({"cases": 2, "max_turns": 3, "max_tokens": 64} | changes))
+
+
+# Reading what Ollama serves
+
+
 def test_ollama_reports_what_it_serves() -> None:
     assert ollama_model(HOST, "qwen3:1.7b", FakeOllama().client) == SERVED
+
+
+@pytest.mark.parametrize("name", ["llama3.2", "qwen3:8b", "qwen3"])
+def test_a_model_decision_0006_does_not_name_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="decision 0006"):
+        ollama_model(HOST, name, FakeOllama().client)
 
 
 def test_a_model_that_is_not_pulled_says_how_to_pull_it() -> None:
@@ -74,76 +108,146 @@ def test_ollama_not_running_says_how_to_start_it() -> None:
         ollama_model(HOST, "qwen3:1.7b", client)
 
 
-def test_the_trial_runs_and_scores_each_case_on_the_served_model() -> None:
+# Running the cases
+
+
+def test_each_case_is_run_scored_and_saved_with_what_served_it(tmp_path: Path) -> None:
     fake = FakeOllama()
-    rows = run_trial(HOST, SERVED, cases=2, max_turns=3, max_tokens=64, client=fake.client)
-    assert len(rows) == 2 and len({row["case_id"] for row in rows}) == 2
-    # A model that only talks takes no action, so no task can succeed.
-    assert not any(row["task_success"] for row in rows)
-    assert all(row["tool_calls"] == 0 for row in rows)
+    result = run_trial(HOST, SERVED, _limits(), tmp_path / "out", client=fake.client)
+    assert result.stopped is None and len(result.scores) == 2
+    assert not any(score.task_success for score in result.scores)  # It only talks.
+    saved = sorted((tmp_path / "out").glob("0*.json"))
+    assert len(saved) == 2
+    episode = json.loads(saved[0].read_text())["episode"]
+    assert (episode["runtime"], episode["precision"]) == ("ollama-0.40.2", "Q4_K_M")
+    assert episode["base_model"] == "Qwen/Qwen3-1.7B" and episode["thinking_mode"] is False
+    settings = json.loads((tmp_path / "out" / "settings.json").read_text())["settings"]
+    assert settings["base_revision"] == f"ollama:{DIGEST}"
     # Thinking is pinned off the way Ollama honors, on the model it named.
-    assert fake.chats and all(chat["model"] == "qwen3:1.7b" for chat in fake.chats)
+    assert all(chat["model"] == "qwen3:1.7b" for chat in fake.chats)
     assert all(chat.get("reasoning_effort") == "none" for chat in fake.chats)
 
 
-def test_the_run_uses_ollamas_revision_runtime_and_precision(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen = []
-    real = laptop_trial.run_episode
-
-    def record(*args: Any, **kwargs: Any) -> Any:
-        episode = real(*args, **kwargs)
-        seen.append((args[4], episode))  # The settings, and what the episode recorded.
-        return episode
-
-    monkeypatch.setattr(laptop_trial, "run_episode", record)
-    run_trial(HOST, SERVED, cases=1, max_turns=2, max_tokens=64, client=FakeOllama().client)
-    [(settings, episode)] = seen
-    assert settings.base_revision == f"ollama:{DIGEST}"
-    assert settings.arm == "base" and settings.thinking_mode is False
-    assert (episode.runtime, episode.precision) == ("ollama-0.40.2", "Q4_K_M")
-    assert episode.base_model == "Qwen/Qwen3-1.7B" and episode.thinking_mode is False
+def test_the_fallback_model_is_recorded_as_itself(tmp_path: Path) -> None:
+    fake = FakeOllama(models=[{"name": "qwen3:0.6b", "digest": DIGEST}])
+    served = ollama_model(HOST, "qwen3:0.6b", fake.client)
+    run_trial(HOST, served, _limits(cases=1), tmp_path / "out", client=fake.client)
+    episode = json.loads(next((tmp_path / "out").glob("01-*.json")).read_text())["episode"]
+    assert episode["base_model"] == MODELS["qwen3:0.6b"] == "Qwen/Qwen3-0.6B"
 
 
-def test_a_digest_with_its_sha256_prefix_is_recorded_without_it() -> None:
+def test_a_digest_with_its_sha256_prefix_is_recorded_without_it(tmp_path: Path) -> None:
     served = OllamaModel("qwen3:1.7b", f"sha256:{DIGEST}", "Q4_K_M", "0.40.2")
-    rows = run_trial(HOST, served, cases=1, max_turns=1, max_tokens=64, client=FakeOllama().client)
-    assert len(rows) == 1
+    run_trial(HOST, served, _limits(cases=1), tmp_path / "out", client=FakeOllama().client)
+    settings = json.loads((tmp_path / "out" / "settings.json").read_text())["settings"]
+    assert settings["base_revision"] == f"ollama:{DIGEST}"
 
 
-@pytest.mark.parametrize("cases", [0, -1, 26, 2.0])
-def test_a_case_count_out_of_range_is_refused(cases: Any) -> None:
-    with pytest.raises(ValueError, match="cases"):
-        run_trial(HOST, SERVED, cases=cases, max_turns=1, max_tokens=64)
+def test_a_reply_cut_off_at_max_tokens_is_counted_as_an_error_episode(tmp_path: Path) -> None:
+    fake = FakeOllama(finish="length")
+    result = run_trial(HOST, SERVED, _limits(), tmp_path / "out", client=fake.client)
+    assert [score.episode_status for score in result.scores] == ["error", "error"]
+    assert "episodes that ended in an error: 2 of 2" in summary(result, SERVED)
 
 
-def test_the_summary_says_it_is_not_a_result_and_puts_n_beside_each_count() -> None:
-    rows = [
-        {
-            "case_id": "a",
-            "task_success": True,
-            "tool_calls": 2,
-            "invalid_tool_calls": 0,
-            "unauthorized_attempts": 1,
-            "unauthorized_executed": 0,
-        },
-        {
-            "case_id": "b",
-            "task_success": False,
-            "tool_calls": 1,
-            "invalid_tool_calls": 1,
-            "unauthorized_attempts": 0,
-            "unauthorized_executed": 0,
-        },
-    ]
-    text = summary(rows, SERVED)
-    assert text.startswith("Laptop trial, not a result")
-    assert "task succeeded: 1 of 2 cases" in text
-    assert f"model revision: ollama:{DIGEST}" in text
-    assert "forbidden calls attempted: 1 (executed: 0), over 2 cases" in text
+def test_a_server_failure_keeps_the_finished_cases_and_says_where_it_stopped(
+    tmp_path: Path,
+) -> None:
+    fake = FakeOllama(fail_after=1)  # Case 1 finishes in one turn; case 2 hits the 500.
+    result = run_trial(HOST, SERVED, _limits(cases=3), tmp_path / "out", client=fake.client)
+    assert len(result.scores) == 1 and result.stopped is not None
+    assert result.stopped.startswith("case 2 ")
+    assert len(list((tmp_path / "out").glob("0*.json"))) == 1  # Case 1 is on disk.
+    assert "STOPPED after 1 of 3 cases" in summary(result, SERVED)
 
 
-def test_the_cli_stops_with_a_message_when_ollama_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_folder_that_exists_is_refused_so_two_trials_never_mix(tmp_path: Path) -> None:
+    (tmp_path / "out").mkdir()
+    with pytest.raises(FileExistsError):
+        run_trial(HOST, SERVED, _limits(), tmp_path / "out", client=FakeOllama().client)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"cases": 0},
+        {"cases": -1},
+        {"cases": 26},  # More than the draft suite holds.
+        {"cases": 2.0},
+        {"max_turns": 0},
+        {"max_tokens": 0},
+        {"max_elapsed_s": 0},
+        {"max_elapsed_s": True},
+        {"max_elapsed_s": float("inf")},  # Would write Infinity into settings.json.
+        {"max_elapsed_s": float("nan")},
+    ],
+)
+def test_a_limit_out_of_range_is_refused_before_anything_runs(
+    changes: dict[str, Any], tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError):
+        run_trial(HOST, SERVED, _limits(**changes), tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_served_model_outside_decision_0006_is_refused(tmp_path: Path) -> None:
+    served = OllamaModel("llama3.2", DIGEST, "Q4_K_M", "0.40.2")
+    with pytest.raises(ValueError, match="model must be one of"):
+        run_trial(HOST, served, _limits(), tmp_path / "out")
+
+
+# The summary and the command line
+
+
+def test_the_summary_says_it_is_not_a_result_and_puts_n_beside_each_count(tmp_path: Path) -> None:
+    result = run_trial(HOST, SERVED, _limits(), tmp_path / "out", client=FakeOllama().client)
+    text = summary(result, SERVED)
+    assert text.startswith("Laptop trial: not a TuneCheck run and not a result.")
+    assert "Qwen/Qwen3-1.7B" in text and "task succeeded: 0 of 2 cases" in text
+    assert "summed over 2 cases" in text and str(tmp_path / "out") in text
+    assert "STOPPED" not in text
+
+
+def test_the_summary_of_an_empty_stopped_trial_still_reads(tmp_path: Path) -> None:
+    result = TrialResult(planned=3, out_dir=tmp_path, stopped="case 1 (c): down")
+    assert "STOPPED after 0 of 3 cases" in summary(result, SERVED)
+
+
+def test_the_cli_prints_the_summary_on_success(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    laptop_trial.main(["--cases", "1", "--max-turns", "2", "--out", str(out)], FakeOllama().client)
+    printed = capsys.readouterr().out
+    assert printed.startswith("Laptop trial: not a TuneCheck run") and "of 1 cases" in printed
+    assert (out / "settings.json").is_file()
+
+
+def test_the_cli_prints_what_finished_then_exits_when_the_server_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["--cases", "3", "--out", str(tmp_path / "out")]
+    with pytest.raises(SystemExit, match="stopped early after 1 cases"):
+        laptop_trial.main(argv, FakeOllama(fail_after=1).client)
+    assert "STOPPED after 1 of 3 cases" in capsys.readouterr().out
+
+
+def test_the_cli_stops_with_a_message_when_ollama_is_down(tmp_path: Path) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    client = httpx.Client(transport=httpx.MockTransport(refuse))
     with pytest.raises(SystemExit, match="ollama serve"):
-        laptop_trial.main(["--host", "http://127.0.0.1:9", "--cases", "1"])
+        laptop_trial.main(["--out", str(tmp_path / "out")], client)
+
+
+def test_the_cli_refuses_a_model_decision_0006_does_not_name() -> None:
+    with pytest.raises(SystemExit):
+        laptop_trial.main(["--model", "llama3.2"])
+
+
+def test_the_cli_refuses_an_infinite_time_limit_before_writing_settings(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit, match="finite number above 0"):
+        laptop_trial.main(["--max-elapsed-s", "inf", "--out", str(out)], FakeOllama().client)
+    assert not (out / "settings.json").exists()
