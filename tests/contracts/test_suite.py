@@ -142,18 +142,29 @@ def test_empty_suite_is_rejected() -> None:
         _suite([])
 
 
-def test_task_heldout_cases_form_a_suite_of_their_own(case_data: dict[str, Any]) -> None:
-    heldout = _suite(
+@pytest.mark.parametrize("own", ["task_heldout", "verification"])
+def test_held_out_and_verification_cases_form_a_suite_of_their_own(
+    case_data: dict[str, Any],
+    own: str,
+) -> None:
+    alone = _suite(
         [
-            _case(case_data, "ho-1", "address_change", "task_heldout"),
-            _case(case_data, "ho-2", "email_change", "task_heldout"),
+            _case(case_data, "ho-1", "address_change", own),
+            _case(case_data, "ho-2", "email_change", own),
         ]
     )
-    assert {case.split for case in heldout.cases} == {"task_heldout"}
-    for other in ("dev", "calibration", "final"):
+    assert {case.split for case in alone.cases} == {own}
+    for other in ("dev", "calibration", "final", "task_heldout", "verification"):
+        if other == own:
+            continue
         mixed = [
             _case(case_data, "cs-1", "billing_change", other),
-            _case(case_data, "ho-1", "address_change", "task_heldout"),
+            _case(case_data, "ho-1", "address_change", own),
         ]
         with pytest.raises(ValidationError, match="suite of their own"):
             _suite(mixed)
+
+
+def test_a_split_that_does_not_exist_is_refused(case_data: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        _suite([_case(case_data, "vf-1", "address_change", "verify")])

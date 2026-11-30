@@ -1,0 +1,413 @@
+"""Summarize latency, throughput and cost per comparison report for one batch of runs.
+
+The course's benchmarks deliverable (benchmarks/README.md): p50 and p95 latency at a
+stated concurrency, throughput, and cost per task, each with n beside it. The unit of
+work is one comparison report. Every run saves cost_and_latency.json beside its report;
+this reads one batch's files and prints one row of the README table, plus notes.
+
+    uv run python -m tunecheck.main --db runs/bench-2026-12-01/tunecheck.db --served-run run.json
+    uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \\
+        --label "Qwen3-8B bf16, vllm-0.32.0, g3.large" --out benchmarks/results/2026-12-01.json
+
+The rules, so every figure means what the row says:
+
+- One batch, one setup. --runs-dir must be a folder holding only this batch (give each
+  batch its own --db). Runs whose model, base revision, config, suite or state machine
+  version differ are refused, not averaged together.
+- Only runs that produced a report count. Runs are grouped by the cost report's own
+  comparability rule: imported adapters (candidate_source existing_adapter, no training)
+  or trained candidates (candidate_source train, training ran), never both. Anything
+  else is left out with its reason.
+- Fake runs (the fake config's base revision) are left out, unless --include-fake, which
+  summarizes fake runs only. Their numbers time Python, not a model.
+- Latency is machine_s (cost report version 4): the run's time without the stretches
+  it waited for a person. A record without it is left out of every time figure and
+  named; end_to_end_s is never pooled with machine_s.
+- Percentiles use the nearest-rank method; each figure prints the n behind it.
+- Throughput is 60 * n / sum(machine_s), reports per minute when runs go one at a time.
+  At a concurrency above 1 runs overlap, so that figure, and the GPU cost (each run is
+  billed the whole GPU for shared seconds), would be wrong; both are then not computed.
+- Cost is the comparison's dollars, training kept apart. AUDIT_RUN carries the GPU cost,
+  so a report whose AUDIT_RUN spend is unknown (for example, no GPU rate was set) has
+  unknown dollars and tokens: left out of those figures and counted, never read as $0.
+  GPU dollars leave out model loading and idle time, so they are always a lower bound.
+"""
+
+import argparse
+import json
+import logging
+from collections import Counter
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from tunecheck.platform.cost_report import COST_REPORT_FILE
+from tunecheck.platform.integration import FAKE_COMMIT
+
+logger = logging.getLogger(__name__)
+
+KNOWN_VERSIONS = (3, 4)
+# Fields that must be the same for every run in one batch (hard rule 8).
+SETUP_FIELDS = (
+    "final_model",
+    "base_revision",
+    "config_revision",
+    "suite_ref",
+    "state_machine_version",
+)
+
+
+def _is_number(
+    value: Any,
+) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _kind(
+    record: dict[str, Any],
+) -> str:
+    """The cost report's comparability class: imported, trained, or why it is neither."""
+    source, trained = record.get("candidate_source"), record.get("includes_training")
+    if source == "existing_adapter" and trained is False:
+        return "imported"
+    if source == "train" and trained is True:
+        return "trained"
+    return f"not comparable (candidate_source {source!r}, includes_training {trained!r})"
+
+
+def _spend(
+    record: dict[str, Any],
+) -> tuple[float | None, int | None]:
+    """The comparison's dollars and tokens, each None when AUDIT_RUN's spend is unknown."""
+    audit = (record.get("by_state") or {}).get("AUDIT_RUN") or {}
+    unreported = "AUDIT_RUN" in (record.get("unreported_usage") or [])
+    comparison = record.get("comparison") or {}
+    usd = comparison.get("total_usd")
+    if unreported or audit.get("total_usd") is None or not _is_number(usd):
+        return None, None
+    counts = (comparison.get("input_tokens"), comparison.get("output_tokens"))
+    known = all(isinstance(c, int) and not isinstance(c, bool) for c in counts)
+    return float(usd), (counts[0] + counts[1]) if known else None
+
+
+def _percentile(
+    values: list[float],
+    q: int,
+) -> float | None:
+    """Nearest-rank percentile of values (q from 1 to 100), or None for no values."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, -(-q * len(ordered) // 100))  # Integer ceiling: no float rounding at edges.
+    return ordered[rank - 1]
+
+
+@dataclass(frozen=True)
+class Unit:
+    """One run's cost file, read once. machine_s, usd and tokens are None when unknown."""
+
+    run_id: str
+    version: Any
+    ended_in: Any
+    kind: str
+    fake: bool
+    has_report: bool
+    setup: dict[str, Any]
+    machine_s: float | None
+    usd: float | None
+    tokens: int | None
+
+
+def to_unit(
+    record: dict[str, Any],
+) -> Unit:
+    """Read one cost file's record into a Unit, applying the field rules once."""
+    machine = record.get("machine_s")
+    usd, tokens = _spend(record)
+    return Unit(
+        run_id=str(record.get("run_id")),
+        version=record.get("cost_report_version"),
+        ended_in=record.get("ended_in"),
+        kind=_kind(record),
+        fake=record.get("base_revision") == FAKE_COMMIT,
+        has_report=bool(record.get("report_path")),
+        setup={name: record.get(name) for name in SETUP_FIELDS},
+        machine_s=float(machine) if _is_number(machine) else None,
+        usd=usd,
+        tokens=tokens,
+    )
+
+
+@dataclass
+class Batch:
+    """One batch's readable records, and the files that could not be read."""
+
+    units: list[Unit] = field(default_factory=list)
+    unreadable: list[str] = field(default_factory=list)
+
+
+def load_batch(
+    runs_dir: Path,
+) -> Batch:
+    """Every cost file one level down: runs_dir/<run_id>/cost_and_latency.json.
+
+    Raises:
+        ValueError: If runs_dir is not a folder, or holds no cost file.
+    """
+    if not runs_dir.is_dir():
+        raise ValueError(f"{runs_dir} is not a folder")
+    paths = sorted(runs_dir.glob(f"*/{COST_REPORT_FILE}"))
+    if not paths:
+        raise ValueError(f"{runs_dir} holds no {COST_REPORT_FILE}; is it the runs' --db folder?")
+    batch = Batch()
+    for path in paths:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            batch.unreadable.append(f"{path}: {exc}")
+            continue
+        if not isinstance(record, dict):
+            batch.unreadable.append(f"{path}: not a JSON object")
+            continue
+        batch.units.append(to_unit(record))
+    for line in batch.unreadable:
+        logger.warning(f"left out, unreadable: {line}")
+    return batch
+
+
+def _reason(
+    unit: Unit,
+    include_fake: bool,
+    wanted: str,
+) -> str | None:
+    """Why a unit does not count, or None if it does."""
+    if unit.version not in KNOWN_VERSIONS:
+        return f"cost report version {unit.version!r} not known"
+    if not unit.has_report:
+        return "no report"
+    if unit.fake != include_fake:
+        return "fake run" if unit.fake else "real run (--include-fake summarizes fake runs only)"
+    if unit.kind != wanted:
+        return unit.kind if unit.kind.startswith("not") else f"{unit.kind} candidate"
+    return None
+
+
+def _select(
+    units: list[Unit],
+    include_fake: bool,
+    wanted: str,
+) -> tuple[list[Unit], Counter[str]]:
+    """The units that count as one report of the wanted kind, and why the others do not."""
+    left_out: Counter[str] = Counter()
+    chosen = []
+    for unit in units:
+        reason = _reason(unit, include_fake, wanted)
+        if reason is None:
+            chosen.append(unit)
+        else:
+            left_out[reason] += 1
+    return chosen, left_out
+
+
+def _one_setup(
+    units: list[Unit],
+) -> dict[str, Any]:
+    """The batch's setup, or a refusal naming every field that differs between runs."""
+    seen = {name: sorted({str(unit.setup[name]) for unit in units}) for name in SETUP_FIELDS}
+    differs = {name: values for name, values in seen.items() if len(values) > 1}
+    if differs:
+        raise ValueError(f"the runs are not one setup; these differ: {differs}")
+    return dict(units[0].setup)
+
+
+@dataclass(frozen=True)
+class Summary:
+    """One benchmark row, the n behind every figure, and the runs it was built from."""
+
+    label: str
+    date: str
+    concurrency: int
+    kind: str
+    fake: bool
+    setup: dict[str, Any]
+    reports: int
+    latency_n: int
+    latency_p50_s: float | None
+    latency_p95_s: float | None
+    throughput_per_min: float | None
+    cost_n: int
+    cost_p50_usd: float | None
+    tokens_n: int
+    tokens_p50: float | None
+    no_machine_s: list[str]
+    unknown_cost: list[str]
+    left_out: dict[str, int]
+    unreadable: list[str]
+    runs: list[dict[str, Any]]
+
+
+def summarize(
+    batch: Batch,
+    label: str,
+    concurrency: int,
+    date: str,
+    include_fake: bool = False,
+    training: bool = False,
+) -> Summary:
+    """Build one benchmark row from one batch.
+
+    Raises:
+        ValueError: If concurrency is below 1, no run counts, the runs are not one
+            setup, or no counted run has machine_s.
+    """
+    if type(concurrency) is not int or concurrency < 1:
+        raise ValueError(f"concurrency must be a whole number of at least 1, got {concurrency!r}")
+    kind = "trained" if training else "imported"
+    chosen, left_out = _select(batch.units, include_fake, kind)
+    if not chosen:
+        raise ValueError(f"no run counts as a report of this kind (left out: {dict(left_out)})")
+    setup = _one_setup(chosen)
+    timed = [unit.machine_s for unit in chosen if unit.machine_s is not None]
+    if not timed:
+        raise ValueError("no counted run has machine_s; latency needs cost report version 4")
+    sequential = concurrency == 1
+    costs = [unit.usd for unit in chosen if unit.usd is not None] if sequential else []
+    tokens = [float(unit.tokens) for unit in chosen if unit.tokens is not None]
+    return Summary(
+        label=label,
+        date=date,
+        concurrency=concurrency,
+        kind=kind,
+        fake=include_fake,
+        setup=setup,
+        reports=len(chosen),
+        latency_n=len(timed),
+        latency_p50_s=_percentile(timed, 50),
+        latency_p95_s=_percentile(timed, 95),
+        throughput_per_min=60 * len(timed) / sum(timed) if sequential and sum(timed) else None,
+        cost_n=len(costs),
+        cost_p50_usd=_percentile(costs, 50),
+        tokens_n=len(tokens),
+        tokens_p50=_percentile(tokens, 50),
+        no_machine_s=[unit.run_id for unit in chosen if unit.machine_s is None],
+        unknown_cost=[unit.run_id for unit in chosen if unit.usd is None],
+        left_out=dict(left_out),
+        unreadable=list(batch.unreadable),
+        runs=[asdict(unit) for unit in chosen],
+    )
+
+
+def _figure(
+    value: float | None,
+    digits: int,
+) -> str:
+    return "unknown" if value is None else f"{value:.{digits}f}"
+
+
+def table_row(
+    summary: Summary,
+) -> str:
+    """The row for benchmarks/README.md's "What to record" table: 7 cells, n beside each."""
+    n = summary.latency_n
+    tokens = f"{_figure(summary.tokens_p50, 0)} tokens median (n={summary.tokens_n})"
+    if summary.concurrency == 1:
+        throughput = f"{_figure(summary.throughput_per_min, 2)} reports/min (n={n})"
+        dollars = f"${_figure(summary.cost_p50_usd, 4)} median (n={summary.cost_n}), lower bound"
+    else:
+        throughput = "not computed above concurrency 1"
+        dollars = "dollars not computed above concurrency 1"
+    label = summary.label + (" (FAKE: times Python, not a model)" if summary.fake else "")
+    cells = [
+        label,
+        str(summary.concurrency),
+        f"{_figure(summary.latency_p50_s, 2)} s (n={n})",
+        f"{_figure(summary.latency_p95_s, 2)} s (n={n})",
+        throughput,
+        f"{dollars}; {tokens}",
+        summary.date,
+    ]
+    return "| " + " | ".join(cells) + " |"
+
+
+def notes(
+    summary: Summary,
+) -> list[str]:
+    """Plain lines a reader needs before quoting the row."""
+    setup = ", ".join(f"{name} {value}" for name, value in summary.setup.items())
+    lines = [f"{summary.reports} {summary.kind} reports, one setup: {setup}"]
+    lines += [f"left out, {reason}: {count}" for reason, count in sorted(summary.left_out.items())]
+    if summary.no_machine_s:
+        lines.append(
+            "left out of the time figures (no machine_s, cost report before version 4): "
+            f"{len(summary.no_machine_s)} of {summary.reports}: {', '.join(summary.no_machine_s)}"
+        )
+    if summary.unknown_cost:
+        lines.append(
+            "unknown spend (AUDIT_RUN reported none, often no GPU rate set), left out of "
+            f"dollars and tokens: {len(summary.unknown_cost)} of {summary.reports}: "
+            f"{', '.join(summary.unknown_cost)}"
+        )
+    lines.append("GPU dollars leave out model loading and idle time, so they are a lower bound")
+    if summary.concurrency > 1:
+        lines.append("throughput and dollars need wall-clock timing of overlapping runs")
+    lines += [f"unreadable, left out: {line}" for line in summary.unreadable]
+    if summary.fake:
+        lines.append("FAKE runs only: these numbers time the scripted stand-ins, not a model")
+    return lines
+
+
+def _save(
+    path: Path,
+    summary: Summary,
+) -> None:
+    """Write the summary as JSON to a new file. Mode "x" refuses one that exists."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as handle:
+        json.dump(asdict(summary), handle, indent=2, default=str)
+
+
+def _parse_args(
+    argv: list[str] | None = None,
+) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Summarize one batch of runs for benchmarks/")
+    parser.add_argument(
+        "--runs-dir", type=Path, required=True, help="This batch's --db folder, one batch only"
+    )
+    parser.add_argument("--label", required=True, help="Model, precision, runtime, instance")
+    parser.add_argument("--concurrency", type=int, default=1, help="Runs at once (stated)")
+    parser.add_argument("--date", default=datetime.now(UTC).date().isoformat())
+    parser.add_argument("--training", action="store_true", help="Summarize runs that trained")
+    parser.add_argument("--include-fake", action="store_true", help="Summarize fake runs only")
+    parser.add_argument("--out", type=Path, help="Also save the summary as JSON (a new file)")
+    return parser.parse_args(argv)
+
+
+def main(
+    argv: list[str] | None = None,
+) -> None:
+    """Read the batch, print the row and its notes, and optionally save the summary."""
+    logging.basicConfig(
+        level=logging.INFO,  # Set the log level to INFO
+        # Define log message format
+        format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
+    )
+    args = _parse_args(argv)
+    try:
+        batch = load_batch(args.runs_dir)
+        summary = summarize(
+            batch, args.label, args.concurrency, args.date, args.include_fake, args.training
+        )
+        if args.out is not None:
+            _save(args.out, summary)
+    except FileExistsError:
+        raise SystemExit(f"{args.out} exists; results are never overwritten") from None
+    except ValueError as exc:
+        raise SystemExit(f"no benchmark: {exc}") from None
+    print(table_row(summary))
+    for line in notes(summary):
+        print(f"- {line}")
+
+
+if __name__ == "__main__":
+    main()

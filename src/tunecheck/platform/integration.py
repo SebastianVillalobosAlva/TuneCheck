@@ -32,10 +32,15 @@ from tunecheck.platform.handlers import (
     Step,
     stub_handlers,
 )
-from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
+from tunecheck.platform.orchestrator import (
+    MAX_TRAINING_RETRIES,
+    server_error_limit_step,
+    training_failed_handler,
+)
 from tunecheck.platform.states import State
 from tunecheck.sandbox import (
     Comparison,
+    ServerErrorLimitReached,
     load_comparison,
     load_draft_suite,
     load_seed_state,
@@ -46,6 +51,7 @@ from tunecheck.sandbox.fakes import FAKE_ADAPTER, WORKFLOW, fake_comparison
 logger = logging.getLogger(__name__)
 
 ReportWriter = Callable[[Path], Path]
+Comparer = Callable[[Literal["regressed", "unchanged"], str, Path], Comparison]
 
 # What fake_comparison writes into its folder.
 _COMPARISON_FILES: tuple[str, ...] = ("base.json", "candidate.json")
@@ -154,6 +160,8 @@ def fake_run_handlers(
     write_report: ReportWriter = _write_audit_report,
     candidate: Literal["regressed", "unchanged"] = "regressed",
     max_training_retries: int = MAX_TRAINING_RETRIES,
+    compare: Comparer = _compare_once,
+    config: RunConfig = FAKE_CONFIG,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on workflow 1.
 
@@ -162,6 +170,11 @@ def fake_run_handlers(
         write_report: Takes a run's folder, and returns the report it saved.
         candidate: Which fake candidate Sandbox runs.
         max_training_retries: Most training retries per model at TRAINING_FAILED.
+        compare: Takes the candidate, the run id and the run's folder, and
+            returns the Comparison. A ServerErrorLimitReached it raises ends the
+            run in FAILED through server_error_limit_step. Tests swap it.
+        config: The config REQUEST saves. The MCP server passes the one its
+            preview_run shows, so the two cannot drift apart.
 
     Returns:
         One handler per state, ready for run_request.
@@ -170,13 +183,22 @@ def fake_run_handlers(
     def request(
         run: RunContext,
     ) -> Step:
-        config = FAKE_CONFIG.model_dump(mode="json")
-        return Step(State.CONFIGURED, "fixed workflow 1 config", Usage(), {CONFIG_KEY: config})
+        saved = config.model_dump(mode="json")
+        return Step(State.CONFIGURED, "fixed workflow 1 config", Usage(), {CONFIG_KEY: saved})
 
     def training(
         run: RunContext,
     ) -> Step:
         return Step(State.AUDIT_RUN, "using the fake adapter", Usage(), {"adapter": FAKE_ADAPTER})
+
+    def eval_draft(
+        run: RunContext,
+    ) -> Step:
+        # As the served run does: the person sees which suite, and how many cases, they approve.
+        suite = load_draft_suite(run.config.workflow)
+        outputs = {"suite_ref": suite.ref, "cases": len(suite.cases)}
+        reason = f"draft suite {suite.ref} waits for a person"
+        return Step(State.AWAITING_APPROVAL, reason, Usage(), outputs)
 
     def suite_frozen(
         run: RunContext,
@@ -189,7 +211,10 @@ def fake_run_handlers(
         run: RunContext,
     ) -> Step:
         run_dir = runs_dir / run.run_id
-        comparison = _compare_once(candidate, run.run_id, run_dir)
+        try:
+            comparison = compare(candidate, run.run_id, run_dir)
+        except ServerErrorLimitReached as exc:
+            return server_error_limit_step(exc)
         outputs = {
             "run_dir": str(run_dir),
             "suite_ref": comparison.base.suite_ref,
@@ -214,6 +239,7 @@ def fake_run_handlers(
     handlers[State.REQUEST] = request
     handlers[State.TRAINING] = training
     handlers[State.TRAINING_FAILED] = training_failed_handler(max_training_retries)
+    handlers[State.EVAL_DRAFT] = eval_draft
     handlers[State.SUITE_FROZEN] = suite_frozen
     handlers[State.AUDIT_RUN] = audit_run
     handlers[State.INVESTIGATE] = investigate
