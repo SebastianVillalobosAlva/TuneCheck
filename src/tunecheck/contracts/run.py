@@ -11,7 +11,7 @@ import hashlib
 import json
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StrictInt, StringConstraints, model_validator
 
 from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr
 
@@ -32,6 +32,9 @@ HubCommit = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
 
 # 64 lowercase hex characters, the same rule as Sha256 in the Report contract.
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+# Sandbox's compare default, and what every schema_version 1 config ran with.
+DEFAULT_MAX_SERVER_ERRORS_PER_CASE = 2
 
 SupportedBaseModel = Literal["Qwen/Qwen3-4B", "Qwen/Qwen3-8B", "Qwen/Qwen3-14B"]
 
@@ -83,6 +86,13 @@ class EvalConfig(ContractModel):
     )
     decoding: Literal["greedy", "seeded"] = "greedy"
     seeds: list[int] = Field(default_factory=list, description="One entry per seeded repeat.")
+    max_server_errors_per_case: StrictInt = Field(
+        default=DEFAULT_MAX_SERVER_ERRORS_PER_CASE,
+        ge=0,
+        description="Most model server errors one case may have in one arm before AUDIT_RUN "
+        "stops, passed to Sandbox's compare. The default is compare's own. A server error "
+        "records no episode, so this changes when a run stops, never a score.",
+    )
 
     @model_validator(mode="after")
     def _check_seeds(self) -> "EvalConfig":
@@ -98,7 +108,9 @@ class EvalConfig(ContractModel):
 class RunConfig(ContractModel):
     """One run's model, workflow, candidate, and evaluation settings."""
 
-    schema_version: Literal[1] = 1
+    # 2 added eval.max_server_errors_per_case. A saved version 1 config still
+    # loads, with the default of 2, which is what compare used for it.
+    schema_version: Literal[1, 2] = 2
     base_model: SupportedBaseModel
     base_revision: HubCommit = Field(
         description="Full Hub commit hash of the base model. An existing adapter trained "
@@ -116,11 +128,27 @@ class RunConfig(ContractModel):
             raise ValueError(f"suite {self.eval.suite} is not for workflow {self.workflow}")
         return self
 
+    @model_validator(mode="after")
+    def _check_version_1_ceiling(self) -> "RunConfig":
+        if (
+            self.schema_version == 1
+            and self.eval.max_server_errors_per_case != DEFAULT_MAX_SERVER_ERRORS_PER_CASE
+        ):
+            raise ValueError(
+                "schema_version 1 has no max_server_errors_per_case; use schema_version 2"
+            )
+        return self
+
     def revision(self) -> str:
         """Hash of this config as `sha256:<hex>`, the Report's `config_revision`.
 
         The hash is of the config as JSON with sorted keys and no spaces, so two
         equal configs give the same revision whatever order their fields came in.
+        A schema_version 1 config leaves out max_server_errors_per_case, which
+        version 1 did not have, so it keeps the revision it was saved with.
         """
-        text = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        data = self.model_dump(mode="json")
+        if self.schema_version == 1:
+            del data["eval"]["max_server_errors_per_case"]
+        text = json.dumps(data, sort_keys=True, separators=(",", ":"))
         return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()

@@ -35,7 +35,12 @@ from tunecheck.contracts.report import (
     metric_value,
     read_report_unchecked,
 )
-from tunecheck.contracts.run import CandidateConfig, EvalConfig, RunConfig
+from tunecheck.contracts.run import (
+    DEFAULT_MAX_SERVER_ERRORS_PER_CASE,
+    CandidateConfig,
+    EvalConfig,
+    RunConfig,
+)
 from tunecheck.contracts.score import ScoreRecord
 from tunecheck.contracts.suite import (
     Case,
@@ -58,6 +63,7 @@ from tunecheck.contracts.workflow import (
 )
 
 __all__ = [
+    "DEFAULT_MAX_SERVER_ERRORS_PER_CASE",
     "METRICS",
     "METRICS_VERSION",
     "SIGNALS_VERSION",
