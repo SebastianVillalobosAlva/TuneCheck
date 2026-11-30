@@ -83,7 +83,7 @@ groups:
         items:
           - {status: pr, pr: 129, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
           - {status: missing, text: "Approve and decide typed by a person; refused without a terminal"}
-          - {status: missing, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
+          - {status: pr, pr: 153, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
       - title: Cost, latency and deployment
         items:
           - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
