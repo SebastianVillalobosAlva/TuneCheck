@@ -449,7 +449,7 @@ def test_a_run_with_a_branch_still_at_work_is_running_not_pending(
 # The ssh line for a person's decision on a remote machine
 
 
-def test_with_an_ssh_host_each_pending_entry_carries_the_ready_ssh_line(tmp_path: Path) -> None:
+def test_with_an_ssh_host_each_pending_entry_opens_a_tmux_session_there(tmp_path: Path) -> None:
     runs_dir = tmp_path / "runs"
     tools = TuneCheckTools(
         runs_dir / "runs.db",
@@ -459,15 +459,19 @@ def test_with_an_ssh_host_each_pending_entry_carries_the_ready_ssh_line(tmp_path
         FAKE_MODE,
         ssh_host="exouser@gpu-vm",
     )
-    [entry] = tools.start_run(REQUEST)["pending"]
-    assert entry["open_terminal"] == "ssh -t exouser@gpu-vm"
-    [listed] = tools.list_pending_approvals()
-    assert listed["open_terminal"] == "ssh -t exouser@gpu-vm"
+    expected = "ssh -t exouser@gpu-vm tmux new -A -s tunecheck"
+    is_error, started = _call(tools, "start_run", {"request": REQUEST})
+    assert not is_error and started["pending"][0]["open_terminal"] == expected
+    is_error, listed = _call(tools, "list_pending_approvals")
+    assert not is_error and listed[0]["open_terminal"] == expected
 
 
-def test_without_an_ssh_host_the_command_runs_on_this_machine(tools: TuneCheckTools) -> None:
-    [entry] = tools.start_run(REQUEST)["pending"]
-    assert entry["open_terminal"] is None
+def test_without_an_ssh_host_open_terminal_is_null_and_run_on_host_is_named(
+    tools: TuneCheckTools,
+) -> None:
+    is_error, started = _call(tools, "start_run", {"request": REQUEST})
+    [entry] = started["pending"]
+    assert not is_error and entry["open_terminal"] is None and entry["run_on_host"]
 
 
 def test_the_ssh_host_reaches_the_tools_from_the_command_line(tmp_path: Path) -> None:
@@ -476,6 +480,22 @@ def test_the_ssh_host_reaches_the_tools_from_the_command_line(tmp_path: Path) ->
 
 
 @pytest.mark.parametrize("host", ["", "  ", "-oProxyCommand=x", "exo user@vm"])
-def test_an_ssh_host_that_is_not_an_address_is_refused(host: str, tmp_path: Path) -> None:
+def test_an_ssh_host_that_is_not_an_address_is_refused_by_the_check(
+    host: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     with pytest.raises(SystemExit):
-        _parse_args(["--db", str(tmp_path / "t.db"), "--fake-run", "--ssh-host", host])
+        # The = form, so argparse hands even a leading "-" to the check.
+        _parse_args(["--db", str(tmp_path / "t.db"), "--fake-run", f"--ssh-host={host}"])
+    assert "must be an SSH address" in capsys.readouterr().err
+
+
+def test_started_over_ssh_without_an_ssh_host_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    args = _parse_args(["--db", str(tmp_path / "t.db"), "--fake-run"])
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    _tools(args)
+    assert not any("without --ssh-host" in r.getMessage() for r in caplog.records)
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.2 51000 10.0.0.9 22")
+    _tools(args)
+    assert any("without --ssh-host" in r.getMessage() for r in caplog.records)

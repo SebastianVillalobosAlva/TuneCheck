@@ -148,9 +148,11 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    ```bash
    ssh -o BatchMode=yes exouser@<gpu-vm> "bash -lc 'uv --version'"
    ```
-   `Host key verification failed`: log in once with plain `ssh exouser@<gpu-vm>` and accept
-   the key. `uv: command not found`: add `export PATH="$HOME/.local/bin:$PATH"` to
-   `~/.profile` on the VM.
+   It must print only uv's version line: anything else a login script prints would break
+   the MCP connection, which shares that output. `Host key verification failed`: log in
+   once with plain `ssh exouser@<gpu-vm>` and accept the key. `uv: command not found`: add
+   `export PATH="$HOME/.local/bin:$PATH"` to `~/.bash_profile` on the VM if it has one, or
+   else to `~/.profile` (a login shell reads only the first of these it finds).
 2. Install the skill and print the command that registers the server over SSH. The
    installer needs only Python's standard library, so it runs without the full install
    (and works on a Mac that cannot install PyTorch); run this from the clone:
@@ -158,18 +160,20 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    uv run --no-project --python 3.12 src/tunecheck/platform/install_skill.py --client claude \
        --vm exouser@<gpu-vm> --remote-repo /home/exouser/tunecheck --served-run run.json
    ```
-   `--remote-repo` is the absolute path of the checkout on the VM. Run the command it
-   prints.
+   `--remote-repo` is the absolute path of the checkout on the VM (quote it if you use `~`,
+   or your laptop's shell turns it into your laptop's home). Run the command it prints. If
+   `tunecheck` is already registered, remove it first (`claude mcp remove tunecheck`, or
+   `codex mcp remove tunecheck`): `mcp add` refuses a name that exists, and an older
+   registration does not pass the SSH address the approvals need.
 
 **Each run:** ask your coding agent to audit the adapter. When the run waits for you, it
-shows a `--decide` command. Open a terminal on the VM inside `tmux`
-(`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`) and type it there, with your name.
-That command carries the run on (the audit itself, on the GPU), and a run whose terminal
-closes cannot be resumed today. Inside `tmux` it keeps going if your laptop sleeps or the
-connection drops; reattach with the same command. The server knows the SSH address you
-registered it with, so each waiting run comes with `open_terminal`, the exact `ssh -t`
-line to use (`run_on_host` is the VM's own hostname, which often does not resolve from a
-laptop).
+shows a `--decide` command and, first, the line to open a terminal for it (`open_terminal`):
+`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`. Run that, then type the command there,
+with your name. The command carries the run on (the audit itself, on the GPU), and a run
+whose terminal closes cannot be resumed today; inside `tmux` it keeps going if your laptop
+sleeps or the connection drops, and the same line reattaches. The server builds that line
+from the SSH address you registered it with; `run_on_host`, the VM's own hostname, often
+does not resolve from a laptop.
 
 ### The agents VM (Gemma)
 
@@ -204,7 +208,8 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
 |---|---|
 | `uv sync` fails on torch, on a Mac | An Intel Mac, or macOS 13 or older. Use Linux or an Apple silicon Mac on macOS 14+; for path C's laptop side, use the installer command in section 5 |
 | The coding agent says the TuneCheck tools are missing | The server was registered in another folder; register again with `--scope user` |
-| The MCP server fails to start over SSH | `ssh -o BatchMode=yes <vm> 'uv --version'` fails (section 5) |
+| The MCP server fails to start over SSH | `ssh -o BatchMode=yes <vm> "bash -lc 'uv --version'"` fails, or prints more than uv's version (section 5) |
+| An approval shows no `open_terminal` line | The server was registered without the SSH address: remove it and register again (section 5) |
 | `cannot use run.json: the agents' model is not set up` | A `TUNECHECK_AUDITOR_*` variable is missing in the VM's `.env` (with #152) |
 | `--decide must be typed by a person in a terminal` | The command was run by an agent or without a terminal; type it yourself |
 | A run ends `BLOCKED` at preflight | Read the run's reason (`get_run`, or the run folder's `preflight-*.json`): the model failed the tool-use or memory check, or the server could not be verified |
