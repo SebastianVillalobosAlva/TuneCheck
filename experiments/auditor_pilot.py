@@ -6,7 +6,12 @@ Audit proposed on #124: at least 8 of 10 audits are `investigated` (the model's 
 accepted, not a fallback). The rule's numbers are arguments, because the team sets them.
 
     uv run python -m experiments.auditor_pilot --out runs/auditor-pilot \\
-        --runs 5 --max-steps 20 --max-tokens 60000 --pass-at 8
+        --runs 5 --max-steps 20 --max-tokens 120000 --pass-at 8
+
+Why 120000: in the Dec 1 pilot on Gemma 4 E4B, the 5 audits of the unchanged fake each used
+about 86k tokens and submitted on step 20 of 20, so a 60000 cap would have ended them in a
+fallback. The cap counts every turn's whole input, summed over the audit, so it does not
+conflict with the server's 16k context, which limits each single prompt.
 
 What it measures and what it does not:
 - It counts outcomes from each audit's audit-run.json: investigated, fallback (with the

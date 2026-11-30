@@ -161,8 +161,10 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   `.env.example`). Once PR #150 lands, all four agents share one set of `TUNECHECK_AGENT_*`
   variables instead. That PR is still pending, so this guide changes then; until it merges,
   follow `.env.example` on your branch.
-- Smoke audits on it used almost all of the 60k-token audit cap, so raise the cap before
-  a pilot that needs more.
+- Use `--max-tokens 120000` for audits on it. The 5 audits of the unchanged fake in the
+  auditor pilot used about 86k tokens each and submitted on step 20 of 20, so a 60k cap
+  would have ended them in a fallback. The cap is summed over all turns of one audit; the
+  16k context limit applies to each single prompt.
 
 ## 6. When something goes wrong
 
