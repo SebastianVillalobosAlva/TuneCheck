@@ -369,6 +369,18 @@ def _audit_report(
     return path, False
 
 
+def _agents_outputs(
+    agents: "AgentsTarget",
+) -> dict[str, Any]:
+    """What INVESTIGATE saves about the agents' setup: where it ran, its rate and caps."""
+    return {
+        "agents_instance": agents.instance,
+        "agents_gpu_usd_per_hour": agents.gpu_usd_per_hour,
+        "auditor_max_steps": agents.auditor_max_steps,
+        "auditor_max_tokens": agents.auditor_max_tokens,
+    }
+
+
 def _check_agents_model(
     agents: "AgentsTarget",
 ) -> None:
@@ -590,10 +602,20 @@ def served_run_handlers(
         auditor = llm_auditor(
             model_for, max_steps=agents.auditor_max_steps, max_tokens=agents.auditor_max_tokens
         )
-        path, reused = write_report(audit_dir, auditor)
-        if reused:
-            return _reused_step(path, audit_dir, agents, len(calls))
-        record = load_audit_run(audit_dir)
+        try:
+            path, reused = write_report(audit_dir, auditor)
+            if reused:
+                return _reused_step(path, audit_dir, agents, len(calls))
+            record = load_audit_run(audit_dir)
+        except Exception as exc:
+            # Failed here, not in the graph, so the calls' known spend is kept: the
+            # graph would save a crash's spend as unknown even when every call reported.
+            logger.exception(f"run {run.run_id}: INVESTIGATE failed after {len(calls)} calls")
+            outputs = {"agent_calls": len(calls), **_agents_outputs(agents)}
+            reason = (
+                f"INVESTIGATE failed after {len(calls)} agent calls: {type(exc).__name__}: {exc}"
+            )
+            return Step(State.FAILED, reason, calls_usage(calls, agents.gpu_usd_per_hour), outputs)
         outputs = {
             "report_path": str(path),
             "report_reused": False,
@@ -602,7 +624,7 @@ def served_run_handlers(
             "auditor_completed": record.completed,
             "auditor_stop_reason": record.stop_reason,
             "agent_calls": len(calls),
-            "agents_instance": agents.instance,
+            **_agents_outputs(agents),
         }
         reason = "report saved; auditor agent " + (
             "finished" if record.completed else f"stopped: {record.stop_reason}"
@@ -623,7 +645,7 @@ def served_run_handlers(
             "report_path": str(path),
             "report_reused": True,
             "agent_calls": calls,
-            "agents_instance": agents.instance,
+            **_agents_outputs(agents),
         }
         try:
             record = load_audit_run(audit_dir)

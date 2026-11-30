@@ -1315,3 +1315,43 @@ def test_a_reused_fake_report_without_agents_still_spends_nothing(
     move = _to_report(db, handlers, runs_dir)
     step = _investigate_again(handlers, db, move.run_id, runs_dir / move.run_id / AUDIT_DIR)
     assert step.outputs["report_reused"] is True and step.usage == Usage()
+
+
+def test_a_crash_after_the_audit_fails_the_run_but_keeps_the_known_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tunecheck.audit
+
+    def broken(audit_dir: Path) -> Any:
+        raise ValueError("audit-run.json disagrees with report.json")
+
+    monkeypatch.setattr(tunecheck.audit, "load_audit_run", broken)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = _to_report(
+        db, _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor()), runs_dir
+    )
+    assert move.to_state is State.FAILED
+    assert "after 3 agent calls" in move.reason and "disagrees" in move.reason
+    # Every call reported its tokens, so the spend is known, not unknown.
+    assert State.INVESTIGATE not in db.measurements(move.run_id).unreported_usage
+    [row] = [r for r in _handler_rows(db, move.run_id) if r[0] == "INVESTIGATE"]
+    assert row[1] == 1 and (row[3], row[4]) == (600, 90)  # Reported, with its tokens.
+    failed = [m for m in db.transitions(move.run_id) if m.to_state is State.FAILED][0]
+    assert failed.outputs["agent_calls"] == 3
+
+
+def test_investigate_records_the_agents_rate_and_caps(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor(), rate=1.5)
+    move = _to_report(db, handlers, runs_dir)
+    out = _outputs(db, move.run_id, State.INVESTIGATE)
+    assert out["agents_instance"] == "agents-vm" and out["agents_gpu_usd_per_hour"] == 1.5
+    assert (out["auditor_max_steps"], out["auditor_max_tokens"]) == (3, 10_000)
