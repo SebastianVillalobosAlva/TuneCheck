@@ -13,12 +13,14 @@ Qwen3-8B on vLLM.
 Only the laptop models decision 0006 names are allowed (MODELS), so the run
 records the right model. The host comes from --host, else OLLAMA_HOST (Ollama's
 own setting, such as 127.0.0.1:11434 without a scheme), else localhost:11434.
-Every limit and the output folder are checked before Ollama is called. What
-served it is read from Ollama: each episode
-records the runtime (ollama-<version>), the quantization as its precision, and
-thinking off, pinned the way Ollama honors (Training's connector,
-server="ollama"). The model's digest is the run's base revision (ollama:<64
-hex>), which Sandbox checks; settings.json in the output folder records it.
+Every limit, the host and the output folder are checked before Ollama is
+called.
+
+What served it is read from Ollama: each episode records the runtime
+(ollama-<version>), the quantization as its precision, and thinking off, pinned
+the way Ollama honors (Training's connector, server="ollama"). The model's
+digest is the run's base revision (ollama:<64 hex>), which Sandbox checks;
+settings.json in the output folder records it.
 
 Each episode and its score is saved as soon as it finishes, so a trial that
 stops part way keeps what it finished, and the summary covers those cases. An
@@ -29,15 +31,16 @@ those apart, because they usually mean a setup problem, not the model's choice.
 
 import argparse
 import dataclasses
+import ipaddress
 import json
 import logging
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -57,6 +60,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = "http://localhost:11434"
 OLLAMA_PORT = 11434
+# Ollama's default port for each scheme when the address names none (envconfig.Host).
+_SCHEME_PORTS = {"http": 80, "https": 443}
+_HOSTNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?")
 # The Ollama models decision 0006 allows on a laptop, and the Hub model each one is.
 MODELS: dict[str, str] = {
     "qwen3:1.7b": "Qwen/Qwen3-1.7B",
@@ -112,36 +118,80 @@ def _get_json(
     return response.json()
 
 
+def _split_host_port(
+    hostport: str,
+    raw: str | None,
+) -> tuple[str, str | None]:
+    """Split host[:port], [ipv6]:port or a bare IPv6 address. Empty host means local."""
+    if hostport.startswith("["):
+        host, bracket, after = hostport[1:].partition("]")
+        if not bracket or (after and not after.startswith(":")):
+            raise ValueError(f"Ollama's host has an unclosed or misplaced [...], got {raw!r}")
+        return host, after[1:] if after else None
+    if hostport.count(":") > 1:
+        return hostport, None  # A bare IPv6 address, which Ollama accepts.
+    host, colon, port = hostport.partition(":")
+    return host, port if colon else None
+
+
+def _check_hostname(
+    host: str,
+    raw: str | None,
+) -> str:
+    """The host as it goes in a URL: an IP address (IPv6 in brackets) or a hostname."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if not _HOSTNAME.fullmatch(host):
+            raise ValueError(
+                f"Ollama's host is not a hostname or IP address, got {raw!r}"
+            ) from None
+        return host
+    if getattr(address, "scope_id", None):
+        raise ValueError(f"Ollama's host has an IPv6 zone (%...), not supported, got {raw!r}")
+    return f"[{address}]" if address.version == 6 else str(address)
+
+
 def ollama_host(
     raw: str | None,
 ) -> str:
-    """Ollama's address as a URL, the way Ollama reads OLLAMA_HOST.
+    """Ollama's address as a URL, read the way Ollama reads OLLAMA_HOST.
+
+    No scheme means http on port 11434; http:// or https:// without a port
+    means port 80 or 443, as Ollama's own client does. An empty host (":11434")
+    means this machine, and a bare IPv6 address (::1) is accepted.
 
     Args:
         raw: An address such as http://localhost:11434, 127.0.0.1:11434 or
             gpu-box, or None or blank for the default.
 
     Returns:
-        The address with a scheme (http if none) and a port (11434 if none),
-        without a trailing slash.
+        The address with a scheme and a port, without a trailing slash.
 
     Raises:
-        ValueError: If the address has a path, or a scheme other than http(s).
+        ValueError: If the address has a path, query, fragment or login, a
+            scheme other than http(s), a bad host, or a port outside 1-65535.
     """
     text = (raw or "").strip() or DEFAULT_HOST
-    if "://" not in text:
-        text = f"http://{text}"
-    parts = urlsplit(text)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError(f"Ollama's host must be an http(s) address, got {raw!r}")
-    if parts.path.strip("/") or parts.query:
-        raise ValueError(f"Ollama's host must not have a path, got {raw!r}")
-    try:
-        port = parts.port or OLLAMA_PORT
-    except ValueError:
-        raise ValueError(f"Ollama's host has a bad port, got {raw!r}") from None
-    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
-    return f"{parts.scheme}://{host}:{port}"
+    scheme, sep, hostport = text.partition("://")
+    if not sep:
+        scheme, hostport, default_port = "http", text, OLLAMA_PORT
+    elif scheme in _SCHEME_PORTS:
+        default_port = _SCHEME_PORTS[scheme]
+    else:
+        raise ValueError(f"Ollama's host must be http:// or https://, got {raw!r}")
+    hostport = hostport.removesuffix("/")
+    for mark, part in (("/", "path"), ("?", "query"), ("#", "fragment"), ("@", "login")):
+        if mark in hostport:
+            raise ValueError(f"Ollama's host must be host[:port] only, without a {part}: {raw!r}")
+    host, port = _split_host_port(hostport, raw)
+    if port is None:
+        number = default_port
+    elif port.isdigit() and 1 <= int(port) <= 65535:
+        number = int(port)
+    else:
+        raise ValueError(f"Ollama's host has a bad port (1-65535), got {raw!r}")
+    return f"{scheme}://{_check_hostname(host or '127.0.0.1', raw)}:{number}"
 
 
 def _check_limits(
@@ -208,15 +258,30 @@ def check_trial(
     limits: TrialLimits,
     out_dir: Path,
 ) -> None:
-    """Refuse a bad limit or an existing output folder, before Ollama is called.
+    """Refuse a bad limit or an output folder that cannot be made, before Ollama is called.
+
+    run_trial calls this too, so the early check and the run's own check are one.
+
+    Args:
+        limits: How many cases, and the caps on each episode.
+        out_dir: The new folder for the episodes.
 
     Raises:
         ValueError: If a limit is out of range.
-        FileExistsError: If out_dir exists, so two trials never mix.
+        FileExistsError: If out_dir exists (or is a broken link), so two trials never mix.
+        NotADirectoryError: If the nearest existing parent of out_dir is a file.
+        PermissionError: If that parent cannot be written.
     """
     _check_limits(limits, len(load_draft_suite(WORKFLOW).cases))
-    if out_dir.exists():
+    if out_dir.exists() or out_dir.is_symlink():
         raise FileExistsError(f"{out_dir} exists; pass a new folder with --out")
+    parent = out_dir.absolute().parent
+    while not parent.exists():
+        parent = parent.parent
+    if not parent.is_dir():
+        raise NotADirectoryError(f"cannot make {out_dir}: {parent} is a file")
+    if not os.access(parent, os.W_OK | os.X_OK):
+        raise PermissionError(f"cannot make {out_dir}: {parent} is not writable")
 
 
 def run_trial(
@@ -244,14 +309,14 @@ def run_trial(
     Raises:
         ValueError: If a limit is out of range, the model is not one of MODELS,
             or Ollama reports a malformed revision.
-        FileExistsError: If out_dir exists, so two trials never mix.
+        OSError: If out_dir exists or cannot be made (see check_trial).
     """
     if served.name not in MODELS:
         raise ValueError(f"model must be one of {sorted(MODELS)}, got {served.name!r}")
+    check_trial(limits, out_dir)
     config = load_workflow(WORKFLOW)
     seed = load_seed_state(config)
     suite = load_draft_suite(WORKFLOW)
-    _check_limits(limits, len(suite.cases))
     settings = RunSettings(
         arm="base",
         base_model=MODELS[served.name],
@@ -333,7 +398,7 @@ def _parse_args(
     parser = argparse.ArgumentParser(description="Try the sandbox on Qwen3-1.7B via Ollama")
     parser.add_argument(
         "--host",
-        default=os.environ.get("OLLAMA_HOST"),
+        default=None,
         help=f"Ollama's address (default: OLLAMA_HOST, else {DEFAULT_HOST})",
     )
     parser.add_argument("--model", default=DEFAULT_MODEL, choices=sorted(MODELS))
@@ -360,8 +425,12 @@ def main(
     out_dir = args.out or REPO_ROOT / "runs" / "laptop-trial" / stamp
     limits = TrialLimits(args.cases, args.max_turns, args.max_tokens, args.max_elapsed_s)
     try:
-        host = ollama_host(args.host)
+        raw, source = args.host, "--host"
+        if raw is None:
+            raw, source = os.environ.get("OLLAMA_HOST"), "OLLAMA_HOST"
+        host = ollama_host(raw)
         check_trial(limits, out_dir)  # Before Ollama, so a typo costs no wait.
+        logger.info(f"Ollama at {host} (from {source if raw and raw.strip() else 'the default'})")
         with httpx.Client(timeout=30) as setup_client:
             served = ollama_model(host, args.model, client or setup_client)
         result = run_trial(host, served, limits, out_dir, client=client)

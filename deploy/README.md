@@ -65,8 +65,9 @@ in an error, and the folder (under `runs/laptop-trial/`) where each episode and 
 were saved as it finished. `--max-turns` caps the turns in an episode, `--max-tokens` the
 tokens in one reply, and `--max-elapsed-s` the seconds in an episode. Ollama on another
 port or machine: pass `--host`, or set `OLLAMA_HOST` as Ollama itself reads it (such as
-`127.0.0.1:11500`; no scheme needed). The limits, the host and the output folder are
-checked before Ollama is called.
+`127.0.0.1:11500`; no scheme needed, and `http://` or `https://` without a port means 80
+or 443, as in Ollama). The limits, the host and the output folder are checked before
+Ollama is called, and the log says which address it used and where it came from.
 
 Two kinds of failure look different:
 

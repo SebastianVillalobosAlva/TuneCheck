@@ -86,6 +86,12 @@ class FakeOllama:
 SERVED = OllamaModel(name="qwen3:1.7b", digest=DIGEST, quantization="Q4_K_M", version="0.40.2")
 
 
+@pytest.fixture(autouse=True)
+def _no_ollama_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The developer's own OLLAMA_HOST must not change what a test checks."""
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+
+
 def _limits(**changes: Any) -> TrialLimits:
     return TrialLimits(**({"cases": 2, "max_turns": 3, "max_tokens": 64} | changes))
 
@@ -136,13 +142,33 @@ def test_a_model_listed_without_its_quantization_is_refused() -> None:
         ("gpu-box", "http://gpu-box:11434"),
         ("https://ollama.example:443", "https://ollama.example:443"),
         ("[::1]:8080", "http://[::1]:8080"),
+        # Ollama's own rules: a scheme without a port means that scheme's port.
+        ("http://gpu-box", "http://gpu-box:80"),
+        ("https://ollama.example", "https://ollama.example:443"),
+        ("::1", "http://[::1]:11434"),  # A bare IPv6 address.
+        (":11434", "http://127.0.0.1:11434"),  # No host means this machine.
     ],
 )
 def test_a_host_reads_the_way_ollama_reads_it(raw: str | None, url: str) -> None:
     assert ollama_host(raw) == url
 
 
-@pytest.mark.parametrize("raw", ["ftp://box", "http://box:11434/v1", "box:notaport", "http://"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "ftp://box",
+        "http://box:11434/v1",  # A path.
+        "box?x=1",
+        "box#frag",
+        "user:pw@box",  # A login, which would otherwise be dropped without a word.
+        "box:notaport",
+        "box:0",
+        "box:65536",
+        "box;x",
+        "[::1",
+        "fe80::1%en0",
+    ],
+)
 def test_a_host_ollama_could_not_be_at_is_refused(raw: str) -> None:
     with pytest.raises(ValueError, match="host"):
         ollama_host(raw)
@@ -338,3 +364,37 @@ def test_the_cli_reads_ollama_host_when_no_host_is_given(
         ["--cases", "1", "--max-turns", "1", "--out", str(tmp_path / "o")], fake.client
     )
     assert {(r.url.host, r.url.port) for r in fake.requests} == {("127.0.0.1", 11500)}
+
+
+def test_the_cli_prefers_host_over_ollama_host(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11500")
+    fake = FakeOllama()
+    argv = ["--host", "box:11600", "--cases", "1", "--max-turns", "1", "--out", str(tmp_path / "o")]
+    laptop_trial.main(argv, fake.client)
+    assert {(r.url.host, r.url.port) for r in fake.requests} == {("box", 11600)}
+
+
+def test_an_output_folder_that_cannot_be_made_is_refused_before_ollama(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("not a folder")
+    (tmp_path / "locked").mkdir(mode=0o500)
+    (tmp_path / "link").symlink_to(tmp_path / "gone")  # A broken link.
+    for out, error in (
+        (tmp_path / "file" / "out", NotADirectoryError),
+        (tmp_path / "locked" / "a" / "out", PermissionError),
+        (tmp_path / "link", FileExistsError),
+    ):
+        with pytest.raises(error):
+            laptop_trial.check_trial(_limits(), out)
+        fake = FakeOllama()
+        with pytest.raises(SystemExit, match="cannot make|exists"):
+            laptop_trial.main(["--out", str(out)], fake.client)
+        assert fake.requests == []
+
+
+def test_run_trial_makes_the_same_checks_as_check_trial(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("not a folder")
+    with pytest.raises(NotADirectoryError):
+        run_trial(HOST, SERVED, _limits(), tmp_path / "file" / "out", client=FakeOllama().client)
