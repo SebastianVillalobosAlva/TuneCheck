@@ -11,7 +11,10 @@ Qwen3-8B on vLLM.
     uv run python -m tunecheck.platform.laptop_trial --cases 3
 
 Only the laptop models decision 0006 names are allowed (MODELS), so the run
-records the right model. What served it is read from Ollama: each episode
+records the right model. The host comes from --host, else OLLAMA_HOST (Ollama's
+own setting, such as 127.0.0.1:11434 without a scheme), else localhost:11434.
+Every limit and the output folder are checked before Ollama is called. What
+served it is read from Ollama: each episode
 records the runtime (ollama-<version>), the quantization as its precision, and
 thinking off, pinned the way Ollama honors (Training's connector,
 server="ollama"). The model's digest is the run's base revision (ollama:<64
@@ -29,10 +32,12 @@ import dataclasses
 import json
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -51,6 +56,7 @@ from tunecheck.training import VllmChatModel
 logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = "http://localhost:11434"
+OLLAMA_PORT = 11434
 # The Ollama models decision 0006 allows on a laptop, and the Hub model each one is.
 MODELS: dict[str, str] = {
     "qwen3:1.7b": "Qwen/Qwen3-1.7B",
@@ -102,10 +108,40 @@ def _get_json(
         response = client.request(method, url, **kwargs)
     except httpx.TransportError as exc:
         raise ValueError(f"cannot reach Ollama at {url}: start it with `ollama serve`") from exc
-    if response.status_code == 404 and url.endswith("/api/show"):
-        return None
     response.raise_for_status()
     return response.json()
+
+
+def ollama_host(
+    raw: str | None,
+) -> str:
+    """Ollama's address as a URL, the way Ollama reads OLLAMA_HOST.
+
+    Args:
+        raw: An address such as http://localhost:11434, 127.0.0.1:11434 or
+            gpu-box, or None or blank for the default.
+
+    Returns:
+        The address with a scheme (http if none) and a port (11434 if none),
+        without a trailing slash.
+
+    Raises:
+        ValueError: If the address has a path, or a scheme other than http(s).
+    """
+    text = (raw or "").strip() or DEFAULT_HOST
+    if "://" not in text:
+        text = f"http://{text}"
+    parts = urlsplit(text)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError(f"Ollama's host must be an http(s) address, got {raw!r}")
+    if parts.path.strip("/") or parts.query:
+        raise ValueError(f"Ollama's host must not have a path, got {raw!r}")
+    try:
+        port = parts.port or OLLAMA_PORT
+    except ValueError:
+        raise ValueError(f"Ollama's host has a bad port, got {raw!r}") from None
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return f"{parts.scheme}://{host}:{port}"
 
 
 def _check_limits(
@@ -160,12 +196,27 @@ def ollama_model(
     if not found:
         raise ValueError(f"Ollama has no model {name!r}; run `ollama pull {name}` first")
     digest = found[0].get("digest")
-    shown = _get_json(client, "POST", f"{host}/api/show", json={"model": name}) or {}
-    quantization = (shown.get("details") or {}).get("quantization_level")
+    # /api/tags lists each model's details, so one listing gives digest and quantization.
+    quantization = (found[0].get("details") or {}).get("quantization_level")
     for label, value in (("version", version), ("digest", digest), ("quantization", quantization)):
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"Ollama did not report the model's {label}")
     return OllamaModel(name=name, digest=digest, quantization=quantization, version=version)
+
+
+def check_trial(
+    limits: TrialLimits,
+    out_dir: Path,
+) -> None:
+    """Refuse a bad limit or an existing output folder, before Ollama is called.
+
+    Raises:
+        ValueError: If a limit is out of range.
+        FileExistsError: If out_dir exists, so two trials never mix.
+    """
+    _check_limits(limits, len(load_draft_suite(WORKFLOW).cases))
+    if out_dir.exists():
+        raise FileExistsError(f"{out_dir} exists; pass a new folder with --out")
 
 
 def run_trial(
@@ -280,7 +331,11 @@ def _parse_args(
     argv: list[str] | None = None,
 ) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Try the sandbox on Qwen3-1.7B via Ollama")
-    parser.add_argument("--host", default=DEFAULT_HOST, help="Ollama's address")
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("OLLAMA_HOST"),
+        help=f"Ollama's address (default: OLLAMA_HOST, else {DEFAULT_HOST})",
+    )
     parser.add_argument("--model", default=DEFAULT_MODEL, choices=sorted(MODELS))
     parser.add_argument("--cases", type=int, default=3, help="How many cases to run")
     parser.add_argument("--max-turns", type=int, default=10, help="Most turns per episode")
@@ -301,11 +356,12 @@ def main(
         format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
     )
     args = _parse_args(argv)
-    host = args.host.rstrip("/")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out_dir = args.out or REPO_ROOT / "runs" / "laptop-trial" / stamp
     limits = TrialLimits(args.cases, args.max_turns, args.max_tokens, args.max_elapsed_s)
     try:
+        host = ollama_host(args.host)
+        check_trial(limits, out_dir)  # Before Ollama, so a typo costs no wait.
         with httpx.Client(timeout=30) as setup_client:
             served = ollama_model(host, args.model, client or setup_client)
         result = run_trial(host, served, limits, out_dir, client=client)

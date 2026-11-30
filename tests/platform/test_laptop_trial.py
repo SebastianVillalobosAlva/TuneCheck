@@ -17,6 +17,7 @@ from tunecheck.platform.laptop_trial import (
     OllamaModel,
     TrialLimits,
     TrialResult,
+    ollama_host,
     ollama_model,
     run_trial,
     summary,
@@ -26,11 +27,21 @@ HOST = "http://localhost:11434"
 DIGEST = "a" * 64
 
 
+QWEN = {
+    "name": "qwen3:1.7b",
+    "model": "qwen3:1.7b",
+    "digest": DIGEST,
+    "details": {"quantization_level": "Q4_K_M"},
+}
+
+
 class FakeOllama:
-    """Answers Ollama's version, tags, show and chat endpoints.
+    """Answers Ollama's version, tags and chat endpoints, and records every request.
 
     finish: the chat reply's finish_reason ("length" means cut off at the token limit).
     fail_after: chat requests answered before the server starts returning HTTP 500.
+    thinks: how a reply thinks although the pin says off: None, "field" (a
+        reasoning field) or "tag" (a <think> tag in the content).
     """
 
     def __init__(
@@ -38,28 +49,32 @@ class FakeOllama:
         models: list[dict[str, Any]] | None = None,
         finish: str = "stop",
         fail_after: int | None = None,
+        thinks: str | None = None,
     ) -> None:
-        self.models = [{"name": "qwen3:1.7b", "model": "qwen3:1.7b", "digest": DIGEST}]
-        if models is not None:
-            self.models = models
+        self.models = [QWEN] if models is None else models
         self.finish = finish
         self.fail_after = fail_after
+        self.thinks = thinks
+        self.requests: list[httpx.Request] = []
         self.chats: list[dict[str, Any]] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
         path = request.url.path
         if path == "/api/version":
             return httpx.Response(200, json={"version": "0.40.2"})
         if path == "/api/tags":
             return httpx.Response(200, json={"models": self.models})
-        if path == "/api/show":
-            return httpx.Response(200, json={"details": {"quantization_level": "Q4_K_M"}})
         if path == "/v1/chat/completions":
             if self.fail_after is not None and len(self.chats) >= self.fail_after:
                 return httpx.Response(500, text="model crashed")
             self.chats.append(json.loads(request.content))
             message = {"role": "assistant", "content": "Done."}
+            if self.thinks == "field":
+                message["reasoning"] = "The customer wants a refund."
+            if self.thinks == "tag":
+                message["content"] = "<think>The customer wants a refund.</think>Done."
             body = {
                 "choices": [{"index": 0, "message": message, "finish_reason": self.finish}],
                 "usage": {"prompt_tokens": 50, "completion_tokens": 5},
@@ -94,9 +109,43 @@ def test_a_model_that_is_not_pulled_says_how_to_pull_it() -> None:
 
 
 def test_a_model_with_no_digest_is_refused() -> None:
-    fake = FakeOllama(models=[{"name": "qwen3:1.7b"}])
+    fake = FakeOllama(models=[{"name": "qwen3:1.7b", "details": QWEN["details"]}])
     with pytest.raises(ValueError, match="digest"):
         ollama_model(HOST, "qwen3:1.7b", fake.client)
+
+
+def test_the_quantization_comes_from_the_model_listing_alone() -> None:
+    fake = FakeOllama()
+    ollama_model(HOST, "qwen3:1.7b", fake.client)
+    assert [request.url.path for request in fake.requests] == ["/api/version", "/api/tags"]
+
+
+def test_a_model_listed_without_its_quantization_is_refused() -> None:
+    fake = FakeOllama(models=[{key: QWEN[key] for key in ("name", "model", "digest")}])
+    with pytest.raises(ValueError, match="quantization"):
+        ollama_model(HOST, "qwen3:1.7b", fake.client)
+
+
+@pytest.mark.parametrize(
+    ("raw", "url"),
+    [
+        (None, "http://localhost:11434"),
+        ("  ", "http://localhost:11434"),
+        ("http://localhost:11434/", "http://localhost:11434"),
+        ("127.0.0.1:11434", "http://127.0.0.1:11434"),  # OLLAMA_HOST's usual form.
+        ("gpu-box", "http://gpu-box:11434"),
+        ("https://ollama.example:443", "https://ollama.example:443"),
+        ("[::1]:8080", "http://[::1]:8080"),
+    ],
+)
+def test_a_host_reads_the_way_ollama_reads_it(raw: str | None, url: str) -> None:
+    assert ollama_host(raw) == url
+
+
+@pytest.mark.parametrize("raw", ["ftp://box", "http://box:11434/v1", "box:notaport", "http://"])
+def test_a_host_ollama_could_not_be_at_is_refused(raw: str) -> None:
+    with pytest.raises(ValueError, match="host"):
+        ollama_host(raw)
 
 
 def test_ollama_not_running_says_how_to_start_it() -> None:
@@ -129,7 +178,7 @@ def test_each_case_is_run_scored_and_saved_with_what_served_it(tmp_path: Path) -
 
 
 def test_the_fallback_model_is_recorded_as_itself(tmp_path: Path) -> None:
-    fake = FakeOllama(models=[{"name": "qwen3:0.6b", "digest": DIGEST}])
+    fake = FakeOllama(models=[QWEN | {"name": "qwen3:0.6b", "model": "qwen3:0.6b"}])
     served = ollama_model(HOST, "qwen3:0.6b", fake.client)
     run_trial(HOST, served, _limits(cases=1), tmp_path / "out", client=fake.client)
     episode = json.loads(next((tmp_path / "out").glob("01-*.json")).read_text())["episode"]
@@ -196,6 +245,19 @@ def test_a_served_model_outside_decision_0006_is_refused(tmp_path: Path) -> None
         run_trial(HOST, served, _limits(), tmp_path / "out")
 
 
+@pytest.mark.parametrize("thinks", ["field", "tag"])
+def test_ollama_ignoring_the_thinking_pin_stops_the_trial_and_scores_nothing(
+    thinks: str,
+    tmp_path: Path,
+) -> None:
+    fake = FakeOllama(thinks=thinks)
+    result = run_trial(HOST, SERVED, _limits(), tmp_path / "out", client=fake.client)
+    assert [chat["reasoning_effort"] for chat in fake.chats] == ["none"]  # Pinned off.
+    assert result.scores == [] and result.stopped is not None
+    assert "thinking pin" in result.stopped
+    assert not list((tmp_path / "out").glob("0*.json"))  # Not scored as the model's choice.
+
+
 # The summary and the command line
 
 
@@ -251,3 +313,28 @@ def test_the_cli_refuses_an_infinite_time_limit_before_writing_settings(tmp_path
     with pytest.raises(SystemExit, match="finite number above 0"):
         laptop_trial.main(["--max-elapsed-s", "inf", "--out", str(out)], FakeOllama().client)
     assert not (out / "settings.json").exists()
+
+
+def test_the_cli_checks_limits_and_the_folder_before_calling_ollama(tmp_path: Path) -> None:
+    (tmp_path / "taken").mkdir()
+    for argv, message in (
+        (["--cases", "0", "--out", str(tmp_path / "new")], "cases must be"),
+        (["--out", str(tmp_path / "taken")], "exists"),
+        (["--host", "ftp://box", "--out", str(tmp_path / "new")], "host"),
+    ):
+        fake = FakeOllama()
+        with pytest.raises(SystemExit, match=message):
+            laptop_trial.main(argv, fake.client)
+        assert fake.requests == []
+
+
+def test_the_cli_reads_ollama_host_when_no_host_is_given(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11500")
+    fake = FakeOllama()
+    laptop_trial.main(
+        ["--cases", "1", "--max-turns", "1", "--out", str(tmp_path / "o")], fake.client
+    )
+    assert {(r.url.host, r.url.port) for r in fake.requests} == {("127.0.0.1", 11500)}

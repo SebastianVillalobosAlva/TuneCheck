@@ -63,7 +63,10 @@ accepted, so the run always records which model it was. It prints a short summar
 model and its quantization, totals over the n cases it finished, how many episodes ended
 in an error, and the folder (under `runs/laptop-trial/`) where each episode and its score
 were saved as it finished. `--max-turns` caps the turns in an episode, `--max-tokens` the
-tokens in one reply, and `--max-elapsed-s` the seconds in an episode.
+tokens in one reply, and `--max-elapsed-s` the seconds in an episode. Ollama on another
+port or machine: pass `--host`, or set `OLLAMA_HOST` as Ollama itself reads it (such as
+`127.0.0.1:11500`; no scheme needed). The limits, the host and the output folder are
+checked before Ollama is called.
 
 Two kinds of failure look different:
 
