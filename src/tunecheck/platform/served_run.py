@@ -10,6 +10,12 @@ answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
   runs Sandbox's compare through Training's run_audit, which checks the server
   again afterwards. Base and candidate share one server, one runtime, one
   precision and one thinking setting, all taken from the RunConfig (hard rule 5).
+  A model server error, or a server too far down to pass the serving check,
+  sends the comparison again, resuming it, up to serving.max_audit_attempts
+  calls; the config's eval.max_server_errors_per_case still caps each case.
+  Either limit ends the run in FAILED, naming why (orchestrator.MAX_AUDIT_ATTEMPTS
+  says which comes first). AUDIT_RUN saves audit_attempts; the GPU time of the
+  failed requests is not in the spend.
 - INVESTIGATE saves Audit's report beside the comparison.
 - AWAITING_APPROVAL and REPORT_READY wait for a person (pause and resume).
 
@@ -31,6 +37,7 @@ What is not real yet, so nobody reads more into these runs than they hold:
 import json
 import logging
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -41,9 +48,17 @@ from tunecheck.contracts import RunConfig
 from tunecheck.platform.cost_report import GPU_BASIS_EPISODE_SECONDS, GPU_BASIS_KEY
 from tunecheck.platform.database import Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
+from tunecheck.platform.orchestrator import (
+    AUDIT_RETRY_WAIT_S,
+    MAX_AUDIT_ATTEMPTS,
+    retry_server_errors,
+    server_error_limit_step,
+    server_unavailable_step,
+)
 from tunecheck.platform.states import State
 from tunecheck.sandbox import (
     Comparison,
+    ModelServerError,
     ServerErrorLimitReached,
     load_draft_suite,
     load_seed_state,
@@ -53,17 +68,20 @@ from tunecheck.training import PreflightResult, run_preflight
 from tunecheck.training.audit_serving import (
     SERVING_CHECK_FILE,
     AuditArms,
+    ServingEvidenceUnavailableError,
     prepare_audit_arms,
     run_audit,
 )
 
 logger = logging.getLogger(__name__)
 
+# What AUDIT_RUN retries: a chat request the server failed, and a serving check
+# that could not read the server at all (down, or still loading the model).
+_SERVER_DOWN = (ModelServerError, ServingEvidenceUnavailableError)
+
 # The comparison and Audit's report go in runs_dir/<run_id>/AUDIT_DIR, apart from
 # the run's own files (cost_and_latency.json, preflight reports).
 AUDIT_DIR = "audit"
-# Server errors one case may have before the run stops (Sandbox's default).
-MAX_SERVER_ERRORS_PER_CASE = 2
 # REQUEST saves the serving block under this key in its outputs. Every later
 # served-run state compares it with the file it is running from.
 SERVING_KEY = "serving"
@@ -93,6 +111,10 @@ class ServingTarget:
         max_output_tokens: Output budget per episode.
         max_elapsed_s: Time allowance per episode.
         max_error_episodes: Most episodes per arm that may end in a model error.
+        max_audit_attempts: Most calls of the comparison at AUDIT_RUN when the
+            model server fails; each later call resumes the saved one.
+        audit_retry_wait_s: Seconds before the second call, doubled before
+            each later one, and never more than orchestrator.MAX_RETRY_WAIT_S.
         client: HTTP client to reuse; mainly for tests.
     """
 
@@ -108,6 +130,8 @@ class ServingTarget:
     max_output_tokens: int = 8192
     max_elapsed_s: float = 300
     max_error_episodes: int = 0
+    max_audit_attempts: int = MAX_AUDIT_ATTEMPTS
+    audit_retry_wait_s: float = AUDIT_RETRY_WAIT_S
     client: httpx.Client | None = None
 
     def __post_init__(self) -> None:
@@ -134,7 +158,13 @@ def _target_problems(
     ]
     if not isinstance(target.adapter_path, Path) or str(target.adapter_path) in ("", "."):
         problems.append("adapter_path must be the adapter's folder")
-    for name in ("max_turns", "max_tool_calls", "max_tokens", "max_output_tokens"):
+    for name in (
+        "max_turns",
+        "max_tool_calls",
+        "max_tokens",
+        "max_output_tokens",
+        "max_audit_attempts",
+    ):
         value = getattr(target, name)
         if type(value) is not int or value < 1:
             problems.append(f"{name} must be a whole number of at least 1, got {value!r}")
@@ -144,6 +174,9 @@ def _target_problems(
         value = getattr(target, name)
         if not _is_number(value) or value <= 0:
             problems.append(f"{name} must be a positive number, got {value!r}")
+    wait = target.audit_retry_wait_s
+    if not _is_number(wait) or wait < 0:
+        problems.append(f"audit_retry_wait_s must be a number of at least 0, got {wait!r}")
     rate = target.gpu_usd_per_hour
     if rate is not None and (not _is_number(rate) or rate < 0):
         problems.append(f"gpu_usd_per_hour must be None or a number of at least 0, got {rate!r}")
@@ -344,6 +377,7 @@ def served_run_handlers(
     preflight: Preflight = _training_preflight,
     build_arms: ArmsBuilder = _training_arms,
     write_report: ReportWriter = _audit_report,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on a served model.
 
@@ -357,6 +391,8 @@ def served_run_handlers(
         build_arms: Takes the config and the target, and returns both arms
             once the live server is verified. Defaults to prepare_audit_arms.
         write_report: Takes the audit folder, and returns the report it saved.
+        sleep: Waits between comparison attempts after a model server error.
+            Tests pass one that does not wait.
 
     Returns:
         One handler per state, for run_request and resume_run. The waiting
@@ -414,12 +450,24 @@ def served_run_handlers(
 
     def audit_run(run: RunContext) -> Step:
         audit_dir = runs_dir / run.run_id / AUDIT_DIR
+        attempts = target.max_audit_attempts
         try:
-            comparison = _run_audit(run, audit_dir)
+            comparison, used = retry_server_errors(
+                lambda: _run_audit(run, audit_dir),
+                attempts,
+                target.audit_retry_wait_s,
+                sleep,
+                _SERVER_DOWN,
+            )
         except ServerErrorLimitReached as exc:
-            return _server_error_limit_step(exc)
+            return server_error_limit_step(exc)
+        except _SERVER_DOWN as exc:
+            return server_unavailable_step(exc, attempts)
         outputs = {
             "run_dir": str(audit_dir),
+            # Over 1 means the server failed and the comparison resumed. The GPU
+            # time the failed requests used is not in the spend.
+            "audit_attempts": used,
             "suite_ref": comparison.base.suite_ref,
             "cases": len(comparison.base.scores),
             "runtime": comparison.base.settings.runtime,
@@ -439,16 +487,6 @@ def served_run_handlers(
         usage = _audit_usage(comparison, target.gpu_usd_per_hour)
         return Step(State.INVESTIGATE, "both arms served, run and scored", usage, outputs)
 
-    def _server_error_limit_step(exc: ServerErrorLimitReached) -> Step:
-        reason = (
-            f"model server error ceiling reached on case {exc.case_id} ({exc.arm} arm): "
-            f"{exc.attempts} errors, ceiling {exc.ceiling}; last: {exc.last_error}. "
-            "A failed run is not resumed and a new run counts from zero, so fix the "
-            "server and start a new run"
-        )
-        outputs = {"case_id": exc.case_id, "arm": exc.arm, "attempts": exc.attempts}
-        return Step(State.FAILED, reason, Usage(), outputs)
-
     def _run_audit(run: RunContext, audit_dir: Path) -> Comparison:
         approved = run.outputs[State.SUITE_FROZEN]["suite_ref"]
         workflow = load_workflow(run.config.workflow)
@@ -466,7 +504,7 @@ def served_run_handlers(
             max_turns=target.max_turns,
             max_tool_calls=target.max_tool_calls,
             max_error_episodes=target.max_error_episodes,
-            max_server_errors_per_case=MAX_SERVER_ERRORS_PER_CASE,
+            max_server_errors_per_case=run.config.eval.max_server_errors_per_case,
         )
 
     def investigate(run: RunContext) -> Step:
