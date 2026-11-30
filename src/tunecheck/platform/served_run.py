@@ -47,12 +47,13 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import httpx
 
 from tunecheck.contracts import RunConfig, Suite
+from tunecheck.platform.cost_report import GPU_BASIS_EPISODE_SECONDS, GPU_BASIS_KEY
 from tunecheck.platform.database import Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
 from tunecheck.platform.orchestrator import (
@@ -93,6 +94,9 @@ _SERVER_DOWN = (ModelServerError, ServingEvidenceUnavailableError)
 AUDIT_DIR = "audit"
 # The key under which REQUEST saves the run's flag_k (None for a draft suite).
 FLAG_K_KEY = "flag_k"
+# REQUEST saves the serving block under this key in its outputs. Every later
+# served-run state compares it with the file it is running from.
+SERVING_KEY = "serving"
 
 
 @dataclass(frozen=True)
@@ -196,6 +200,45 @@ def _target_problems(
     if k is not None and (type(k) is not int or k < 1):
         problems.append(f"flag_k must be None or a whole number of at least 1, got {k!r}")
     return problems
+
+
+def serving_snapshot(
+    target: ServingTarget,
+) -> dict[str, object]:
+    """The serving block as saved with the run at REQUEST: JSON-safe, without the client.
+
+    Args:
+        target: The server and limits a run audits on.
+
+    Returns:
+        Every ServingTarget field except the HTTP client, with the adapter
+        folder as text. Equal snapshots mean the same serving details.
+    """
+    snapshot = {
+        field.name: getattr(target, field.name)
+        for field in fields(target)
+        if field.name != "client"
+    }
+    snapshot["adapter_path"] = str(target.adapter_path)
+    return json.loads(json.dumps(snapshot))
+
+
+def _serving_change(
+    run: RunContext,
+    target: ServingTarget,
+) -> str | None:
+    """Why the serving block no longer matches what REQUEST saved, or None if it matches."""
+    saved = run.outputs.get(State.REQUEST, {}).get(SERVING_KEY)
+    if saved is None:
+        return "no serving block was saved at REQUEST, so it cannot be checked"
+    now = serving_snapshot(target)
+    changed = sorted(name for name in now.keys() | saved.keys() if now.get(name) != saved.get(name))
+    if not changed:
+        return None
+    return (
+        "the serving block changed since REQUEST (" + ", ".join(changed) + "); "
+        "the run began with other serving details. Start a new run"
+    )
 
 
 def unsupported_config_reasons(
@@ -383,6 +426,8 @@ def _audit_usage(
     tokens = [(arm.input_tokens, arm.output_tokens) for arm in arms]
     if gpu_usd_per_hour is None or any(None in pair for pair in tokens):
         return None
+    # Episode seconds only: model loading, serving checks and idle server time
+    # are not measured, so this understates the GPU's cost (GPU_BASIS_KEY says so).
     seconds = sum(arm.episode_seconds for arm in arms)
     return Usage(
         gpu_usd=seconds / 3600 * gpu_usd_per_hour,
@@ -447,7 +492,11 @@ def served_run_handlers(
             return Step(State.REJECTED, "config not supported: " + "; ".join(reasons), Usage())
         # k decides the flag, so it is saved with the run like the config is. A
         # resume with another run file cannot change it.
-        outputs = {CONFIG_KEY: saved_config, FLAG_K_KEY: target.flag_k}
+        outputs = {
+            CONFIG_KEY: saved_config,
+            SERVING_KEY: serving_snapshot(target),
+            FLAG_K_KEY: target.flag_k,
+        }
         return Step(State.CONFIGURED, "config given with the request", Usage(), outputs)
 
     def preflight_step(run: RunContext) -> Step:
@@ -534,6 +583,7 @@ def served_run_handlers(
                 arm.settings.arm: arm.error_episodes
                 for arm in (comparison.base, comparison.candidate)
             },
+            GPU_BASIS_KEY: GPU_BASIS_EPISODE_SECONDS,
             "task_successes": {
                 arm.settings.arm: sum(score.task_success for score in arm.scores)
                 for arm in (comparison.base, comparison.candidate)
@@ -581,18 +631,29 @@ def served_run_handlers(
         path = write_report(Path(run.outputs[State.AUDIT_RUN]["run_dir"]), k)
         return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
 
+    def guarded(handler: Handler) -> Handler:
+        """Fail the run before the handler works if the serving block was edited."""
+
+        def check_then_run(run: RunContext) -> Step:
+            problem = _serving_change(run, target)
+            if problem is not None:
+                return Step(State.FAILED, problem, Usage())
+            return handler(run)
+
+        return check_then_run
+
     handlers = stub_handlers()
+    handlers[State.REQUEST] = request
     handlers.update(
         {
-            State.REQUEST: request,
-            State.PREFLIGHT: preflight_step,
-            State.DATA: data,
-            State.TRAINING: training,
-            State.SUITE_CHECK: suite_check,
-            State.EVAL_DRAFT: eval_draft,
-            State.SUITE_FROZEN: suite_frozen,
-            State.AUDIT_RUN: audit_run,
-            State.INVESTIGATE: investigate,
+            State.PREFLIGHT: guarded(preflight_step),
+            State.DATA: guarded(data),
+            State.TRAINING: guarded(training),
+            State.SUITE_CHECK: guarded(suite_check),
+            State.EVAL_DRAFT: guarded(eval_draft),
+            State.SUITE_FROZEN: guarded(suite_frozen),
+            State.AUDIT_RUN: guarded(audit_run),
+            State.INVESTIGATE: guarded(investigate),
         }
     )
     return handlers
