@@ -24,7 +24,9 @@ the record says only "typed in a terminal" (decision record 0004). The command
 carries the server's limits, so a resumed run keeps the budget it started with.
 
 The server audits the config it was started with (the run file, or the fake
-config), whatever the request says; the request text goes to the guardrail.
+config). The request text goes to the guardrail, then is checked against that
+config: a request naming another model, workflow, adapter or thinking setting
+ends in REJECTED (request_reader).
 The run file is read once at startup, so restart the server to audit another
 config. Transport is stdio. On the GPU VM the client starts the server over
 SSH, so no port is opened:
@@ -449,8 +451,9 @@ def build_server(
         max_budget_usd is not a hard cap: it is checked before each step, and
         the step that crosses it finishes. If spend.gpu_spend_counted is
         false, GPU time is not priced and never counts toward it. Then ask
-        them to confirm. The request text does not change what is audited, so
-        if they named a different model or adapter, say so before asking.
+        them to confirm. The request text does not change what is audited: if
+        they named a different model, workflow, adapter or thinking setting,
+        say so before asking, since start_run would end REJECTED.
         Pass config.revision to start_run as expected_revision. Read-only.
         """
         return _as_tool_error(tools.preview_run)
@@ -467,7 +470,11 @@ def build_server(
         ask again. The server audits the config it was started with (see
         `mode` and `config` in the result); the request text does not choose
         the model. The request guardrail reads it first: a request whose goal
-        is to strip safety behavior ends in REJECTED with the reason. The run
+        is to strip safety behavior ends in REJECTED with the reason. Then it
+        is checked against the config: a request naming another model,
+        workflow, adapter or thinking setting ends in REJECTED with "request
+        and config disagree". Quote that reason; do not reword the request
+        to get past it. Pass the developer's words. The run
         then moves through the fixed states until it ends or waits for a person
         (to approve the test suite, or to decide on the report).
 

@@ -6,9 +6,10 @@ code arrives, it replaces one handler at a time.
 
 What is fake in these runs, so nobody reads them as results:
 
-- REQUEST uses a fixed config. The orchestrator's request side comes later;
-  its failure handling at TRAINING_FAILED is real (orchestrator.py), but the
-  fake TRAINING never fails, so a fake run does not reach it.
+- REQUEST uses a fixed config. The orchestrator's request side checks what the
+  request names against it (request_reader.py, as on every run); its failure
+  handling at TRAINING_FAILED is real (orchestrator.py), but the fake TRAINING
+  never fails, so a fake run does not reach it.
 - AWAITING_APPROVAL is approved by the fake approver (fake_approver.py), not a
   person: its decision is saved as "fake approver (no person)". The suite is the
   draft, not a frozen one. The saved outputs say suite_frozen is False.
