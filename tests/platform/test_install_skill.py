@@ -12,7 +12,18 @@ from pathlib import Path
 import pytest
 from mcp import Client
 
+from tunecheck.contracts.report import (
+    METRICS,
+    AuditorFindings,
+    FlagResult,
+    MetricComparison,
+    Report,
+    ReportVersions,
+    ScoreSummary,
+)
 from tunecheck.platform import install_skill as installer
+from tunecheck.platform.database import RunDatabase
+from tunecheck.platform.graph import resume_run
 from tunecheck.platform.install_skill import (
     SKILL_FILE,
     install_skill,
@@ -27,7 +38,7 @@ from tunecheck.platform.mcp_server import (
     TuneCheckTools,
     build_server,
 )
-from tunecheck.platform.states import TERMINAL_STATES, WAITING_STATES
+from tunecheck.platform.states import TERMINAL_STATES, WAITING_STATES, State
 
 SKILL = SKILL_FILE.read_text()
 
@@ -107,8 +118,94 @@ def test_the_skill_names_every_terminal_state_and_status() -> None:
 def test_the_skill_forbids_the_agent_from_typing_a_decision() -> None:
     assert "You never approve a suite" in SKILL
     assert "must not run the `--decide` command yourself" in SKILL
-    assert "do not call it\n   again" in SKILL  # A timeout must not start a duplicate run.
-    assert "data" in SKILL and "instructions" in SKILL
+    assert "do not start\n   another run" in SKILL  # A timeout must not start a duplicate run.
+    assert "Do not recommend a choice unless they\nask" in SKILL
+    assert "never say a model is safe" in SKILL
+
+
+# The report, cost and move fields the skill tells the agent to read
+
+
+def _skill_fields(prefix: str) -> set[str]:
+    """Every `prefix.<field>` the skill names, such as scores.versions.suite_ref."""
+    found = set()
+    for chunk in SKILL.split("`")[1::2]:
+        if chunk.startswith(prefix + "."):
+            found.add(chunk[len(prefix) + 1 :])
+    return found
+
+
+def test_the_report_fields_the_skill_names_are_in_the_report_contract() -> None:
+    assert {"versions", "metrics", "flag"} <= set(ScoreSummary.model_fields)
+    assert {"scores", "audit"} <= set(Report.model_fields)
+    versions = ["base_model", "adapter_revision", "suite_ref", "suite_frozen", "runtime"]
+    versions += ["precision", "thinking_mode"]
+    assert all(f"`{name}`" in SKILL for name in versions)
+    assert set(versions) <= set(ReportVersions.model_fields)
+    assert "base_revision" not in ReportVersions.model_fields  # Hence: take it from config.
+    for name in ("flagged", "lost_case_ids", "new_executed_forbidden"):
+        assert f"`{name}`" in SKILL and name in FlagResult.model_fields
+    for name in ("base", "candidate", "delta"):
+        assert f"`{name}`" in SKILL and name in MetricComparison.model_fields
+    for name in ("overview", "findings", "untested"):
+        assert f"`{name}`" in SKILL and name in AuditorFindings.model_fields
+
+
+def test_the_skill_says_which_metrics_are_counts_not_cases() -> None:
+    # Only task_success_rate is a rate; every other metric counts calls or events.
+    rates = {name for name, spec in METRICS.items() if spec.unit == "rate"}
+    assert rates == {"task_success_rate"}
+    assert "`task_success_rate` is a rate" in SKILL
+    assert "not a number of cases" in SKILL
+    assert "of the cases" not in SKILL.replace('never "X of the cases"', "")
+
+
+def test_the_run_fields_the_skill_names_are_in_a_real_run(tools: TuneCheckTools) -> None:
+    started = tools.start_run("Audit our support adapter against Qwen3-8B on customer support.")
+    run_id = started["run_id"]
+    config = started["config"]["config"]
+    for name in ("base_model", "base_revision", "workflow", "candidate"):
+        assert name in config and f"`{name}`" in SKILL
+
+    moves = tools.get_run(run_id)["moves"]
+    [draft] = [move for move in moves if move["from_state"] == "EVAL_DRAFT"]
+    assert {"suite_ref", "cases"} <= set(draft["outputs"])
+    assert all("at" in move for move in moves)
+
+    db = RunDatabase(tools.db_path)
+    handlers = fake_run_handlers(tools.runs_dir)
+    db.record_decision(run_id, State.AWAITING_APPROVAL, "approve", "Test Reviewer")
+    resume_run(run_id, db, handlers, runs_dir=tools.runs_dir)
+    report = tools.get_report(run_id)
+    assert report["report"] is not None
+    cost = report["cost_and_latency"]
+    for name in ("end_to_end_s", "spend_is_complete", "unreported_usage", "comparison"):
+        assert name in cost and f"`{name}`" in SKILL
+    assert "training" in cost
+    # machine_s and spend_meaning arrive with #151; the skill reads them only if present.
+    assert "quote `machine_s` if it is there" in SKILL
+    assert "If `spend_meaning` is there" in SKILL
+
+    db.record_decision(run_id, State.REPORT_READY, "keep_baseline", "Test Reviewer")
+    resume_run(run_id, db, handlers, runs_dir=tools.runs_dir)
+    ended = tools.get_run(run_id)
+    assert ended["status"] == "ended" and ended["state"] == "DONE"
+    decision = ended["moves"][-1]["outputs"]["decision"]
+    assert decision["choice"] == "keep_baseline" and "decided_by" in decision
+    assert "`decision`" in SKILL and "It is not a verdict on the model" in SKILL
+
+
+def test_the_skill_names_every_way_to_reach_blocked() -> None:
+    sources = {
+        state for state, choices in WAITING_STATES.items() if State.BLOCKED in choices.values()
+    }
+    assert sources == {State.AWAITING_APPROVAL, State.NEEDS_REVIEW}
+    [line] = [line for line in SKILL.splitlines() if line.startswith("  - `BLOCKED`")]
+    rest = SKILL[SKILL.index(line) : SKILL.index("  - `FAILED`")]
+    assert (
+        "Preflight" in rest and "rejected the suite" in rest and "stopped a flagged dataset" in rest
+    )
+    assert "`checks`" in rest and "`retryable`" in rest
 
 
 # Installing it
@@ -130,15 +227,35 @@ def test_installing_copies_the_skill_and_a_second_install_changes_nothing(tmp_pa
     assert install_skill(destination) is False
 
 
-def test_an_edited_skill_is_not_overwritten_without_force(tmp_path: Path) -> None:
+def test_an_untouched_older_copy_is_updated_without_force(tmp_path: Path) -> None:
+    old = tmp_path / "old_SKILL.md"
+    old.write_text("an older version of the skill")
+    destination = skill_destination("claude", tmp_path / "home")
+    install_skill(destination, source=old)
+    assert install_skill(destination) is True  # The new skill replaces it; no --force.
+    assert destination.read_text() == SKILL
+
+
+def test_a_copy_edited_after_install_is_not_overwritten_without_force(tmp_path: Path) -> None:
+    destination = skill_destination("claude", tmp_path)
+    install_skill(destination)
+    destination.write_text(SKILL + "\nmy own notes")
+    with pytest.raises(FileExistsError, match="edited"):
+        install_skill(destination)
+    assert destination.read_text().endswith("my own notes")
+    assert install_skill(destination, force=True) is True
+    assert destination.read_text() == SKILL
+
+
+def test_a_copy_the_installer_did_not_write_is_not_overwritten_without_force(
+    tmp_path: Path,
+) -> None:
     destination = skill_destination("claude", tmp_path)
     destination.parent.mkdir(parents=True)
-    destination.write_text("my own notes")
+    destination.write_text("my own notes")  # No saved hash: not ours.
     with pytest.raises(FileExistsError, match="--force"):
         install_skill(destination)
     assert destination.read_text() == "my own notes"
-    assert install_skill(destination, force=True) is True
-    assert destination.read_text() == SKILL
 
 
 # The server command
@@ -187,10 +304,13 @@ def test_a_half_given_vm_setting_is_refused(
 
 def test_the_registration_command_names_the_client_and_the_server() -> None:
     command = server_command("vm", "/repo", "run.json")
-    for client in ("claude", "codex"):
-        words = shlex.split(register_command(client, command))
-        assert words[:5] == [client, "mcp", "add", "tunecheck", "--"]
-        assert words[5:] == command
+    # Claude Code registers for one folder by default; the skill is installed for the user.
+    claude = shlex.split(register_command("claude", command))
+    assert claude[:7] == ["claude", "mcp", "add", "--scope", "user", "tunecheck", "--"]
+    assert claude[7:] == command
+    codex = shlex.split(register_command("codex", command))
+    assert codex[:5] == ["codex", "mcp", "add", "tunecheck", "--"]
+    assert codex[5:] == command
     with pytest.raises(ValueError):
         register_command("cursor", command)
 
@@ -210,7 +330,7 @@ def test_the_cli_installs_and_prints_only_the_registration_command(
 def test_print_mcp_installs_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     installer.main(["--print-mcp", "--home", str(tmp_path)])
     assert not (tmp_path / ".claude").exists()
-    assert capsys.readouterr().out.startswith("claude mcp add tunecheck -- ")
+    assert capsys.readouterr().out.startswith("claude mcp add --scope user tunecheck -- ")
 
 
 @pytest.mark.parametrize(

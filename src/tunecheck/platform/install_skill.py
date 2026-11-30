@@ -12,11 +12,15 @@ machine with the fakes (no GPU) or on the GPU VM over SSH:
         --vm exouser@gpu-vm --remote-repo /home/exouser/tunecheck --served-run run.json
 
 It never registers the server itself or touches the client's settings: the
-person runs the printed command. It refuses to overwrite a skill that differs
-from this one unless given --force, so a local edit is not lost silently.
+person runs the printed command. For Claude Code the command registers the
+server for the user (--scope user), like the skill, so the tools are there in
+every project. Beside the skill it saves the hash of what it installed: an
+untouched older copy is replaced on the next install, and a copy edited since
+is refused unless given --force, so a local edit is not lost silently.
 """
 
 import argparse
+import hashlib
 import logging
 import shlex
 from pathlib import Path, PurePosixPath
@@ -27,6 +31,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILL_NAME = "tunecheck"
 SKILL_FILE = REPO_ROOT / "deploy" / "skill" / SKILL_NAME / "SKILL.md"
 SERVER_NAME = "tunecheck"
+# Beside the installed SKILL.md: the SHA-256 of the text this installer wrote.
+INSTALLED_HASH_FILE = ".tunecheck-installed.sha256"
 # Where each client looks for a user's skills, relative to the home folder.
 SKILL_DIRS: dict[str, Path] = {
     "claude": Path(".claude") / "skills",
@@ -52,34 +58,50 @@ def skill_destination(
     return home / SKILL_DIRS[client] / SKILL_NAME / "SKILL.md"
 
 
+def _sha256(
+    text: str,
+) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def install_skill(
     destination: Path,
     source: Path = SKILL_FILE,
     force: bool = False,
 ) -> bool:
-    """Copy the skill to destination.
+    """Copy the skill to destination, replacing an untouched older copy.
+
+    A copy that still matches the hash this installer saved when it wrote it is
+    an older version nobody edited, and is replaced. A copy that differs from
+    that hash, or that has no saved hash, was changed by hand (or put there by
+    something else), and is kept unless force is True.
 
     Args:
         destination: The SKILL.md path to write.
         source: The skill to copy.
-        force: Overwrite a different file already there.
+        force: Replace a copy that was edited by hand.
 
     Returns:
         True if it wrote the file, False if the same skill was already there.
 
     Raises:
-        FileExistsError: If a different file is there and force is False.
+        FileExistsError: If an edited copy is there and force is False.
     """
-    text = source.read_text()
+    text = source.read_text(encoding="utf-8")
+    hash_file = destination.parent / INSTALLED_HASH_FILE
     if destination.is_file():
-        if destination.read_text() == text:
+        current = destination.read_text(encoding="utf-8")
+        if current == text:
+            hash_file.write_text(_sha256(text), encoding="utf-8")
             return False
-        if not force:
+        saved = hash_file.read_text(encoding="utf-8").strip() if hash_file.is_file() else None
+        if saved != _sha256(current) and not force:
             raise FileExistsError(
-                f"{destination} differs from {source}; pass --force to replace it"
+                f"{destination} was edited since it was installed; pass --force to replace it"
             )
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(text)
+    destination.write_text(text, encoding="utf-8")
+    hash_file.write_text(_sha256(text), encoding="utf-8")
     return True
 
 
@@ -134,7 +156,10 @@ def register_command(
     """The shell command the person runs to register the server with their client."""
     if client not in SKILL_DIRS:
         raise ValueError(f"client must be one of {sorted(SKILL_DIRS)}, got {client!r}")
-    return shlex.join([client, "mcp", "add", SERVER_NAME, "--", *command])
+    # Claude Code registers a server for one folder unless told otherwise; the skill is
+    # installed for the user, so the server must be too. Codex's servers are user-wide.
+    scope = ["--scope", "user"] if client == "claude" else []
+    return shlex.join([client, "mcp", "add", *scope, SERVER_NAME, "--", *command])
 
 
 def _parse_args(
@@ -169,7 +194,7 @@ def main(
             destination = skill_destination(args.client, args.home)
             wrote = install_skill(destination, force=args.force)
             logger.info(f"{'installed' if wrote else 'already up to date'}: {destination}")
-    except (ValueError, FileExistsError) as exc:
+    except (ValueError, OSError) as exc:  # FileExistsError is an OSError.
         raise SystemExit(str(exc)) from None
     # The one thing on stdout, so it can be copied or piped.
     print(register_command(args.client, command))

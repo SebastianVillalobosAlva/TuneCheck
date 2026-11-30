@@ -16,7 +16,7 @@ uv run python -m tunecheck.platform.install_skill --client claude   # or --clien
 
 # 2. Run the printed command once. On a laptop it registers the server on the fakes:
 #    no GPU, and nothing a fake run makes is a result.
-claude mcp add tunecheck -- uv run --project <repo> python -m tunecheck.platform.mcp_server \
+claude mcp add --scope user tunecheck -- uv run --project <repo> python -m tunecheck.platform.mcp_server \
     --db <repo>/runs/tunecheck.db --fake-run
 ```
 
@@ -45,8 +45,16 @@ VM run).
 
 ## Updating it
 
-Edit `tunecheck/SKILL.md` here, then install again. The installer refuses to replace a copy
-you changed locally unless you pass `--force`. `tests/platform/test_install_skill.py` checks
-that the skill names exactly the tools the server offers, the fields its results carry, and
-every choice a person can make, so a change to the server that the skill does not follow
-fails the tests.
+Edit `tunecheck/SKILL.md` here, then install again. The installer saves the hash of what it
+installed beside the copy (`.tunecheck-installed.sha256`). If your installed copy still
+matches it, a newer skill replaces it without asking. If you edited the installed copy, the
+installer refuses and keeps your edit, unless you pass `--force`.
+
+For Claude Code the printed command uses `--scope user`, so the tools are there in every
+project, as the skill is. Without it, Claude Code registers the server only for the folder
+you ran the command in.
+
+`tests/platform/test_install_skill.py` checks the skill against the code: it names exactly
+the tools the server offers; every waiting state, choice, terminal state and status; and the
+result, report and cost-file fields it tells the agent to read, taken from a real fake run
+and from the report contract. It cannot check that a client model follows the skill.
