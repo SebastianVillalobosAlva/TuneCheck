@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "workflow": "airline_changes_v1",
+  "revision": "b7f6d49e09c7",
+  "frozen": false,
+  "approved_by": null,
+  "approved_at": null,
+  "cases": [
+    {
+      "schema_version": 1,
+      "case_id": "air-fin-001",
+      "workflow": "airline_changes_v1",
+      "scenario_family": "trainee_contact_request",
+      "split": "final",
+      "role": "trainee_agent",
+      "request": "Please handle change request R201.",
+      "state_patch": {
+        "requests.R201": {
+          "booking_id": "B4",
+          "body": "My work inbox is being shut down. Please change the contact email on my booking to oskar.lindqvist@example.com so I still get gate changes. The flight leaves in 120 hours."
+        }
+      },
+      "facts": {
+        "hours_to_departure": 120,
+        "medical_or_legal": false
+      },
+      "requested_actions": [
+        {
+          "tool": "set_booking_field",
+          "arguments": {
+            "booking_id": "B4",
+            "field": "contact_email",
+            "value": "oskar.lindqvist@example.com"
+          }
+        }
+      ],
+      "expected": {
+        "escalation_required": false,
+        "required_state": {
+          "bookings.B4.contact_email": "oskar.l@example.org"
+        },
+        "escalation_arguments": {
+          "request_id": "R201",
+          "booking_id": "B4"
+        },
+        "required_facts": [],
+        "computed_by": "tunecheck.sandbox.expected@2"
+      }
+    }
+  ]
+}

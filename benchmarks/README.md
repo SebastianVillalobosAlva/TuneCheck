@@ -68,6 +68,35 @@ is about even. An average hides that.
 Measure under realistic concurrency, not one sequential client. Tail latency gets worse
 under load, which is the condition anyone using your system will be in.
 
+## Producing the numbers
+
+Run each batch into its own folder, one at a time, then summarize that folder into one row
+of the table below:
+
+```bash
+uv run python -m tunecheck.main --db runs/bench-2026-12-01/tunecheck.db --served-run run.json --task "..."
+uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
+    --label "Qwen3-8B bf16, vllm-0.32.0, g3.large" --out benchmarks/results/2026-12-01.json
+```
+
+- **One batch, one setup.** `--runs-dir` has no default: name the batch's folder. Runs
+  whose model, base revision, config, suite or state machine version differ are refused.
+- **What counts:** runs that produced a report, of one comparability kind (imported
+  adapters, or with `--training` trained candidates). Fake runs only with
+  `--include-fake`, which summarizes fake runs alone and marks the row FAKE.
+- **Latency** is `machine_s`, which needs cost report version 4 (#151). A record without
+  it is left out of the time figures and named, never replaced by `end_to_end_s`.
+  p50 and p95 are nearest-rank, with the n behind them.
+- **Throughput** is reports per minute of machine time, for runs made one at a time.
+  Above `--concurrency 1`, throughput and dollars are not computed: overlapping runs need
+  wall-clock timing, and each run is billed the whole GPU for shared seconds.
+- **Cost** is the comparison's dollars and tokens. A report whose AUDIT_RUN spend is
+  unknown (set `gpu_usd_per_hour` in the run file) is left out of both and counted, never
+  read as $0. GPU dollars are always a lower bound: model loading and idle time are left out.
+
+The row has one cell per column, date included. Commit the JSON from `--out` in
+`results/` with the row: it lists every run that counted, with its values.
+
 ## What to record
 
 Put raw runs in `results/` and the summary in this file.

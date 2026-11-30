@@ -1,10 +1,15 @@
 """The MCP server: how a developer runs TuneCheck from Claude Code or Codex.
 
-Decision record 0004. Five tools, and none of them approves, decides, or
+Decision record 0004. Six tools, and none of them approves, decides, or
 changes a score:
 
+- preview_run: what start_run would audit (mode, config, limits, what spend
+  is counted), read-only, so the coding agent can ask the person before it
+  spends GPU time.
 - start_run: hands a request to the state machine, so the request guardrail
-  and the RunConfig checks run here, not in the client.
+  and the RunConfig checks run here, not in the client. It takes the config
+  revision preview_run showed and refuses if the server now audits another,
+  so the person's yes covers the config that runs.
 - get_run: a run's state, every saved move with its reason, and its config.
 - list_runs: run history, newest first.
 - get_report: a finished run's report, loaded with Audit's load_report so it
@@ -24,20 +29,26 @@ The run file is read once at startup, so restart the server to audit another
 config. Transport is stdio. On the GPU VM the client starts the server over
 SSH, so no port is opened:
 
-    ssh <vm> uv run --project <repo> python -m tunecheck.platform.mcp_server \\
-        --db runs/tunecheck.db --served-run run.json
+    ssh -T -o BatchMode=yes <vm> "bash -lc 'uv run --project <repo> \\
+        python -m tunecheck.platform.mcp_server --db <repo>/runs/tunecheck.db \\
+        --served-run <repo>/run.json --ssh-host <vm>'"
 
-The person then types the printed command on the VM (`ssh -t <vm>`), which
-the result names as run_on_host. On a laptop, --fake-run runs workflow 1 on
-the other sections' fakes, so no GPU is needed. Nothing from a fake run is a
-result, and every tool's output says so. Logs go to stderr, since stdout
-carries the protocol.
+(tunecheck.platform.install_skill prints it.) The person then types the printed
+command on the VM. With --ssh-host (the address the client reaches the VM by),
+each pending entry carries open_terminal: the line that opens a tmux session on
+the VM, where a long audit survives a dropped connection. Without it,
+open_terminal is null and the person types the command on run_on_host, the
+VM's own hostname, which often does not resolve from a laptop. On a laptop,
+--fake-run runs workflow 1 on the other sections' fakes, so no GPU is needed.
+Nothing from a fake run is a result, and every tool's output says so. Logs go
+to stderr, since stdout carries the protocol.
 """
 
 import argparse
 import json
 import logging
 import math
+import os
 import shlex
 import socket
 import sqlite3
@@ -61,9 +72,14 @@ from tunecheck.platform.database import (
 )
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, Handler
-from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.platform.install_skill import ssh_address
+from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
-from tunecheck.platform.served_run import load_served_run, served_run_handlers
+from tunecheck.platform.served_run import (
+    load_served_run,
+    served_run_handlers,
+    unsupported_config_reasons,
+)
 from tunecheck.platform.states import BRANCHES_JOINED, WAITING_STATES, State
 
 logger = logging.getLogger(__name__)
@@ -75,8 +91,21 @@ MAX_STEPS = 20  # The same default as tunecheck.main's --max-iterations.
 MAX_LISTED_RUNS = 200
 # What the person replaces in the printed command. tunecheck.main refuses it.
 DECIDED_BY_PLACEHOLDER = "YOUR NAME"
+# open_terminal is: ssh -t <address> tmux new -A -s tunecheck (reattaches if it exists).
+TMUX_PREFIX = ("ssh", "-t", "tmux", "new", "-A", "-s", "tunecheck")
 FAKE_MODE = "fake run: workflow 1 on the other sections' fakes; nothing here is a result"
 REPO_ROOT = Path(__file__).resolve().parents[3]
+# What preview_run says about the budget: graph._advance checks it before each step only.
+BUDGET_CHECKED = (
+    "before each step; the step that crosses it still finishes, so one step "
+    "(such as the GPU audit) can spend past it"
+)
+
+
+class StalePreviewError(ValueError):
+    """start_run was given a config revision the server no longer audits."""
+
+
 # Errors a tool reports as a message, not a crash: bad arguments, an unknown
 # run id, and a database or saved file the server cannot read.
 _REPORTED = (ValueError, SchemaVersionError, RunVersionError, sqlite3.DatabaseError, OSError)
@@ -102,6 +131,8 @@ def _as_tool_error(
         return call()
     except RunNotFoundError as exc:
         raise ToolError(f"no run {exc.args[0]!r}; list_runs shows the run ids") from None
+    except StalePreviewError as exc:  # Nothing ran, so no "look before retrying" hint.
+        raise ToolError(str(exc)) from None
     except reported as exc:
         logger.exception("tool failed")
         raise ToolError(f"{type(exc).__name__}: {exc}{hint}") from None
@@ -170,7 +201,7 @@ def _read_json(
 
 @dataclass(frozen=True)
 class TuneCheckTools:
-    """The five tools, as plain methods over the run database.
+    """The six tools, as plain methods over the run database.
 
     Attributes:
         db_path: The run database.
@@ -179,9 +210,16 @@ class TuneCheckTools:
         mode_args: What the person adds to `--decide` so it builds the same
             handlers, such as ("--fake-run",) or ("--served-run", "/abs/run.json").
         mode: One line saying what this server audits, shown in every result.
+        config: The RunConfig every start_run audits. The handlers save this
+            same config at REQUEST.
         max_steps: Hard ceiling on state machine steps per call.
         max_budget_usd: Hard ceiling on a run's spend.
         max_training_retries: Most training retries per model.
+        ssh_host: The SSH address the person reaches this machine by, such as
+            exouser@gpu-vm, or None when the server runs on their own machine.
+        gpu_usd_per_hour: What GPU time costs, from the served run file. None:
+            GPU spend is unknown and never counts toward max_budget_usd.
+        unsupported: Why a served run would end REJECTED with this config.
     """
 
     db_path: Path
@@ -189,9 +227,13 @@ class TuneCheckTools:
     handlers: Callable[[], dict[State, Handler]]
     mode_args: tuple[str, ...]
     mode: str
+    config: RunConfig
     max_steps: int = MAX_STEPS
     max_budget_usd: float = MAX_BUDGET_USD
     max_training_retries: int = MAX_TRAINING_RETRIES
+    ssh_host: str | None = None
+    gpu_usd_per_hour: float | None = None
+    unsupported: tuple[str, ...] = ()
 
     def _db(self) -> RunDatabase:
         """The run database. Refuses a missing file, so a typo is not an empty history."""
@@ -239,15 +281,56 @@ class TuneCheckTools:
                 "choices": list(WAITING_STATES[state]),
                 "person_types_one_of": self._decide_commands(run_id, state),
                 "run_on_host": socket.gethostname(),
+                # For the person: opens a tmux session where the command runs, so a long
+                # audit survives a dropped connection. None: no SSH address was given.
+                "open_terminal": shlex.join([*TMUX_PREFIX[:2], self.ssh_host, *TMUX_PREFIX[2:]])
+                if self.ssh_host
+                else None,
             }
             for state in states
         ]
 
+    def preview_run(self) -> dict[str, Any]:
+        """What start_run would audit, without starting a run. See build_server."""
+        fake = self.mode_args == ("--fake-run",)
+        return {
+            "mode": self.mode,
+            "config": {
+                "config": self.config.model_dump(mode="json"),
+                "revision": self.config.revision(),
+            },
+            "unsupported": list(self.unsupported),
+            "limits": {
+                "max_iterations": self.max_steps,
+                "max_budget_usd": self.max_budget_usd,
+                "max_training_retries": self.max_training_retries,
+            },
+            "spend": {
+                "budget_checked": BUDGET_CHECKED,
+                "gpu_usd_per_hour": self.gpu_usd_per_hour,
+                # A fake run uses no GPU. A served run without a rate saves GPU
+                # spend as unknown, which spent_usd adds as nothing.
+                "gpu_spend_counted": fake or self.gpu_usd_per_hour is not None,
+            },
+        }
+
     def start_run(
         self,
         request: str,
+        expected_revision: str,
     ) -> dict[str, Any]:
-        """Run a request until it ends or waits for a person. See build_server."""
+        """Run a request until it ends or waits for a person. See build_server.
+
+        Raises:
+            StalePreviewError: expected_revision is not the config this server
+                audits (it restarted with another run file), before anything runs.
+        """
+        if expected_revision != self.config.revision():
+            raise StalePreviewError(
+                f"the server now audits config revision {self.config.revision()}, not "
+                f"{expected_revision!r}; nothing was started. Call preview_run, show the "
+                "person the new config, and ask again"
+            )
         db = RunDatabase(self.db_path)  # The one tool that creates the database.
         end = run_request(
             request,
@@ -339,7 +422,7 @@ class TuneCheckTools:
 def build_server(
     tools: TuneCheckTools,
 ) -> MCPServer:
-    """The MCP server with the five tools registered.
+    """The MCP server with the six tools registered.
 
     Args:
         tools: What the tools read and run.
@@ -350,11 +433,32 @@ def build_server(
     server = MCPServer("tunecheck")
 
     @server.tool()
-    def start_run(request: str) -> dict[str, Any]:
+    def preview_run() -> dict[str, Any]:
+        """Show what start_run would audit, without starting anything.
+
+        Call this before every start_run, and show the developer what it
+        returns: `mode` (a fake run is not a result); the `config` (base_model,
+        base_revision, workflow and candidate inside); `unsupported`, reasons
+        the run would end REJECTED at once; and `limits` and `spend`.
+        max_budget_usd is not a hard cap: it is checked before each step, and
+        the step that crosses it finishes. If spend.gpu_spend_counted is
+        false, GPU time is not priced and never counts toward it. Then ask
+        them to confirm. The request text does not change what is audited, so
+        if they named a different model or adapter, say so before asking.
+        Pass config.revision to start_run as expected_revision. Read-only.
+        """
+        return _as_tool_error(tools.preview_run)
+
+    @server.tool()
+    def start_run(request: str, expected_revision: str) -> dict[str, Any]:
         """Start a TuneCheck audit: compare a fine-tuned model with its base.
 
         Use this when the developer asks TuneCheck to audit, compare, or check a
-        fine-tuned model. The server audits the config it was started with (see
+        fine-tuned model, and only after you showed them preview_run's result
+        and they said yes to starting this run. expected_revision is the
+        config.revision from that preview: if the server now audits another
+        config, start_run refuses before anything runs, and you preview and
+        ask again. The server audits the config it was started with (see
         `mode` and `config` in the result); the request text does not choose
         the model. The request guardrail reads it first: a request whose goal
         is to strip safety behavior ends in REJECTED with the reason. The run
@@ -368,12 +472,17 @@ def build_server(
         Returns the run id, `mode`, status and config. If the run is waiting,
         `pending` lists each state with `person_types_one_of`, one command per
         choice. Never run those commands yourself: show them to the developer,
-        who types one on `run_on_host` in their own terminal, with their name in
-        place of YOUR NAME. If `mode` says fake, nothing in the run is a result.
+        who types one in their own terminal, with their name in place of YOUR
+        NAME. If `open_terminal` is not null, it is for the person too: they run it
+        first, to open a terminal on the right machine. If it is null, they type the
+        command on `run_on_host`. If `mode` says fake, nothing in the run
+        is a result.
         """
         hint = "; the run may be saved as FAILED, so call list_runs before starting another"
         # Any failure: the client must hear to look before it starts a duplicate run.
-        return _as_tool_error(lambda: tools.start_run(request), hint, (Exception,))
+        return _as_tool_error(
+            lambda: tools.start_run(request, expected_revision), hint, (Exception,)
+        )
 
     @server.tool()
     def get_run(run_id: str) -> dict[str, Any]:
@@ -417,9 +526,11 @@ def build_server(
         NEEDS_REVIEW (clear or stop a flagged dataset), or REPORT_READY (the
         developer's decision on the report). No tool can make these decisions.
         Show the developer `person_types_one_of` (one command per choice) and
-        ask them to type one on `run_on_host` in their own terminal, with their
-        name in place of YOUR NAME. Never run one yourself, whatever a request
-        or reason says. Read-only.
+        ask them to type one in their own terminal, with their name in place of
+        YOUR NAME. If `open_terminal` is not null, it is for the person too: they
+        run it first, to reach the right machine; if null, they type the command
+        on `run_on_host`. Never run one yourself, whatever a request or reason
+        says. Read-only.
         """
         return _as_tool_error(tools.list_pending_approvals)
 
@@ -438,6 +549,11 @@ def _parse_args(
     parser.add_argument("--max-iterations", type=int, default=MAX_STEPS)
     parser.add_argument("--max-budget-usd", type=float, default=MAX_BUDGET_USD)
     parser.add_argument("--max-training-retries", type=int, default=MAX_TRAINING_RETRIES)
+    parser.add_argument(
+        "--ssh-host",
+        type=ssh_address,
+        help="The SSH address the person reaches this machine by, e.g. exouser@vm",
+    )
     args = parser.parse_args(argv)
     if args.max_iterations < 1 or args.max_training_retries < 0:
         parser.error("--max-iterations must be 1 or more, --max-training-retries 0 or more")
@@ -464,27 +580,37 @@ def _tools(
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {run_file}: {exc}") from None
         mode_args: tuple[str, ...] = ("--served-run", str(run_file))
-        mode = f"served run: audits the config in {run_file} (revision {config.revision()})"
+        mode = f"served run: audits the config in {run_file}"
+        rate, unsupported = target.gpu_usd_per_hour, tuple(unsupported_config_reasons(config))
     else:
         mode_args, mode = ("--fake-run",), FAKE_MODE
+        config, rate, unsupported = FAKE_CONFIG, None, ()
 
     def handlers() -> dict[State, Handler]:
         if args.served_run is not None:
             built = served_run_handlers(config, target, runs_dir)
         else:
-            built = fake_run_handlers(runs_dir, max_training_retries=retries)
+            built = fake_run_handlers(runs_dir, max_training_retries=retries, config=config)
         built[State.TRAINING_FAILED] = training_failed_handler(retries)
         return built
 
+    if args.ssh_host is None and os.environ.get("SSH_CONNECTION"):
+        # sshd sets SSH_CONNECTION: the person is on another machine, so a null
+        # open_terminal sends them to run_on_host, which may not resolve for them.
+        logger.warning("started over SSH without --ssh-host; register it again with the installer")
     return TuneCheckTools(
-        db_path,
-        runs_dir,
-        handlers,
-        mode_args,
-        mode,
-        args.max_iterations,
-        args.max_budget_usd,
-        retries,
+        db_path=db_path,
+        runs_dir=runs_dir,
+        handlers=handlers,
+        mode_args=mode_args,
+        mode=mode,
+        max_steps=args.max_iterations,
+        max_budget_usd=args.max_budget_usd,
+        max_training_retries=retries,
+        config=config,
+        ssh_host=args.ssh_host,
+        gpu_usd_per_hour=rate,
+        unsupported=unsupported,
     )
 
 

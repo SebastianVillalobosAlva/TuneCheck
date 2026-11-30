@@ -2,6 +2,7 @@
 
 Date: 2026-11-11
 Revised: 2026-11-12, with Sandbox's review on #46 and the pause gap raised on #47
+Amended: 2026-11-30, a sixth, read-only tool, `preview_run` (PR #161); see the end
 Status: accepted on 2026-11-12 by Sandbox and Training, and confirmed by Platform on 2026-11-20 (on PR #80)
 
 Proposed by Training (`@verness`). The service and UI belong to Platform
@@ -142,3 +143,13 @@ Platform confirms or overrides this.
   the state machine box. The plan (`docs/tunecheck-project.md`) says "web
   service", so its owner should update that line too.
 - Revisit if user interviews show developers will not install an MCP client.
+
+## Amendment, 2026-11-30: `preview_run` (PR #161)
+
+Platform added a sixth tool. `preview_run` is read-only: it returns what `start_run` would
+audit (the server's mode, its `RunConfig` and revision, any reason a served run would end
+`REJECTED`), the run limits, and whether GPU spend counts toward the budget. It starts,
+approves and decides nothing. `start_run` now takes `expected_revision`, the revision the
+preview showed, and refuses before anything runs if the server audits another config, so
+a person's yes to start covers the config that runs. Approval and the developer's
+decision stay outside MCP, as above.
