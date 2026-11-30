@@ -20,7 +20,7 @@
 - [ ] Touches `src/tunecheck/contracts/`: every section that uses the changed schema has approved, and the schema version is bumped if the change is breaking
 - [ ] New dependencies added with `uv add` and pinned
 - [ ] No secrets, model weights, or run outputs committed
-- [ ] Changes a score, verdict, contract, or reported number: ran `/pstack:interrogate` and fixed every "act on" item (or explained why not below). Otherwise: said below why it was skipped
+- [ ] Changes a score, verdict (including a guard's pass or block), contract, or reported number: ran `/pstack:interrogate` and fixed every "act on" item (or explained why not below). Otherwise: said below why it was skipped
 
 ## Reviewer
 

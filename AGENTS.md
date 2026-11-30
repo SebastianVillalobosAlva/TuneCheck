@@ -239,7 +239,8 @@ goes to a teammate, attack the change the way a reviewer would:
    after can be told apart.
 6. **Run the team review, `/pstack:interrogate`, when a mistake would change a score,
    a verdict, a contract, or a number we report.** That means the scorer, expected
-   outcomes, the flag, contracts, and metrics or statistics code. Test-only fixes,
+   outcomes, the flag, contracts, metrics or statistics code, and guards that return pass
+   or block (preflight, data check, serving check, request guardrail). Test-only fixes,
    docs, diagrams, wording, and plans that already had a review round do not need it;
    steps 1 to 5 are enough there. It costs a lot of usage, so when in doubt, ask the
    person. It starts independent reviewers that try to break the change and returns a
