@@ -23,9 +23,41 @@ Every run saves `cost_and_latency.json` in its run folder, beside the report, wi
 elapsed time, hosted API and GPU cost, and tokens. Training is reported on its own
 and never added to the comparison. Each `elapsed_s` is handler seconds added up
 across both parallel branches (training and eval), so a sum can exceed
-`end_to_end_s`. `end_to_end_s` is the latency number. Print one with
-`uv run python -m tunecheck.main --cost-report RUN_ID`. No latency, throughput or
-cost numbers are recorded here yet: none have been measured on real models.
+`end_to_end_s`.
+
+**The latency number is `machine_s`** (cost report version 4, issue #134).
+`end_to_end_s` runs from a run's first move to its last, so it also counts the
+hours a run can sit at `AWAITING_APPROVAL`, `NEEDS_REVIEW` or `REPORT_READY`.
+`person_wait_s` is the part of it when every branch waited for a person and the
+platform had no work, and `machine_s` is `end_to_end_s` minus `person_wait_s`.
+Training that runs while the suite waits for approval stays in `machine_s`. Print
+one with `uv run python -m tunecheck.main --cost-report RUN_ID`.
+
+Quote only `machine_s` as latency. `latency_p50_s` and `latency_p95_s` in
+`evals/harness.py` time the scorer's replay of one recorded item, not a model, so
+they say nothing about model speed.
+
+What the dollar fields cover is saved with each report, in its `spend_meaning`
+field (`SPEND_MEANING` in `src/tunecheck/platform/cost_report.py`); read it there
+rather than here, since it changes when a handler starts reporting new spend. In
+short, today: `gpu_usd` is AUDIT_RUN's episode seconds at the GPU's hourly rate, a
+lower bound, and unknown if no rate is set; `hosted_api_usd` is 0, because no
+handler calls a hosted API yet.
+
+No latency, throughput or cost numbers are recorded here yet: none have been
+measured on real models.
+
+## Setup and model loading
+
+A run cannot see this time: vLLM loads the base model and adapter before the run
+starts, and the run's `setup_and_model_loading_s` stays `None` ("not measured in
+this run", never 0). Measure it here once per server start instead, cold (weights
+not in the page cache) and warm, from launching the server to its first successful
+`/v1/models` response. Not measured yet.
+
+| Server | Model and precision | Hardware | Cold or warm | Seconds to ready | n | Date |
+|---|---|---|---|---|---|---|
+| | | | | | | |
 
 ## Why percentiles
 
