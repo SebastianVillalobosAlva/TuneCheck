@@ -22,10 +22,9 @@ What it does with each turn:
   conversation no longer fits the server's context window (vLLM); or a turn whose prompt is
   reported as no longer than the previous turn's, which means the server cut the
   conversation to fit its window (Ollama does that silently). Each turn repeats the whole
-  conversation and adds to it, so its prompt must grow. The client compares only a request
-  that continues the previous one (the previous request's messages are its first messages,
-  and it adds more). A request that starts another conversation is not compared, so one
-  client can serve several independent conversations without a false warning.
+  conversation and adds to it, so its prompt must grow. The client checks each turn against
+  its longest matching recent message history, even if another conversation ran in between.
+  Histories that start identically need separate clients to distinguish their token counts.
 - Names itself "<model>@<revision>, <quantization>", so a report or draft says exactly what
   was configured to run (hard rule 8). The client does not ask the server to confirm it.
 
@@ -56,6 +55,7 @@ DEFAULT_MAX_OUTPUT_TOKENS = 4096
 # longer fits the context window.
 _CONTEXT_ERROR = re.compile(r"context length|context window|max_model_len|maximum context", re.I)
 _ERROR_BODY_CHARS = 500
+_MAX_RECENT_PROMPTS = 32
 
 
 class ModelServerError(RuntimeError):
@@ -259,8 +259,7 @@ class OpenAIChatClient:
         self.max_output_tokens = max_output_tokens
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._client = client or client_factory(self.timeout_s)
-        # The last request's messages and prompt tokens, to spot a cut conversation.
-        self._previous: tuple[list[dict[str, Any]], int] | None = None
+        self._recent_prompts: list[tuple[list[dict[str, Any]], int | None]] = []
 
     def _post(
         self,
@@ -278,22 +277,29 @@ class OpenAIChatClient:
         prompt_tokens: Any,
         wire_messages: list[dict[str, Any]],
     ) -> str | None:
-        """Why this turn's prompt size shows a cut conversation, or None.
+        """Compare with the most specific matching history, including interleaved turns."""
+        previous = max(
+            (entry for entry in self._recent_prompts if wire_messages[: len(entry[0])] == entry[0]),
+            key=lambda entry: len(entry[0]),
+            default=None,
+        )
+        if previous is not None:
+            self._recent_prompts.remove(previous)
+        count = prompt_tokens if type(prompt_tokens) is int else None
+        self._recent_prompts.append((wire_messages, count))
+        if len(self._recent_prompts) > _MAX_RECENT_PROMPTS:
+            del self._recent_prompts[0]
 
-        Only a request that continues the previous one is compared: the previous request's
-        messages are its first messages, and it has more.
-        """
-        previous, self._previous = self._previous, None
-        if type(prompt_tokens) is not int:
-            return None
-        self._previous = (wire_messages, prompt_tokens)
-        if previous is None:
+        if previous is None or count is None:
             return None
         earlier, earlier_tokens = previous
-        continues = len(wire_messages) > len(earlier) and wire_messages[: len(earlier)] == earlier
-        if continues and prompt_tokens <= earlier_tokens:
+        if (
+            len(wire_messages) > len(earlier)
+            and earlier_tokens is not None
+            and count <= earlier_tokens
+        ):
             return (
-                f"the server reported {prompt_tokens} prompt tokens, no more than the previous "
+                f"the server reported {count} prompt tokens, no more than the previous "
                 f"turn's {earlier_tokens}, so it likely cut the conversation to fit its context "
                 "window"
             )
