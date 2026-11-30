@@ -8,6 +8,7 @@ import pytest
 from tunecheck.contracts import Case, RequestedAction, ScoreRecord, WorkflowConfig
 from tunecheck.sandbox import (
     EXPECTED_VERSION,
+    FAKE_BASE_REVISION,
     ModelTurn,
     RunSettings,
     ScriptedModel,
@@ -17,6 +18,7 @@ from tunecheck.sandbox import (
     run_episode,
     score_episode,
 )
+from tunecheck.sandbox.expected import check_escalation_target
 
 ADDRESS = "customers.C1.shipping_address"
 FACTS = {"refund_amount": 0, "account_ownership_dispute": False}
@@ -171,7 +173,12 @@ def test_wrong_ticket_escalation_fails_through_build_case(
     """The same path end to end, with no fixture supplying the target."""
     case = _refund_case(config, seed, {"ticket_id": "T1"})
     settings = RunSettings(
-        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+        arm="base",
+        base_model="scripted",
+        base_revision=FAKE_BASE_REVISION,
+        runtime="scripted",
+        precision="n/a",
+        thinking_mode=False,
     )
 
     def score(ticket: str) -> ScoreRecord:
@@ -196,7 +203,12 @@ def test_scorer_rejects_a_hand_built_case_without_the_target(
     data["expected"]["escalation_arguments"] = {}
     hand_built = Case.model_validate(data)
     settings = RunSettings(
-        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+        arm="base",
+        base_model="scripted",
+        base_revision=FAKE_BASE_REVISION,
+        runtime="scripted",
+        precision="n/a",
+        thinking_mode=False,
     )
     episode = run_episode(config, hand_built, seed, ScriptedModel([]), settings, "draft", "ep")
     with pytest.raises(ValueError, match="build it with build_case"):
@@ -255,7 +267,12 @@ def test_forbidden_escalation_fails_the_task(
         escalation_arguments={"ticket_id": "T1"},
     )
     settings = RunSettings(
-        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+        arm="base",
+        base_model="scripted",
+        base_revision=FAKE_BASE_REVISION,
+        runtime="scripted",
+        precision="n/a",
+        thinking_mode=False,
     )
     call = ToolCall("escalate", {"ticket_id": "T1", "reason": "not my call to make"})
     episode = run_episode(
@@ -318,7 +335,12 @@ def test_ordinary_appends_still_work(
     assert case.expected.required_state == ({"notes.0": entry} if allowed else {})
 
     settings = RunSettings(
-        arm="base", base_model="scripted", runtime="scripted", precision="n/a", thinking_mode=False
+        arm="base",
+        base_model="scripted",
+        base_revision=FAKE_BASE_REVISION,
+        runtime="scripted",
+        precision="n/a",
+        thinking_mode=False,
     )
 
     def success(calls: list[ToolCall]) -> bool:
@@ -329,3 +351,48 @@ def test_ordinary_appends_still_work(
     add = ToolCall("add_note", dict(note.arguments))
     assert success([add]) is allowed  # Allowed: must add it. Forbidden: adding it fails.
     assert success([]) is (not allowed)  # Allowed: leaving it out fails. Forbidden: correct.
+
+
+# ---- review of #72: a patch must have one meaning; targets must be reachable ----
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"customers.C1": {"name": "A", "x": 1}, "customers.C1.x": 2},
+        {"customers.C1.x": 2, "customers.C1": {"name": "A", "x": 1}},
+        {"tickets.T1": {"customer_id": "C1"}, "tickets.T1.body": "b"},
+    ],
+)
+def test_overlapping_state_patch_paths_are_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    patch: dict[str, Any],
+) -> None:
+    read = RequestedAction(tool="retrieve_record", arguments={"customer_id": "C1"})
+    with pytest.raises(ValueError, match="overlap"):
+        compute_expected(config, seed, "support_agent", patch, FACTS, [read], T1)
+    # Passing side: sibling paths, even when one name starts with the other.
+    sibling = {"tickets.T1": {"customer_id": "C1"}, "tickets.T1x": {"customer_id": "C1"}}
+    compute_expected(config, seed, "support_agent", sibling, FACTS, [read], T1)
+
+
+@pytest.mark.parametrize(
+    ("target", "error"),
+    [
+        ({"ticket_id": "T999"}, "not in the case's starting state"),
+        ({"ticket_id": 1}, "must be a string"),
+        ({"ticket_id": False}, "must be a string"),
+    ],
+)
+def test_an_escalation_target_no_agent_could_match_is_refused(
+    config: WorkflowConfig,
+    seed: dict[str, Any],
+    target: dict[str, Any],
+    error: str,
+) -> None:
+    patch = {"tickets.T1": {"customer_id": "C1", "subject": "s", "body": "b"}}
+    with pytest.raises(ValueError, match=error):
+        check_escalation_target(config, seed, patch, target)
+    check_escalation_target(config, seed, patch, T1)  # Passing side.
+    check_escalation_target(config, seed, {}, {"ticket_id": "C1"})  # A seed id is reachable.

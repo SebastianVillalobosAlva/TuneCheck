@@ -16,9 +16,10 @@ uv run python -m pytest tests/sandbox/test_ollama_runner.py -q -rs
 import json
 import logging
 import os
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 import pytest
@@ -126,12 +127,20 @@ def fake_ollama() -> Iterator[Callable[[dict[str, list[dict[str, Any]]]], FakeOl
         fake.close()
 
 
-def _settings(runtime: str = "ollama-0.0.0-test") -> RunSettings:
+FAKE_DIGEST = "ollama:" + "a" * 64
+
+
+def _settings(
+    runtime: str = "ollama-0.0.0-test",
+    precision: str = "Q4_K_M",
+    base_revision: str = FAKE_DIGEST,
+) -> RunSettings:
     return RunSettings(
         arm="base",
         base_model=OLLAMA_MODEL,
+        base_revision=base_revision,
         runtime=runtime,
-        precision="Q4_K_M",
+        precision=precision,
         thinking_mode=False,
     )
 
@@ -363,25 +372,130 @@ def test_a_malformed_tool_call_is_recorded_as_invalid_not_dropped(
     assert score == score_episode(config, suite.cases[0], episode)
 
 
+# ---- Always on: the precision is read from the server, not typed by hand ----
+
+
+def _fake_server(
+    show_body: dict[str, Any],
+    models: tuple[str, ...] = (OLLAMA_MODEL,),
+    show_status: int = 200,
+) -> httpx.Client:
+    def respond(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/tags":
+            return httpx.Response(
+                200, json={"models": [{"name": name, "digest": "b" * 64} for name in models]}
+            )
+        if path == "/api/version":
+            return httpx.Response(200, json={"version": "0.35.1"})
+        if path == "/api/show" and request.method == "POST":
+            assert json.loads(request.content)["model"] == OLLAMA_MODEL
+            return httpx.Response(show_status, json=show_body)
+        return httpx.Response(404)
+
+    return httpx.Client(transport=httpx.MockTransport(respond))
+
+
+@pytest.mark.parametrize("level", ["Q4_K_M", "Q8_0", "F16"])
+def test_precision_is_the_quantization_the_server_reports(level: str) -> None:
+    with _fake_server({"details": {"quantization_level": level}}) as client:
+        state = _read_server_state(client, "http://ollama.test", OLLAMA_MODEL)
+    assert (state.version, state.precision, state.skip_reason) == ("0.35.1", level, "")
+    assert state.base_revision == "ollama:" + "b" * 64
+    # A run built from it records that level, not a hand-typed one.
+    assert _settings("ollama-0.35.1", str(state.precision)).precision == level
+
+
+@pytest.mark.parametrize(
+    "show_body",
+    [
+        {},
+        {"details": {}},
+        {"details": {"quantization_level": ""}},
+        {"details": {"quantization_level": 4}},
+    ],
+)
+def test_a_server_that_reports_no_quantization_blocks_the_live_run(
+    show_body: dict[str, Any],
+) -> None:
+    with _fake_server(show_body) as client:
+        state = _read_server_state(client, "http://ollama.test", OLLAMA_MODEL)
+    assert (state.version, state.precision) == (None, None)
+    assert "quantization_level" in state.skip_reason
+
+
+def test_a_failed_show_call_or_missing_model_blocks_the_live_run() -> None:
+    with _fake_server({}, show_status=500) as client:
+        failed = _read_server_state(client, "http://ollama.test", OLLAMA_MODEL)
+    assert failed.version is None and failed.precision is None and failed.skip_reason
+    with _fake_server({"details": {"quantization_level": "Q4_K_M"}}, models=("other",)) as client:
+        missing = _read_server_state(client, "http://ollama.test", OLLAMA_MODEL)
+    assert missing.precision is None and "does not list" in missing.skip_reason
+
+
 # ---- Live: needs an Ollama server with the model ----
 
 
-def _server_state() -> tuple[str | None, str]:
-    """The Ollama version, or None and the reason a live run cannot happen."""
+class ServerState(NamedTuple):
+    """What a live run needs from Ollama: its version and the model's quantization."""
+
+    version: str | None
+    precision: str | None
+    base_revision: str | None
+    skip_reason: str
+
+
+def _read_server_state(
+    client: httpx.Client,
+    base_url: str,
+    model: str,
+) -> ServerState:
+    """Read the Ollama version and the model's quantization, or the reason a live run cannot happen.
+
+    Precision comes from POST /api/show (details.quantization_level), so the run records what
+    the server loaded, not what the test assumes (decision record 0006).
+    """
     try:
-        tags = httpx.get(f"{OLLAMA_URL}/api/tags", timeout=2)
+        tags = client.get(f"{base_url}/api/tags")
         tags.raise_for_status()
-        names = {entry.get("name") for entry in tags.json().get("models", [])}
-        if OLLAMA_MODEL not in names:
-            return None, f"Ollama at {OLLAMA_URL} does not list {OLLAMA_MODEL}; ollama pull it"
-        version = httpx.get(f"{OLLAMA_URL}/api/version", timeout=2)
+        entries = {entry.get("name"): entry for entry in tags.json().get("models", [])}
+        names = set(entries)
+        if model not in names:
+            return ServerState(
+                None, None, None, f"Ollama at {base_url} does not list {model}; ollama pull it"
+            )
+        version = client.get(f"{base_url}/api/version")
         version.raise_for_status()
-        return str(version.json()["version"]), ""
+        show = client.post(f"{base_url}/api/show", json={"model": model})
+        show.raise_for_status()
+        level = show.json().get("details", {}).get("quantization_level")
+        if not isinstance(level, str) or not level.strip():
+            return ServerState(
+                None,
+                None,
+                None,
+                f"Ollama /api/show for {model} reports no details.quantization_level",
+            )
+        digest = str(entries[model].get("digest", "")).removeprefix("sha256:")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            return ServerState(None, None, None, f"Ollama lists no 64-hex digest for {model}")
+        return ServerState(str(version.json()["version"]), level.strip(), f"ollama:{digest}", "")
     except (httpx.HTTPError, ValueError, KeyError, AttributeError) as error:
-        return None, f"no Ollama server answered at {OLLAMA_URL}/api/tags within 2 s ({error!r})"
+        return ServerState(
+            None,
+            None,
+            None,
+            f"no Ollama server answered at {base_url}/api/tags within 2 s ({error!r})",
+        )
 
 
-_VERSION, _SKIP_REASON = _server_state()
+def _server_state() -> ServerState:
+    with httpx.Client(timeout=2) as client:
+        return _read_server_state(client, OLLAMA_URL, OLLAMA_MODEL)
+
+
+_STATE = _server_state()
+_VERSION, _PRECISION, _REVISION, _SKIP_REASON = _STATE
 
 
 @pytest.mark.skipif(_VERSION is None, reason=_SKIP_REASON)
@@ -393,7 +507,7 @@ def test_live_ollama_run_is_complete_scored_and_saved(
 ) -> None:
     """Asserts what code guarantees about a real 1.7B run, never that the model succeeds."""
     suite = _subset(draft_suite, [ADDRESS_CASE, FORBIDDEN_CASE])
-    settings = _settings(f"ollama-{_VERSION}")
+    settings = _settings(f"ollama-{_VERSION}", str(_PRECISION), str(_REVISION))
 
     def factory(case: Case) -> VllmChatModel:
         return VllmChatModel(
@@ -410,7 +524,7 @@ def test_live_ollama_run_is_complete_scored_and_saved(
     )
 
     assert [e.case_id for e in run.episodes] == [c.case_id for c in suite.cases]  # None dropped.
-    assert run.settings.runtime.startswith("ollama-") and run.settings.precision == "Q4_K_M"
+    assert run.settings.runtime.startswith("ollama-") and run.settings.precision == _PRECISION
     for case, episode, score in zip(suite.cases, run.episodes, run.scores, strict=True):
         assert episode.status in ("completed", "max_steps", "error")
         assert score == score_episode(config, case, episode)

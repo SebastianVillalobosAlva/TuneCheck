@@ -2,6 +2,9 @@
 
 The server's configuration is evidence of its loaded configuration, not an
 independent measurement of GPU arithmetic or of the server's trustworthiness.
+check_adapter_folder applies the adapter folder rule with no server, so a bad
+folder can be refused before a run is approved; collect_provenance applies the
+same rule to the served folder.
 """
 
 import hashlib
@@ -16,6 +19,7 @@ BASE_REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
 ADAPTER_FILES = ("adapter_model.safetensors", "adapter_config.json")
 # These two optional files cannot change vLLM's adapter or tokenizer behavior.
 ADAPTER_INERT_FILES = ("README.md", "smoke-result.json")
+_MAX_LABEL = 80
 
 
 def _file_hashes(path: Path) -> dict[str, str]:
@@ -24,6 +28,49 @@ def _file_hashes(path: Path) -> dict[str, str]:
 
 def _bundle_digest(hashes: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+
+
+def _label(
+    value: Any,
+) -> str | None:
+    return value if isinstance(value, str) and 0 < len(value) <= _MAX_LABEL else None
+
+
+def _declared_quantization(
+    metadata: dict[str, Any],
+    hashes: dict[str, str],
+    base_revision: str,
+    model_id: str,
+) -> tuple[str | None, str | None]:
+    """Return the declared training quantization and the key that tied it to these files.
+
+    Current files carry adapter_revision (the bundle digest of weights and
+    configuration), adapter_files_sha256, base_revision, and
+    training_quantization. Older files, such as the October 2026 smoke run's,
+    carry only adapter_sha256 (the weights file) and recipe.quantization, and
+    no base revision. Both must name the served base model. A file with
+    adapter_revision never falls back to the older keys.
+    """
+    if metadata.get("base_model") != model_id:
+        return None, None
+    if "adapter_revision" in metadata:
+        if (
+            metadata.get("adapter_files_sha256") != hashes
+            or metadata["adapter_revision"] != f"sha256:{_bundle_digest(hashes)}"
+            or metadata.get("base_revision") != base_revision
+        ):
+            return None, None
+        label = _label(metadata.get("training_quantization"))
+        return label, "adapter_revision" if label else None
+    recipe = metadata.get("recipe")
+    if (
+        metadata.get("adapter_sha256") != hashes["adapter_model.safetensors"]
+        or metadata.get("base_revision", base_revision) != base_revision
+        or not isinstance(recipe, dict)
+    ):
+        return None, None
+    label = _label(recipe.get("quantization"))
+    return label, "adapter_sha256" if label else None
 
 
 def _training_declaration(
@@ -46,18 +93,14 @@ def _training_declaration(
     }
     try:
         metadata = json.loads(metadata_path.read_text())
-        if (
-            metadata.get("adapter_files_sha256") != hashes
-            or metadata.get("adapter_revision") != f"sha256:{_bundle_digest(hashes)}"
-            or metadata.get("base_revision") != base_revision
-            or metadata.get("base_model") != model_id
-        ):
+        if not isinstance(metadata, dict):
             return result
-        quantization = metadata.get("training_quantization")
-        if not isinstance(quantization, str) or not quantization or len(quantization) > 80:
+        quantization, matched_by = _declared_quantization(metadata, hashes, base_revision, model_id)
+        if quantization is None:
             return result
         result["adapter_training_quantization"] = quantization
         result["adapter_training_metadata"]["status"] = "unverified_declaration"
+        result["adapter_training_metadata"]["matched_by"] = matched_by
     except (OSError, ValueError, AttributeError):
         pass
     return result
@@ -95,6 +138,23 @@ def _check_adapter(
     path = adapter_path.resolve(strict=True)
     if candidate.get("root") != str(path):
         errors.append("served adapter root does not match the local adapter directory")
+    _check_folder(path, model_id, adapter_repo, adapter_revision, base_revision, evidence, errors)
+
+
+def _check_folder(
+    path: Path,
+    model_id: str,
+    adapter_repo: str | None,
+    adapter_revision: str | None,
+    base_revision: str,
+    evidence: dict[str, Any],
+    errors: list[str],
+) -> None:
+    """Check a resolved adapter folder's files, identity and config, with no server.
+
+    The one folder rule for both collect_provenance and check_adapter_folder.
+    A missing adapter file raises FileNotFoundError; callers turn it into an error.
+    """
     allowed = set(ADAPTER_FILES + ADAPTER_INERT_FILES)
     if any(item.name not in allowed or not item.is_file() for item in path.iterdir()):
         errors.append("adapter directory contains unexpected files or directories")
@@ -125,6 +185,60 @@ def _check_adapter(
 def adapter_digest(path: Path) -> str:
     """Return the SHA256 identity covering adapter weights and configuration."""
     return _bundle_digest(_file_hashes(path))
+
+
+def check_adapter_folder(
+    adapter_path: Path,
+    *,
+    model_id: str,
+    adapter_revision: str | None = None,
+    adapter_repo: str | None = None,
+    base_revision: str = BASE_REVISION,
+) -> dict[str, Any]:
+    """Check an adapter folder before it is served, with no model server.
+
+    Use it to refuse a bad adapter folder early, for example before a person is
+    asked to approve a run. It applies the same folder rule collect_provenance
+    applies to a served adapter, so a folder that passes here fails there only
+    for server reasons (the served root, parent, base model, runtime, precision).
+    It does not replace collect_provenance, which must still run against the
+    live server.
+
+    The rule: the folder holds adapter_model.safetensors and adapter_config.json,
+    plus README.md and smoke-result.json if present, and nothing else; the two
+    adapter files match adapter_revision (a `sha256:<bundle digest>`, or a
+    40-character Hub commit together with adapter_repo, which downloads the
+    pinned files to compare); and adapter_config.json names model_id and, if it
+    names a revision, base_revision.
+
+    Args:
+        adapter_path: The folder vLLM will serve the adapter from.
+        model_id: The base model the adapter must be for, e.g. Qwen/Qwen3-8B.
+        adapter_revision: `sha256:<bundle digest>`, or a 40-hex Hub commit.
+        adapter_repo: The Hub repo, needed only with a Hub commit.
+        base_revision: The base model's Hub commit the adapter must not contradict.
+
+    Returns:
+        {"verified": bool, "errors": [...], "evidence": {...}}, the shape
+        collect_provenance returns. A missing or unreadable folder, a missing
+        adapter file, or a failed Hub download is an error, never an exception;
+        an error names only the exception type, so Hub errors cannot leak secrets.
+    """
+    evidence: dict[str, Any] = {}
+    errors: list[str] = []
+    try:
+        path = adapter_path.resolve(strict=True)
+        if not path.is_dir():
+            errors.append("adapter path is not a directory")
+        elif missing := [name for name in ADAPTER_FILES if not (path / name).is_file()]:
+            errors.append(f"adapter folder is missing {', '.join(missing)}")
+        else:
+            _check_folder(
+                path, model_id, adapter_repo, adapter_revision, base_revision, evidence, errors
+            )
+    except Exception as exc:
+        errors.append(f"adapter folder evidence unavailable or malformed ({type(exc).__name__})")
+    return {"verified": not errors, "errors": errors, "evidence": evidence}
 
 
 def collect_provenance(
