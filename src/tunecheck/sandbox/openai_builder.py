@@ -93,8 +93,7 @@ def _builder_turn(
 class OpenAICompatibleBuilder(OpenAIChatClient):
     """A BuilderModel served by vLLM or Ollama through the OpenAI chat API.
 
-    One adapter serves one draft run (make a fresh one for each), so it can compare each
-    turn's prompt size with the turn before. Arguments are those of
+    Arguments are those of
     `tunecheck.agent_model.OpenAIChatClient`.
 
     Raises:

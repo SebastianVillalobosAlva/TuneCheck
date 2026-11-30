@@ -293,8 +293,10 @@ def test_a_reply_cut_off_at_the_output_limit_has_a_problem() -> None:
 
 def test_a_prompt_that_stops_growing_shows_the_server_cut_the_conversation() -> None:
     model = _model(lambda r: _reply("ok", None, {"prompt_tokens": 100, "completion_tokens": 1}))
-    assert model.respond([], []).problem is None
-    assert "cut the conversation" in (model.respond([], []).problem or "")
+    first = [{"role": "user", "content": "draft a case"}]
+    second = [*first, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "more"}]
+    assert model.respond(first, []).problem is None
+    assert "cut the conversation" in (model.respond(second, []).problem or "")
 
 
 def test_a_prompt_that_grows_is_fine() -> None:

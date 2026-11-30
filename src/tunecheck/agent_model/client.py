@@ -22,7 +22,10 @@ What it does with each turn:
   conversation no longer fits the server's context window (vLLM); or a turn whose prompt is
   reported as no longer than the previous turn's, which means the server cut the
   conversation to fit its window (Ollama does that silently). Each turn repeats the whole
-  conversation and adds to it, so its prompt must grow.
+  conversation and adds to it, so its prompt must grow. The client compares only a request
+  that continues the previous one (the previous request's messages are its first messages,
+  and it adds more). A request that starts another conversation is not compared, so one
+  client can serve several independent conversations without a false warning.
 - Names itself "<model>@<revision>, <quantization>", so a report or draft says exactly what
   was configured to run (hard rule 8). The client does not ask the server to confirm it.
 
@@ -32,8 +35,7 @@ caller's run. Any other 4xx is a configuration mistake (a wrong URL, model or ke
 raises ValueError. A reply with no text and no tool calls is a turn like any other.
 
 The client sets no step or token budget. The caller's loop owns those caps and passes them
-in; `max_output_tokens` only limits one reply. One client serves one run, because it
-compares each turn's prompt size with the turn before.
+in; `max_output_tokens` only limits one reply.
 """
 
 import json
@@ -257,7 +259,8 @@ class OpenAIChatClient:
         self.max_output_tokens = max_output_tokens
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._client = client or client_factory(self.timeout_s)
-        self._last_prompt_tokens: int | None = None
+        # The last request's messages and prompt tokens, to spot a cut conversation.
+        self._previous: tuple[list[dict[str, Any]], int] | None = None
 
     def _post(
         self,
@@ -273,22 +276,33 @@ class OpenAIChatClient:
     def _shrunk(
         self,
         prompt_tokens: Any,
+        wire_messages: list[dict[str, Any]],
     ) -> str | None:
-        """Why this turn's prompt size shows a cut conversation, or None."""
-        previous, self._last_prompt_tokens = self._last_prompt_tokens, None
+        """Why this turn's prompt size shows a cut conversation, or None.
+
+        Only a request that continues the previous one is compared: the previous request's
+        messages are its first messages, and it has more.
+        """
+        previous, self._previous = self._previous, None
         if type(prompt_tokens) is not int:
             return None
-        self._last_prompt_tokens = prompt_tokens
-        if previous is not None and prompt_tokens <= previous:
+        self._previous = (wire_messages, prompt_tokens)
+        if previous is None:
+            return None
+        earlier, earlier_tokens = previous
+        continues = len(wire_messages) > len(earlier) and wire_messages[: len(earlier)] == earlier
+        if continues and prompt_tokens <= earlier_tokens:
             return (
                 f"the server reported {prompt_tokens} prompt tokens, no more than the previous "
-                f"turn's {previous}, so it likely cut the conversation to fit its context window"
+                f"turn's {earlier_tokens}, so it likely cut the conversation to fit its context "
+                "window"
             )
         return None
 
     def _turn(
         self,
         response: httpx.Response,
+        wire_messages: list[dict[str, Any]],
     ) -> ModelTurn:
         """The turn a 2xx reply holds, with `problem` set if it cannot be used."""
         try:
@@ -301,7 +315,7 @@ class OpenAIChatClient:
             raise self.server_error(f"{self.base_url}: the reply holds no message ({exc})") from exc
         usage = reply.get("usage")
         input_tokens = _count(usage, "prompt_tokens")
-        problem = self._shrunk(input_tokens)
+        problem = self._shrunk(input_tokens, wire_messages)
         if choice.get("finish_reason") == "length":
             problem = (
                 f"the model's reply was cut off at the {self.max_output_tokens}-token output limit"
@@ -331,11 +345,12 @@ class OpenAIChatClient:
                 timeout, a 5xx, or a reply with no message object.
             ValueError: On a 4xx other than a context-window 400 (a wrong URL, model or key).
         """
+        wire_messages = [_wire_message(message) for message in messages]
         body = {
             "model": self.model,
             "temperature": 0,
             "max_tokens": self.max_output_tokens,
-            "messages": [_wire_message(message) for message in messages],
+            "messages": wire_messages,
             "tools": _tool_specs(tools),
         }
         response = self._post(body)
@@ -347,7 +362,7 @@ class OpenAIChatClient:
             return ModelTurn(problem=reason)
         if response.status_code >= 400:
             raise ValueError(f"{self.base_url}: HTTP {response.status_code}: {text}")
-        return self._turn(response)
+        return self._turn(response, wire_messages)
 
     # An agent with no wrapper can hand the client to a loop that calls `respond`.
     respond = chat

@@ -170,19 +170,66 @@ def test_a_context_window_400_is_a_problem_not_a_crash() -> None:
     assert "context window" in (turn.problem or "") and turn.text == "" and turn.calls == ()
 
 
+def _conversation(
+    turns: int,
+    first: str = "start",
+) -> list[dict[str, Any]]:
+    """A conversation of `turns` user and assistant messages, each longer than the last."""
+    return [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"{first}{i}"}
+        for i in range(turns)
+    ]
+
+
+def _sized(
+    sizes: list[int],
+) -> OpenAIChatClient:
+    replies = iter(sizes)
+    return _client(lambda r: _reply("", None, _usage(next(replies))))
+
+
 def test_a_prompt_that_stops_growing_shows_the_server_cut_the_conversation() -> None:
-    sizes = iter([100, 200, 200, 150])
-    client = _client(lambda r: _reply("", None, _usage(next(sizes))))
-    problems = [client.chat([], []).problem for _ in range(4)]
+    client = _sized([100, 200, 200, 150])
+    problems = [client.chat(_conversation(n), []).problem for n in (1, 3, 5, 7)]
     assert problems[0] is None and problems[1] is None  # growing: fine
     assert "no more than the previous" in (problems[2] or "")  # 200 after 200
     assert "no more than the previous" in (problems[3] or "")  # 150 after 200
 
 
+def test_independent_conversations_on_one_client_are_not_compared() -> None:
+    client = _sized([100, 50])
+    first = client.chat([{"role": "user", "content": "refund order 1"}], [])
+    second = client.chat([{"role": "user", "content": "where is order 2"}], [])
+    assert first.problem is None and second.problem is None
+
+
+def test_a_longer_conversation_that_starts_differently_is_not_a_continuation() -> None:
+    client = _sized([100, 50])
+    client.chat(_conversation(1, first="a"), [])
+    assert client.chat(_conversation(3, first="b"), []).problem is None
+
+
+def test_the_same_request_sent_again_is_not_a_continuation() -> None:
+    client = _sized([100, 100])
+    client.chat(_conversation(1), [])
+    assert client.chat(_conversation(1), []).problem is None
+
+
+def test_a_continuation_with_a_shorter_prompt_is_flagged_after_an_independent_one() -> None:
+    client = _sized([100, 50, 80, 60])
+    client.chat(_conversation(1, first="a"), [])  # conversation A
+    assert client.chat(_conversation(1, first="b"), []).problem is None  # B starts: not compared
+    assert client.chat(_conversation(3, first="b"), []).problem is None  # B grows: fine
+    assert "no more than the previous" in (
+        client.chat(_conversation(5, first="b"), []).problem or ""
+    )
+
+
 def test_a_turn_with_no_prompt_count_resets_the_comparison() -> None:
     replies = iter([_usage(100), {"completion_tokens": 1}, _usage(50)])
     client = _client(lambda r: _reply("", None, next(replies)))
-    assert [client.chat([], []).problem for _ in range(3)] == [None, None, None]
+    problems = [client.chat(_conversation(n), []).problem for n in (1, 3, 5)]
+    assert problems == [None, None, None]
 
 
 # ---------------------------------------------------------------- failures
@@ -361,12 +408,81 @@ def test_the_shared_names_serve_every_agent(monkeypatch: pytest.MonkeyPatch) -> 
     assert chat_client_from_env("DATA").name == f"gemma-4-e4b@{REVISION}, bf16"
 
 
-def test_an_agents_own_name_overrides_the_shared_one_for_that_agent_only(
+def _own(
+    agent: str,
+    **overrides: str,
+) -> dict[str, str]:
+    values = {
+        "BASE_URL": "http://localhost:11434/v1",
+        "MODEL": "gemma4:e4b",
+        "REVISION": "b" * 40,
+        "QUANTIZATION": "q4_K_M",
+    }
+    values.update(overrides)
+    return {f"TUNECHECK_{agent}_{key}": value for key, value in values.items()}
+
+
+def test_an_agents_own_group_replaces_the_shared_group_for_that_agent_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _clean_env(monkeypatch, **_shared(), TUNECHECK_BUILDER_MODEL="phi-4-mini")
-    assert settings_from_env("BUILDER")["model"] == "phi-4-mini"
+    _clean_env(monkeypatch, **_shared(), **_own("BUILDER"))
+    builder = settings_from_env("BUILDER")
+    assert (builder["model"], builder["revision"], builder["quantization"]) == (
+        "gemma4:e4b",
+        "b" * 40,
+        "q4_K_M",
+    )
     assert settings_from_env("AUDITOR")["model"] == "gemma-4-e4b"
+
+
+def test_a_half_set_own_group_is_refused_not_mixed_with_the_shared_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own = {
+        "TUNECHECK_AUDITOR_BASE_URL": "http://localhost:11434/v1",
+        "TUNECHECK_AUDITOR_MODEL": "gemma4:e4b",
+    }
+    _clean_env(monkeypatch, **_shared(), **own)
+    with pytest.raises(ValueError) as error:
+        settings_from_env("AUDITOR")
+    message = str(error.value)
+    assert "TUNECHECK_AUDITOR_REVISION" in message and "TUNECHECK_AUDITOR_QUANTIZATION" in message
+    assert "TUNECHECK_AUDITOR_MODEL'" not in message
+
+
+def test_the_shared_api_key_is_not_sent_to_an_agents_own_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clean_env(monkeypatch, **_shared(), **_own("AUDITOR"), TUNECHECK_AGENT_API_KEY="shared-secret")
+    assert settings_from_env("AUDITOR")["api_key"] is None
+    assert settings_from_env("BUILDER")["api_key"] == "shared-secret"
+    _clean_env(monkeypatch, **_shared(), **_own("AUDITOR", API_KEY="own-key"))
+    assert settings_from_env("AUDITOR")["api_key"] == "own-key"
+
+
+def test_an_own_api_key_alone_does_not_borrow_the_shared_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clean_env(monkeypatch, **_shared(), TUNECHECK_DATA_API_KEY="k")
+    with pytest.raises(ValueError, match="TUNECHECK_DATA_BASE_URL"):
+        settings_from_env("DATA")
+
+
+def test_the_limits_still_fall_back_one_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clean_env(
+        monkeypatch,
+        **_own("AUDITOR"),
+        TUNECHECK_AGENT_TIMEOUT_S="30",
+        TUNECHECK_AUDITOR_MAX_OUTPUT_TOKENS="99",
+    )
+    settings = settings_from_env("AUDITOR")
+    assert (settings["timeout_s"], settings["max_output_tokens"]) == (30.0, 99)
+
+
+def test_a_bad_shared_number_names_the_shared_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clean_env(monkeypatch, **_shared(), TUNECHECK_AGENT_TIMEOUT_S="abc")
+    with pytest.raises(ValueError, match="TUNECHECK_AGENT_TIMEOUT_S"):
+        settings_from_env("AUDITOR")
 
 
 def test_a_blank_own_value_falls_back_to_the_shared_one(monkeypatch: pytest.MonkeyPatch) -> None:
