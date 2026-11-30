@@ -49,7 +49,10 @@ from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
 
-KNOWN_VERSIONS = (3, 4, 5)
+KNOWN_VERSIONS = (3, 4, 5, 6)
+# How each version measures machine_s. 6 added agent_calls but kept 5's rule, so
+# 5 and 6 pool; 4 counted a person's-step handler as waiting, so it does not.
+MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5"}
 # Fields that must be the same for every run in one batch (hard rule 8).
 SETUP_FIELDS = (
     "final_model",
@@ -276,8 +279,10 @@ def summarize(
         raise ValueError(
             "no counted run has machine_s; latency needs cost report version 4 or later"
         )
-    measured_by = sorted({unit.version for unit in chosen if unit.machine_s is not None})
-    if len(measured_by) > 1:
+    timed_units = [unit for unit in chosen if unit.machine_s is not None]
+    rules = {MACHINE_S_RULE.get(unit.version) for unit in timed_units}
+    measured_by = sorted({unit.version for unit in timed_units})
+    if len(rules) > 1:
         raise ValueError(
             f"machine_s was measured two ways (cost report versions {measured_by}); "
             "summarize one version per batch"

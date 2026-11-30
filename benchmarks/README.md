@@ -87,7 +87,8 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
 - **Latency** is `machine_s`, which needs cost report version 4 or later (#151). A record without
   it is left out of the time figures and named, never replaced by `end_to_end_s`.
   Version 5 (#166) counts a person's-step handler as machine time, where 4 counted it
-  as waiting, so a batch with `machine_s` from both versions is refused.
+  as waiting, so a batch with `machine_s` from both versions is refused. Version 6
+  added `agent_calls` and measures `machine_s` as 5 does, so 5 and 6 pool.
   p50 and p95 are nearest-rank, with the n behind them.
 - **Throughput** is reports per minute of machine time, for runs made one at a time.
   Above `--concurrency 1`, throughput and dollars are not computed: overlapping runs need

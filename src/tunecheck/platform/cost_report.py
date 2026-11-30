@@ -22,6 +22,11 @@ ends where the first person's-step handler in it starts (saved as started_at),
 not at the move out of it, so the handler's own work (reading the decision) is
 machine time. The fields are unchanged; benchmarks refuse to pool 4 with 5.
 
+Version 6 added agent_calls (promised in #152): every call to an agent's model,
+by state, with how many failed, their seconds, tokens, models and instances.
+spend_meaning now says gpu_usd also counts the agents' GPU time at INVESTIGATE.
+machine_s is measured as in 5, so benchmarks pool 5 and 6.
+
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
 Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
@@ -68,6 +73,11 @@ tokens are ints):
   not save them) and training_retries
 - unreported_usage, spend_is_complete: each state whose handler reported no
   usage, once, in the order first seen, and whether the whole run is complete
+- agent_calls: the calls the agents made to their model (agent_calls table,
+  decision 0009): "total" and "by_state", each with calls, failed, seconds,
+  input_tokens, output_tokens, models and instances. A token sum is None when
+  any call in it has no count (the server did not report it), never 0. Their
+  dollars are already in the bucket of the state that made them (gpu_usd)
 - setup_and_model_loading_s: None. The model servers start before a run, so a
   run cannot see their loading time; benchmarks/ measures it once per server
   start. None means "not measured in this run", never 0
@@ -88,6 +98,7 @@ from typing import Any
 from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import (
     CONFIG_KEY,
+    AgentCall,
     RunDatabase,
     RunMeasurements,
     SpendTotals,
@@ -97,7 +108,7 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 5
+COST_REPORT_VERSION: int = 6
 # A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
 # AUDIT_RUN outputs. Episode seconds leave out model loading, serving checks and
 # idle server time, so the figure is a lower bound, not the GPU's full cost.
@@ -114,18 +125,20 @@ _SETUP_NOTE = (
 # handler starts reporting new spend.
 SPEND_MEANING: dict[str, str] = {
     "hosted_api_usd": (
-        "Hosted model API charges a handler reported. No handler calls a hosted API yet: the "
-        "agents are meant to run on a self-hosted model (decision 0009, proposed), so this is 0 "
+        "Hosted model API charges a handler reported. No handler calls a hosted API: the "
+        "agents run on a self-hosted model (decision 0009), so this is 0 "
         "unless an agent is pointed at a hosted model. The coding agent the person drives "
         "(Claude Code or Codex) runs on their own subscription and is not tracked here."
     ),
     "gpu_usd": (
-        "GPU time a handler reported, at the instance's hourly rate. Only AUDIT_RUN reports it "
-        "yet: the summed episode seconds of both audit arms (model requests and the tool calls "
-        "inside each episode) times serving.gpu_usd_per_hour. Model loading, scoring, idle time "
-        "and requests a server failure threw away are not included, so it is a lower bound. With "
-        "no hourly rate set, AUDIT_RUN's spend is saved as unknown (unreported_usage), not as 0. "
-        "Training does not report GPU cost yet."
+        "GPU time a handler reported, at the instance's hourly rate. AUDIT_RUN reports the "
+        "summed episode seconds of both audit arms (model requests and the tool calls inside "
+        "each episode) times serving.gpu_usd_per_hour. INVESTIGATE, when the run file has an "
+        "agents block, reports the auditor agent's call seconds (agent_calls) times "
+        "agents.gpu_usd_per_hour. Model loading, scoring, idle time and requests a server "
+        "failure threw away are not included, so it is a lower bound. With no hourly rate set, "
+        "or a call with no token counts, that state's spend is saved as unknown "
+        "(unreported_usage), not as 0. Training does not report GPU cost yet."
     ),
 }
 _TRAINED = "Includes training. Compare only with other runs that include training."
@@ -268,6 +281,42 @@ def _by_state(
     }
 
 
+def _token_sum(
+    counts: list[int | None],
+) -> int | None:
+    """The sum, or None if any count is unknown: unknown is never added as 0."""
+    return None if any(count is None for count in counts) else sum(c or 0 for c in counts)
+
+
+def _calls_summary(
+    calls: list[AgentCall],
+) -> dict[str, Any]:
+    """How many calls, how many failed, their seconds and tokens, and who served them."""
+    return {
+        "calls": len(calls),
+        "failed": sum(call.error is not None for call in calls),
+        "seconds": sum(call.seconds for call in calls),
+        "input_tokens": _token_sum([call.input_tokens for call in calls]),
+        "output_tokens": _token_sum([call.output_tokens for call in calls]),
+        "models": sorted({call.model for call in calls}),
+        "instances": sorted({call.instance for call in calls}),
+    }
+
+
+def _agent_calls(
+    calls: list[AgentCall],
+) -> dict[str, Any]:
+    """Every agent call, in total and by state (alphabetical by state name)."""
+    states = sorted({str(call.state) for call in calls})
+    return {
+        "total": _calls_summary(calls),
+        "by_state": {
+            state: _calls_summary([call for call in calls if str(call.state) == state])
+            for state in states
+        },
+    }
+
+
 def build_cost_report(
     db: RunDatabase,
     run_id: str,
@@ -324,6 +373,7 @@ def build_cost_report(
         },
         "unreported_usage": list(dict.fromkeys(str(s) for s in measured.unreported_usage)),
         "spend_is_complete": not measured.unreported_usage,
+        "agent_calls": _agent_calls(db.agent_calls(run_id)),
         "setup_and_model_loading_s": None,
         "setup_and_model_loading_note": _SETUP_NOTE,
     }
@@ -414,6 +464,29 @@ def _state_table(
     return lines
 
 
+def _tokens(
+    count: int | None,
+) -> str:
+    return "unknown" if count is None else str(count)
+
+
+def _agent_lines(
+    agent_calls: dict[str, Any],
+) -> list[str]:
+    """One line for every agent call in total, then one per state that made any."""
+    total = agent_calls["total"]
+    if not total["calls"]:
+        return ["agent calls: none"]
+    lines = [
+        f"agent calls: {total['calls']} ({total['failed']} failed), {total['seconds']:.3f} s, "
+        f"tokens in {_tokens(total['input_tokens'])} out {_tokens(total['output_tokens'])}, "
+        f"on {', '.join(total['instances'])}"
+    ]
+    for state, part in agent_calls["by_state"].items():
+        lines.append(f"  {state:<18} {part['calls']:>3}  {part['seconds']:>8.3f}")
+    return lines
+
+
 def format_cost_report(
     report: dict[str, Any],
 ) -> str:
@@ -442,6 +515,7 @@ def format_cost_report(
         f"training attempts {training['training_attempts']}, retries "
         f"{training['training_retries']}, model switches {training['model_switches']}",
         *_state_table(report),
+        *_agent_lines(report["agent_calls"]),
         f"comparability: {report['comparability']}",
         "setup and model loading: not measured in a run (see benchmarks/README.md)",
     ]

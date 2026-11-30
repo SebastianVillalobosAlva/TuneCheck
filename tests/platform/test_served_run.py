@@ -41,6 +41,7 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.platform import mcp_server, served_run
+from tunecheck.platform.cost_report import build_cost_report, format_cost_report
 from tunecheck.platform.database import RunDatabase, Transition, Usage
 from tunecheck.platform.graph import resume_run, run_request
 from tunecheck.platform.handlers import RunContext
@@ -991,6 +992,19 @@ def test_the_auditor_agent_writes_the_report_and_every_call_is_logged_with_its_s
     assert gpu_usd == pytest.approx(sum(call.seconds for call in calls))
     assert State.INVESTIGATE not in db.measurements(move.run_id).unreported_usage
 
+    # The cost report (version 6) shows the same calls, by state.
+    report = build_cost_report(db, move.run_id)
+    total = report["agent_calls"]["total"]
+    assert (total["calls"], total["failed"], total["input_tokens"], total["output_tokens"]) == (
+        3,
+        0,
+        600,
+        90,
+    )
+    assert total["models"] == [AGENT_NAME] and total["instances"] == ["agents-vm"]
+    assert list(report["agent_calls"]["by_state"]) == ["INVESTIGATE"]
+    assert "agent calls: 3 (0 failed)" in format_cost_report(report)
+
 
 def _handler_rows(db: RunDatabase, run_id: str) -> list[tuple]:
     with sqlite3.connect(db.path) as conn:
@@ -1033,6 +1047,10 @@ def test_an_agents_server_error_fails_the_run_and_keeps_every_call_it_made(
     assert (second.input_tokens, second.output_tokens) == (None, None)
     # The crash left INVESTIGATE's spend unknown, not zero.
     assert State.INVESTIGATE in db.measurements(move.run_id).unreported_usage
+    # The cost report counts the failed call, and its unknown tokens stay unknown.
+    total = build_cost_report(db, move.run_id)["agent_calls"]["total"]
+    assert (total["calls"], total["failed"]) == (2, 1)
+    assert (total["input_tokens"], total["output_tokens"]) == (None, None)
 
 
 def test_without_an_agents_block_the_fake_auditor_runs_and_no_call_is_logged(

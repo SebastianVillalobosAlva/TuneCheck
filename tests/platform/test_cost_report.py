@@ -818,3 +818,22 @@ def test_json_without_cost_report_is_an_error(
     with pytest.raises(SystemExit) as stopped:
         cli.main()
     assert stopped.value.code == 2
+
+
+def test_a_run_with_no_agent_calls_reports_zero_calls_not_unknown(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    end = run_request("audit the support adapter", db)
+    report = build_cost_report(db, end.run_id)
+    assert report["agent_calls"] == {
+        "total": {
+            "calls": 0,
+            "failed": 0,
+            "seconds": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "models": [],
+            "instances": [],
+        },
+        "by_state": {},
+    }
+    assert "agent calls: none" in format_cost_report(report)

@@ -154,6 +154,16 @@ def test_machine_s_from_versions_4_and_5_together_is_refused() -> None:
         _summary(_record("a"), _record("b", cost_report_version=5))
 
 
+def test_versions_5_and_6_measure_machine_s_alike_and_pool() -> None:
+    summary = _summary(_record("a", cost_report_version=5), _record("b", cost_report_version=6))
+    assert summary.latency_n == 2
+
+
+def test_version_4_beside_version_6_is_refused() -> None:
+    with pytest.raises(ValueError, match="measured two ways"):
+        _summary(_record("a"), _record("b", cost_report_version=6))
+
+
 def test_a_version_3_record_beside_version_5_is_left_out_of_time_not_refused() -> None:
     old = _record("old", cost_report_version=3)
     del old["machine_s"]
