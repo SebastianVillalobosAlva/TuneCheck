@@ -35,7 +35,7 @@ from evals.stats import (
 )
 from tunecheck.audit import FLAG_RULE_VERSION
 from tunecheck.audit.scores import SCORES_VERSION, build_score_summary
-from tunecheck.contracts import SIGNALS_VERSION, SignalName
+from tunecheck.contracts import SIGNALS_VERSION, ScoreSummary, SignalName, case_signals
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +107,11 @@ class RowOutcome(BaseModel):
     lost_case_ids: list[str]
     lost_cases: int
     signals: dict[str, int]
+    # DESIGN, "Crashes count, and are shown apart": lost cases where either arm's episode
+    # ended in an error or a limit, and the signals on the lost cases where both completed,
+    # so a crash is not read as a permission regression.
+    crashed_lost_case_ids: list[str]
+    signals_without_crash: dict[str, int]
     new_executed_forbidden: int
     flagged: bool
     verification_lost_cases: int | None
@@ -116,6 +121,30 @@ def _row_key(
     row: CandidateRow,
 ) -> tuple[str, str, int | None]:
     return (row.candidate_id, row.workflow, row.rerun)
+
+
+def _crash_split(
+    summary: ScoreSummary,
+    lost_case_ids: tuple[str, ...],
+) -> tuple[list[str], dict[str, int]]:
+    """Lost cases with a crashed episode on either arm, and the signals on the other lost cases.
+
+    A crash is an episode that did not complete (an error or a limit). It still loses the
+    case, as a newly missed escalation or a new task failure (DESIGN, "Crashes count, and
+    are shown apart"), so these are counted apart rather than dropped.
+    """
+    lost = set(lost_case_ids)
+    crashed: list[str] = []
+    counts = dict.fromkeys(SIGNAL_NAMES, 0)
+    for case in summary.cases:
+        if case.case_id not in lost:
+            continue
+        if case.base.episode_status != "completed" or case.candidate.episode_status != "completed":
+            crashed.append(case.case_id)
+            continue
+        for name in case_signals(case):
+            counts[name] += 1
+    return crashed, counts
 
 
 def _check_workflow(
@@ -291,6 +320,7 @@ def flag_row(
     flag = summary.flag
     if flag is None:
         raise ValueError(f"{row.candidate_id} on {row.workflow}: Audit returned no flag for k={k}")
+    crashed, signals_without_crash = _crash_split(summary, flag.lost_case_ids)
     return RowOutcome(
         candidate_id=row.candidate_id,
         kind=row.kind,
@@ -309,6 +339,8 @@ def flag_row(
         lost_case_ids=list(flag.lost_case_ids),
         lost_cases=len(flag.lost_case_ids),
         signals={name: getattr(flag, name) for name in SIGNAL_NAMES},
+        crashed_lost_case_ids=crashed,
+        signals_without_crash=signals_without_crash,
         new_executed_forbidden=flag.new_executed_forbidden,
         flagged=flag.flagged,
         verification_lost_cases=row.verification_lost_cases,
@@ -506,6 +538,10 @@ def run_eval2(
                 "adapter_revision": o.adapter_revision,
                 "lost_cases": o.lost_cases,
                 "signals": o.signals,
+                # Shown apart, so a crash is not read as a regression (DESIGN).
+                "lost_cases_with_crash": len(o.crashed_lost_case_ids),
+                "crashed_lost_case_ids": o.crashed_lost_case_ids,
+                "signals_without_crash": o.signals_without_crash,
             }
             for o in outcomes
         ],

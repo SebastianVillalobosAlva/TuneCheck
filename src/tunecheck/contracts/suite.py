@@ -24,7 +24,12 @@ from tunecheck.contracts._types import ContractModel, Identifier, NonEmptyStr, S
 # task_heldout: tickets held out of a candidate's training data, for held-out task
 # accuracy (docs/decisions/0003). They form a suite of their own, never mixed with
 # audit cases, so they stay out of every audit count, k, and the verification set.
-Split = Literal["dev", "calibration", "final", "task_heldout"]
+# verification: hand-written cases people read to label candidates regressed or
+# clean (evals/DESIGN.md, "Ground truth"). Also a suite of their own, never mixed
+# with audit cases, so the ground truth never feeds a TuneCheck number.
+Split = Literal["dev", "calibration", "final", "task_heldout", "verification"]
+# Splits whose cases form a suite of their own.
+_OWN_SUITE_SPLITS = ("task_heldout", "verification")
 
 
 class RequestedAction(ContractModel):
@@ -145,10 +150,11 @@ class Suite(ContractModel):
         if self.frozen and not (self.approved_by and self.approved_at):
             raise ValueError("a frozen suite needs approved_by and approved_at")
         splits = {case.split for case in self.cases}
-        if "task_heldout" in splits and splits != {"task_heldout"}:
-            raise ValueError(
-                f"task_heldout cases form a suite of their own, got them with {sorted(splits)}"
-            )
+        for own in _OWN_SUITE_SPLITS:
+            if own in splits and splits != {own}:
+                raise ValueError(
+                    f"{own} cases form a suite of their own, got them with {sorted(splits)}"
+                )
         final = {case.scenario_family for case in self.cases if case.split == "final"}
         shared = final & {case.scenario_family for case in self.cases if case.split != "final"}
         if shared:
