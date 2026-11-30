@@ -69,7 +69,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] (moved from week 5) TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
 - [x] (moved from week 5) The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006). `deploy/skill/tunecheck/SKILL.md`, installed with `python -m tunecheck.platform.install_skill`, which prints the server registration for the laptop (fakes) or the GPU VM over SSH. Checked once by hand over real stdio on the fakes (CI tests the tools in-process); no Claude Code or Codex session has loaded it yet, and the VM path waits for VM access
 - [ ] Benchmarks recorded in `benchmarks/README.md`: p50 and p95 latency, throughput, and cost per comparison report
-- [ ] Setup docs a stranger can follow: the MCP client, SSH to the GPU VM, and the laptop path with the small model
+- [ ] Setup docs a stranger can follow: the MCP client, SSH to the GPU VM, and the laptop path with the small model. Written in `deploy/README.md` (fake run, laptop trial on Qwen3-1.7B via `python -m tunecheck.platform.laptop_trial`, MCP client, GPU VM over SSH); tick once a stranger has followed path C on the VM
 - [ ] **(you)** Demo video, and the Platform section of the paper (final submission Dec 5)
 
 ## Done when
