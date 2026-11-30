@@ -565,3 +565,56 @@ def test_openai_compatible_model_tells_server_failures_from_its_own() -> None:
         _model_with(lambda r: httpx.Response(401, text="bad key")).complete("s", "u")
     with pytest.raises(ValueError, match="no message text"):
         _model_with(lambda r: httpx.Response(200, json={"choices": []})).complete("s", "u")
+
+
+@pytest.mark.parametrize(
+    ("content", "text"),
+    [
+        (None, ""),
+        ([{"type": "image_url", "image_url": {"url": "x"}}], ""),
+        (
+            [{"type": "text", "text": "a"}, {"type": "image_url"}, {"type": "text", "text": "b"}],
+            "ab",
+        ),
+        ({"unexpected": 1}, ""),
+        (7, ""),
+        ([], ""),
+    ],
+)
+def test_openai_compatible_model_turns_non_text_content_into_text(
+    content: Any,
+    text: str,
+) -> None:
+    reply = httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+    assert _model_with(lambda r: reply).complete("s", "u") == text
+
+
+def test_a_malformed_reply_is_recorded_and_the_next_item_still_runs(labelled_files) -> None:
+    sheets, key, tmp = labelled_files
+    sent: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(1)
+        content: Any = [{"type": "image_url"}] if len(sent) == 1 else json.dumps(_six())
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    payload, _ = bl.run_baseline(_model_with(handler), sheets, key, out_path=tmp / "m.json")
+    first, second = payload["records"][0]["output"], payload["records"][1]["output"]
+    assert payload["summary"]["n"] == 50 and len(payload["records"]) == 50
+    assert first["answers"] is None and "no JSON object" in first["invalid"]
+    assert second["answers"] is not None and "invalid" not in second
+
+
+@pytest.mark.parametrize("reply", [["a list"], {"a": 1}, 3, None])
+def test_a_model_that_returns_non_text_is_recorded_as_invalid_not_a_crash(
+    labelled_files,
+    reply: Any,
+) -> None:
+    sheets, key, tmp = labelled_files
+    payload, _ = bl.run_baseline(
+        _Scripted(lambda u: reply), sheets, key, limit=2, out_path=tmp / "n.json"
+    )
+    output = payload["records"][0]["output"]
+    assert payload["summary"]["n"] == 2 and payload["summary"]["successes"] == 0
+    assert output["answers"] is None and "not text" in output["invalid"]
+    assert isinstance(output["reply"], str)

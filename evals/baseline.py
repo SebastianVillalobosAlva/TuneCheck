@@ -94,6 +94,27 @@ class TextModel(Protocol):
         ...
 
 
+def _text_of(
+    content: Any,
+) -> str:
+    """The text in a reply's `content`: a string as is, a list's text parts joined, else "".
+
+    A server may send a list of content parts, or something else that is not text. That is
+    a reply the model got wrong, not a failed server, so it becomes text the answer parser
+    refuses, and the item is recorded as invalid.
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [
+            part["text"]
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ]
+        return "".join(parts)
+    return ""
+
+
 class OpenAICompatibleModel:
     """A chat model behind an OpenAI-compatible /chat/completions endpoint, at temperature 0.
 
@@ -144,9 +165,10 @@ class OpenAICompatibleModel:
         if response.status_code >= 400:
             raise ValueError(f"{self.base_url}: HTTP {response.status_code}: {response.text[:200]}")
         try:
-            return response.json()["choices"][0]["message"]["content"] or ""
+            content = response.json()["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise ValueError(f"{self.base_url}: reply has no message text") from exc
+        return _text_of(content)
 
 
 def model_from_env() -> OpenAICompatibleModel:
@@ -245,6 +267,16 @@ def make_runner(
         if "sheet" not in row or "expected" not in row:
             raise ValueError(f"item {row.get('id')} needs labels and a sheet view")
         reply = model.complete(BASELINE_INSTRUCTIONS, user_message(row["sheet"]))
+        if not isinstance(reply, str):
+            # A model that is not ours may hand back non-text; record it, do not crash.
+            agrees = dict.fromkeys(ANSWER_KEYS, False)
+            invalid = f"the reply is {type(reply).__name__}, not text"
+            return {
+                "answers": None,
+                "agrees": agrees,
+                "reply": repr(reply)[:500],
+                "invalid": invalid,
+            }, False
         try:
             answers = parse_answers(reply)
         except ValueError as exc:
