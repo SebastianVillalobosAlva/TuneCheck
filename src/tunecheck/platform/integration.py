@@ -6,9 +6,10 @@ code arrives, it replaces one handler at a time.
 
 What is fake in these runs, so nobody reads them as results:
 
-- REQUEST uses a fixed config. The orchestrator's request side comes later;
-  its failure handling at TRAINING_FAILED is real (orchestrator.py), but the
-  fake TRAINING never fails, so a fake run does not reach it.
+- REQUEST uses a fixed config. The orchestrator's request side checks what the
+  request names against it (request_reader.py, as on every run); its failure
+  handling at TRAINING_FAILED is real (orchestrator.py), but the fake TRAINING
+  never fails, so a fake run does not reach it.
 - AWAITING_APPROVAL is approved by the fake approver (fake_approver.py), not a
   person: its decision is saved as "fake approver (no person)". The suite is the
   draft, not a frozen one. The saved outputs say suite_frozen is False.
@@ -161,6 +162,7 @@ def fake_run_handlers(
     candidate: Literal["regressed", "unchanged"] = "regressed",
     max_training_retries: int = MAX_TRAINING_RETRIES,
     compare: Comparer = _compare_once,
+    config: RunConfig = FAKE_CONFIG,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on workflow 1.
 
@@ -172,6 +174,8 @@ def fake_run_handlers(
         compare: Takes the candidate, the run id and the run's folder, and
             returns the Comparison. A ServerErrorLimitReached it raises ends the
             run in FAILED through server_error_limit_step. Tests swap it.
+        config: The config REQUEST saves. The MCP server passes the one its
+            preview_run shows, so the two cannot drift apart.
 
     Returns:
         One handler per state, ready for run_request.
@@ -180,8 +184,8 @@ def fake_run_handlers(
     def request(
         run: RunContext,
     ) -> Step:
-        config = FAKE_CONFIG.model_dump(mode="json")
-        return Step(State.CONFIGURED, "fixed workflow 1 config", Usage(), {CONFIG_KEY: config})
+        saved = config.model_dump(mode="json")
+        return Step(State.CONFIGURED, "fixed workflow 1 config", Usage(), {CONFIG_KEY: saved})
 
     def training(
         run: RunContext,

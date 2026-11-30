@@ -76,9 +76,10 @@ Two kinds of failure look different:
 
 ## 4. Claude Code or Codex
 
-The skill teaches your coding agent to run TuneCheck through five MCP tools, and to show
+The skill teaches your coding agent to run TuneCheck through six MCP tools, and to show
 you the command to type whenever a run needs a person's decision. It never approves
-anything itself. Full details are in [skill/README.md](skill/README.md). In short:
+anything itself, and it asks you before it starts a run. Full details are in
+[skill/README.md](skill/README.md). In short:
 
 ```bash
 uv run python -m tunecheck.platform.install_skill --client claude   # or --client codex
@@ -87,9 +88,13 @@ claude mcp add --scope user tunecheck -- uv run --project <repo> python -m tunec
     --db <repo>/runs/mcp-fake/tunecheck.db --fake-run
 ```
 
-Restart your client, then ask it to "audit the support adapter with TuneCheck". With the
-fake server it runs path A, and stops at the suite approval with a command for you to type
-in your own terminal.
+On Codex, also add `tool_timeout_sec = 3600` directly below the `[mcp_servers.tunecheck]`
+line in `~/.codex/config.toml` (the installer prints this). Codex stops a tool call after
+60 seconds otherwise, and a GPU run takes longer.
+
+Restart your client, then ask it to "audit the support adapter with TuneCheck". It shows
+what the run would audit and asks before starting. With the fake server it runs path A,
+and stops at the suite approval with a command for you to type in your own terminal.
 
 ## 5. Path C: real runs on the GPU VM
 
@@ -199,8 +204,11 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   `.env.example`). Once PR #150 lands, all four agents share one set of `TUNECHECK_AGENT_*`
   variables instead. That PR is still pending, so this guide changes then; until it merges,
   follow `.env.example` on your branch.
-- Smoke audits on it used almost all of the 60k-token audit cap, so raise the cap before
-  a pilot that needs more.
+- Use `--max-tokens 150000` for audits on it. The 5 audits of the unchanged fake in the
+  auditor pilot used about 86k tokens each and submitted on step 20 of 20, so a 60k cap
+  would have ended them in a fallback. On prompt v10, 5 audits of a regressed candidate
+  used 106k to 119k tokens (laptop runs, not a server pilot), one only 192 under 120k. The cap is summed over all turns of one audit; the
+  16k context limit applies to each single prompt.
 
 ## 6. When something goes wrong
 

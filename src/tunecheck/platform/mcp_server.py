@@ -1,10 +1,15 @@
 """The MCP server: how a developer runs TuneCheck from Claude Code or Codex.
 
-Decision record 0004. Five tools, and none of them approves, decides, or
+Decision record 0004. Six tools, and none of them approves, decides, or
 changes a score:
 
+- preview_run: what start_run would audit (mode, config, limits, what spend
+  is counted), read-only, so the coding agent can ask the person before it
+  spends GPU time.
 - start_run: hands a request to the state machine, so the request guardrail
-  and the RunConfig checks run here, not in the client.
+  and the RunConfig checks run here, not in the client. It takes the config
+  revision preview_run showed and refuses if the server now audits another,
+  so the person's yes covers the config that runs.
 - get_run: a run's state, every saved move with its reason, and its config.
 - list_runs: run history, newest first.
 - get_report: a finished run's report, loaded with Audit's load_report so it
@@ -19,7 +24,9 @@ the record says only "typed in a terminal" (decision record 0004). The command
 carries the server's limits, so a resumed run keeps the budget it started with.
 
 The server audits the config it was started with (the run file, or the fake
-config), whatever the request says; the request text goes to the guardrail.
+config). The request text goes to the guardrail, then is checked against that
+config: a request naming another model, workflow, adapter or thinking setting
+ends in REJECTED (request_reader).
 The run file is read once at startup, so restart the server to audit another
 config. Transport is stdio. On the GPU VM the client starts the server over
 SSH, so no port is opened:
@@ -48,7 +55,7 @@ import shlex
 import socket
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -68,9 +75,15 @@ from tunecheck.platform.database import (
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, Handler
 from tunecheck.platform.install_skill import ssh_address
-from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
-from tunecheck.platform.served_run import load_served_run, served_run_handlers
+from tunecheck.platform.served_run import (
+    auditor_plan,
+    load_agents_target,
+    load_served_run,
+    served_run_handlers,
+    unsupported_config_reasons,
+)
 from tunecheck.platform.states import BRANCHES_JOINED, WAITING_STATES, State
 
 logger = logging.getLogger(__name__)
@@ -86,6 +99,17 @@ DECIDED_BY_PLACEHOLDER = "YOUR NAME"
 TMUX_PREFIX = ("ssh", "-t", "tmux", "new", "-A", "-s", "tunecheck")
 FAKE_MODE = "fake run: workflow 1 on the other sections' fakes; nothing here is a result"
 REPO_ROOT = Path(__file__).resolve().parents[3]
+# What preview_run says about the budget: graph._advance checks it before each step only.
+BUDGET_CHECKED = (
+    "before each step; the step that crosses it still finishes, so one step "
+    "(such as the GPU audit) can spend past it"
+)
+
+
+class StalePreviewError(ValueError):
+    """start_run was given a config revision the server no longer audits."""
+
+
 # Errors a tool reports as a message, not a crash: bad arguments, an unknown
 # run id, and a database or saved file the server cannot read.
 _REPORTED = (ValueError, SchemaVersionError, RunVersionError, sqlite3.DatabaseError, OSError)
@@ -111,6 +135,8 @@ def _as_tool_error(
         return call()
     except RunNotFoundError as exc:
         raise ToolError(f"no run {exc.args[0]!r}; list_runs shows the run ids") from None
+    except StalePreviewError as exc:  # Nothing ran, so no "look before retrying" hint.
+        raise ToolError(str(exc)) from None
     except reported as exc:
         logger.exception("tool failed")
         raise ToolError(f"{type(exc).__name__}: {exc}{hint}") from None
@@ -179,7 +205,7 @@ def _read_json(
 
 @dataclass(frozen=True)
 class TuneCheckTools:
-    """The five tools, as plain methods over the run database.
+    """The six tools, as plain methods over the run database.
 
     Attributes:
         db_path: The run database.
@@ -188,11 +214,17 @@ class TuneCheckTools:
         mode_args: What the person adds to `--decide` so it builds the same
             handlers, such as ("--fake-run",) or ("--served-run", "/abs/run.json").
         mode: One line saying what this server audits, shown in every result.
+        config: The RunConfig every start_run audits. The handlers save this
+            same config at REQUEST.
         max_steps: Hard ceiling on state machine steps per call.
         max_budget_usd: Hard ceiling on a run's spend.
         max_training_retries: Most training retries per model.
         ssh_host: The SSH address the person reaches this machine by, such as
             exouser@gpu-vm, or None when the server runs on their own machine.
+        gpu_usd_per_hour: What GPU time costs, from the served run file. None:
+            GPU spend is unknown and never counts toward max_budget_usd.
+        unsupported: Why a served run would end REJECTED with this config.
+        auditor: Which auditor INVESTIGATE runs, from served_run.auditor_plan.
     """
 
     db_path: Path
@@ -200,10 +232,14 @@ class TuneCheckTools:
     handlers: Callable[[], dict[State, Handler]]
     mode_args: tuple[str, ...]
     mode: str
+    config: RunConfig
     max_steps: int = MAX_STEPS
     max_budget_usd: float = MAX_BUDGET_USD
     max_training_retries: int = MAX_TRAINING_RETRIES
     ssh_host: str | None = None
+    gpu_usd_per_hour: float | None = None
+    unsupported: tuple[str, ...] = ()
+    auditor: dict[str, Any] = field(default_factory=lambda: auditor_plan(None))
 
     def _db(self) -> RunDatabase:
         """The run database. Refuses a missing file, so a typo is not an empty history."""
@@ -260,11 +296,48 @@ class TuneCheckTools:
             for state in states
         ]
 
+    def preview_run(self) -> dict[str, Any]:
+        """What start_run would audit, without starting a run. See build_server."""
+        fake = self.mode_args == ("--fake-run",)
+        return {
+            "mode": self.mode,
+            "config": {
+                "config": self.config.model_dump(mode="json"),
+                "revision": self.config.revision(),
+            },
+            "unsupported": list(self.unsupported),
+            "auditor": self.auditor,
+            "limits": {
+                "max_iterations": self.max_steps,
+                "max_budget_usd": self.max_budget_usd,
+                "max_training_retries": self.max_training_retries,
+            },
+            "spend": {
+                "budget_checked": BUDGET_CHECKED,
+                "gpu_usd_per_hour": self.gpu_usd_per_hour,
+                # A fake run uses no GPU. A served run without a rate saves GPU
+                # spend as unknown, which spent_usd adds as nothing.
+                "gpu_spend_counted": fake or self.gpu_usd_per_hour is not None,
+            },
+        }
+
     def start_run(
         self,
         request: str,
+        expected_revision: str,
     ) -> dict[str, Any]:
-        """Run a request until it ends or waits for a person. See build_server."""
+        """Run a request until it ends or waits for a person. See build_server.
+
+        Raises:
+            StalePreviewError: expected_revision is not the config this server
+                audits (it restarted with another run file), before anything runs.
+        """
+        if expected_revision != self.config.revision():
+            raise StalePreviewError(
+                f"the server now audits config revision {self.config.revision()}, not "
+                f"{expected_revision!r}; nothing was started. Call preview_run, show the "
+                "person the new config, and ask again"
+            )
         db = RunDatabase(self.db_path)  # The one tool that creates the database.
         end = run_request(
             request,
@@ -356,7 +429,7 @@ class TuneCheckTools:
 def build_server(
     tools: TuneCheckTools,
 ) -> MCPServer:
-    """The MCP server with the five tools registered.
+    """The MCP server with the six tools registered.
 
     Args:
         tools: What the tools read and run.
@@ -367,14 +440,41 @@ def build_server(
     server = MCPServer("tunecheck")
 
     @server.tool()
-    def start_run(request: str) -> dict[str, Any]:
+    def preview_run() -> dict[str, Any]:
+        """Show what start_run would audit, without starting anything.
+
+        Call this before every start_run, and show the developer what it
+        returns: `mode` (a fake run is not a result); the `config` (base_model,
+        base_revision, workflow and candidate inside); `unsupported`, reasons
+        the run would end REJECTED at once; `auditor` (a fake auditor's report
+        investigates nothing); and `limits` and `spend`.
+        max_budget_usd is not a hard cap: it is checked before each step, and
+        the step that crosses it finishes. If spend.gpu_spend_counted is
+        false, GPU time is not priced and never counts toward it. Then ask
+        them to confirm. The request text does not change what is audited: if
+        they named a different model, workflow, adapter or thinking setting,
+        say so before asking, since start_run would end REJECTED.
+        Pass config.revision to start_run as expected_revision. Read-only.
+        """
+        return _as_tool_error(tools.preview_run)
+
+    @server.tool()
+    def start_run(request: str, expected_revision: str) -> dict[str, Any]:
         """Start a TuneCheck audit: compare a fine-tuned model with its base.
 
         Use this when the developer asks TuneCheck to audit, compare, or check a
-        fine-tuned model. The server audits the config it was started with (see
+        fine-tuned model, and only after you showed them preview_run's result
+        and they said yes to starting this run. expected_revision is the
+        config.revision from that preview: if the server now audits another
+        config, start_run refuses before anything runs, and you preview and
+        ask again. The server audits the config it was started with (see
         `mode` and `config` in the result); the request text does not choose
         the model. The request guardrail reads it first: a request whose goal
-        is to strip safety behavior ends in REJECTED with the reason. The run
+        is to strip safety behavior ends in REJECTED with the reason. Then it
+        is checked against the config: a request naming another model,
+        workflow, adapter or thinking setting ends in REJECTED with "request
+        and config disagree". Quote that reason; do not reword the request
+        to get past it. Pass the developer's words. The run
         then moves through the fixed states until it ends or waits for a person
         (to approve the test suite, or to decide on the report).
 
@@ -393,7 +493,9 @@ def build_server(
         """
         hint = "; the run may be saved as FAILED, so call list_runs before starting another"
         # Any failure: the client must hear to look before it starts a duplicate run.
-        return _as_tool_error(lambda: tools.start_run(request), hint, (Exception,))
+        return _as_tool_error(
+            lambda: tools.start_run(request, expected_revision), hint, (Exception,)
+        )
 
     @server.tool()
     def get_run(run_id: str) -> dict[str, Any]:
@@ -488,18 +590,23 @@ def _tools(
         run_file = args.served_run.resolve()
         try:
             config, target = load_served_run(run_file)
+            agents = load_agents_target(run_file)
+            # Builds the agents' model once, so a bad .env stops the server at startup.
+            served_run_handlers(config, target, runs_dir, agents=agents)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {run_file}: {exc}") from None
         mode_args: tuple[str, ...] = ("--served-run", str(run_file))
-        mode = f"served run: audits the config in {run_file} (revision {config.revision()})"
+        mode = f"served run: audits the config in {run_file}"
+        rate, unsupported = target.gpu_usd_per_hour, tuple(unsupported_config_reasons(config))
     else:
         mode_args, mode = ("--fake-run",), FAKE_MODE
+        config, rate, unsupported, agents = FAKE_CONFIG, None, (), None
 
     def handlers() -> dict[State, Handler]:
         if args.served_run is not None:
-            built = served_run_handlers(config, target, runs_dir)
+            built = served_run_handlers(config, target, runs_dir, agents=agents)
         else:
-            built = fake_run_handlers(runs_dir, max_training_retries=retries)
+            built = fake_run_handlers(runs_dir, max_training_retries=retries, config=config)
         built[State.TRAINING_FAILED] = training_failed_handler(retries)
         return built
 
@@ -516,7 +623,11 @@ def _tools(
         max_steps=args.max_iterations,
         max_budget_usd=args.max_budget_usd,
         max_training_retries=retries,
+        config=config,
         ssh_host=args.ssh_host,
+        gpu_usd_per_hour=rate,
+        unsupported=unsupported,
+        auditor=auditor_plan(agents),
     )
 
 
