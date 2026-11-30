@@ -7,9 +7,11 @@ Each rule is checked from both sides: waiting that must count, and machine work
 that must not.
 """
 
+import sqlite3
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -156,18 +158,63 @@ def test_a_wait_ends_where_the_waiting_states_handler_starts() -> None:
 
 def test_other_handler_starts_do_not_end_a_wait() -> None:
     starts = [
-        (State.TRAINING, _at(30)),  # Not a person's step.
-        (State.REPORT_READY, _at(20)),  # Before this report wait began: another visit.
-        (State.REPORT_READY, _at(101)),  # After the move out of it.
-        (State.AWAITING_APPROVAL, _at(70)),  # Not the state the report wait leaves.
+        (State.TRAINING, _at(30)),  # Not a person's step: machine work is handled apart.
+        (State.AWAITING_APPROVAL, _at(5)),  # Before the approval stretch began at 10.
+        (State.REPORT_READY, _at(101)),  # After the move out of the report wait.
     ]
     assert person_wait_s(_moves(*_HAPPY), starts) == person_wait_s(_moves(*_HAPPY)) == 80
 
 
-def test_the_newest_handler_start_in_the_stretch_ends_the_wait() -> None:
-    # A handler that crashed at 70 and ran again at 95: the wait ends at 95.
-    starts = [(State.REPORT_READY, _at(70)), (State.REPORT_READY, _at(95))]
-    assert person_wait_s(_moves(*_HAPPY), starts) == 40 + (95 - 60)
+def test_a_start_on_either_edge_of_the_stretch_counts() -> None:
+    assert person_wait_s(_moves(*_HAPPY), [(State.REPORT_READY, _at(60))]) == 40 + 0
+    assert person_wait_s(_moves(*_HAPPY), [(State.REPORT_READY, _at(100))]) == 40 + 40
+
+
+def test_two_starts_in_one_stretch_end_it_at_the_first() -> None:
+    # Only two resumes racing can do this; the machine was at work from the first.
+    starts = [(State.REPORT_READY, _at(95)), (State.REPORT_READY, _at(70))]
+    assert person_wait_s(_moves(*_HAPPY), starts) == 40 + (70 - 60)
+
+
+# Training waits at NEEDS_REVIEW (5-52) while the suite waits for approval (3-53).
+_BOTH_WAIT = (
+    (0, None, State.REQUEST),
+    (1, State.REQUEST, State.CONFIGURED),
+    (2, State.CONFIGURED, State.PREFLIGHT),
+    (2, State.CONFIGURED, State.SUITE_CHECK),
+    (3, State.SUITE_CHECK, State.EVAL_DRAFT),
+    (3, State.EVAL_DRAFT, State.AWAITING_APPROVAL),
+    (4, State.PREFLIGHT, State.DATA),
+    (5, State.DATA, State.NEEDS_REVIEW),
+    (52, State.NEEDS_REVIEW, State.DATA),
+    (53, State.AWAITING_APPROVAL, State.SUITE_FROZEN),
+    (60, State.DATA, State.FAILED),
+)
+
+
+def test_with_two_branches_waiting_the_first_handler_to_start_ends_the_wait() -> None:
+    # The approval handler starts at 49, before NEEDS_REVIEW's at 51, though
+    # NEEDS_REVIEW's move is saved first. From 49 the machine was at work.
+    starts = [(State.AWAITING_APPROVAL, _at(49)), (State.NEEDS_REVIEW, _at(51))]
+    assert person_wait_s(_moves(*_BOTH_WAIT), starts) == 49 - 5
+    assert person_wait_s(_moves(*_BOTH_WAIT)) == 52 - 5
+
+
+def test_a_second_visit_to_needs_review_is_not_ended_by_the_first_visits_handler() -> None:
+    steps = (
+        *_BOTH_WAIT[:8],  # NEEDS_REVIEW from 5.
+        (20, State.NEEDS_REVIEW, State.DATA),
+        (25, State.DATA, State.NEEDS_REVIEW),
+        (60, State.NEEDS_REVIEW, State.DATA),
+        (61, State.DATA, State.FAILED),
+    )
+    starts = [(State.NEEDS_REVIEW, _at(18)), (State.NEEDS_REVIEW, _at(57))]
+    assert person_wait_s(_moves(*steps), starts) == (18 - 5) + (57 - 25)
+
+
+def test_a_state_given_as_text_still_counts() -> None:
+    starts = [("REPORT_READY", _at(97))]  # State is a StrEnum; text is the same state.
+    assert person_wait_s(_moves(*_HAPPY), starts) == 40 + 37  # type: ignore[arg-type]
 
 
 # Through the public entry points
@@ -252,6 +299,39 @@ def test_a_slow_report_handler_after_the_decision_is_machine_time_not_waiting(
     report = build_cost_report(db, end.run_id)
     assert report["person_wait_s"] < 0.3
     assert report["machine_s"] >= 0.4
+
+
+def test_handler_runs_save_when_the_handler_started(db: RunDatabase) -> None:
+    run_id = db.create_run(REQUEST)
+    started = datetime.now(UTC)
+    db.record_handler_run(run_id, State.REQUEST, 0.25, Usage(), started_at=started)
+    with sqlite3.connect(db.path) as conn:
+        [(saved,)] = conn.execute("SELECT started_at FROM handler_runs").fetchall()
+    assert datetime.fromisoformat(saved) == started
+
+
+@pytest.mark.parametrize("bad", [datetime(2026, 11, 30, 12, 0), "2026-11-30T12:00:00+00:00"])
+def test_a_start_without_a_timezone_or_not_a_time_is_refused(db: RunDatabase, bad: Any) -> None:
+    run_id = db.create_run(REQUEST)
+    with pytest.raises(ValueError, match="started_at"):
+        db.record_handler_run(run_id, State.REQUEST, 0.1, Usage(), started_at=bad)
+
+
+def test_a_handler_run_saved_before_started_at_falls_back_to_end_less_elapsed(
+    db: RunDatabase,
+) -> None:
+    # Older rows have no started_at; the start is then created_at - elapsed_s.
+    paused = run_request(REQUEST, db)
+    db.record_decision(paused.run_id, State.AWAITING_APPROVAL, "approve", "alice@example.com")
+    paused = resume_run(paused.run_id, db)
+    time.sleep(0.2)
+    db.record_decision(paused.run_id, State.REPORT_READY, "ship", "alice@example.com")
+    end = resume_run(paused.run_id, db)
+    saved = db.measurements(end.run_id).person_wait_s
+    with sqlite3.connect(db.path) as conn:
+        conn.execute("UPDATE handler_runs SET started_at = NULL")
+    derived = db.measurements(end.run_id).person_wait_s
+    assert saved >= 0.2 and derived == pytest.approx(saved, abs=0.05)
 
 
 def test_a_run_that_never_waits_has_machine_time_equal_to_end_to_end(db: RunDatabase) -> None:

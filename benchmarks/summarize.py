@@ -20,9 +20,11 @@ The rules, so every figure means what the row says:
   else is left out with its reason.
 - Fake runs (the fake config's base revision) are left out, unless --include-fake, which
   summarizes fake runs only. Their numbers time Python, not a model.
-- Latency is machine_s (cost report version 4): the run's time without the stretches
-  it waited for a person. A record without it is left out of every time figure and
-  named; end_to_end_s is never pooled with machine_s.
+- Latency is machine_s (cost report version 4 or later): the run's time without the
+  stretches it waited for a person. A record without it is left out of every time
+  figure and named; end_to_end_s is never pooled with machine_s. Version 5 counts a
+  person's-step handler as machine time, where 4 counted it as waiting, so a batch
+  whose machine_s comes from both is refused.
 - Percentiles use the nearest-rank method; each figure prints the n behind it.
 - Throughput is 60 * n / sum(machine_s), reports per minute when runs go one at a time.
   At a concurrency above 1 runs overlap, so that figure, and the GPU cost (each run is
@@ -47,8 +49,6 @@ from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
 
-# Version 5 differs from 4 only in ending a person's wait where that step's
-# handler starts, a few milliseconds per wait, so both summarize together.
 KNOWN_VERSIONS = (3, 4, 5)
 # Fields that must be the same for every run in one batch (hard rule 8).
 SETUP_FIELDS = (
@@ -261,7 +261,8 @@ def summarize(
 
     Raises:
         ValueError: If concurrency is below 1, no run counts, the runs are not one
-            setup, or no counted run has machine_s.
+            setup, no counted run has machine_s, or machine_s comes from cost
+            report versions 4 and 5 together.
     """
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError(f"concurrency must be a whole number of at least 1, got {concurrency!r}")
@@ -274,6 +275,12 @@ def summarize(
     if not timed:
         raise ValueError(
             "no counted run has machine_s; latency needs cost report version 4 or later"
+        )
+    measured_by = sorted({unit.version for unit in chosen if unit.machine_s is not None})
+    if len(measured_by) > 1:
+        raise ValueError(
+            f"machine_s was measured two ways (cost report versions {measured_by}); "
+            "summarize one version per batch"
         )
     sequential = concurrency == 1
     costs = [unit.usd for unit in chosen if unit.usd is not None] if sequential else []

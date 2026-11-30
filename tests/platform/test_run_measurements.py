@@ -141,8 +141,9 @@ def _watch_db(
         state: State,
         elapsed_s: float,
         usage: Usage | None,
+        started_at: Any = None,
     ) -> None:
-        real_spend(run_id, state, elapsed_s, usage)
+        real_spend(run_id, state, elapsed_s, usage, started_at=started_at)
         if state is State.PREFLIGHT:
             spend_saved.set()
 

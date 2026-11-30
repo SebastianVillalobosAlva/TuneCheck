@@ -17,9 +17,10 @@ hours a run can sit waiting for a person to approve. spend_meaning says what eac
 dollar field covers in the code as it is now, and the setup note points to
 where model loading is measured.
 
-Version 5 changed person_wait_s (#151 review): a wait at a person's step ends
-where that step's handler starts, not at the move out of it, so the handler's
-own work (reading the decision) is machine time. The fields are unchanged.
+Version 5 changed person_wait_s (#151 review, #166): a wait at a person's step
+ends where the first person's-step handler in it starts (saved as started_at),
+not at the move out of it, so the handler's own work (reading the decision) is
+machine time. The fields are unchanged; benchmarks refuse to pool 4 with 5.
 
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).

@@ -143,6 +143,24 @@ def test_no_machine_s_at_all_is_refused_rather_than_falling_back() -> None:
         _summary(old)
 
 
+def test_a_version_5_batch_counts() -> None:
+    summary = _summary(_record("a", cost_report_version=5), _record("b", cost_report_version=5))
+    assert summary.latency_n == 2
+
+
+def test_machine_s_from_versions_4_and_5_together_is_refused() -> None:
+    # Version 5 counts a person's-step handler as machine time; 4 counted it as waiting.
+    with pytest.raises(ValueError, match=r"measured two ways .*\[4, 5\]"):
+        _summary(_record("a"), _record("b", cost_report_version=5))
+
+
+def test_a_version_3_record_beside_version_5_is_left_out_of_time_not_refused() -> None:
+    old = _record("old", cost_report_version=3)
+    del old["machine_s"]
+    summary = _summary(_record("a", cost_report_version=5), old)
+    assert summary.latency_n == 1 and summary.no_machine_s == ["old"]
+
+
 def test_throughput_is_reports_per_minute_of_machine_time_with_its_n() -> None:
     summary = _summary(_record("a", machine_s=60.0), _record("b", machine_s=120.0))
     assert summary.throughput_per_min == pytest.approx(60 * 2 / 180)
