@@ -32,7 +32,9 @@ They read words, not meaning:
 - A request naming two or more different supported models (a comparison, or
   "8B, not 4B") is ambiguous, so its model is checked on nothing, and the names
   are saved. An unsupported model is refused either way (version 3, from the
-  review of #167): "compare Qwen3-8B and Qwen3-32B" is refused for 32B.
+  review of #167): "compare Qwen3-8B and Qwen3-32B" is refused for 32B, and so
+  is a mention of the laptop model ("our qwen3:1.7b trial"), which is no
+  supported base model either. Sizes are normalized ("Qwen3-08B" is 8B).
   A request naming one other model ("compare with our Qwen3-4B results") is
   refused: the rules cannot tell a reference from a request.
 - A model in a form the rules miss ("the eight billion one") is checked on
@@ -102,8 +104,11 @@ def known_workflows(
 def _model_name(
     size: str,
 ) -> str:
-    """The Hub id for a Qwen3 size as written, such as "8" -> Qwen/Qwen3-8B."""
-    return f"Qwen/Qwen3-{size.upper().removesuffix('.0')}B"
+    """The Hub id for a Qwen3 size as written: "8", "08" and "8.0" -> Qwen/Qwen3-8B."""
+    whole, dot, part = size.partition(".")
+    whole = whole.lstrip("0") or "0"
+    part = part.rstrip("0")
+    return f"Qwen/Qwen3-{whole}{dot + part if part else ''}B"
 
 
 def _thinking(
@@ -183,6 +188,16 @@ def _ref_problem(
     ref: str,
     config: RunConfig,
 ) -> str | None:
+    problem = _ref_problem_full(ref, config)
+    if problem is None or len(ref) <= _SHOWN_REF:
+        return problem
+    return problem.replace(ref, ref[:_SHOWN_REF] + "...")
+
+
+def _ref_problem_full(
+    ref: str,
+    config: RunConfig,
+) -> str | None:
     repo, revision = ref.rsplit("@", 1)
     if _UPPER_COMMIT.match(revision) and not _FULL_COMMIT.match(revision):
         return f"{ref} has an uppercase commit; Hub commits are lowercase"
@@ -230,6 +245,27 @@ def check_request(
     return problems
 
 
+# A ref in a reason is cut to this length: the reason echoes the person's text.
+_SHOWN_REF = 100
+
+
+def request_problems(
+    request: str,
+    config: RunConfig,
+) -> tuple[RequestedConfig, list[str]]:
+    """Read a request and check it against a config: the one check preview and start share.
+
+    Args:
+        request: The developer's request, in their words.
+        config: The config the run audits.
+
+    Returns:
+        What the request names, and every reason it disagrees with config.
+    """
+    requested = read_request(request, known_workflows() | {config.workflow})
+    return requested, check_request(requested, config)
+
+
 def read_then_check(
     handler: Handler,
 ) -> Handler:
@@ -259,10 +295,8 @@ def read_then_check(
             config = RunConfig.model_validate(step.outputs[CONFIG_KEY])
         except ValidationError:
             return step  # The graph refuses the config with its own reason.
-        known = known_workflows() | {config.workflow}
-        requested = read_request(run.request, known)
+        requested, problems = request_problems(run.request, config)
         saved = {REQUESTED_KEY: requested.saved()}
-        problems = check_request(requested, config)
         if not problems:
             return Step(step.next_state, step.reason, step.usage, step.outputs | saved)
         reason = "request and config disagree: " + "; ".join(problems)

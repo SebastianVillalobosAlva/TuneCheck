@@ -329,9 +329,24 @@ def test_preview_run_passes_a_request_that_agrees_and_skips_the_check_without_on
     assert tools.preview_run()["request_check"] is None
 
 
-def test_the_preview_tool_tells_the_agent_to_pass_the_request() -> None:
-    from tunecheck.platform import mcp_server
+def test_a_long_ref_is_cut_in_the_reason_but_kept_in_the_record() -> None:
+    ref = "someone/" + "x" * 300 + "@" + "a" * 40
+    read = read_request(f"audit {ref}")
+    [problem] = check_request(read, FAKE_CONFIG)
+    assert ref not in problem and "..." in problem and len(problem) < 300
+    assert read.refs == (ref,)
 
-    source = Path(mcp_server.__file__).read_text()
-    assert "def preview_run(request: str = " in source
-    assert "request_check.problems" in source
+
+@pytest.mark.parametrize(
+    ("text", "model"), [("Qwen3-08B", "Qwen/Qwen3-8B"), ("qwen3 8.0b", "Qwen/Qwen3-8B")]
+)
+def test_sizes_are_normalized(text: str, model: str) -> None:
+    assert read_request(f"audit {text}").models == (model,)
+    assert check_request(read_request(f"compare {text} and Qwen3-8B"), FAKE_CONFIG) == []
+
+
+def test_the_laptop_model_is_refused_even_beside_the_run_model() -> None:
+    problems = check_request(
+        read_request("compare our qwen3:1.7b trial with Qwen3-8B"), FAKE_CONFIG
+    )
+    assert len(problems) == 1 and "Qwen/Qwen3-1.7B is not a supported model" in problems[0]
