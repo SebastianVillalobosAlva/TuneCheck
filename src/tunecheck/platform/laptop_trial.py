@@ -28,6 +28,7 @@ import argparse
 import dataclasses
 import json
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -120,8 +121,11 @@ def _check_limits(
         if type(value) is not int or value < 1:
             raise ValueError(f"{name} must be a whole number of at least 1, got {value!r}")
     elapsed = limits.max_elapsed_s
-    if isinstance(elapsed, bool) or not isinstance(elapsed, int | float) or not elapsed > 0:
+    if isinstance(elapsed, bool) or not isinstance(elapsed, int | float):
         raise ValueError(f"max_elapsed_s must be a number above 0, got {elapsed!r}")
+    # inf passes "> 0" but has no time limit and writes Infinity, which strict JSON rejects.
+    if not math.isfinite(elapsed) or not elapsed > 0:
+        raise ValueError(f"max_elapsed_s must be a finite number above 0, got {elapsed!r}")
 
 
 def _save(
