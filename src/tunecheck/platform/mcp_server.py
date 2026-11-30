@@ -77,6 +77,7 @@ from tunecheck.platform.handlers import CONFIG_KEY, Handler
 from tunecheck.platform.install_skill import ssh_address
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
+from tunecheck.platform.request_reader import check_request, known_workflows, read_request
 from tunecheck.platform.served_run import (
     auditor_plan,
     load_agents_target,
@@ -296,10 +297,22 @@ class TuneCheckTools:
             for state in states
         ]
 
-    def preview_run(self) -> dict[str, Any]:
-        """What start_run would audit, without starting a run. See build_server."""
+    def preview_run(
+        self,
+        request: str | None = None,
+    ) -> dict[str, Any]:
+        """What start_run would audit, without starting a run. See build_server.
+
+        With a request, request_check says what it names and why start_run
+        would refuse it (request_reader), the same check start_run makes.
+        """
         fake = self.mode_args == ("--fake-run",)
+        checked = None
+        if request is not None:
+            named = read_request(request, known_workflows() | {self.config.workflow})
+            checked = {"requested": named.saved(), "problems": check_request(named, self.config)}
         return {
+            "request_check": checked,
             "mode": self.mode,
             "config": {
                 "config": self.config.model_dump(mode="json"),
@@ -440,23 +453,26 @@ def build_server(
     server = MCPServer("tunecheck")
 
     @server.tool()
-    def preview_run() -> dict[str, Any]:
+    def preview_run(request: str = "") -> dict[str, Any]:
         """Show what start_run would audit, without starting anything.
 
-        Call this before every start_run, and show the developer what it
-        returns: `mode` (a fake run is not a result); the `config` (base_model,
-        base_revision, workflow and candidate inside); `unsupported`, reasons
+        Call this before every start_run, with the developer's request in
+        their own words (the text you will pass to start_run), and show the
+        developer what it returns: `request_check.problems`, every reason
+        start_run would end REJECTED because the request names a model,
+        workflow, adapter or thinking setting this config does not hold (do
+        not offer to start then; say why); `mode` (a fake run is not a
+        result); the `config` (base_model, base_revision, workflow and
+        candidate inside); `unsupported`, reasons
         the run would end REJECTED at once; `auditor` (a fake auditor's report
         investigates nothing); and `limits` and `spend`.
         max_budget_usd is not a hard cap: it is checked before each step, and
         the step that crosses it finishes. If spend.gpu_spend_counted is
         false, GPU time is not priced and never counts toward it. Then ask
-        them to confirm. The request text does not change what is audited: if
-        they named a different model, workflow, adapter or thinking setting,
-        say so before asking, since start_run would end REJECTED.
+        them to confirm. The request text does not change what is audited.
         Pass config.revision to start_run as expected_revision. Read-only.
         """
-        return _as_tool_error(tools.preview_run)
+        return _as_tool_error(lambda: tools.preview_run(request or None))
 
     @server.tool()
     def start_run(request: str, expected_revision: str) -> dict[str, Any]:

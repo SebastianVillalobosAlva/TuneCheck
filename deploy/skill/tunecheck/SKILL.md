@@ -25,7 +25,7 @@ cases, nothing more.
 
 | Tool | Use it to |
 |---|---|
-| `preview_run()` | Show what a run would audit, its limits and what spend is counted, without starting one |
+| `preview_run(request)` | Show what a run would audit, whether the request agrees with it, its limits and what spend is counted, without starting one |
 | `start_run(request, expected_revision)` | Start an audit, once the person said yes to that preview. Blocks until the run ends or waits for a person |
 | `get_run(run_id)` | Show where a run is and every state it moved through, with reasons and outputs |
 | `list_runs(limit)` | Find a run id, or show run history (newest first) |
@@ -41,11 +41,13 @@ or on the GPU VM), and stop there.
 ## Starting an audit
 
 1. **Ask first.** A run can spend GPU time and money, so never call `start_run` until the
-   person has said yes to this run, in this conversation. Call `preview_run` and show them:
+   person has said yes to this run, in this conversation. Call `preview_run` with their
+   request in their own words (the same text you will pass to `start_run`) and show them:
    - what it audits, from `config` (`base_model`, `base_revision`, `workflow` and
-     `candidate` inside). The server audits the config it was started with. If they named
-     a different model, workflow, adapter or thinking setting, say so plainly: a request
-     that names one ends `REJECTED` at once ("request and config disagree").
+     `candidate` inside). The server audits the config it was started with.
+   - anything in `request_check.problems`: their request names a model, workflow, adapter
+     or thinking setting this config does not hold, so `start_run` would end `REJECTED`
+     ("request and config disagree"). Say why and do not offer to start it.
    - anything in `unsupported`: the run would end `REJECTED` at once, so say why and do not
      offer to start it.
    - which auditor writes the report, from `auditor`. If it is `fake`, the report restates

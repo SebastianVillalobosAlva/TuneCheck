@@ -29,8 +29,10 @@ what was named.
 The rules are code, so their reasons can be read and they never invent a field.
 They read words, not meaning:
 
-- A request naming two or more different models (a comparison, or "8B, not
-  4B") is ambiguous, so its model is checked on nothing, and the names are saved.
+- A request naming two or more different supported models (a comparison, or
+  "8B, not 4B") is ambiguous, so its model is checked on nothing, and the names
+  are saved. An unsupported model is refused either way (version 3, from the
+  review of #167): "compare Qwen3-8B and Qwen3-32B" is refused for 32B.
   A request naming one other model ("compare with our Qwen3-4B results") is
   refused: the rules cannot tell a reference from a request.
 - A model in a form the rules miss ("the eight billion one") is checked on
@@ -58,7 +60,7 @@ from tunecheck.platform.states import State
 logger = logging.getLogger(__name__)
 
 # Bump when a rule changes, so runs read before and after can be told apart.
-READER_VERSION: str = "2"
+READER_VERSION: str = "3"
 # What the request named, saved with the CONFIGURED or REJECTED move.
 REQUESTED_KEY = "requested"
 # On REJECTED: the config the request was checked against, and its revision.
@@ -164,11 +166,14 @@ def _model_problems(
     models: tuple[str, ...],
     config: RunConfig,
 ) -> list[str]:
+    unsupported = [model for model in models if model not in SUPPORTED_MODELS]
+    if unsupported:  # Refused whether named alone or in a comparison.
+        names = ", ".join(unsupported)
+        verb = "is not a supported model" if len(unsupported) == 1 else "are not supported models"
+        return [f"{names} {verb} (supported: {', '.join(SUPPORTED_MODELS)})"]
     if len(models) != 1:
         return []  # None named, or several: a comparison is checked on nothing.
     [model] = models
-    if model not in SUPPORTED_MODELS:
-        return [f"{model} is not a supported model (supported: {', '.join(SUPPORTED_MODELS)})"]
     if model != config.base_model:
         return [f"the request names {model}, but this run audits {config.base_model}"]
     return []
