@@ -55,7 +55,7 @@ import shlex
 import socket
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -78,6 +78,8 @@ from tunecheck.platform.install_skill import ssh_address
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
 from tunecheck.platform.served_run import (
+    auditor_plan,
+    load_agents_target,
     load_served_run,
     served_run_handlers,
     unsupported_config_reasons,
@@ -222,6 +224,7 @@ class TuneCheckTools:
         gpu_usd_per_hour: What GPU time costs, from the served run file. None:
             GPU spend is unknown and never counts toward max_budget_usd.
         unsupported: Why a served run would end REJECTED with this config.
+        auditor: Which auditor INVESTIGATE runs, from served_run.auditor_plan.
     """
 
     db_path: Path
@@ -236,6 +239,7 @@ class TuneCheckTools:
     ssh_host: str | None = None
     gpu_usd_per_hour: float | None = None
     unsupported: tuple[str, ...] = ()
+    auditor: dict[str, Any] = field(default_factory=lambda: auditor_plan(None))
 
     def _db(self) -> RunDatabase:
         """The run database. Refuses a missing file, so a typo is not an empty history."""
@@ -302,6 +306,7 @@ class TuneCheckTools:
                 "revision": self.config.revision(),
             },
             "unsupported": list(self.unsupported),
+            "auditor": self.auditor,
             "limits": {
                 "max_iterations": self.max_steps,
                 "max_budget_usd": self.max_budget_usd,
@@ -441,7 +446,8 @@ def build_server(
         Call this before every start_run, and show the developer what it
         returns: `mode` (a fake run is not a result); the `config` (base_model,
         base_revision, workflow and candidate inside); `unsupported`, reasons
-        the run would end REJECTED at once; and `limits` and `spend`.
+        the run would end REJECTED at once; `auditor` (a fake auditor's report
+        investigates nothing); and `limits` and `spend`.
         max_budget_usd is not a hard cap: it is checked before each step, and
         the step that crosses it finishes. If spend.gpu_spend_counted is
         false, GPU time is not priced and never counts toward it. Then ask
@@ -584,6 +590,9 @@ def _tools(
         run_file = args.served_run.resolve()
         try:
             config, target = load_served_run(run_file)
+            agents = load_agents_target(run_file)
+            # Builds the agents' model once, so a bad .env stops the server at startup.
+            served_run_handlers(config, target, runs_dir, agents=agents)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"cannot use {run_file}: {exc}") from None
         mode_args: tuple[str, ...] = ("--served-run", str(run_file))
@@ -591,11 +600,11 @@ def _tools(
         rate, unsupported = target.gpu_usd_per_hour, tuple(unsupported_config_reasons(config))
     else:
         mode_args, mode = ("--fake-run",), FAKE_MODE
-        config, rate, unsupported = FAKE_CONFIG, None, ()
+        config, rate, unsupported, agents = FAKE_CONFIG, None, (), None
 
     def handlers() -> dict[State, Handler]:
         if args.served_run is not None:
-            built = served_run_handlers(config, target, runs_dir)
+            built = served_run_handlers(config, target, runs_dir, agents=agents)
         else:
             built = fake_run_handlers(runs_dir, max_training_retries=retries, config=config)
         built[State.TRAINING_FAILED] = training_failed_handler(retries)
@@ -618,6 +627,7 @@ def _tools(
         ssh_host=args.ssh_host,
         gpu_usd_per_hour=rate,
         unsupported=unsupported,
+        auditor=auditor_plan(agents),
     )
 
 

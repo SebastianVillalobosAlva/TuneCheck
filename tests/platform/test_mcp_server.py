@@ -587,6 +587,42 @@ def test_preview_run_names_why_a_served_run_would_be_rejected(tmp_path: Path) ->
     assert preview["unsupported"] and preview["unsupported"] == list(built.unsupported)
 
 
+def test_preview_run_says_a_run_without_an_agents_block_gets_the_fake_auditor(
+    tmp_path: Path,
+    tools: TuneCheckTools,
+) -> None:
+    for built in (tools, _served(tmp_path, FAKE_CONFIG)):
+        _, preview = _call(built, "preview_run")
+        assert preview["auditor"]["auditor"] == "fake"
+        assert "investigates nothing" in preview["auditor"]["meaning"]
+
+
+def test_preview_run_names_the_agents_model_and_the_auditor_caps(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in {
+        "TUNECHECK_AUDITOR_BASE_URL": "http://agents-vm:8001/v1",
+        "TUNECHECK_AUDITOR_MODEL": "google/gemma-4-e4b-it",
+        "TUNECHECK_AUDITOR_REVISION": "abc123",
+        "TUNECHECK_AUDITOR_QUANTIZATION": "bf16",
+    }.items():
+        monkeypatch.setenv(name, value)
+    built = _served(tmp_path, FAKE_CONFIG)
+    run_file = Path(built.mode_args[1])
+    agents = {"instance": "agents-vm", "gpu_usd_per_hour": 0.5, "auditor_max_steps": 8}
+    run_file.write_text(json.dumps(json.loads(run_file.read_text()) | {"agents": agents}))
+    built = _tools(_parse_args(["--db", str(built.db_path), "--served-run", str(run_file)]))
+    _, preview = _call(built, "preview_run")
+    assert preview["auditor"] == {
+        "auditor": "agents' model",
+        "agents_instance": "agents-vm",
+        "agents_gpu_usd_per_hour": 0.5,
+        "auditor_max_steps": 8,
+        "auditor_max_tokens": 150_000,
+    }
+
+
 def test_start_run_refuses_a_revision_the_server_does_not_audit_and_runs_nothing(
     tools: TuneCheckTools,
 ) -> None:

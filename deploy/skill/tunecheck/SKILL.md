@@ -48,6 +48,8 @@ or on the GPU VM), and stop there.
      that names one ends `REJECTED` at once ("request and config disagree").
    - anything in `unsupported`: the run would end `REJECTED` at once, so say why and do not
      offer to start it.
+   - which auditor writes the report, from `auditor`. If it is `fake`, the report restates
+     the metrics and investigates nothing; say so before they spend GPU time on it.
    - the budget, honestly. `limits.max_budget_usd` is not a hard cap: it is checked before
      each step, and the step that crosses it still finishes, so the GPU audit step can
      spend past it. If `spend.gpu_spend_counted` is false, GPU time is not priced and never

@@ -115,7 +115,7 @@ def _context(
         if CONFIG_KEY in row.outputs:
             config = RunConfig.model_validate(row.outputs[CONFIG_KEY])
     decision = db.decision_for(run_id, state) if state in WAITING_STATES else None
-    return RunContext(run_id, request, outputs, config, decision)
+    return RunContext(run_id, request, outputs, config, decision, db.record_agent_call)
 
 
 # For an existing adapter there is no dataset to check and nothing to train. The run
