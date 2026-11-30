@@ -137,6 +137,33 @@ the GPU), so keep the terminal open until it returns. The result names the machi
 type it on as `run_on_host`, which is the VM's own hostname; use the SSH address you
 registered with, not that name.
 
+### The agents VM (Gemma)
+
+Decision record 0009 puts the four non-orchestrator agents on a small self-hosted model on
+a second instance, separate from the Qwen VM. This is the instance, as it is set up today:
+
+- A Jetstream2 `g3.large` instance. Its IP changes every time it is unshelved, so use the
+  current address from the Jetstream2 dashboard and never copy one into a file in the repo.
+- The systemd service `tunecheck-agents-model` starts on boot. It runs vLLM 0.32.0 serving
+  `google/gemma-4-E4B-it` at revision `4ecc2ba63bcac23ba4a767fc87025b1450f84c9c`, in bf16,
+  with a 16k context and GPU memory use 0.85. The model is not gated and needs no Hugging
+  Face token.
+- It listens on `127.0.0.1:8000` only. Nothing is opened to the network, so reach it with
+  an SSH tunnel from the machine that runs TuneCheck:
+
+  ```bash
+  ssh -N -L 8000:127.0.0.1:8000 exouser@<agents-vm>
+  ```
+
+  Keep that terminal open. Then the model is at `http://127.0.0.1:8000/v1`. If TuneCheck
+  runs on the Qwen VM, open the tunnel from there.
+- Settings today: the auditor reads the `TUNECHECK_AUDITOR_*` variables in `.env` (see
+  `.env.example`). Once PR #150 lands, all four agents share one set of `TUNECHECK_AGENT_*`
+  variables instead. That PR is still pending, so this guide changes then; until it merges,
+  follow `.env.example` on your branch.
+- Smoke audits on it used almost all of the 60k-token audit cap, so raise the cap before
+  a pilot that needs more.
+
 ## 6. When something goes wrong
 
 | Symptom | Likely cause |
