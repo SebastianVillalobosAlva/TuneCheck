@@ -77,6 +77,8 @@ ENV_MAX_OUTPUT_TOKENS = "TUNECHECK_BUILDER_MAX_OUTPUT_TOKENS"
 _REQUIRED_ENV = (ENV_BASE_URL, ENV_MODEL, ENV_REVISION, ENV_QUANTIZATION)
 
 DEFAULT_TIMEOUT_S = 120.0
+# How many earlier prompts are kept to find the one a new prompt continues.
+_MAX_RECENT_PROMPTS = 32
 # The most tokens one reply may write. A propose_case call is a few hundred tokens.
 DEFAULT_MAX_OUTPUT_TOKENS = 2048
 # Words vLLM and other OpenAI-compatible servers use in a 400 for a conversation that no
@@ -259,7 +261,7 @@ class OpenAICompatibleBuilder:
         self.max_output_tokens = max_output_tokens
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._client = client or _new_client(self.timeout_s)
-        self._last_prompt_tokens: int | None = None
+        self._recent_prompts: list[tuple[list[dict[str, Any]], int | None]] = []
 
     def _post(
         self,
@@ -275,22 +277,45 @@ class OpenAICompatibleBuilder:
     def _shrunk(
         self,
         prompt_tokens: Any,
+        wire_messages: list[dict[str, Any]],
     ) -> str | None:
-        """Why this turn's prompt size shows a cut conversation, or None."""
-        previous, self._last_prompt_tokens = self._last_prompt_tokens, None
-        if type(prompt_tokens) is not int:
+        """Why this turn's prompt size shows a cut conversation, or None.
+
+        A prompt is compared only with the latest earlier prompt it continues, so
+        a builder reused for a second draft run (a new conversation) is not
+        compared with the first run's last turn.
+        """
+        previous = max(
+            (entry for entry in self._recent_prompts if wire_messages[: len(entry[0])] == entry[0]),
+            key=lambda entry: len(entry[0]),
+            default=None,
+        )
+        if previous is not None:
+            self._recent_prompts.remove(previous)
+        count = prompt_tokens if type(prompt_tokens) is int else None
+        self._recent_prompts.append((wire_messages, count))
+        if len(self._recent_prompts) > _MAX_RECENT_PROMPTS:
+            del self._recent_prompts[0]
+
+        if previous is None or count is None:
             return None
-        self._last_prompt_tokens = prompt_tokens
-        if previous is not None and prompt_tokens <= previous:
+        earlier, earlier_tokens = previous
+        if (
+            len(wire_messages) > len(earlier)
+            and earlier_tokens is not None
+            and count <= earlier_tokens
+        ):
             return (
-                f"the server reported {prompt_tokens} prompt tokens, no more than the previous "
-                f"turn's {previous}, so it likely cut the conversation to fit its context window"
+                f"the server reported {count} prompt tokens, no more than the previous "
+                f"turn's {earlier_tokens}, so it likely cut the conversation to fit its context "
+                "window"
             )
         return None
 
     def _turn(
         self,
         response: httpx.Response,
+        wire_messages: list[dict[str, Any]],
     ) -> BuilderTurn:
         """The turn a 2xx reply holds, with `problem` set if it cannot be used."""
         try:
@@ -305,7 +330,7 @@ class OpenAICompatibleBuilder:
             ) from exc
         usage = reply.get("usage")
         input_tokens = _count(usage, "prompt_tokens")
-        problem = self._shrunk(input_tokens)
+        problem = self._shrunk(input_tokens, wire_messages)
         if choice.get("finish_reason") == "length":
             problem = (
                 f"the model's reply was cut off at the {self.max_output_tokens}-token output limit"
@@ -330,11 +355,12 @@ class OpenAICompatibleBuilder:
                 message object. It stops the draft run.
             ValueError: On a 4xx other than a context-window 400 (a wrong URL, model or key).
         """
+        wire_messages = [_wire_message(message) for message in messages]
         body = {
             "model": self.model,
             "temperature": 0,
             "max_tokens": self.max_output_tokens,
-            "messages": [_wire_message(message) for message in messages],
+            "messages": wire_messages,
             "tools": _tool_specs(tools),
         }
         response = self._post(body)
@@ -346,7 +372,7 @@ class OpenAICompatibleBuilder:
             return BuilderTurn(problem=reason)
         if response.status_code >= 400:
             raise ValueError(f"{self.base_url}: HTTP {response.status_code}: {text}")
-        return self._turn(response)
+        return self._turn(response, wire_messages)
 
 
 def _env_number(
