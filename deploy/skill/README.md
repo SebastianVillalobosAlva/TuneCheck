@@ -40,8 +40,13 @@ uv run --project <repo> python -m tunecheck.main --db <repo>/runs/mcp-fake/tunec
     ... --decide <run_id> approve --decided-by 'YOUR NAME'
 ```
 
-Type one yourself, with your name, on the machine the result names (`ssh -t <gpu-vm>` for a
-VM run).
+Type one yourself, with your name. For a VM run the agent first shows `open_terminal`,
+the line that opens a `tmux` session on the VM (`ssh -t <gpu-vm> tmux new -A -s
+tunecheck`); type the command there. Without it, type the command on `run_on_host`.
+
+Already registered `tunecheck` before? Remove it (`claude mcp remove tunecheck`, or `codex
+mcp remove tunecheck`) and add it again with the printed command: `mcp add` refuses a name
+that exists, and an older registration does not pass the SSH address approvals need.
 
 ## Updating it
 

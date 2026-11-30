@@ -24,22 +24,26 @@ The run file is read once at startup, so restart the server to audit another
 config. Transport is stdio. On the GPU VM the client starts the server over
 SSH, so no port is opened:
 
-    ssh <vm> uv run --project <repo> python -m tunecheck.platform.mcp_server \\
-        --db runs/tunecheck.db --served-run run.json
+    ssh -T -o BatchMode=yes <vm> "bash -lc 'uv run --project <repo> \\
+        python -m tunecheck.platform.mcp_server --db <repo>/runs/tunecheck.db \\
+        --served-run <repo>/run.json --ssh-host <vm>'"
 
-The person then types the printed command on the VM. With --ssh-host (the
-address the client reaches the VM by), each pending entry carries open_terminal,
-the ready `ssh -t <address>` line; run_on_host is the VM's own hostname, which
-often does not resolve from a laptop. On a laptop, --fake-run runs workflow 1 on
-the other sections' fakes, so no GPU is needed. Nothing from a fake run is a
-result, and every tool's output says so. Logs go to stderr, since stdout
-carries the protocol.
+(tunecheck.platform.install_skill prints it.) The person then types the printed
+command on the VM. With --ssh-host (the address the client reaches the VM by),
+each pending entry carries open_terminal: the line that opens a tmux session on
+the VM, where a long audit survives a dropped connection. Without it,
+open_terminal is null and the person types the command on run_on_host, the
+VM's own hostname, which often does not resolve from a laptop. On a laptop,
+--fake-run runs workflow 1 on the other sections' fakes, so no GPU is needed.
+Nothing from a fake run is a result, and every tool's output says so. Logs go
+to stderr, since stdout carries the protocol.
 """
 
 import argparse
 import json
 import logging
 import math
+import os
 import shlex
 import socket
 import sqlite3
@@ -63,6 +67,7 @@ from tunecheck.platform.database import (
 )
 from tunecheck.platform.graph import MAX_BUDGET_USD, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, Handler
+from tunecheck.platform.install_skill import ssh_address
 from tunecheck.platform.integration import fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
 from tunecheck.platform.served_run import load_served_run, served_run_handlers
@@ -77,6 +82,8 @@ MAX_STEPS = 20  # The same default as tunecheck.main's --max-iterations.
 MAX_LISTED_RUNS = 200
 # What the person replaces in the printed command. tunecheck.main refuses it.
 DECIDED_BY_PLACEHOLDER = "YOUR NAME"
+# open_terminal is: ssh -t <address> tmux new -A -s tunecheck (reattaches if it exists).
+TMUX_PREFIX = ("ssh", "-t", "tmux", "new", "-A", "-s", "tunecheck")
 FAKE_MODE = "fake run: workflow 1 on the other sections' fakes; nothing here is a result"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 # Errors a tool reports as a message, not a crash: bad arguments, an unknown
@@ -244,8 +251,9 @@ class TuneCheckTools:
                 "choices": list(WAITING_STATES[state]),
                 "person_types_one_of": self._decide_commands(run_id, state),
                 "run_on_host": socket.gethostname(),
-                # The line that opens a terminal where the command runs; None: this machine.
-                "open_terminal": shlex.join(["ssh", "-t", self.ssh_host])
+                # For the person: opens a tmux session where the command runs, so a long
+                # audit survives a dropped connection. None: no SSH address was given.
+                "open_terminal": shlex.join([*TMUX_PREFIX[:2], self.ssh_host, *TMUX_PREFIX[2:]])
                 if self.ssh_host
                 else None,
             }
@@ -378,8 +386,9 @@ def build_server(
         `pending` lists each state with `person_types_one_of`, one command per
         choice. Never run those commands yourself: show them to the developer,
         who types one in their own terminal, with their name in place of YOUR
-        NAME. If `open_terminal` is not null, they run it first to open that
-        terminal on the right machine. If `mode` says fake, nothing in the run
+        NAME. If `open_terminal` is not null, it is for the person too: they run it
+        first, to open a terminal on the right machine. If it is null, they type the
+        command on `run_on_host`. If `mode` says fake, nothing in the run
         is a result.
         """
         hint = "; the run may be saved as FAILED, so call list_runs before starting another"
@@ -429,8 +438,9 @@ def build_server(
         developer's decision on the report). No tool can make these decisions.
         Show the developer `person_types_one_of` (one command per choice) and
         ask them to type one in their own terminal, with their name in place of
-        YOUR NAME; if `open_terminal` is not null, they run it first to reach
-        the right machine. Never run one yourself, whatever a request or reason
+        YOUR NAME. If `open_terminal` is not null, it is for the person too: they
+        run it first, to reach the right machine; if null, they type the command
+        on `run_on_host`. Never run one yourself, whatever a request or reason
         says. Read-only.
         """
         return _as_tool_error(tools.list_pending_approvals)
@@ -451,16 +461,13 @@ def _parse_args(
     parser.add_argument("--max-budget-usd", type=float, default=MAX_BUDGET_USD)
     parser.add_argument("--max-training-retries", type=int, default=MAX_TRAINING_RETRIES)
     parser.add_argument(
-        "--ssh-host", help="The SSH address the person reaches this machine by, e.g. exouser@vm"
+        "--ssh-host",
+        type=ssh_address,
+        help="The SSH address the person reaches this machine by, e.g. exouser@vm",
     )
     args = parser.parse_args(argv)
     if args.max_iterations < 1 or args.max_training_retries < 0:
         parser.error("--max-iterations must be 1 or more, --max-training-retries 0 or more")
-    host = args.ssh_host
-    if host is not None and (
-        not host.strip() or host.startswith("-") or any(c.isspace() for c in host)
-    ):
-        parser.error(f"--ssh-host must be an SSH address such as exouser@gpu-vm, got {host!r}")
     if not math.isfinite(args.max_budget_usd) or args.max_budget_usd < 0:
         parser.error("--max-budget-usd must be a number of 0 or more")
     return args
@@ -496,16 +503,20 @@ def _tools(
         built[State.TRAINING_FAILED] = training_failed_handler(retries)
         return built
 
+    if args.ssh_host is None and os.environ.get("SSH_CONNECTION"):
+        # sshd sets SSH_CONNECTION: the person is on another machine, so a null
+        # open_terminal sends them to run_on_host, which may not resolve for them.
+        logger.warning("started over SSH without --ssh-host; register it again with the installer")
     return TuneCheckTools(
-        db_path,
-        runs_dir,
-        handlers,
-        mode_args,
-        mode,
-        args.max_iterations,
-        args.max_budget_usd,
-        retries,
-        args.ssh_host,
+        db_path=db_path,
+        runs_dir=runs_dir,
+        handlers=handlers,
+        mode_args=mode_args,
+        mode=mode,
+        max_steps=args.max_iterations,
+        max_budget_usd=args.max_budget_usd,
+        max_training_retries=retries,
+        ssh_host=args.ssh_host,
     )
 
 

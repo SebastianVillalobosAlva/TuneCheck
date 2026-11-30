@@ -75,9 +75,10 @@ The result's `status` is one of:
 
 `pending` (in the `start_run` result, or from `list_pending_approvals`) has one entry per
 waiting state. Each has `choices`, `person_types_one_of` (one finished command per choice),
-`open_terminal` (the `ssh -t` line that opens a terminal on the machine where the command
-runs, or null when that is the person's own machine) and `run_on_host` (that machine's own
-hostname, for reference).
+`open_terminal` and `run_on_host`. `open_terminal` is the line that opens a `tmux` session
+on the machine where the command runs, so a long audit survives a dropped connection. It
+is null when the server was not given an SSH address: then the person types the command on
+`run_on_host`, that machine's own hostname (on their own machine if it is theirs).
 
 | State | What the person decides | Choices |
 |---|---|---|
@@ -95,10 +96,10 @@ Show the developer:
    - `REPORT_READY`: a short summary of the report (call `get_report`; see below).
 3. Each command from `person_types_one_of`, exactly as given, in a code block. Say they
    replace `YOUR NAME` with their own name, and type it in a terminal of their own (not
-   through you). If `open_terminal` is not null, show it first: they run it to open that
-   terminal on the right machine, ideally inside `tmux`. The command carries on the run in
-   that terminal, which can take a long time for a GPU audit, so they should keep it open
-   until it returns.
+   through you). If `open_terminal` is not null, show it first: it is for the person too,
+   and opens a `tmux` session on the right machine. If it is null, tell them to type the
+   command on `run_on_host`. The command carries on the run in that terminal, which can take
+   a long time for a GPU audit, so they should keep it open until it returns.
 4. If more than one state is waiting, ask them to decide one, then call
    `list_pending_approvals` again before showing the next.
 
