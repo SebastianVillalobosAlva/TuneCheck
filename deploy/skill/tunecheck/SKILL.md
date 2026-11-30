@@ -43,8 +43,9 @@ or on the GPU VM), and stop there.
 1. **Ask first.** A run can spend GPU time and money, so never call `start_run` until the
    person has said yes to this run, in this conversation. Call `preview_run` and show them:
    - what it audits, from `config` (`base_model`, `base_revision`, `workflow` and
-     `candidate` inside). The server audits the config it was started with, whatever the
-     request says, so if they named a different model or adapter, say so plainly.
+     `candidate` inside). The server audits the config it was started with. If they named
+     a different model, workflow, adapter or thinking setting, say so plainly: a request
+     that names one ends `REJECTED` at once ("request and config disagree").
    - anything in `unsupported`: the run would end `REJECTED` at once, so say why and do not
      offer to start it.
    - the budget, honestly. `limits.max_budget_usd` is not a hard cap: it is checked before
@@ -78,6 +79,9 @@ The result's `status` is one of:
     It is not a verdict on the model. Report which choice and who made it, from the
     `decision` in the outputs of the last move (`get_run`).
   - `REJECTED`: the request guardrail or the config checks refused the request at the start.
+    "request and config disagree" means the request named a model, workflow, adapter or
+    thinking setting the server's config does not hold; quote the reason, and do not
+    retry with the request reworded to hide it.
   - `BLOCKED`: one of three things. Preflight stopped the run (read that move's `checks` and
     `retryable` outputs: a server that was down is not the model failing); a person
     rejected the suite; or a person stopped a flagged dataset.

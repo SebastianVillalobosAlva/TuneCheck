@@ -54,6 +54,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 3–4 (Oct 27–Nov 9)**
 - [x] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
+- [x] Orchestrator request side: at REQUEST, code reads the model, workflow, adapter or dataset refs and thinking setting a request names, and a request naming anything the run's config does not hold (or an unsupported model, or a ref not pinned to a commit) ends in REJECTED with the reason (`platform/request_reader.py`). The config itself comes from the run file the person previewed; decision 0009 makes Claude Code with the skill the orchestrator the developer talks to, so no in-system model rewrites it
 - [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured (built in #55; dev numbers only until a teammate writes held-out requests)
 - [x] ~~Write the workflow 2 config~~: decision record 0008 gave the workflow 2 and 3 configs to Sandbox (#87, #88)
 
