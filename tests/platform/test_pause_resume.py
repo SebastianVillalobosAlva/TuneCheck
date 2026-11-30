@@ -481,6 +481,7 @@ def test_a_schema_3_file_gets_the_decisions_table_and_keeps_its_runs(tmp_path: P
     first = run_request(REQUEST, RunDatabase(path))
     with sqlite3.connect(path) as conn:
         conn.execute("ALTER TABLE handler_runs DROP COLUMN started_at")
+        conn.execute("DROP TABLE agent_calls")
         conn.execute("DROP TABLE decisions")
         conn.execute("PRAGMA user_version = 3")
     reopened = RunDatabase(path)

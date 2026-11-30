@@ -32,6 +32,9 @@ Every handler run is saved with its elapsed time and spend, even if its move is
 then refused or the run already ended: that time and money were still spent.
 Measured time comes from these rows, not from transition timestamps, because
 the two branches advance in lock-step (see graph.py).
+
+Every call to an agent's model is saved in agent_calls with the model, the
+instance, its seconds and tokens, failed calls included (agent_calls.py).
 """
 
 import json
@@ -150,6 +153,25 @@ _MIGRATIONS: list[list[str]] = [
         )""",
     ],
     [
+        # One row per call to an agent's model (decision 0009): which model, on
+        # which instance, how long it took, and the tokens the server reported.
+        # NULL tokens mean the server did not report them, never 0.
+        """CREATE TABLE agent_calls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES runs(run_id),
+            state TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            model TEXT NOT NULL,
+            instance TEXT NOT NULL,
+            seconds REAL NOT NULL,
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            error TEXT,
+            created_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX agent_calls_by_run ON agent_calls(run_id)",
+    ],
+    [
         # When the handler began, on the same wall clock as created_at. NULL on
         # rows saved before this column; those fall back to created_at - elapsed_s.
         "ALTER TABLE handler_runs ADD COLUMN started_at TEXT",
@@ -226,6 +248,51 @@ class Usage:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 2**63:
                 return f"{name} must be a whole number from 0 to 2**63 - 1, got {value!r}"
+        return None
+
+
+@dataclass(frozen=True)
+class AgentCall:
+    """One call to an agent's model, as Platform saw it (decision 0009, hard rule 8).
+
+    model is the client's name, "<model>@<revision>, <quantization>", as
+    configured; the server is not asked to confirm it. instance names the
+    machine that served it. seconds is wall time on a monotonic clock, failed
+    calls included. A token count the server did not report is None, never 0.
+    error is set when the call raised; its tokens are then None.
+    """
+
+    run_id: str
+    state: State
+    agent: str
+    model: str
+    instance: str
+    seconds: float
+    input_tokens: int | None
+    output_tokens: int | None
+    error: str | None = None
+    created_at: str = ""
+
+    def problem(self) -> str | None:
+        """Why this call cannot be saved, or None if it can."""
+        for name in ("run_id", "agent", "model", "instance"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                return f"{name} must be a non-empty string, got {value!r}"
+        if not isinstance(self.state, State):
+            return f"state must be a State, got {self.state!r}"
+        if not _is_number(self.seconds) or self.seconds < 0:
+            return f"seconds must be a finite number of at least 0, got {self.seconds!r}"
+        for name in ("input_tokens", "output_tokens"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 2**63:
+                return f"{name} must be None or a whole number from 0 to 2**63 - 1, got {value!r}"
+        if self.error is not None and (not isinstance(self.error, str) or not self.error.strip()):
+            return f"error must be None or a non-empty string, got {self.error!r}"
+        if self.error is not None and (self.input_tokens, self.output_tokens) != (None, None):
+            return "a call that raised has no reported tokens: both must be None"
         return None
 
 
@@ -930,6 +997,66 @@ class RunDatabase:
                     started_at.astimezone(UTC).isoformat() if started_at else None,
                 ),
             )
+
+    def record_agent_call(
+        self,
+        call: AgentCall,
+    ) -> None:
+        """Save one call to an agent's model. Allowed after the run ended.
+
+        Args:
+            call: The call. Its created_at is ignored; the database stamps the time.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+            ValueError: If a field is not valid (AgentCall.problem).
+        """
+        problem = call.problem()
+        if problem:
+            raise ValueError(problem)
+        with self._connect(write=True) as conn:
+            found = conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (call.run_id,)).fetchone()
+            if found is None:
+                raise RunNotFoundError(call.run_id)
+            conn.execute(
+                "INSERT INTO agent_calls (run_id, state, agent, model, instance, seconds,"
+                " input_tokens, output_tokens, error, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    call.run_id,
+                    call.state,
+                    call.agent,
+                    call.model,
+                    call.instance,
+                    call.seconds,
+                    call.input_tokens,
+                    call.output_tokens,
+                    call.error,
+                    _now(),
+                ),
+            )
+
+    def agent_calls(
+        self,
+        run_id: str,
+    ) -> list[AgentCall]:
+        """Every call to an agent's model the run made, oldest first, failed ones included.
+
+        Args:
+            run_id: The run to read.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect() as conn:
+            if conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone() is None:
+                raise RunNotFoundError(run_id)
+            rows = conn.execute(
+                "SELECT run_id, state, agent, model, instance, seconds, input_tokens,"
+                " output_tokens, error, created_at FROM agent_calls WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            ).fetchall()
+        return [AgentCall(row[0], State(row[1]), *row[2:]) for row in rows]
 
     def spent_usd(
         self,
