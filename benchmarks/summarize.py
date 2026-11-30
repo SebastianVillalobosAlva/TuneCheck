@@ -22,16 +22,18 @@ The rules, so every figure means what the row says:
   summarizes fake runs only. Their numbers time Python, not a model.
 - Latency is machine_s (cost report version 4 or later): the run's time without the
   stretches it waited for a person. A record without it is left out of every time
-  figure and named; end_to_end_s is never pooled with machine_s. Version 5 counts a
-  person's-step handler as machine time, where 4 counted it as waiting, so a batch
-  whose machine_s comes from both is refused.
+  figure and named; end_to_end_s is never pooled with machine_s. Versions 5 and 6
+  count a person's-step handler as machine time, where 4 counted it as waiting, so
+  a batch whose machine_s mixes 4 with 5 or 6 is refused (MACHINE_S_RULE).
 - Percentiles use the nearest-rank method; each figure prints the n behind it.
 - Throughput is 60 * n / sum(machine_s), reports per minute when runs go one at a time.
   At a concurrency above 1 runs overlap, so that figure, and the GPU cost (each run is
   billed the whole GPU for shared seconds), would be wrong; both are then not computed.
-- Cost is the comparison's dollars, training kept apart. AUDIT_RUN carries the GPU cost,
-  so a report whose AUDIT_RUN spend is unknown (for example, no GPU rate was set) has
-  unknown dollars and tokens: left out of those figures and counted, never read as $0.
+- Cost is the comparison's dollars, training kept apart: AUDIT_RUN's GPU time, and from
+  version 6 the auditor agent's at INVESTIGATE. A report whose GPU cost is partly
+  unknown (AUDIT_RUN or INVESTIGATE reported none, for example no GPU rate, or an
+  agent call went unpriced) has unknown dollars and tokens: left out of those figures
+  and counted, never read as a cost.
   GPU dollars leave out model loading and idle time, so they are always a lower bound.
 """
 
@@ -49,10 +51,13 @@ from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
 
-KNOWN_VERSIONS = (3, 4, 5, 6)
-# How each version measures machine_s. 6 added agent_calls but kept 5's rule, so
-# 5 and 6 pool; 4 counted a person's-step handler as waiting, so it does not.
+# How each version measures machine_s, the one table to change for a new version.
+# 6 added agent_calls but kept 5's rule, so 5 and 6 pool; 4 counted a person's-step
+# handler as waiting, so it does not. Version 3 has no machine_s at all.
 MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5"}
+KNOWN_VERSIONS = (3, *MACHINE_S_RULE)
+# The states whose spend is the comparison's GPU cost: unknown there means unknown cost.
+COST_STATES = ("AUDIT_RUN", "INVESTIGATE")
 # Fields that must be the same for every run in one batch (hard rule 8).
 SETUP_FIELDS = (
     "final_model",
@@ -84,12 +89,19 @@ def _kind(
 def _spend(
     record: dict[str, Any],
 ) -> tuple[float | None, int | None]:
-    """The comparison's dollars and tokens, each None when AUDIT_RUN's spend is unknown."""
+    """The comparison's dollars and tokens, each None when a priced part is unknown.
+
+    Unknown when AUDIT_RUN has no spend, a state that carries GPU cost
+    (COST_STATES: AUDIT_RUN, and INVESTIGATE's agents from version 6) reported
+    none, or an agent call went unpriced. Other states' unpriced work (such as
+    preflight's few requests) only makes every figure a lower bound, as noted.
+    """
     audit = (record.get("by_state") or {}).get("AUDIT_RUN") or {}
-    unreported = "AUDIT_RUN" in (record.get("unreported_usage") or [])
+    unreported = [s for s in record.get("unreported_usage") or [] if s in COST_STATES]
+    unpriced = ((record.get("agent_calls") or {}).get("total") or {}).get("unpriced") or 0
     comparison = record.get("comparison") or {}
     usd = comparison.get("total_usd")
-    if unreported or audit.get("total_usd") is None or not _is_number(usd):
+    if unreported or unpriced or audit.get("total_usd") is None or not _is_number(usd):
         return None, None
     counts = (comparison.get("input_tokens"), comparison.get("output_tokens"))
     known = all(isinstance(c, int) and not isinstance(c, bool) for c in counts)
@@ -265,7 +277,7 @@ def summarize(
     Raises:
         ValueError: If concurrency is below 1, no run counts, the runs are not one
             setup, no counted run has machine_s, or machine_s comes from cost
-            report versions 4 and 5 together.
+            report version 4 beside 5 or 6, or from a version with no rule.
     """
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError(f"concurrency must be a whole number of at least 1, got {concurrency!r}")
@@ -280,12 +292,15 @@ def summarize(
             "no counted run has machine_s; latency needs cost report version 4 or later"
         )
     timed_units = [unit for unit in chosen if unit.machine_s is not None]
-    rules = {MACHINE_S_RULE.get(unit.version) for unit in timed_units}
+    no_rule = sorted({unit.version for unit in timed_units if unit.version not in MACHINE_S_RULE})
+    if no_rule:
+        raise ValueError(f"machine_s from cost report versions {no_rule}, which have no rule")
+    rules = {MACHINE_S_RULE[unit.version] for unit in timed_units}
     measured_by = sorted({unit.version for unit in timed_units})
     if len(rules) > 1:
         raise ValueError(
             f"machine_s was measured two ways (cost report versions {measured_by}); "
-            "summarize one version per batch"
+            "version 4 cannot be pooled with 5 or 6"
         )
     sequential = concurrency == 1
     costs = [unit.usd for unit in chosen if unit.usd is not None] if sequential else []

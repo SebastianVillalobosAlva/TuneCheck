@@ -296,3 +296,33 @@ def test_real_fake_runs_unknown_cost_and_no_machine_s_are_handled_end_to_end(
     else:
         summary = summarize(batch, "laptop", 1, "2026-12-01", include_fake=True)
         assert summary.reports == 3 and summary.cost_n == 0 and len(summary.unknown_cost) == 3
+
+
+def test_unknown_agent_spend_at_investigate_leaves_the_cost_out() -> None:
+    unknown = _record("x", cost_report_version=6, unreported_usage=["INVESTIGATE"])
+    summary = _summary(_record("a", cost_report_version=6), unknown)
+    assert summary.cost_n == 1 and summary.unknown_cost == ["x"]
+
+
+def test_an_unpriced_agent_call_leaves_the_cost_out() -> None:
+    unpriced = _record("x", cost_report_version=6, unreported_usage=[])
+    unpriced["agent_calls"] = {"total": {"unpriced": 2}, "by_state": {}}
+    summary = _summary(_record("a", cost_report_version=6, unreported_usage=[]), unpriced)
+    assert summary.unknown_cost == ["x"]
+
+
+@pytest.mark.parametrize("state", ["TRAINING", "PREFLIGHT"])
+def test_unknown_spend_outside_the_cost_states_keeps_the_cost(state: str) -> None:
+    record = _record("a", cost_report_version=6, unreported_usage=[state])
+    assert _summary(record).cost_n == 1  # A lower bound, as every GPU figure is.
+
+
+def test_machine_s_from_a_version_with_no_rule_is_refused() -> None:
+    edited = _record("v3", cost_report_version=3)  # Version 3 never had machine_s.
+    with pytest.raises(ValueError, match="no rule"):
+        _summary(edited)
+
+
+def test_the_known_versions_come_from_the_machine_s_rules() -> None:
+    assert bench.KNOWN_VERSIONS == (3, *bench.MACHINE_S_RULE)
+    assert bench.MACHINE_S_RULE[5] == bench.MACHINE_S_RULE[6] != bench.MACHINE_S_RULE[4]

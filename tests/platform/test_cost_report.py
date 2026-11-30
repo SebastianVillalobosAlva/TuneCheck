@@ -29,7 +29,7 @@ from tunecheck.platform.cost_report import (
 )
 from tunecheck.platform.database import RunDatabase, RunNotFoundError, Usage
 from tunecheck.platform.fake_approver import run_with_fake_approvals
-from tunecheck.platform.graph import run_request
+from tunecheck.platform.graph import resume_run, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, RunContext, Step, stub_handlers
 from tunecheck.platform.integration import FAKE_COMMIT, FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import OUT_OF_MEMORY, training_failed_handler
@@ -828,7 +828,8 @@ def test_a_run_with_no_agent_calls_reports_zero_calls_not_unknown(tmp_path: Path
         "total": {
             "calls": 0,
             "failed": 0,
-            "seconds": 0,
+            "unpriced": 0,
+            "seconds": 0.0,
             "input_tokens": 0,
             "output_tokens": 0,
             "models": [],
@@ -836,4 +837,65 @@ def test_a_run_with_no_agent_calls_reports_zero_calls_not_unknown(tmp_path: Path
         },
         "by_state": {},
     }
+    assert isinstance(report["agent_calls"]["total"]["seconds"], float)
     assert "agent calls: none" in format_cost_report(report)
+
+
+def _call(run_id: str, state: State, tokens: int | None = 10, error: str | None = None) -> Any:
+    from tunecheck.platform.database import AgentCall
+
+    return AgentCall(
+        run_id=run_id,
+        state=state,
+        agent="auditor",
+        model="gemma@abc, bf16",
+        instance="agents-vm",
+        seconds=0.5,
+        input_tokens=tokens,
+        output_tokens=tokens,
+        error=error,
+    )
+
+
+def test_calls_made_inside_handler_runs_are_priced_and_shown_by_state(tmp_path: Path) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+
+    def calling(state: State, next_state: State, *calls: dict) -> Any:
+        def handler(run: Any) -> Step:
+            for call in calls:
+                run.record_agent_call(_call(run.run_id, state, **call))
+            return Step(next_state, "ok", Usage())
+
+        return handler
+
+    handlers = stub_handlers()
+    handlers[State.EVAL_DRAFT] = calling(State.EVAL_DRAFT, State.AWAITING_APPROVAL, {})
+    handlers[State.INVESTIGATE] = calling(
+        State.INVESTIGATE, State.REPORT_READY, {}, {"tokens": None, "error": "HTTP 503"}
+    )
+    paused = run_request("audit the support adapter", db, handlers)
+    db.record_decision(paused.run_id, State.AWAITING_APPROVAL, "approve", "alice@example.com")
+    end = resume_run(paused.run_id, db, handlers)
+    report = build_cost_report(db, end.run_id)
+    by_state = report["agent_calls"]["by_state"]
+    assert list(by_state) == ["EVAL_DRAFT", "INVESTIGATE"]  # Alphabetical.
+    assert (by_state["EVAL_DRAFT"]["calls"], by_state["EVAL_DRAFT"]["input_tokens"]) == (1, 10)
+    investigate = by_state["INVESTIGATE"]
+    assert (investigate["calls"], investigate["failed"], investigate["unpriced"]) == (2, 1, 0)
+    assert investigate["input_tokens"] is None  # One call has no count: unknown, never 10.
+    text = format_cost_report(report)
+    assert "agent calls: 3 (1 failed, 0 unpriced)" in text and "tokens in unknown" in text
+    assert "  INVESTIGATE          2   1   0     1.000  unknown/unknown" in text
+
+
+def test_a_call_from_an_attempt_that_saved_nothing_is_unpriced_and_spend_incomplete(
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    end = run_request("audit the support adapter", db)
+    # Logged after every handler run ended: like a process killed mid-handler.
+    db.record_agent_call(_call(end.run_id, State.INVESTIGATE))
+    report = build_cost_report(db, end.run_id)
+    assert report["agent_calls"]["total"]["unpriced"] == 1
+    assert report["spend_is_complete"] is False
+    assert "1 agent calls unpriced" in format_cost_report(report)

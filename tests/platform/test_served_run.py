@@ -1003,7 +1003,10 @@ def test_the_auditor_agent_writes_the_report_and_every_call_is_logged_with_its_s
     )
     assert total["models"] == [AGENT_NAME] and total["instances"] == ["agents-vm"]
     assert list(report["agent_calls"]["by_state"]) == ["INVESTIGATE"]
-    assert "agent calls: 3 (0 failed)" in format_cost_report(report)
+    assert total["unpriced"] == 0  # INVESTIGATE's handler run saved, so every call is priced.
+    text = format_cost_report(report)
+    assert "agent calls: 3 (0 failed, 0 unpriced)" in text and AGENT_NAME in text
+    assert "agent calls by state (state, calls, failed, unpriced, seconds, tokens in/out):" in text
 
 
 def _handler_rows(db: RunDatabase, run_id: str) -> list[tuple]:

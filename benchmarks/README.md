@@ -40,9 +40,10 @@ they say nothing about model speed.
 What the dollar fields cover is saved with each report, in its `spend_meaning`
 field (`SPEND_MEANING` in `src/tunecheck/platform/cost_report.py`); read it there
 rather than here, since it changes when a handler starts reporting new spend. In
-short, today: `gpu_usd` is AUDIT_RUN's episode seconds at the GPU's hourly rate, a
-lower bound, and unknown if no rate is set; `hosted_api_usd` is 0, because no
-handler calls a hosted API yet.
+short, today: `gpu_usd` is AUDIT_RUN's episode seconds at the GPU's hourly rate plus,
+with an `agents` block, the auditor agent's call seconds at INVESTIGATE at the agents
+instance's rate. It is a lower bound, and unknown if a rate is not set. `hosted_api_usd`
+is always 0. Comparison tokens include the auditor agent's tokens.
 
 No latency, throughput or cost numbers are recorded here yet: none have been
 measured on real models.
@@ -93,9 +94,10 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
 - **Throughput** is reports per minute of machine time, for runs made one at a time.
   Above `--concurrency 1`, throughput and dollars are not computed: overlapping runs need
   wall-clock timing, and each run is billed the whole GPU for shared seconds.
-- **Cost** is the comparison's dollars and tokens. A report whose AUDIT_RUN spend is
-  unknown (set `gpu_usd_per_hour` in the run file) is left out of both and counted, never
-  read as $0. GPU dollars are always a lower bound: model loading and idle time are left out.
+- **Cost** is the comparison's dollars and tokens. A report whose GPU cost is partly
+  unknown is left out of both and counted, never read as a cost: AUDIT_RUN or INVESTIGATE
+  reported no usage (set `gpu_usd_per_hour` in `serving` and, with an `agents` block, in
+  `agents`), or an agent call went unpriced. GPU dollars are always a lower bound: model loading and idle time are left out.
 
 The row has one cell per column, date included. Commit the JSON from `--out` in
 `results/` with the row: it lists every run that counted, with its values.
