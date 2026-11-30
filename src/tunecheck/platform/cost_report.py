@@ -291,7 +291,7 @@ def build_cost_report(
         "comparability": _comparability(measured),
         "end_to_end_s": measured.end_to_end_s,
         "person_wait_s": measured.person_wait_s,
-        "machine_s": measured.end_to_end_s - measured.person_wait_s,
+        "machine_s": measured.machine_s,
         "spend_meaning": dict(SPEND_MEANING),
         "handler_runs": measured.handler_runs,
         "comparison": _bucket(measured, training=False),

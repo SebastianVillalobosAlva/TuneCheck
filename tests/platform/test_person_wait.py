@@ -233,3 +233,16 @@ def test_the_report_says_what_each_dollar_field_covers(db: RunDatabase) -> None:
     # The report is a copy: changing it cannot change the next report.
     report["spend_meaning"]["gpu_usd"] = "changed"
     assert "lower bound" in SPEND_MEANING["gpu_usd"]
+
+
+def test_a_clock_that_steps_back_during_a_wait_counts_zero_not_negative() -> None:
+    # The report wait's closing move is stamped before its opening move.
+    steps = [*_HAPPY[:-1], (55, State.REPORT_READY, State.DONE)]
+    assert person_wait_s(_moves(*steps)) == 40  # The approval wait; the stepped gap adds 0.
+
+
+def test_measurements_carry_machine_time_and_log_it(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db)
+    measured = db.measurements(end.run_id)
+    assert measured.machine_s == measured.end_to_end_s - measured.person_wait_s
+    assert f"machine_s={measured.machine_s:.3f}" in measured.summary()

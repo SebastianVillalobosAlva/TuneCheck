@@ -305,6 +305,11 @@ class RunMeasurements:
         """Everything the run spent, training included."""
         return self.comparison.total_usd + self.training.total_usd
 
+    @property
+    def machine_s(self) -> float:
+        """end_to_end_s without the time spent waiting for a person: the latency number."""
+        return self.end_to_end_s - self.person_wait_s
+
     def summary(self) -> str:
         """One line for the logs. Says when the spend is incomplete."""
         unreported = ", ".join(self.unreported_usage) or "none"
@@ -315,6 +320,7 @@ class RunMeasurements:
             f"base_model={model} "
             f"end_to_end_s={self.end_to_end_s:.3f} "
             f"person_wait_s={self.person_wait_s:.3f} "
+            f"machine_s={self.machine_s:.3f} "
             f"comparison_usd={self.comparison.total_usd:.4f} "
             f"training_usd={self.training.total_usd:.4f} "
             f"training_s={self.training.elapsed_s:.3f} "
@@ -419,7 +425,8 @@ def person_wait_s(
         if _machine_has_work(branches):
             continue
         gap = datetime.fromisoformat(following.created_at) - datetime.fromisoformat(move.created_at)
-        waited += gap.total_seconds()
+        # A wall clock stepped back (NTP) would make the gap negative; it waited 0, not less.
+        waited += max(gap.total_seconds(), 0.0)
     return waited
 
 
