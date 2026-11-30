@@ -98,7 +98,7 @@ and suite digests (#110), which this summary did not check.
 ## Evidence
 
 On Sebastian's Mac in `App - Assignment/tunecheck-smoke-2026-11-23/` (tarball
-sha256 `7729a8ef...`, matches the VM copy) and on the VM in `~/smoke-2026-11-23/` and
+sha256 `7729a8ef3241bcf59ed4cf23e34c549a4efd2468484467743bf76b096b694602`, matches the VM copy) and on the VM in `~/smoke-2026-11-23/` and
 `~/tunecheck-smoke-6001be0/runs/`: run.json, run2.json, run1.log, run2.log,
 vllm-run1.log, vllm-2.log, nvidia-smi snapshots, v1-models.json, adapter hashes,
 provenance-precheck-2.json, `runs/c6a261de.../audit/` (base.json, candidate.json,
