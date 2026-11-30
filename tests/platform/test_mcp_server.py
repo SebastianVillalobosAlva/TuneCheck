@@ -619,7 +619,7 @@ def test_preview_run_names_the_agents_model_and_the_auditor_caps(
         "agents_instance": "agents-vm",
         "agents_gpu_usd_per_hour": 0.5,
         "auditor_max_steps": 8,
-        "auditor_max_tokens": 120_000,
+        "auditor_max_tokens": 150_000,
     }
 
 

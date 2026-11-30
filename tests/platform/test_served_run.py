@@ -1134,9 +1134,9 @@ def test_an_agents_block_without_caps_gets_the_caps_the_pilot_passed_at(
     path.write_text(json.dumps(json.loads(path.read_text()) | {"agents": {"instance": "vm"}}))
     agents = load_agents_target(path)
     assert agents is not None
-    # #155: the pilot passed at 120,000; a lower default makes flagged audits fall back.
-    assert (agents.auditor_max_steps, agents.auditor_max_tokens) == (20, 120_000)
-    assert AUDITOR_MAX_TOKENS == 120_000
+    # #155 raised the pilot cap to 150,000; a lower default makes flagged audits fall back.
+    assert (agents.auditor_max_steps, agents.auditor_max_tokens) == (20, 150_000)
+    assert AUDITOR_MAX_TOKENS == 150_000
 
 
 def test_the_cli_runs_the_auditor_agent_from_the_run_files_agents_block(

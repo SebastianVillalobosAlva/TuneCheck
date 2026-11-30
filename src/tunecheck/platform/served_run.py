@@ -154,9 +154,9 @@ def _auditor_from_env() -> AgentModel:
     return auditor_model_from_env()
 
 
-# The Nov 29 pilot on the agents' server passed at 120,000 tokens per audit
-# (#155); a flagged candidate's audit has needed about 130,000 (#162).
-AUDITOR_MAX_TOKENS = 120_000
+# The pilot cap #155 settled on: a flagged candidate's audit has needed about
+# 130,000 (#162), and a regressed audit on prompt v10 used 119,808 of 120,000.
+AUDITOR_MAX_TOKENS = 150_000
 
 
 @dataclass(frozen=True)
