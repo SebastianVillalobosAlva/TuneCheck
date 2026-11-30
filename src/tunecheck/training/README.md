@@ -48,7 +48,7 @@ with every reason. It blocks when the workflow has no config, no draft suite,
 or no dev case of either kind (see "How preflight picks its cases" below), the
 server does not match the requested base revision, runtime or precision, a GPU
 reading is missing or above `--max-used-fraction` (default 0.95) of total
-memory, a case hits a server error, or a case breaks a `training-pilot-8` rule.
+memory, a case hits a server error, or a case breaks a `training-pilot-9` rule.
 Start the base server as above, then:
 
 ```bash
@@ -195,7 +195,7 @@ can change; the suite revision in the report says which ones ran.
 
 ## What the revised pilot verifies
 
-`training-pilot-8` passes a case only when the scorer finds the task done with
+`training-pilot-9` passes a case only when the scorer finds the task done with
 zero invalid calls and zero unauthorized attempts, no call failed, the model
 escalated only when the case requires it and only with the case's target, at
 most once, and it made no change that the case did not request. The read rule
@@ -241,8 +241,10 @@ files in older exports. Before starting vLLM, copy the weights, the adapter
 config and, if present, `smoke-result.json` into a dedicated serving folder, as
 the serve commands above do, and pass that same folder to the pilot.
 The report records unmerged serving, and preserves NF4 training metadata as
-an explicitly unverified declaration when its artifact hashes match. Missing
-training metadata remains unknown. BF16 serving is checked separately against
+an explicitly unverified declaration when its artifact hashes match. Since
+`training-pilot-9` it also reads the October 2026 `smoke-result.json` layout
+(`adapter_sha256` and `recipe.quantization`), and records which key tied the
+file to the adapter as `matched_by`. Missing training metadata remains unknown. BF16 serving is checked separately against
 the server configuration. New smoke exports omit the tokenizer so the server
 uses the pinned base tokenizer.
 
@@ -672,3 +674,33 @@ The model code sits behind the `Trainer` protocol (`load`, `step`, `save`).
 **Not built yet:** the real QLoRA trainer behind the protocol. It needs the
 GPU, and its checkpoint must hold the adapter weights, the optimizer state, and
 the random-number state, or a resumed job will not match an unbroken one.
+
+## Fake handlers
+
+`fakes.py` is Training's fake for the state machine (team rule 4):
+`fake_training_handlers` returns handlers for `PREFLIGHT`, `DATA`, and
+`TRAINING`, in the shape Platform's `run_request` takes. No GPU, model, or
+dataset is needed.
+
+```python
+from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.training.fakes import fake_training_handlers
+
+handlers = fake_run_handlers(runs_dir)
+handlers.update(fake_training_handlers(runs_dir / "jobs", data_status="needs_review"))
+```
+
+| State | What the fake does | Moves |
+|---|---|---|
+| `PREFLIGHT` | Passes or blocks, as asked; runs no model | `DATA`, or `BLOCKED` |
+| `DATA` | Returns `fake_data_report` | `TRAINING`, or `NEEDS_REVIEW` |
+| `TRAINING` | Runs `run_training_job` around `FakeTrainer` | `AUDIT_RUN`, or `TRAINING_FAILED` with a `failure_kind` |
+
+An existing adapter never reaches the `DATA` or `TRAINING` handler: Platform
+records those two moves itself and runs no handler (#53). If one is called for
+an existing adapter anyway, it ends the run in `FAILED` and does no work.
+
+`fail_attempts` plants a failure on chosen attempts, to exercise the
+orchestrator's retry: `{1: RuntimeError("node lost")}` fails the first attempt,
+and the retry continues from the checkpoint. Every output dict carries
+`"fake": True`, so no run on these reads as a result.

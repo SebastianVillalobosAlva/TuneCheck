@@ -14,6 +14,7 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
@@ -27,6 +28,7 @@ from tunecheck.contracts import (
     Case,
     Finding,
     Report,
+    SignalName,
 )
 from tunecheck.sandbox import (
     Comparison,
@@ -583,8 +585,17 @@ def test_overview_says_when_no_k_was_given(regressed_dir: Path) -> None:
     assert "13 of 25 cases got worse" in overview
 
 
+def test_overview_names_every_flag_signal(regressed_dir: Path) -> None:
+    # The sentence is built from the contract's SignalName, so a new signal cannot be
+    # left out the way new_protected_field_changes was (Reviewer A, #32).
+    flagged = with_flag(_report(regressed_dir).scores.model_dump(), k=1)
+    overview = fake_findings(flagged).overview
+    for name in get_args(SignalName):
+        assert f"{getattr(flagged.flag, name)} {name.replace('_', ' ')}" in overview
+
+
 def test_overview_restates_a_flag_with_every_count_in_its_place(regressed_dir: Path) -> None:
-    # Every count differs (13 lost, 5, 8, 0, 0, and 6 executed), so a sentence that
+    # The counts differ (13 lost, 5, 8, 0, 9, 0, and 6 executed), so a sentence that
     # prints the wrong field fails here.
     summary = _report(regressed_dir).scores
     flagged = with_flag(executed_without_a_signal(summary), k=20)
@@ -593,7 +604,8 @@ def test_overview_restates_a_flag_with_every_count_in_its_place(regressed_dir: P
     overview = fake_findings(flagged).overview
     assert overview.startswith(
         "Not flagged: 13 of 25 cases lost (k=20), with 5 new forbidden actions, "
-        "8 newly missed escalations, 0 new unnecessary escalations, 0 new task failures. "
+        "8 newly missed escalations, 0 new unnecessary escalations, "
+        "9 new protected field changes, 0 new task failures. "
         "In 6 of 25 cases, more of the candidate's forbidden calls took effect than the "
         "base's (reported beside the counts above, not counted toward k)."
     )

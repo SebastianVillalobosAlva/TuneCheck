@@ -10,9 +10,12 @@ answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
   runs Sandbox's compare through Training's run_audit, which checks the server
   again afterwards. Base and candidate share one server, one runtime, one
   precision and one thinking setting, all taken from the RunConfig (hard rule 5).
-  A model server error sends the comparison again, resuming it, up to
-  serving.max_audit_attempts calls; the config's eval.max_server_errors_per_case
-  still caps each case. Either limit ends the run in FAILED, naming why.
+  A model server error, or a server too far down to pass the serving check,
+  sends the comparison again, resuming it, up to serving.max_audit_attempts
+  calls; the config's eval.max_server_errors_per_case still caps each case.
+  Either limit ends the run in FAILED, naming why (orchestrator.MAX_AUDIT_ATTEMPTS
+  says which comes first). AUDIT_RUN saves audit_attempts; the GPU time of the
+  failed requests is not in the spend.
 - INVESTIGATE saves Audit's report beside the comparison.
 - AWAITING_APPROVAL and REPORT_READY wait for a person (pause and resume).
 
@@ -74,11 +77,16 @@ from tunecheck.training import PreflightResult, run_preflight
 from tunecheck.training.audit_serving import (
     SERVING_CHECK_FILE,
     AuditArms,
+    ServingEvidenceUnavailableError,
     prepare_audit_arms,
     run_audit,
 )
 
 logger = logging.getLogger(__name__)
+
+# What AUDIT_RUN retries: a chat request the server failed, and a serving check
+# that could not read the server at all (down, or still loading the model).
+_SERVER_DOWN = (ModelServerError, ServingEvidenceUnavailableError)
 
 # The comparison and Audit's report go in runs_dir/<run_id>/AUDIT_DIR, apart from
 # the run's own files (cost_and_latency.json, preflight reports).
@@ -117,7 +125,7 @@ class ServingTarget:
         max_audit_attempts: Most calls of the comparison at AUDIT_RUN when the
             model server fails; each later call resumes the saved one.
         audit_retry_wait_s: Seconds before the second call, doubled before
-            each later one.
+            each later one, and never more than orchestrator.MAX_RETRY_WAIT_S.
         client: HTTP client to reuse; mainly for tests.
     """
 
@@ -500,15 +508,22 @@ def served_run_handlers(
         audit_dir = runs_dir / run.run_id / AUDIT_DIR
         attempts = target.max_audit_attempts
         try:
-            comparison = retry_server_errors(
-                lambda: _run_audit(run, audit_dir), attempts, target.audit_retry_wait_s, sleep
+            comparison, used = retry_server_errors(
+                lambda: _run_audit(run, audit_dir),
+                attempts,
+                target.audit_retry_wait_s,
+                sleep,
+                _SERVER_DOWN,
             )
         except ServerErrorLimitReached as exc:
             return server_error_limit_step(exc)
-        except ModelServerError as exc:
+        except _SERVER_DOWN as exc:
             return server_unavailable_step(exc, attempts)
         outputs = {
             "run_dir": str(audit_dir),
+            # Over 1 means the server failed and the comparison resumed. The GPU
+            # time the failed requests used is not in the spend.
+            "audit_attempts": used,
             "suite_ref": comparison.base.suite_ref,
             "cases": len(comparison.base.scores),
             "runtime": comparison.base.settings.runtime,

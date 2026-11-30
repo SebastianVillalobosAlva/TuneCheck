@@ -1,0 +1,248 @@
+"""Time spent waiting for a person is kept out of the latency number (issue #134).
+
+end_to_end_s runs from a run's first move to its last, so a suite that waits a
+night for approval would read as a night of latency. person_wait_s takes out the
+stretches when every branch waited for a person, and machine_s is what is left.
+Each rule is checked from both sides: waiting that must count, and machine work
+that must not.
+"""
+
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from tunecheck.platform.cost_report import (
+    COST_REPORT_VERSION,
+    SPEND_MEANING,
+    build_cost_report,
+    format_cost_report,
+)
+from tunecheck.platform.database import RunDatabase, Transition, Usage, person_wait_s
+from tunecheck.platform.graph import resume_run, run_request
+from tunecheck.platform.handlers import Handler, RunContext, Step, stub_handlers
+from tunecheck.platform.states import State
+
+REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
+START = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+
+def _moves(
+    *steps: tuple[float, State | None, State],
+) -> list[Transition]:
+    """Transitions at the given seconds after START: (seconds, from_state, to_state)."""
+    return [
+        Transition(
+            run_id="r",
+            from_state=from_state,
+            to_state=to_state,
+            reason="test",
+            created_at=(START + timedelta(seconds=seconds)).isoformat(),
+        )
+        for seconds, from_state, to_state in steps
+    ]
+
+
+# The happy path of a run that imports an adapter, with a person's steps.
+# Seconds: the suite waits for approval from 3 to 50, while training works
+# until 10; the report waits from 60 to 100.
+_HAPPY = (
+    (0, None, State.REQUEST),
+    (1, State.REQUEST, State.CONFIGURED),
+    (2, State.CONFIGURED, State.PREFLIGHT),
+    (2, State.CONFIGURED, State.SUITE_CHECK),
+    (3, State.SUITE_CHECK, State.EVAL_DRAFT),
+    (3, State.EVAL_DRAFT, State.AWAITING_APPROVAL),
+    (4, State.PREFLIGHT, State.DATA),
+    (5, State.DATA, State.TRAINING),
+    (10, State.TRAINING, State.AUDIT_RUN),
+    (50, State.AWAITING_APPROVAL, State.SUITE_FROZEN),
+    (51, State.SUITE_FROZEN, State.AUDIT_RUN),
+    (58, State.AUDIT_RUN, State.INVESTIGATE),
+    (60, State.INVESTIGATE, State.REPORT_READY),
+    (100, State.REPORT_READY, State.DONE),
+)
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> RunDatabase:
+    return RunDatabase(tmp_path / "runs.db")
+
+
+# The rule, on exact timestamps
+
+
+def test_waits_count_only_once_no_branch_has_machine_work() -> None:
+    # Approval wait 3-50, but training works until 10: only 10-50 counts.
+    # Report wait 60-100 counts in full. 40 + 40 = 80.
+    assert person_wait_s(_moves(*_HAPPY)) == 80
+
+
+def test_training_during_the_approval_wait_is_machine_time() -> None:
+    # Training ends at 49, one second before approval: only 49-50 is waiting.
+    steps = [(49 if s == 10 else s, f, t) for s, f, t in _HAPPY]
+    steps.sort(key=lambda step: step[0])
+    assert person_wait_s(_moves(*steps)) == 1 + 40
+
+
+def test_a_run_with_no_persons_step_waited_zero() -> None:
+    moves = _moves(
+        (0, None, State.REQUEST),
+        (1, State.REQUEST, State.CONFIGURED),
+        (2, State.CONFIGURED, State.PREFLIGHT),
+        (2, State.CONFIGURED, State.SUITE_CHECK),
+        (3, State.SUITE_CHECK, State.SUITE_FROZEN),
+        (9, State.PREFLIGHT, State.BLOCKED),
+    )
+    assert person_wait_s(moves) == 0
+
+
+def test_a_rejected_suite_waits_until_the_rejection() -> None:
+    moves = _moves(
+        (0, None, State.REQUEST),
+        (1, State.REQUEST, State.CONFIGURED),
+        (2, State.CONFIGURED, State.PREFLIGHT),
+        (2, State.CONFIGURED, State.SUITE_CHECK),
+        (3, State.SUITE_CHECK, State.EVAL_DRAFT),
+        (3, State.EVAL_DRAFT, State.AWAITING_APPROVAL),
+        (4, State.PREFLIGHT, State.DATA),
+        (5, State.DATA, State.TRAINING),
+        (8, State.TRAINING, State.AUDIT_RUN),
+        (30, State.AWAITING_APPROVAL, State.BLOCKED),
+    )
+    assert person_wait_s(moves) == 22
+
+
+def test_a_dataset_review_with_the_suite_frozen_counts_as_waiting() -> None:
+    # The eval branch reaches AUDIT_RUN alone at 4 and waits there for training,
+    # which is stuck at NEEDS_REVIEW from 5 to 25: that is a person's wait.
+    moves = _moves(
+        (0, None, State.REQUEST),
+        (1, State.REQUEST, State.CONFIGURED),
+        (2, State.CONFIGURED, State.PREFLIGHT),
+        (2, State.CONFIGURED, State.SUITE_CHECK),
+        (3, State.SUITE_CHECK, State.SUITE_FROZEN),
+        (4, State.SUITE_FROZEN, State.AUDIT_RUN),
+        (4, State.PREFLIGHT, State.DATA),
+        (5, State.DATA, State.NEEDS_REVIEW),
+        (25, State.NEEDS_REVIEW, State.DATA),
+        (26, State.DATA, State.TRAINING),
+        (30, State.TRAINING, State.AUDIT_RUN),
+        (35, State.AUDIT_RUN, State.FAILED),
+    )
+    assert person_wait_s(moves) == 20
+
+
+def test_a_run_paused_now_does_not_count_its_current_wait() -> None:
+    # Stopped at REPORT_READY with no later move: end_to_end_s stops at 60 too.
+    assert person_wait_s(_moves(*_HAPPY[:-1])) == 40
+
+
+def test_no_moves_or_one_move_waited_zero() -> None:
+    assert person_wait_s([]) == 0
+    assert person_wait_s(_moves((0, None, State.REQUEST))) == 0
+
+
+# Through the public entry points
+
+
+def _slow_training(seconds: float) -> dict[State, Handler]:
+    """Stubs, with a TRAINING handler that works for the given seconds."""
+
+    def training(run: RunContext) -> Step:
+        time.sleep(seconds)
+        return Step(State.AUDIT_RUN, "trained", Usage())
+
+    handlers = stub_handlers()
+    handlers[State.TRAINING] = training
+    return handlers
+
+
+def test_training_while_the_suite_waits_stays_machine_time_through_the_real_graph(
+    db: RunDatabase,
+) -> None:
+    # The suite reaches AWAITING_APPROVAL before training starts its 0.5 s of work,
+    # and the person approves 0.1 s after training ends. Counting the whole approval
+    # stretch as waiting would give about 0.6 s; the rule gives about 0.1 s.
+    handlers = _slow_training(0.5)
+    paused = run_request(REQUEST, db, handlers)
+    assert paused.to_state is State.AWAITING_APPROVAL
+    time.sleep(0.1)
+    db.record_decision(paused.run_id, State.AWAITING_APPROVAL, "approve", "alice@example.com")
+    paused = resume_run(paused.run_id, db, handlers)
+    assert paused.to_state is State.REPORT_READY
+    db.record_decision(paused.run_id, State.REPORT_READY, "ship", "alice@example.com")
+    end = resume_run(paused.run_id, db, handlers)
+    assert end.to_state is State.DONE
+
+    report = build_cost_report(db, end.run_id)
+    assert report["cost_report_version"] == COST_REPORT_VERSION == 4
+    assert 0.1 <= report["person_wait_s"] < 0.45
+    assert report["machine_s"] >= 0.5
+    assert report["machine_s"] == pytest.approx(report["end_to_end_s"] - report["person_wait_s"])
+    assert report["machine_s"] <= report["end_to_end_s"]
+    text = format_cost_report(report)
+    assert "machine time:" in text and "(the latency number)" in text
+    assert "waiting for a person" in text
+
+
+def test_a_persons_wait_through_the_real_graph_is_counted_and_kept_out_of_machine_time(
+    db: RunDatabase,
+) -> None:
+    paused = run_request(REQUEST, db)
+    time.sleep(0.3)
+    db.record_decision(paused.run_id, State.AWAITING_APPROVAL, "approve", "alice@example.com")
+    paused = resume_run(paused.run_id, db)
+    time.sleep(0.2)
+    db.record_decision(paused.run_id, State.REPORT_READY, "ship", "alice@example.com")
+    end = resume_run(paused.run_id, db)
+    assert end.to_state is State.DONE
+
+    report = build_cost_report(db, end.run_id)
+    assert report["person_wait_s"] >= 0.5
+    assert 0 <= report["machine_s"] <= report["end_to_end_s"] - 0.5
+
+
+def test_a_run_that_never_waits_has_machine_time_equal_to_end_to_end(db: RunDatabase) -> None:
+    handlers = stub_handlers()
+    handlers[State.SUITE_CHECK] = lambda run: Step(State.SUITE_FROZEN, "frozen suite", Usage())
+    handlers[State.PREFLIGHT] = lambda run: Step(State.BLOCKED, "tool calls failed", Usage())
+    end = run_request(REQUEST, db, handlers)
+    assert db.terminal_state(end.run_id).to_state is State.BLOCKED
+    states = {move.to_state for move in db.transitions(end.run_id)}
+    assert not states & {State.AWAITING_APPROVAL, State.NEEDS_REVIEW, State.REPORT_READY}
+
+    report = build_cost_report(db, end.run_id)
+    assert report["person_wait_s"] == 0
+    assert report["machine_s"] == report["end_to_end_s"] > 0
+
+
+def test_the_report_says_what_each_dollar_field_covers(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db)
+    report = build_cost_report(db, end.run_id)
+    assert report["spend_meaning"] == SPEND_MEANING
+    assert set(SPEND_MEANING) == {"hosted_api_usd", "gpu_usd"}
+    hosted, gpu = SPEND_MEANING["hosted_api_usd"], SPEND_MEANING["gpu_usd"]
+    # Only what the code does today: 0009 is proposed, and gpu_usd is episode seconds.
+    assert "not tracked" in hosted and "0009, proposed" in hosted
+    assert "episode seconds" in gpu and "tool calls" in gpu and "lower bound" in gpu
+    assert "unknown" in gpu and "not as 0" in gpu
+    assert report["setup_and_model_loading_s"] is None
+    assert "benchmarks/README.md" in report["setup_and_model_loading_note"]
+    # The report is a copy: changing it cannot change the next report.
+    report["spend_meaning"]["gpu_usd"] = "changed"
+    assert "lower bound" in SPEND_MEANING["gpu_usd"]
+
+
+def test_a_clock_that_steps_back_during_a_wait_counts_zero_not_negative() -> None:
+    # The report wait's closing move is stamped before its opening move.
+    steps = [*_HAPPY[:-1], (55, State.REPORT_READY, State.DONE)]
+    assert person_wait_s(_moves(*steps)) == 40  # The approval wait; the stepped gap adds 0.
+
+
+def test_measurements_carry_machine_time_and_log_it(db: RunDatabase) -> None:
+    end = run_request(REQUEST, db)
+    measured = db.measurements(end.run_id)
+    assert measured.machine_s == measured.end_to_end_s - measured.person_wait_s
+    assert f"machine_s={measured.machine_s:.3f}" in measured.summary()

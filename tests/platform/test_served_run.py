@@ -109,6 +109,8 @@ class ScriptedVllmServer:
         self.fail_chat_requests: set[int] = set()
         # Called with the server just before it answers its nth chat request (1-based).
         self.at_chat_request: dict[int, Callable[[ScriptedVllmServer], None]] = {}
+        # While True, every request answers 503, as a vLLM that is down or loading does.
+        self.down = False
         self.client = httpx.Client(transport=httpx.MockTransport(self._respond))
 
     def _agent_calls(
@@ -145,6 +147,10 @@ class ScriptedVllmServer:
         self,
         request: httpx.Request,
     ) -> httpx.Response:
+        if self.down:
+            if request.url.path.endswith("/chat/completions"):
+                self.chat_models.append(json.loads(request.content)["model"])
+            return httpx.Response(503, json={"error": "down"})
         if request.url.path == "/version":
             return httpx.Response(200, json={"version": self.version})
         if request.url.path == "/v1/models":
@@ -264,6 +270,7 @@ def _handlers(
     runs_dir: Path,
     config: RunConfig | None = None,
     sleeps: list[float] | None = None,
+    sleep: Callable[[float], None] | None = None,
     *,
     flag_k: int | None = None,
     suites_dir: Path | None = None,
@@ -271,8 +278,9 @@ def _handlers(
 ) -> dict:
     target = _target(server, adapter_dir, flag_k, **serving)
     waits = [] if sleeps is None else sleeps
+    wait = sleep or waits.append
     return served_run_handlers(
-        config or _config(), target, runs_dir, suites_dir=suites_dir, sleep=waits.append
+        config or _config(), target, runs_dir, suites_dir=suites_dir, sleep=wait
     )
 
 
@@ -512,6 +520,63 @@ def test_a_brief_server_outage_is_retried_and_the_run_reaches_its_report(
     audit = _outputs(db, move.run_id, State.AUDIT_RUN)
     assert audit["cases"] == 25  # Each case scored once, the failed one after recovery.
     assert audit["model_error_episodes"] == {"base": 0, "candidate": 0}
+    assert audit["audit_attempts"] == 3
+
+
+def _go_down(
+    server: ScriptedVllmServer,
+) -> None:
+    server.down = True
+
+
+def test_a_server_that_is_fully_down_is_retried_until_the_attempts_run_out(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    """Down means the serving check fails too, before any case: no case reaches the ceiling."""
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, max_audit_attempts=4)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.at_chat_request[sent + 1] = _go_down
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.FAILED and move.from_state == State.AUDIT_RUN
+    assert move.outputs["failure_kind"] == "server_unavailable"
+    assert move.outputs["attempts"] == 4
+    assert "ServingEvidenceUnavailableError" in move.outputs["last_error"]
+    assert sleeps == [30.0, 60.0, 120.0]  # The ceiling of 2 never stopped it.
+
+
+def test_a_server_that_comes_back_after_a_full_outage_finishes_the_run(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+
+    def wait(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:  # Back up after the second wait.
+            server.down = False
+
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleep=wait)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.at_chat_request[sent + 3] = _go_down
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.REPORT_READY
+    assert sleeps == [30.0, 60.0]
+    audit = _outputs(db, move.run_id, State.AUDIT_RUN)
+    assert (audit["audit_attempts"], audit["cases"]) == (3, 25)
 
 
 def test_a_server_that_stays_down_fails_the_run_once_the_attempts_run_out(
@@ -692,6 +757,47 @@ def test_the_cli_runs_a_served_request_and_a_person_decides_in_a_terminal(
     # A choice the waiting state does not allow, and a run that ended, are refused.
     with pytest.raises(SystemExit, match="refused|no state"):
         cli.main()
+
+
+@pytest.mark.parametrize(("ceiling", "decided"), [(2, True), (3, False)])
+def test_a_run_started_on_a_version_1_config_is_decided_with_a_file_that_names_no_version(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ceiling: int,
+    decided: bool,
+) -> None:
+    """A run waiting from before schema_version 2, and a run file with no schema_version."""
+
+    def with_client(path: Path) -> tuple[RunConfig, ServingTarget]:
+        config, target = load_served_run(path)
+        return config, dataclasses.replace(target, client=server.client)
+
+    monkeypatch.setattr(cli, "load_served_run", with_client)
+    db_path = tmp_path / "runs" / "tunecheck.db"
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    data = json.loads(run_file.read_text())
+    data["config"]["schema_version"] = 1
+    run_file.write_text(json.dumps(data))
+    base = ["tunecheck", "--db", str(db_path), "--served-run", str(run_file)]
+    monkeypatch.setattr(sys, "argv", [*base, "--task", REQUEST])
+    cli.main()
+    run_id = capsys.readouterr().out.split()[1]
+
+    del data["config"]["schema_version"]
+    data["config"]["eval"] = {"max_server_errors_per_case": ceiling}
+    run_file.write_text(json.dumps(data))
+    monkeypatch.setattr(sys, "argv", [*base, "--decide", run_id, "approve", "--decided-by", PERSON])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    if decided:
+        cli.main()
+        assert "waiting in REPORT_READY" in capsys.readouterr().out
+    else:
+        with pytest.raises(SystemExit, match="does not hold the config"):
+            cli.main()
 
 
 @pytest.mark.parametrize(

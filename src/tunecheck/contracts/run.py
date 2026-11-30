@@ -144,6 +144,11 @@ class RunConfig(ContractModel):
 
         The hash is of the config as JSON with sorted keys and no spaces, so two
         equal configs give the same revision whatever order their fields came in.
+        A schema_version 1 config leaves out max_server_errors_per_case, which
+        version 1 did not have, so it keeps the revision it was saved with.
         """
-        text = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        data = self.model_dump(mode="json")
+        if self.schema_version == 1:
+            del data["eval"]["max_server_errors_per_case"]
+        text = json.dumps(data, sort_keys=True, separators=(",", ":"))
         return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()

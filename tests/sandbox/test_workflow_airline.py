@@ -262,7 +262,10 @@ def test_a_run_saves_and_loads(
 
 def test_the_suite_is_found_where_other_code_looks(suite: Suite) -> None:
     assert suite.ref in {s.ref for s in check_suites_dir()}
-    assert [s.ref for s in workflow_suites(WORKFLOW)] == [suite.ref]
+    found = workflow_suites(WORKFLOW)
+    # Dev, plus the held-out final draft (one trainee case so far).
+    assert sorted(s.cases[0].split for s in found) == ["dev", "final"]
+    assert suite.ref in [s.ref for s in found]
 
 
 def test_a_forbidden_value_in_the_permissions_is_caught(

@@ -9,6 +9,7 @@ from tunecheck.platform.database import RunDatabase, Transition
 from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.integration import Comparer, fake_run_handlers
 from tunecheck.platform.orchestrator import (
+    MAX_RETRY_WAIT_S,
     retry_server_errors,
     server_error_limit_step,
     server_unavailable_step,
@@ -114,9 +115,32 @@ def _flaky(
 def test_retry_returns_once_the_server_recovers_and_waits_longer_each_time() -> None:
     calls: list[int] = []
     sleeps: list[float] = []
-    assert retry_server_errors(_flaky(2, calls), 3, 1.5, sleeps.append) == "done"
+    assert retry_server_errors(_flaky(2, calls), 3, 1.5, sleeps.append) == ("done", 3)
     assert calls == [1, 2, 3]
     assert sleeps == [1.5, 3.0]
+
+
+def test_retry_says_one_attempt_when_the_first_call_works() -> None:
+    assert retry_server_errors(_flaky(0, []), 3, 1.5, lambda _: None) == ("done", 1)
+
+
+def test_no_single_wait_is_longer_than_the_cap() -> None:
+    sleeps: list[float] = []
+    retry_server_errors(_flaky(11, []), 12, 30, sleeps.append)
+    assert sleeps[:4] == [30, 60, 120, 240]
+    assert max(sleeps) == MAX_RETRY_WAIT_S
+
+
+def test_retry_also_sends_again_after_an_error_it_is_told_is_retryable() -> None:
+    calls: list[int] = []
+
+    def attempt() -> str:
+        calls.append(1)
+        if len(calls) == 1:
+            raise LookupError("server still loading")
+        return "done"
+
+    assert retry_server_errors(attempt, 3, 0, lambda _: None, (LookupError,)) == ("done", 2)
 
 
 def test_retry_raises_the_last_server_error_when_attempts_run_out() -> None:
@@ -145,7 +169,16 @@ def test_retry_never_sends_again_after_anything_but_a_server_error(
 
 @pytest.mark.parametrize(
     ("max_attempts", "wait_s"),
-    [(0, 1.0), (True, 1.0), ("2", 1.0), (1.5, 1.0), (2, -1.0), (2, float("nan")), (2, True)],
+    [
+        (0, 1.0),
+        (True, 1.0),
+        ("2", 1.0),
+        (1.5, 1.0),
+        (2, -1.0),
+        (2, float("nan")),
+        (2, float("inf")),
+        (2, True),
+    ],
 )
 def test_retry_refuses_bad_limits_before_calling_anything(
     max_attempts: object,
@@ -164,6 +197,6 @@ def test_the_unavailable_step_reports_unknown_spend_and_the_attempts() -> None:
     assert step.outputs == {
         "failure_kind": "server_unavailable",
         "attempts": 4,
-        "last_error": "vLLM HTTP 503",
+        "last_error": "ModelServerError: vLLM HTTP 503",
     }
     assert "start a new run" in step.reason
