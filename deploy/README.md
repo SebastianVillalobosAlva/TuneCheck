@@ -84,7 +84,7 @@ anything itself. Full details are in [skill/README.md](skill/README.md). In shor
 uv run python -m tunecheck.platform.install_skill --client claude   # or --client codex
 # then run the one command it prints, for example:
 claude mcp add --scope user tunecheck -- uv run --project <repo> python -m tunecheck.platform.mcp_server \
-    --db <repo>/runs/tunecheck.db --fake-run
+    --db <repo>/runs/mcp-fake/tunecheck.db --fake-run
 ```
 
 Restart your client, then ask it to "audit the support adapter with TuneCheck". With the
@@ -142,15 +142,15 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
 
 **On your laptop, once:**
 
-1. Make sure SSH logs in with a key and no prompt, and that `uv` is on the VM's path for a
-   non-interactive shell. Both must work, because the coding agent cannot type a password
-   or answer a host key question:
+1. Make sure SSH logs in with a key and no prompt, and that a login shell on the VM finds
+   `uv`. The registered command runs exactly this way (`BatchMode` makes it fail at once
+   instead of waiting at a prompt nobody can answer):
    ```bash
-   ssh -o BatchMode=yes exouser@<gpu-vm> 'uv --version'
+   ssh -o BatchMode=yes exouser@<gpu-vm> "bash -lc 'uv --version'"
    ```
-   If that prints `uv: command not found`, the VM adds uv to the path only for interactive
-   shells. Move the line that adds `~/.local/bin` to the top of `~/.bashrc` on the VM,
-   above the line that returns early for non-interactive shells.
+   `Host key verification failed`: log in once with plain `ssh exouser@<gpu-vm>` and accept
+   the key. `uv: command not found`: add `export PATH="$HOME/.local/bin:$PATH"` to
+   `~/.profile` on the VM.
 2. Install the skill and print the command that registers the server over SSH. The
    installer needs only Python's standard library, so it runs without the full install
    (and works on a Mac that cannot install PyTorch); run this from the clone:
@@ -166,9 +166,10 @@ shows a `--decide` command. Open a terminal on the VM inside `tmux`
 (`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`) and type it there, with your name.
 That command carries the run on (the audit itself, on the GPU), and a run whose terminal
 closes cannot be resumed today. Inside `tmux` it keeps going if your laptop sleeps or the
-connection drops; reattach with the same command. The result names the machine to
-type it on as `run_on_host`, which is the VM's own hostname; use the SSH address you
-registered with, not that name.
+connection drops; reattach with the same command. The server knows the SSH address you
+registered it with, so each waiting run comes with `open_terminal`, the exact `ssh -t`
+line to use (`run_on_host` is the VM's own hostname, which often does not resolve from a
+laptop).
 
 ### The agents VM (Gemma)
 

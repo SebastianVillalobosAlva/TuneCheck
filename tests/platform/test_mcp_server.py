@@ -444,3 +444,38 @@ def test_a_run_with_a_branch_still_at_work_is_running_not_pending(
     _, run = _call(tools, "get_run", {"run_id": run_id})
     assert run["status"] == "running"
     assert _call(tools, "list_pending_approvals") == (False, [])
+
+
+# The ssh line for a person's decision on a remote machine
+
+
+def test_with_an_ssh_host_each_pending_entry_carries_the_ready_ssh_line(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    tools = TuneCheckTools(
+        runs_dir / "runs.db",
+        runs_dir,
+        lambda: fake_run_handlers(runs_dir),
+        ("--fake-run",),
+        FAKE_MODE,
+        ssh_host="exouser@gpu-vm",
+    )
+    [entry] = tools.start_run(REQUEST)["pending"]
+    assert entry["open_terminal"] == "ssh -t exouser@gpu-vm"
+    [listed] = tools.list_pending_approvals()
+    assert listed["open_terminal"] == "ssh -t exouser@gpu-vm"
+
+
+def test_without_an_ssh_host_the_command_runs_on_this_machine(tools: TuneCheckTools) -> None:
+    [entry] = tools.start_run(REQUEST)["pending"]
+    assert entry["open_terminal"] is None
+
+
+def test_the_ssh_host_reaches_the_tools_from_the_command_line(tmp_path: Path) -> None:
+    args = _parse_args(["--db", str(tmp_path / "t.db"), "--fake-run", "--ssh-host", "exouser@vm"])
+    assert _tools(args).ssh_host == "exouser@vm"
+
+
+@pytest.mark.parametrize("host", ["", "  ", "-oProxyCommand=x", "exo user@vm"])
+def test_an_ssh_host_that_is_not_an_address_is_refused(host: str, tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        _parse_args(["--db", str(tmp_path / "t.db"), "--fake-run", "--ssh-host", host])
