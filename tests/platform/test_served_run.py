@@ -46,6 +46,7 @@ from tunecheck.platform.graph import resume_run, run_request
 from tunecheck.platform.handlers import RunContext
 from tunecheck.platform.served_run import (
     AUDIT_DIR,
+    AUDITOR_MAX_TOKENS,
     AgentsTarget,
     ServingTarget,
     load_agents_target,
@@ -1055,7 +1056,9 @@ def test_an_agent_audit_with_no_call_log_is_refused_rather_than_left_unlogged(
     db = RunDatabase(tmp_path / "runs.db")
     auditor = _TalkingAuditor()
     handlers = _agent_handlers(server, adapter_dir, tmp_path / "runs", db, auditor)
-    run = RunContext("r", REQUEST, {State.AUDIT_RUN: {"run_dir": str(tmp_path / "audit")}})
+    saved = handlers[State.REQUEST](RunContext("r", REQUEST, {})).outputs
+    outputs = {State.REQUEST: saved, State.AUDIT_RUN: {"run_dir": str(tmp_path / "audit")}}
+    run = RunContext("r", REQUEST, outputs)
     with pytest.raises(ValueError, match="record_agent_call"):
         handlers[State.INVESTIGATE](run)
     assert auditor.calls == 0  # Refused before any model call.
@@ -1121,6 +1124,19 @@ def test_a_good_agents_block_loads_and_the_serving_part_still_loads(
     )
     config, _ = load_served_run(path)
     assert config == _config()
+
+
+def test_an_agents_block_without_caps_gets_the_caps_the_pilot_passed_at(
+    tmp_path: Path,
+    adapter_dir: Path,
+) -> None:
+    path = _served_run_file(tmp_path, adapter_dir)
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"agents": {"instance": "vm"}}))
+    agents = load_agents_target(path)
+    assert agents is not None
+    # #155: the pilot passed at 120,000; a lower default makes flagged audits fall back.
+    assert (agents.auditor_max_steps, agents.auditor_max_tokens) == (20, 120_000)
+    assert AUDITOR_MAX_TOKENS == 120_000
 
 
 def test_the_cli_runs_the_auditor_agent_from_the_run_files_agents_block(
@@ -1254,7 +1270,10 @@ def _investigate_again(handlers: dict, db: RunDatabase, run_id: str, audit_dir: 
     run = RunContext(
         run_id,
         REQUEST,
-        {State.AUDIT_RUN: {"run_dir": str(audit_dir)}},
+        {
+            State.REQUEST: _outputs(db, run_id, State.REQUEST),
+            State.AUDIT_RUN: {"run_dir": str(audit_dir)},
+        },
         record_agent_call=db.record_agent_call,
     )
     return handlers[State.INVESTIGATE](run)
@@ -1355,3 +1374,116 @@ def test_investigate_records_the_agents_rate_and_caps(
     out = _outputs(db, move.run_id, State.INVESTIGATE)
     assert out["agents_instance"] == "agents-vm" and out["agents_gpu_usd_per_hour"] == 1.5
     assert (out["auditor_max_steps"], out["auditor_max_tokens"]) == (3, 10_000)
+
+
+def _edited_handlers(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    runs_dir: Path,
+    **changes: Any,
+) -> dict:
+    """Handlers for the same run, rebuilt from a serving block that was edited since REQUEST."""
+    target = ServingTarget(
+        base_url=BASE_URL,
+        runtime="vllm-0.32.0",
+        candidate_model_id=CANDIDATE_ID,
+        adapter_path=adapter_dir,
+        gpu_usd_per_hour=2.0,
+        client=server.client,
+    )
+    return served_run_handlers(_config(), dataclasses.replace(target, **changes), runs_dir)
+
+
+def test_request_saves_the_serving_block_without_the_client(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = run_request(REQUEST, db, _handlers(server, adapter_dir, runs_dir), runs_dir=runs_dir)
+    saved = _outputs(db, move.run_id, State.REQUEST)["serving"]
+    assert saved["runtime"] == "vllm-0.32.0"
+    assert saved["adapter_path"] == str(adapter_dir)
+    assert saved["gpu_usd_per_hour"] == 2.0
+    assert "client" not in saved
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        ({"runtime": "vllm-0.99.0"}, "runtime"),
+        ({"gpu_usd_per_hour": 0.0}, "gpu_usd_per_hour"),
+        ({"max_turns": 3}, "max_turns"),
+        ({"candidate_model_id": "other"}, "candidate_model_id"),
+    ],
+)
+def test_a_serving_block_edited_after_request_fails_the_resumed_run(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    change: dict[str, Any],
+    name: str,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = run_request(REQUEST, db, _handlers(server, adapter_dir, runs_dir), runs_dir=runs_dir)
+    requests_before = len(server.chat_models)
+
+    edited = _edited_handlers(server, adapter_dir, runs_dir, **change)
+    move = _decide_and_resume(db, move, "approve", edited, runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.FAILED
+    assert "serving block changed since REQUEST" in move.reason and name in move.reason
+    assert len(server.chat_models) == requests_before  # No episode ran.
+
+
+def test_an_unchanged_serving_block_resumes_with_a_fresh_handler_set(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = run_request(REQUEST, db, _handlers(server, adapter_dir, runs_dir), runs_dir=runs_dir)
+    move = _decide_and_resume(
+        db, move, "approve", _handlers(server, adapter_dir, runs_dir), runs_dir
+    )
+    assert move.to_state == State.REPORT_READY
+
+
+def test_a_run_with_no_saved_serving_block_cannot_be_checked(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    from tunecheck.platform.handlers import RunContext
+
+    handlers = _handlers(server, adapter_dir, tmp_path / "runs")
+    step = handlers[State.AUDIT_RUN](RunContext(run_id="r", request=REQUEST, outputs={}))
+    assert step.next_state == State.FAILED
+    assert "no serving block was saved at REQUEST" in step.reason
+
+
+def test_the_gpu_cost_is_labelled_as_episode_seconds_only(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    from tunecheck.platform.cost_report import build_cost_report, format_cost_report
+
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert _outputs(db, move.run_id, State.AUDIT_RUN)["gpu_cost_basis"] == "episode_seconds_only"
+    report = build_cost_report(db, move.run_id)
+    assert report["comparison"]["gpu_cost_basis"] == "episode_seconds_only"
+    assert "EPISODE SECONDS ONLY" in format_cost_report(report)

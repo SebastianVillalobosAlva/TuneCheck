@@ -44,7 +44,7 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +52,7 @@ import httpx
 
 from tunecheck.contracts import RunConfig
 from tunecheck.platform.agent_calls import AgentModel, RecordedAgentModel, calls_usage
+from tunecheck.platform.cost_report import GPU_BASIS_EPISODE_SECONDS, GPU_BASIS_KEY
 from tunecheck.platform.database import AgentCall, Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
 from tunecheck.platform.orchestrator import (
@@ -88,6 +89,9 @@ _SERVER_DOWN = (ModelServerError, ServingEvidenceUnavailableError)
 # The comparison and Audit's report go in runs_dir/<run_id>/AUDIT_DIR, apart from
 # the run's own files (cost_and_latency.json, preflight reports).
 AUDIT_DIR = "audit"
+# REQUEST saves the serving block under this key in its outputs. Every later
+# served-run state compares it with the file it is running from.
+SERVING_KEY = "serving"
 
 
 @dataclass(frozen=True)
@@ -150,6 +154,11 @@ def _auditor_from_env() -> AgentModel:
     return auditor_model_from_env()
 
 
+# The Nov 29 pilot on the agents' server passed at 120,000 tokens per audit
+# (#155); a flagged candidate's audit has needed about 130,000 (#162).
+AUDITOR_MAX_TOKENS = 120_000
+
+
 @dataclass(frozen=True)
 class AgentsTarget:
     """The agents' self-hosted model (decision 0009), and the auditor's caps.
@@ -172,7 +181,7 @@ class AgentsTarget:
     instance: str
     gpu_usd_per_hour: float | None = None
     auditor_max_steps: int = 20
-    auditor_max_tokens: int = 100_000
+    auditor_max_tokens: int = AUDITOR_MAX_TOKENS
     auditor_model: Callable[[], AgentModel] = _auditor_from_env
 
     def __post_init__(self) -> None:
@@ -233,6 +242,45 @@ def _target_problems(
     if rate is not None and (not _is_number(rate) or rate < 0):
         problems.append(f"gpu_usd_per_hour must be None or a number of at least 0, got {rate!r}")
     return problems
+
+
+def serving_snapshot(
+    target: ServingTarget,
+) -> dict[str, object]:
+    """The serving block as saved with the run at REQUEST: JSON-safe, without the client.
+
+    Args:
+        target: The server and limits a run audits on.
+
+    Returns:
+        Every ServingTarget field except the HTTP client, with the adapter
+        folder as text. Equal snapshots mean the same serving details.
+    """
+    snapshot = {
+        field.name: getattr(target, field.name)
+        for field in fields(target)
+        if field.name != "client"
+    }
+    snapshot["adapter_path"] = str(target.adapter_path)
+    return json.loads(json.dumps(snapshot))
+
+
+def _serving_change(
+    run: RunContext,
+    target: ServingTarget,
+) -> str | None:
+    """Why the serving block no longer matches what REQUEST saved, or None if it matches."""
+    saved = run.outputs.get(State.REQUEST, {}).get(SERVING_KEY)
+    if saved is None:
+        return "no serving block was saved at REQUEST, so it cannot be checked"
+    now = serving_snapshot(target)
+    changed = sorted(name for name in now.keys() | saved.keys() if now.get(name) != saved.get(name))
+    if not changed:
+        return None
+    return (
+        "the serving block changed since REQUEST (" + ", ".join(changed) + "); "
+        "the run began with other serving details. Start a new run"
+    )
 
 
 def unsupported_config_reasons(
@@ -381,6 +429,26 @@ def _agents_outputs(
     }
 
 
+def auditor_plan(
+    agents: "AgentsTarget | None",
+) -> dict[str, Any]:
+    """Which auditor INVESTIGATE would run, for a person to see before a run starts.
+
+    Args:
+        agents: The run file's agents block, or None when it has none.
+
+    Returns:
+        "fake" with what that means when there is no agents block, else the
+        agents' model with where it runs, its rate and the auditor's caps.
+    """
+    if agents is None:
+        return {
+            "auditor": "fake",
+            "meaning": "the report restates the metrics and investigates nothing",
+        }
+    return {"auditor": "agents' model", **_agents_outputs(agents)}
+
+
 def _check_agents_model(
     agents: "AgentsTarget",
 ) -> None:
@@ -410,6 +478,8 @@ def _audit_usage(
     tokens = [(arm.input_tokens, arm.output_tokens) for arm in arms]
     if gpu_usd_per_hour is None or any(None in pair for pair in tokens):
         return None
+    # Episode seconds only: model loading, serving checks and idle server time
+    # are not measured, so this understates the GPU's cost (GPU_BASIS_KEY says so).
     seconds = sum(arm.episode_seconds for arm in arms)
     return Usage(
         gpu_usd=seconds / 3600 * gpu_usd_per_hour,
@@ -470,7 +540,10 @@ def served_run_handlers(
         if reasons:
             return Step(State.REJECTED, "config not supported: " + "; ".join(reasons), Usage())
         return Step(
-            State.CONFIGURED, "config given with the request", Usage(), {CONFIG_KEY: saved_config}
+            State.CONFIGURED,
+            "config given with the request",
+            Usage(),
+            {CONFIG_KEY: saved_config, SERVING_KEY: serving_snapshot(target)},
         )
 
     def preflight_step(run: RunContext) -> Step:
@@ -540,6 +613,7 @@ def served_run_handlers(
                 arm.settings.arm: arm.error_episodes
                 for arm in (comparison.base, comparison.candidate)
             },
+            GPU_BASIS_KEY: GPU_BASIS_EPISODE_SECONDS,
             "task_successes": {
                 arm.settings.arm: sum(score.task_success for score in arm.scores)
                 for arm in (comparison.base, comparison.candidate)
@@ -665,18 +739,29 @@ def served_run_handlers(
         )
         return Step(State.REPORT_READY, reason, None, outputs)
 
+    def guarded(handler: Handler) -> Handler:
+        """Fail the run before the handler works if the serving block was edited."""
+
+        def check_then_run(run: RunContext) -> Step:
+            problem = _serving_change(run, target)
+            if problem is not None:
+                return Step(State.FAILED, problem, Usage())
+            return handler(run)
+
+        return check_then_run
+
     handlers = stub_handlers()
+    handlers[State.REQUEST] = request
     handlers.update(
         {
-            State.REQUEST: request,
-            State.PREFLIGHT: preflight_step,
-            State.DATA: data,
-            State.TRAINING: training,
-            State.SUITE_CHECK: suite_check,
-            State.EVAL_DRAFT: eval_draft,
-            State.SUITE_FROZEN: suite_frozen,
-            State.AUDIT_RUN: audit_run,
-            State.INVESTIGATE: investigate,
+            State.PREFLIGHT: guarded(preflight_step),
+            State.DATA: guarded(data),
+            State.TRAINING: guarded(training),
+            State.SUITE_CHECK: guarded(suite_check),
+            State.EVAL_DRAFT: guarded(eval_draft),
+            State.SUITE_FROZEN: guarded(suite_frozen),
+            State.AUDIT_RUN: guarded(audit_run),
+            State.INVESTIGATE: guarded(investigate),
         }
     )
     return handlers
