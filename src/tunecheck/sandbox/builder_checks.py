@@ -1,13 +1,16 @@
 """Checks only the eval builder applies, on top of what every case must pass.
 
 A drafted case can be well formed, with a computed outcome, and still be one no
-model could solve. These checks refuse three such kinds:
+model could solve, or one whose text and fixed fields disagree. These checks refuse
+four such kinds:
 
 - literal quote marks inside the records it adds (`quote_problem`),
 - an id or a new value the model under test has no way to learn (`unreadable_problem`),
   and
 - punctuation touching a value to be written, which a model could copy and then fail
-  exact scoring (`punctuation_problem`, the same rule as for hand-written drafts).
+  exact scoring (`punctuation_problem`, the same rule as for hand-written drafts), and
+- a money amount in the text that the case's amount fact does not match
+  (`amount_problem`): the request says $250 and the fact records 200.
 
 The model under test sees the request, and can read a record once it knows the
 record's id. So it can learn what the request says, plus what is in any record
@@ -34,6 +37,8 @@ from tunecheck.sandbox.suites import check_values_stand_alone
 from tunecheck.sandbox.tools import find_tool
 
 _MAX_QUOTED = 5
+_NUMBER = r"\d[\d,]*(?:\.\d+)?"
+_MONEY = re.compile(rf"\$\s?({_NUMBER})|\b({_NUMBER})\s*(?:dollars|USD)\b", re.IGNORECASE)
 
 
 def _quoted(
@@ -260,5 +265,57 @@ def punctuation_problem(
             "of the text on both sides of the value: no period, comma, question mark or "
             "quote mark against it. For example, end the sentence with the value and add "
             "nothing after it."
+        )
+    return None
+
+
+def _stated_amounts(
+    texts: list[str],
+) -> list[float]:
+    """Each money amount the texts state: a dollar sign before a number, or dollars or USD after."""
+    return [
+        float((match.group(1) or match.group(2)).replace(",", ""))
+        for text in texts
+        for match in _MONEY.finditer(text)
+    ]
+
+
+def amount_problem(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    case: Case,
+) -> str | None:
+    """Why a money amount in the text disagrees with the case's amount fact, or None.
+
+    Narrow on purpose. Only a numeric fact whose name contains "amount" is checked,
+    when it is above zero, and only against amounts written as money (`$250`,
+    `250 dollars`, `250 USD`) in the request or in a record the model can read. If
+    the text states no amount the case passes, and so does one that states several as
+    long as one equals the fact.
+
+    Args:
+        config: The workflow.
+        seed_state: The workflow's seed state.
+        case: A case `build_case` accepted.
+
+    Returns:
+        The message for the model, naming both values.
+    """
+    state = apply_patch(seed_state, case.state_patch)
+    stated = _stated_amounts(_readable_texts(config, state, case.request))
+    if not stated:
+        return None
+    for name, value in case.facts.items():
+        if "amount" not in name or isinstance(value, bool) or not isinstance(value, int | float):
+            continue
+        if value <= 0:
+            continue  # 0 means no such amount; a dollar figure in the text is about something else
+        if any(amount == value for amount in stated):
+            continue
+        shown = ", ".join(f"${amount:g}" for amount in dict.fromkeys(stated))
+        return (
+            f"facts.{name} is {value:g} but the request or its records say {shown}. "
+            "The fixed fields and the text must record the same amount: change the fact "
+            "or rewrite the text so they agree."
         )
     return None

@@ -59,6 +59,7 @@ from tunecheck.contracts import (
 )
 from tunecheck.contracts._types import Identifier, NonEmptyStr, Scalar
 from tunecheck.sandbox.builder_checks import (
+    amount_problem,
     punctuation_problem,
     quote_problem,
     request_with_new_ids,
@@ -83,7 +84,7 @@ logger = logging.getLogger(__name__)
 # Bump when anything the model sees changes (the prompt, the messages, the two
 # tools' descriptions or schemas, or the checks' error text), so drafts from before
 # and after can be told apart. It is in every DraftRun's `drafted_by`.
-BUILDER_PROMPT_VERSION = "8"
+BUILDER_PROMPT_VERSION = "9"
 PROPOSE_TOOL = "propose_case"
 FINISH_TOOL = "finish"
 
@@ -852,6 +853,7 @@ def _decide(
     problem = (
         _kind_problem(run, built, proposal.kind)
         or unreadable_problem(run.config, run.seed_state, built)
+        or amount_problem(run.config, run.seed_state, built)
         or punctuation_problem(run.config, built)
         or _suite_problem(run, built)
     )
