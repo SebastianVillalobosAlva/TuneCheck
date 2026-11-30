@@ -40,10 +40,10 @@ import math
 import sqlite3
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -365,18 +365,56 @@ class Transition:
     outputs: dict[str, Any] = field(default_factory=dict)
 
 
+def _replay(
+    rows: list[Transition],
+) -> Iterator[tuple[Transition, Counter[State]]]:
+    """Each saved move, with how many branches are in each state just after it.
+
+    A move into a terminal state ends the run: it comes with no branches, and
+    the replay stops there. The same Counter is updated in place, so read it
+    before taking the next move.
+    """
+    branches: Counter[State] = Counter()
+    for row in rows:
+        if row.to_state in TERMINAL_STATES:
+            yield row, Counter()
+            return
+        if row.from_state is not None:
+            branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
+        branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
+        yield row, branches
+
+
 def _active(
     rows: list[Transition],
 ) -> Counter[State]:
     """How many branches are in each state now, replayed from the saved moves."""
-    branches: Counter[State] = Counter()
-    for row in rows:
-        if row.to_state in TERMINAL_STATES:
-            return Counter()
-        if row.from_state is not None:
-            branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
-        branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
-    return branches
+    replayed = list(_replay(rows))
+    return Counter(replayed[-1][1]) if replayed else Counter()
+
+
+def _wait_end(
+    began: datetime,
+    following: Transition,
+    handler_starts: Sequence[tuple[State, datetime]],
+) -> datetime:
+    """When a stretch of waiting ended: where the next move's waiting-state handler began.
+
+    A move out of a person's step comes after that state's handler ran (reading
+    the decision, writing the report choice), which is machine work. The newest
+    handler start for that state within the stretch ends the wait, so one from
+    an earlier visit never does. Any other move, or one with no handler run
+    saved, ends it at the move itself.
+    """
+    end = datetime.fromisoformat(following.created_at)
+    if following.from_state not in WAITING_STATES:
+        return end
+    starts = [
+        start
+        for state, start in handler_starts
+        if state is following.from_state and began <= start <= end
+    ]
+    return max(starts, default=end)
 
 
 def _machine_has_work(
@@ -396,6 +434,7 @@ def _machine_has_work(
 
 def person_wait_s(
     moves: list[Transition],
+    handler_starts: Sequence[tuple[State, datetime]] = (),
 ) -> float:
     """Seconds the run spent waiting for a person, from its saved moves.
 
@@ -406,25 +445,25 @@ def person_wait_s(
     The wait lasts until the run moves on, so a decision saved but not yet
     resumed still counts as waiting. A run paused now has no move after its
     last one, so its current wait is not counted, as end_to_end_s does not
-    count it either.
+    count it either. A wait at a person's step ends where that step's handler
+    starts, since the handler is machine work.
 
     Args:
         moves: The run's transitions, oldest first.
+        handler_starts: When each handler run began, as (state, UTC time),
+            from handler_runs. Without them a wait ends at the next move.
 
     Returns:
         The seconds, 0.0 for a run that never waited.
     """
-    branches: Counter[State] = Counter()
     waited = 0.0
-    for move, following in zip(moves, moves[1:], strict=False):
+    for (move, branches), following in zip(_replay(moves), moves[1:], strict=False):
         if move.to_state in TERMINAL_STATES:
             break
-        if move.from_state is not None:
-            branches[move.from_state] -= _branches_used(move.from_state, move.to_state)
-        branches[move.to_state] += BRANCHES_STARTED.get(move.to_state, 1)
         if _machine_has_work(branches):
             continue
-        gap = datetime.fromisoformat(following.created_at) - datetime.fromisoformat(move.created_at)
+        began = datetime.fromisoformat(move.created_at)
+        gap = _wait_end(began, following, handler_starts) - began
         # A wall clock stepped back (NTP) would make the gap negative; it waited 0, not less.
         waited += max(gap.total_seconds(), 0.0)
     return waited
@@ -479,6 +518,15 @@ def _add(
         input_tokens=totals.input_tokens + row[5],
         output_tokens=totals.output_tokens + row[6],
     )
+
+
+def _handler_starts(
+    rows: list[tuple],
+) -> list[tuple[State, datetime]]:
+    """When each handler_runs row's handler began: its end (created_at) less its elapsed_s."""
+    return [
+        (State(row[0]), datetime.fromisoformat(row[7]) - timedelta(seconds=row[1])) for row in rows
+    ]
 
 
 def _check_reason(
@@ -929,7 +977,7 @@ class RunDatabase:
         return RunMeasurements(
             run_id=run_id,
             end_to_end_s=(last - first).total_seconds(),
-            person_wait_s=person_wait_s(moves),
+            person_wait_s=person_wait_s(moves, _handler_starts(rows)),
             comparison=comparison,
             training=training,
             handler_runs=len(rows),

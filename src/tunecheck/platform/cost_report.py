@@ -17,6 +17,10 @@ hours a run can sit waiting for a person to approve. spend_meaning says what eac
 dollar field covers in the code as it is now, and the setup note points to
 where model loading is measured.
 
+Version 5 changed person_wait_s (#151 review): a wait at a person's step ends
+where that step's handler starts, not at the move out of it, so the handler's
+own work (reading the decision) is machine time. The fields are unchanged.
+
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
 Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
@@ -92,7 +96,7 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 4
+COST_REPORT_VERSION: int = 5
 # A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
 # AUDIT_RUN outputs. Episode seconds leave out model loading, serving checks and
 # idle server time, so the figure is a lower bound, not the GPU's full cost.

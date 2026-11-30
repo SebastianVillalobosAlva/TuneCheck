@@ -47,7 +47,9 @@ from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
 
-KNOWN_VERSIONS = (3, 4)
+# Version 5 differs from 4 only in ending a person's wait where that step's
+# handler starts, a few milliseconds per wait, so both summarize together.
+KNOWN_VERSIONS = (3, 4, 5)
 # Fields that must be the same for every run in one batch (hard rule 8).
 SETUP_FIELDS = (
     "final_model",
@@ -270,7 +272,9 @@ def summarize(
     setup = _one_setup(chosen)
     timed = [unit.machine_s for unit in chosen if unit.machine_s is not None]
     if not timed:
-        raise ValueError("no counted run has machine_s; latency needs cost report version 4")
+        raise ValueError(
+            "no counted run has machine_s; latency needs cost report version 4 or later"
+        )
     sequential = concurrency == 1
     costs = [unit.usd for unit in chosen if unit.usd is not None] if sequential else []
     tokens = [float(unit.tokens) for unit in chosen if unit.tokens is not None]

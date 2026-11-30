@@ -144,6 +144,32 @@ def test_no_moves_or_one_move_waited_zero() -> None:
     assert person_wait_s(_moves((0, None, State.REQUEST))) == 0
 
 
+def _at(seconds: float) -> datetime:
+    return START + timedelta(seconds=seconds)
+
+
+def test_a_wait_ends_where_the_waiting_states_handler_starts() -> None:
+    # The approval handler starts at 48 (move at 50), the report handler at 97 (move at 100).
+    starts = [(State.AWAITING_APPROVAL, _at(48)), (State.REPORT_READY, _at(97))]
+    assert person_wait_s(_moves(*_HAPPY), starts) == (48 - 10) + (97 - 60)
+
+
+def test_other_handler_starts_do_not_end_a_wait() -> None:
+    starts = [
+        (State.TRAINING, _at(30)),  # Not a person's step.
+        (State.REPORT_READY, _at(20)),  # Before this report wait began: another visit.
+        (State.REPORT_READY, _at(101)),  # After the move out of it.
+        (State.AWAITING_APPROVAL, _at(70)),  # Not the state the report wait leaves.
+    ]
+    assert person_wait_s(_moves(*_HAPPY), starts) == person_wait_s(_moves(*_HAPPY)) == 80
+
+
+def test_the_newest_handler_start_in_the_stretch_ends_the_wait() -> None:
+    # A handler that crashed at 70 and ran again at 95: the wait ends at 95.
+    starts = [(State.REPORT_READY, _at(70)), (State.REPORT_READY, _at(95))]
+    assert person_wait_s(_moves(*_HAPPY), starts) == 40 + (95 - 60)
+
+
 # Through the public entry points
 
 
@@ -177,7 +203,7 @@ def test_training_while_the_suite_waits_stays_machine_time_through_the_real_grap
     assert end.to_state is State.DONE
 
     report = build_cost_report(db, end.run_id)
-    assert report["cost_report_version"] == COST_REPORT_VERSION == 4
+    assert report["cost_report_version"] == COST_REPORT_VERSION == 5
     assert 0.1 <= report["person_wait_s"] < 0.45
     assert report["machine_s"] >= 0.5
     assert report["machine_s"] == pytest.approx(report["end_to_end_s"] - report["person_wait_s"])
@@ -202,6 +228,30 @@ def test_a_persons_wait_through_the_real_graph_is_counted_and_kept_out_of_machin
     report = build_cost_report(db, end.run_id)
     assert report["person_wait_s"] >= 0.5
     assert 0 <= report["machine_s"] <= report["end_to_end_s"] - 0.5
+
+
+def test_a_slow_report_handler_after_the_decision_is_machine_time_not_waiting(
+    db: RunDatabase,
+) -> None:
+    # REPORT_READY's handler works 0.4 s once the person decided. Ending the wait
+    # at the move out of REPORT_READY would count that 0.4 s as waiting.
+    def report_ready(run: RunContext) -> Step:
+        time.sleep(0.4)
+        return Step(State.DONE, "shipped", Usage())
+
+    handlers = stub_handlers()
+    handlers[State.REPORT_READY] = report_ready
+    paused = run_request(REQUEST, db, handlers)
+    db.record_decision(paused.run_id, State.AWAITING_APPROVAL, "approve", "alice@example.com")
+    paused = resume_run(paused.run_id, db, handlers)
+    assert paused.to_state is State.REPORT_READY
+    db.record_decision(paused.run_id, State.REPORT_READY, "ship", "alice@example.com")
+    end = resume_run(paused.run_id, db, handlers)
+    assert end.to_state is State.DONE
+
+    report = build_cost_report(db, end.run_id)
+    assert report["person_wait_s"] < 0.3
+    assert report["machine_s"] >= 0.4
 
 
 def test_a_run_that_never_waits_has_machine_time_equal_to_end_to_end(db: RunDatabase) -> None:

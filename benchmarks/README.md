@@ -25,7 +25,7 @@ and never added to the comparison. Each `elapsed_s` is handler seconds added up
 across both parallel branches (training and eval), so a sum can exceed
 `end_to_end_s`.
 
-**The latency number is `machine_s`** (cost report version 4, issue #134).
+**The latency number is `machine_s`** (cost report version 4 or later, issue #134).
 `end_to_end_s` runs from a run's first move to its last, so it also counts the
 hours a run can sit at `AWAITING_APPROVAL`, `NEEDS_REVIEW` or `REPORT_READY`.
 `person_wait_s` is the part of it when every branch waited for a person and the
@@ -84,7 +84,7 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
 - **What counts:** runs that produced a report, of one comparability kind (imported
   adapters, or with `--training` trained candidates). Fake runs only with
   `--include-fake`, which summarizes fake runs alone and marks the row FAKE.
-- **Latency** is `machine_s`, which needs cost report version 4 (#151). A record without
+- **Latency** is `machine_s`, which needs cost report version 4 or later (#151). A record without
   it is left out of the time figures and named, never replaced by `end_to_end_s`.
   p50 and p95 are nearest-rank, with the n behind them.
 - **Throughput** is reports per minute of machine time, for runs made one at a time.
