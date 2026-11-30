@@ -188,6 +188,15 @@ def fake_run_handlers(
     ) -> Step:
         return Step(State.AUDIT_RUN, "using the fake adapter", Usage(), {"adapter": FAKE_ADAPTER})
 
+    def eval_draft(
+        run: RunContext,
+    ) -> Step:
+        # As the served run does: the person sees which suite, and how many cases, they approve.
+        suite = load_draft_suite(run.config.workflow)
+        outputs = {"suite_ref": suite.ref, "cases": len(suite.cases)}
+        reason = f"draft suite {suite.ref} waits for a person"
+        return Step(State.AWAITING_APPROVAL, reason, Usage(), outputs)
+
     def suite_frozen(
         run: RunContext,
     ) -> Step:
@@ -227,6 +236,7 @@ def fake_run_handlers(
     handlers[State.REQUEST] = request
     handlers[State.TRAINING] = training
     handlers[State.TRAINING_FAILED] = training_failed_handler(max_training_retries)
+    handlers[State.EVAL_DRAFT] = eval_draft
     handlers[State.SUITE_FROZEN] = suite_frozen
     handlers[State.AUDIT_RUN] = audit_run
     handlers[State.INVESTIGATE] = investigate
