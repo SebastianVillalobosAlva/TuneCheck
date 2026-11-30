@@ -78,7 +78,8 @@ Two kinds of failure look different:
 
 The skill teaches your coding agent to run TuneCheck through six MCP tools, and to show
 you the command to type whenever a run needs a person's decision. It never approves
-anything itself, and it asks you before it starts a run. Full details are in [skill/README.md](skill/README.md). In short:
+anything itself, and it asks you before it starts a run. Full details are in
+[skill/README.md](skill/README.md). In short:
 
 ```bash
 uv run python -m tunecheck.platform.install_skill --client claude   # or --client codex
@@ -87,13 +88,13 @@ claude mcp add --scope user tunecheck -- uv run --project <repo> python -m tunec
     --db <repo>/runs/mcp-fake/tunecheck.db --fake-run
 ```
 
-On Codex, also add `tool_timeout_sec = 3600` to the `[mcp_servers.tunecheck]` table in
-`~/.codex/config.toml` (the installer prints this). Codex stops a tool call after 60 seconds
-otherwise, and a GPU run takes longer.
+On Codex, also add `tool_timeout_sec = 3600` directly below the `[mcp_servers.tunecheck]`
+line in `~/.codex/config.toml` (the installer prints this). Codex stops a tool call after
+60 seconds otherwise, and a GPU run takes longer.
 
 Restart your client, then ask it to "audit the support adapter with TuneCheck". It shows
-what the run would audit and asks before starting. With the fake server it runs path A, and stops at the suite approval with a command for you to type
-in your own terminal.
+what the run would audit and asks before starting. With the fake server it runs path A,
+and stops at the suite approval with a command for you to type in your own terminal.
 
 ## 5. Path C: real runs on the GPU VM
 

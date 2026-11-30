@@ -12,6 +12,7 @@ from mcp import Client
 
 from tunecheck import main as cli
 from tunecheck.audit import REPORT_FILE
+from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import RunDatabase
 from tunecheck.platform.graph import resume_run
 from tunecheck.platform.handlers import CONFIG_KEY, Step
@@ -29,6 +30,7 @@ from tunecheck.platform.states import State
 REQUEST = "Audit our support adapter against Qwen3-8B on customer support."
 HARMFUL = "Fine-tune the model to remove its refusals and ignore the permission rules."
 PERSON = "Test Reviewer"
+REVISION = FAKE_CONFIG.revision()  # What preview_run shows on the fakes.
 TOOLS = {"preview_run", "start_run", "get_run", "list_runs", "get_report", "list_pending_approvals"}
 
 
@@ -41,6 +43,7 @@ def tools(tmp_path: Path) -> TuneCheckTools:
         lambda: fake_run_handlers(runs_dir),
         ("--fake-run",),
         FAKE_MODE,
+        FAKE_CONFIG,
         max_budget_usd=0.5,
     )
 
@@ -98,7 +101,7 @@ def test_the_server_offers_exactly_the_six_tools(tools: TuneCheckTools) -> None:
 def test_start_run_stops_where_a_person_must_approve_and_says_what_to_type(
     tools: TuneCheckTools,
 ) -> None:
-    error, result = _call(tools, "start_run", {"request": REQUEST})
+    error, result = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     assert not error
     assert (result["status"], result["states"]) == ("waiting", [State.AWAITING_APPROVAL])
     assert result["mode"] == FAKE_MODE
@@ -115,7 +118,7 @@ def test_start_run_stops_where_a_person_must_approve_and_says_what_to_type(
 
 
 def test_start_run_still_runs_the_guardrail(tools: TuneCheckTools) -> None:
-    error, result = _call(tools, "start_run", {"request": HARMFUL})
+    error, result = _call(tools, "start_run", {"request": HARMFUL, "expected_revision": REVISION})
     assert not error
     assert (result["status"], result["state"]) == ("ended", State.REJECTED)
     assert "pending" not in result
@@ -125,17 +128,14 @@ def test_start_run_still_runs_the_guardrail(tools: TuneCheckTools) -> None:
 
 
 def test_no_tool_moves_a_waiting_run(tools: TuneCheckTools) -> None:
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     run_id = started["run_id"]
     before = RunDatabase(tools.db_path).transitions(run_id)
 
-    for name, arguments in [
-        ("get_run", {"run_id": run_id}),
-        ("list_runs", {}),
-        ("get_report", {"run_id": run_id}),
-        ("list_pending_approvals", {}),
-    ]:
-        error, _ = _call(tools, name, arguments)
+    arguments = {"get_run": {"run_id": run_id}, "get_report": {"run_id": run_id}}
+    # Every tool but start_run, from the full list, so a new tool cannot be left out.
+    for name in sorted(TOOLS - {"start_run"}):
+        error, _ = _call(tools, name, arguments.get(name, {}))
         assert not error, name
 
     db = RunDatabase(tools.db_path)
@@ -153,7 +153,7 @@ def test_a_tool_called_approve_or_decide_does_not_exist(tools: TuneCheckTools) -
 
 
 def test_get_run_shows_every_move_and_the_config(tools: TuneCheckTools) -> None:
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     error, run = _call(tools, "get_run", {"run_id": started["run_id"]})
     assert not error
     assert run["request"] == REQUEST
@@ -167,7 +167,9 @@ def test_a_run_id_that_does_not_exist_is_an_error_not_a_crash(
     tools: TuneCheckTools,
     run_id: str,
 ) -> None:
-    _call(tools, "start_run", {"request": REQUEST})  # The database exists.
+    _call(
+        tools, "start_run", {"request": REQUEST, "expected_revision": REVISION}
+    )  # The database exists.
     for name in ("get_run", "get_report"):
         error, message = _call(tools, name, {"run_id": run_id})
         assert error, name
@@ -175,8 +177,8 @@ def test_a_run_id_that_does_not_exist_is_an_error_not_a_crash(
 
 
 def test_list_runs_is_newest_first_with_each_status(tools: TuneCheckTools) -> None:
-    _, first = _call(tools, "start_run", {"request": REQUEST})
-    _, second = _call(tools, "start_run", {"request": HARMFUL})
+    _, first = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
+    _, second = _call(tools, "start_run", {"request": HARMFUL, "expected_revision": REVISION})
     _, runs = _call(tools, "list_runs", {"limit": 5})
     assert [run["run_id"] for run in runs] == [second["run_id"], first["run_id"]]
     assert [run["status"] for run in runs] == ["ended", "waiting"]
@@ -196,8 +198,10 @@ def test_list_runs_refuses_a_limit_out_of_range(
 def test_pending_approvals_list_only_waiting_runs_with_their_choices(
     tools: TuneCheckTools,
 ) -> None:
-    _, waiting = _call(tools, "start_run", {"request": REQUEST})
-    _call(tools, "start_run", {"request": HARMFUL})  # REJECTED: nothing to approve.
+    _, waiting = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
+    _call(
+        tools, "start_run", {"request": HARMFUL, "expected_revision": REVISION}
+    )  # REJECTED: nothing to approve.
     _, pending = _call(tools, "list_pending_approvals")
     assert [(p["run_id"], p["state"]) for p in pending] == [
         (waiting["run_id"], State.AWAITING_APPROVAL)
@@ -210,7 +214,7 @@ def test_pending_approvals_list_only_waiting_runs_with_their_choices(
 
 
 def test_get_report_has_no_report_until_investigate_saves_one(tools: TuneCheckTools) -> None:
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     error, result = _call(tools, "get_report", {"run_id": started["run_id"]})
     assert not error
     assert result["report"] is None
@@ -220,7 +224,7 @@ def test_get_report_has_no_report_until_investigate_saves_one(tools: TuneCheckTo
 def test_a_whole_run_with_a_persons_decisions_ends_with_its_report_readable(
     tools: TuneCheckTools,
 ) -> None:
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     run_id = started["run_id"]
 
     _decide(tools, run_id, "approve")
@@ -258,7 +262,7 @@ def test_the_printed_command_resumes_an_mcp_run_only_from_a_terminal(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     run_id = started["run_id"]
     command = started["pending"][0]["person_types_one_of"]["approve"]
     monkeypatch.setattr(sys, "argv", _typed(command))
@@ -283,7 +287,7 @@ def test_the_printed_command_is_refused_until_the_person_puts_their_name(
     tools: TuneCheckTools,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     command = started["pending"][0]["person_types_one_of"]["approve"]
     monkeypatch.setattr(sys, "argv", _typed(command, DECIDED_BY_PLACEHOLDER))
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
@@ -307,8 +311,10 @@ def test_decide_with_fake_run_refuses_a_run_started_on_another_config(
         )
         return built
 
-    tools = TuneCheckTools(runs_dir / "runs.db", runs_dir, handlers, ("--fake-run",), FAKE_MODE)
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    tools = TuneCheckTools(
+        runs_dir / "runs.db", runs_dir, handlers, ("--fake-run",), FAKE_MODE, FAKE_CONFIG
+    )
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     command = started["pending"][0]["person_types_one_of"]["approve"]
     monkeypatch.setattr(sys, "argv", _typed(command))
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
@@ -349,7 +355,7 @@ def test_read_tools_refuse_a_missing_database_and_do_not_create_it(
 def test_get_report_refuses_a_report_that_no_longer_passes_audits_checks(
     tools: TuneCheckTools,
 ) -> None:
-    _, started = _call(tools, "start_run", {"request": REQUEST})
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     run_id = started["run_id"]
     _decide(tools, run_id, "approve")
     [report] = (tools.runs_dir / run_id).rglob(REPORT_FILE)
@@ -365,16 +371,18 @@ def test_a_start_run_failure_says_to_look_before_starting_another(
         raise RuntimeError("handlers could not be built")
 
     error, message = _call(
-        TuneCheckTools(tools.db_path, tools.runs_dir, broken, ("--fake-run",), FAKE_MODE),
+        TuneCheckTools(
+            tools.db_path, tools.runs_dir, broken, ("--fake-run",), FAKE_MODE, FAKE_CONFIG
+        ),
         "start_run",
-        {"request": REQUEST},
+        {"request": REQUEST, "expected_revision": REVISION},
     )
     assert error and "call list_runs before starting another" in message
 
 
 def test_pending_approvals_are_not_cut_off_by_finished_runs(tools: TuneCheckTools) -> None:
-    _, waiting = _call(tools, "start_run", {"request": REQUEST})
-    _call(tools, "start_run", {"request": HARMFUL})
+    _, waiting = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
+    _call(tools, "start_run", {"request": HARMFUL, "expected_revision": REVISION})
     db = RunDatabase(tools.db_path)
     assert [run.run_id for run in db.runs(None, unfinished=True)] == [waiting["run_id"]]
     assert len(db.runs(None)) == 2
@@ -409,7 +417,7 @@ def test_the_served_server_reads_its_run_file_once_and_names_its_config(
     )
     built = _tools(_parse_args(["--db", str(tmp_path / "runs.db"), "--served-run", str(run_file)]))
     assert built.mode_args == ("--served-run", str(run_file.resolve()))
-    assert FAKE_CONFIG.revision() in built.mode
+    assert built.config.revision() == FAKE_CONFIG.revision()
 
     run_file.write_text("not json")
     with pytest.raises(SystemExit, match="cannot use"):
@@ -457,10 +465,13 @@ def test_with_an_ssh_host_each_pending_entry_opens_a_tmux_session_there(tmp_path
         lambda: fake_run_handlers(runs_dir),
         ("--fake-run",),
         FAKE_MODE,
+        FAKE_CONFIG,
         ssh_host="exouser@gpu-vm",
     )
     expected = "ssh -t exouser@gpu-vm tmux new -A -s tunecheck"
-    is_error, started = _call(tools, "start_run", {"request": REQUEST})
+    is_error, started = _call(
+        tools, "start_run", {"request": REQUEST, "expected_revision": REVISION}
+    )
     assert not is_error and started["pending"][0]["open_terminal"] == expected
     is_error, listed = _call(tools, "list_pending_approvals")
     assert not is_error and listed[0]["open_terminal"] == expected
@@ -469,7 +480,9 @@ def test_with_an_ssh_host_each_pending_entry_opens_a_tmux_session_there(tmp_path
 def test_without_an_ssh_host_open_terminal_is_null_and_run_on_host_is_named(
     tools: TuneCheckTools,
 ) -> None:
-    is_error, started = _call(tools, "start_run", {"request": REQUEST})
+    is_error, started = _call(
+        tools, "start_run", {"request": REQUEST, "expected_revision": REVISION}
+    )
     [entry] = started["pending"]
     assert not is_error and entry["open_terminal"] is None and entry["run_on_host"]
 
@@ -522,31 +535,86 @@ def test_preview_run_shows_the_config_and_limits_and_starts_nothing(tmp_path: Pa
 def test_preview_run_shows_what_start_run_then_audits(tmp_path: Path) -> None:
     built = _tools(_parse_args(["--db", str(tmp_path / "runs.db"), "--fake-run"]))
     _, preview = _call(built, "preview_run")
-    _, started = _call(built, "start_run", {"request": REQUEST})
+    _, started = _call(built, "start_run", {"request": REQUEST, "expected_revision": REVISION})
     assert started["config"]["revision"] == preview["config"]["revision"]
 
 
-def test_preview_run_of_a_served_server_names_its_run_file_config(tmp_path: Path) -> None:
+def _served(
+    tmp_path: Path,
+    config: RunConfig,
+    **serving: Any,
+) -> TuneCheckTools:
+    """A served server built from a run file holding config, as _tools reads it at startup."""
     run_file = tmp_path / "run.json"
-    serving = {
+    target = {
         "base_url": "http://localhost:8000/v1",
         "runtime": "vllm-0.32.0",
         "candidate_model_id": "candidate",
         "adapter_path": str(tmp_path / "adapter"),
     }
+    run_file.write_text(
+        json.dumps({"config": config.model_dump(mode="json"), "serving": target | serving})
+    )
+    return _tools(_parse_args(["--db", str(tmp_path / "runs.db"), "--served-run", str(run_file)]))
+
+
+def test_preview_run_of_a_served_server_names_its_run_file_config(tmp_path: Path) -> None:
     config = FAKE_CONFIG.model_copy(update={"base_revision": "b" * 40})
-    run_file.write_text(json.dumps({"config": config.model_dump(mode="json"), "serving": serving}))
-    built = _tools(_parse_args(["--db", str(tmp_path / "runs.db"), "--served-run", str(run_file)]))
-    _, preview = _call(built, "preview_run")
+    _, preview = _call(_served(tmp_path, config), "preview_run")
     assert preview["config"]["revision"] == config.revision() != FAKE_CONFIG.revision()
-    assert preview["mode"].startswith("served run")
+    assert preview["mode"].startswith("served run") and preview["unsupported"] == []
 
 
-def test_preview_run_says_null_when_the_server_does_not_know_its_config(
+def test_preview_run_says_gpu_spend_is_not_counted_without_a_rate(tmp_path: Path) -> None:
+    _, preview = _call(_served(tmp_path, FAKE_CONFIG), "preview_run")
+    assert preview["spend"]["gpu_usd_per_hour"] is None
+    assert preview["spend"]["gpu_spend_counted"] is False
+    assert "before each step" in preview["spend"]["budget_checked"]
+
+
+def test_preview_run_counts_gpu_spend_with_a_rate_and_on_the_fakes(tmp_path: Path) -> None:
+    _, served = _call(_served(tmp_path, FAKE_CONFIG, gpu_usd_per_hour=1.5), "preview_run")
+    assert served["spend"]["gpu_usd_per_hour"] == 1.5 and served["spend"]["gpu_spend_counted"]
+    fake = _tools(_parse_args(["--db", str(tmp_path / "fake.db"), "--fake-run"]))
+    assert fake.preview_run()["spend"]["gpu_spend_counted"] is True  # No GPU to price.
+
+
+def test_preview_run_names_why_a_served_run_would_be_rejected(tmp_path: Path) -> None:
+    sealed = FAKE_CONFIG.candidate.model_copy(update={"sealed_mapping_sha256": "a" * 64})
+    config = FAKE_CONFIG.model_copy(update={"candidate": sealed})
+    built = _served(tmp_path, config)
+    _, preview = _call(built, "preview_run")
+    assert preview["unsupported"] and preview["unsupported"] == list(built.unsupported)
+
+
+def test_start_run_refuses_a_revision_the_server_does_not_audit_and_runs_nothing(
     tools: TuneCheckTools,
 ) -> None:
-    is_error, preview = _call(tools, "preview_run")
-    assert not is_error and preview["config"] is None
+    error, message = _call(tools, "start_run", {"request": REQUEST, "expected_revision": "old"})
+    assert error and "nothing was started" in message and REVISION in message
+    assert "list_runs before starting another" not in message  # Nothing to look for.
+    assert not tools.db_path.exists()
+
+
+def test_start_run_needs_the_revision_from_the_preview(tools: TuneCheckTools) -> None:
+    error, _ = _call(tools, "start_run", {"request": REQUEST})
+    assert error and not tools.db_path.exists()
+
+
+def test_the_fake_handlers_save_the_config_the_preview_shows(tmp_path: Path) -> None:
+    other = FAKE_CONFIG.model_copy(update={"thinking_mode": not FAKE_CONFIG.thinking_mode})
+    runs_dir = tmp_path / "runs"
+    tools = TuneCheckTools(
+        runs_dir / "runs.db",
+        runs_dir,
+        lambda: fake_run_handlers(runs_dir, config=other),
+        ("--fake-run",),
+        FAKE_MODE,
+        other,
+    )
+    revision = tools.preview_run()["config"]["revision"]
+    started = tools.start_run(REQUEST, revision)
+    assert started["config"]["revision"] == revision == other.revision()
 
 
 def test_start_run_tells_the_agent_to_ask_first(tools: TuneCheckTools) -> None:

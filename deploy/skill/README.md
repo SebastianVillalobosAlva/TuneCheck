@@ -2,9 +2,11 @@
 
 `tunecheck/SKILL.md` teaches Claude Code or Codex to run TuneCheck through its six MCP
 tools (decision records 0004 and 0006). The coding agent starts and follows runs and reads
-reports. It loads only when you name TuneCheck, and before it starts a run it shows what
-the run would audit (`preview_run`) and asks you. It never approves or decides anything: when a run waits for a person, it shows the
-command to type, and the person types it in their own terminal.
+reports. It loads only when you name TuneCheck. Before it starts a run it shows what the
+run would audit and what spend is counted (`preview_run`), and asks you; `start_run` then
+refuses if the server now audits another config than the one you saw. It never approves
+or decides anything: when a run waits for a person, it shows the command to type, and the
+person types it in their own terminal.
 
 ## Set it up
 
@@ -35,15 +37,19 @@ prompt (a key), because the client cannot type one.
 
 **Codex only:** Codex stops a tool call after 60 seconds by default, and `codex mcp add` has
 no flag to change it, so a GPU `start_run` would be cut off. After step 2, open
-`~/.codex/config.toml` and add one line inside the `[mcp_servers.tunecheck]` table that
-`codex mcp add` wrote (do not add a second `[mcp_servers.tunecheck]` header):
+`~/.codex/config.toml` (or `$CODEX_HOME/config.toml`) and add one line directly below the
+`[mcp_servers.tunecheck]` line that `codex mcp add` wrote. Do not add a second
+`[mcp_servers.tunecheck]` header, and do not put the line at the end of the file, where it
+would land in another table:
 
 ```toml
+[mcp_servers.tunecheck]
 tool_timeout_sec = 3600
 ```
 
-The installer prints this reminder for `--client codex`. Claude Code needs nothing: its
-default tool timeout is about 28 hours.
+Add it again whenever you run `codex mcp add` for tunecheck again. The installer prints
+this reminder for `--client codex`. Claude Code needs nothing: its default tool timeout is
+about 28 hours.
 
 Then ask your coding agent something like "audit the support adapter with TuneCheck".
 When the run waits for approval, it shows commands such as:

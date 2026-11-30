@@ -27,6 +27,7 @@ config.toml lines that raise it. Claude Code's default is about 28 hours.
 import argparse
 import hashlib
 import logging
+import os
 import shlex
 import sys
 from pathlib import Path, PurePosixPath
@@ -235,15 +236,27 @@ def register_command(
     return shlex.join([client, "mcp", "add", *scope, SERVER_NAME, "--", *command])
 
 
-def codex_timeout_note() -> str:
-    """The lines a Codex user adds to ~/.codex/config.toml so start_run is not cut at 60 s."""
-    # codex mcp add writes the [mcp_servers.tunecheck] table; a second copy of the
-    # header is invalid TOML, so the line goes inside the existing one.
+def codex_timeout_note(
+    codex_home: str | None = None,
+) -> str:
+    """How a Codex user raises the tool timeout so start_run is not cut off at 60 s.
+
+    Args:
+        codex_home: $CODEX_HOME, where Codex keeps config.toml; None means ~/.codex.
+
+    Returns:
+        The note, naming the config.toml codex mcp add writes to.
+    """
+    config_toml = f"{codex_home}/config.toml" if codex_home else "~/.codex/config.toml"
+    # codex mcp add writes the [mcp_servers.tunecheck] table. Directly below its header
+    # is always inside it; a second copy of the header would be invalid TOML, and a line
+    # at the end of the file lands in whatever table comes last.
     return (
         "Codex stops a tool call after 60 s by default, and start_run can take much longer.\n"
-        "After running the command above, open ~/.codex/config.toml, find the\n"
-        f"[mcp_servers.{SERVER_NAME}] table it wrote, and add this line inside it:\n\n"
-        f"tool_timeout_sec = {CODEX_TOOL_TIMEOUT_S}\n"
+        f"After running the command above, open {config_toml} and add this line\n"
+        f"directly below the [mcp_servers.{SERVER_NAME}] line it wrote:\n\n"
+        f"tool_timeout_sec = {CODEX_TOOL_TIMEOUT_S}\n\n"
+        "Add it again whenever you run codex mcp add for tunecheck again.\n"
     )
 
 
@@ -284,7 +297,7 @@ def main(
     # The one thing on stdout, so it can be copied or piped.
     print(register_command(args.client, command), flush=True)
     if args.client == "codex":
-        print(codex_timeout_note(), file=sys.stderr)
+        print(codex_timeout_note(os.environ.get("CODEX_HOME")), file=sys.stderr)
 
 
 if __name__ == "__main__":

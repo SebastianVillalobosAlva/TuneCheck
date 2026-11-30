@@ -32,7 +32,7 @@ from tunecheck.platform.install_skill import (
     server_command,
     skill_destination,
 )
-from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.mcp_server import (
     DECIDED_BY_PLACEHOLDER,
     FAKE_MODE,
@@ -65,6 +65,7 @@ def tools(tmp_path: Path) -> TuneCheckTools:
         lambda: fake_run_handlers(runs_dir),
         ("--fake-run",),
         FAKE_MODE,
+        FAKE_CONFIG,
     )
 
 
@@ -92,7 +93,9 @@ def test_the_skill_names_exactly_the_tools_the_server_offers(tools: TuneCheckToo
 
 
 def test_the_fields_the_skill_reads_are_in_a_real_waiting_result(tools: TuneCheckTools) -> None:
-    result = tools.start_run("Audit our support adapter against Qwen3-8B on customer support.")
+    result = tools.start_run(
+        "Audit our support adapter against Qwen3-8B on customer support.", FAKE_CONFIG.revision()
+    )
     assert result["status"] == "waiting"
     [entry] = result["pending"]
     assert "run_id" in result and "get_run(run_id)" in SKILL
@@ -162,7 +165,9 @@ def test_the_skill_says_which_metrics_are_counts_not_cases() -> None:
 
 
 def test_the_run_fields_the_skill_names_are_in_a_real_run(tools: TuneCheckTools) -> None:
-    started = tools.start_run("Audit our support adapter against Qwen3-8B on customer support.")
+    started = tools.start_run(
+        "Audit our support adapter against Qwen3-8B on customer support.", FAKE_CONFIG.revision()
+    )
     run_id = started["run_id"]
     config = started["config"]["config"]
     for name in ("base_model", "base_revision", "workflow", "candidate"):
@@ -438,6 +443,14 @@ def test_the_cli_refuses_a_vm_that_is_not_an_address(
 # Asking before a run, the trigger, and Codex's tool timeout
 
 
+def _flat(text: str) -> str:
+    """Text with every run of whitespace as one space, so a reflow does not break a match."""
+    return " ".join(text.split())
+
+
+START = _flat(SKILL[SKILL.index("## Starting an audit") : SKILL.index("## What the result means")])
+
+
 def test_the_skill_loads_only_when_the_developer_names_tunecheck() -> None:
     description = _frontmatter(SKILL)["description"]
     assert "Use only when the developer names TuneCheck" in description
@@ -445,30 +458,54 @@ def test_the_skill_loads_only_when_the_developer_names_tunecheck() -> None:
 
 
 def test_the_skill_previews_and_asks_before_it_starts_a_run() -> None:
-    start = SKILL[SKILL.index("## Starting an audit") : SKILL.index("## What the result means")]
-    assert start.index("Call `preview_run`") < start.index("request to `start_run`")
-    assert "never call `start_run` until the\n   person has said yes" in start
-    assert "Start only on a clear yes" in start
-    assert "`limits.max_budget_usd`" in start
-    assert "Start a run the person has not said yes to" in SKILL
+    assert START.index("Call `preview_run`") < START.index("Call `start_run`")
+    assert "never call `start_run` until the person has said yes" in START
+    assert "Start only on a clear yes" in START
+    assert "Start a run the person has not said yes to" in _flat(SKILL)
+
+
+def test_the_skill_does_not_call_the_budget_a_cap() -> None:
+    assert "`limits.max_budget_usd` is not a hard cap" in START
+    assert "`spend.gpu_spend_counted` is false" in START
+    assert "the most the run may spend" not in _flat(SKILL)
+
+
+def test_the_skill_passes_the_previewed_revision_and_previews_again_on_refusal() -> None:
+    assert "`expected_revision` set to `config.revision` from the preview" in START
+    assert "nothing ran: call `preview_run` again" in START
 
 
 def test_the_preview_fields_the_skill_reads_are_in_a_real_preview(tools: TuneCheckTools) -> None:
     preview = tools.preview_run()
-    assert "max_budget_usd" in preview["limits"]
-    for key in ("mode", "config", "limits"):
-        assert key in preview and f"`{key}" in SKILL
+    for key in ("base_model", "base_revision", "workflow", "candidate"):
+        assert key in preview["config"]["config"] and f"`{key}`" in START
+    assert "revision" in preview["config"] and "`config.revision`" in START
+    assert "max_budget_usd" in preview["limits"] and "`limits.max_budget_usd`" in START
+    assert "gpu_spend_counted" in preview["spend"] and "`spend.gpu_spend_counted`" in START
+    assert "unsupported" in preview and "`unsupported`" in START
 
 
 def test_codex_gets_the_timeout_line_on_stderr_and_stdout_stays_one_line(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("CODEX_HOME", raising=False)
     installer.main(["--client", "codex", "--home", str(tmp_path)])
     captured = capsys.readouterr()
     assert len(captured.out.strip().splitlines()) == 1
     assert f"tool_timeout_sec = {installer.CODEX_TOOL_TIMEOUT_S}" in captured.err
+    assert "~/.codex/config.toml" in captured.err and "directly below" in captured.err
+    assert "Add it again" in captured.err
     # codex mcp add writes the table; a second [mcp_servers.tunecheck] header is invalid TOML.
     assert "[mcp_servers.tunecheck]" not in [line.strip() for line in captured.err.splitlines()]
+
+
+def test_the_codex_note_follows_codex_home(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", "/opt/codex")
+    installer.main(["--client", "codex", "--home", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert "/opt/codex/config.toml" in err and "~/.codex" not in err
 
 
 def test_claude_gets_no_codex_timeout_note(
@@ -482,4 +519,4 @@ def test_the_codex_timeout_in_the_docs_matches_the_installer() -> None:
     line = f"tool_timeout_sec = {installer.CODEX_TOOL_TIMEOUT_S}"
     assert line in (installer.REPO_ROOT / "deploy" / "skill" / "README.md").read_text()
     assert f"`{line}`" in (installer.REPO_ROOT / "deploy" / "README.md").read_text()
-    assert "`tool_timeout_sec`" in SKILL and "60 seconds" in SKILL
+    assert f"`{line}` on the line directly below `[mcp_servers.tunecheck]`" in START

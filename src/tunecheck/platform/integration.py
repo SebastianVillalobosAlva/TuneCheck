@@ -161,6 +161,7 @@ def fake_run_handlers(
     candidate: Literal["regressed", "unchanged"] = "regressed",
     max_training_retries: int = MAX_TRAINING_RETRIES,
     compare: Comparer = _compare_once,
+    config: RunConfig = FAKE_CONFIG,
 ) -> dict[State, Handler]:
     """Handlers that take one request through every state on workflow 1.
 
@@ -172,6 +173,8 @@ def fake_run_handlers(
         compare: Takes the candidate, the run id and the run's folder, and
             returns the Comparison. A ServerErrorLimitReached it raises ends the
             run in FAILED through server_error_limit_step. Tests swap it.
+        config: The config REQUEST saves. The MCP server passes the one its
+            preview_run shows, so the two cannot drift apart.
 
     Returns:
         One handler per state, ready for run_request.
@@ -180,8 +183,8 @@ def fake_run_handlers(
     def request(
         run: RunContext,
     ) -> Step:
-        config = FAKE_CONFIG.model_dump(mode="json")
-        return Step(State.CONFIGURED, "fixed workflow 1 config", Usage(), {CONFIG_KEY: config})
+        saved = config.model_dump(mode="json")
+        return Step(State.CONFIGURED, "fixed workflow 1 config", Usage(), {CONFIG_KEY: saved})
 
     def training(
         run: RunContext,
