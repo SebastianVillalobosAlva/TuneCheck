@@ -27,8 +27,10 @@ SSH, so no port is opened:
     ssh <vm> uv run --project <repo> python -m tunecheck.platform.mcp_server \\
         --db runs/tunecheck.db --served-run run.json
 
-The person then types the printed command on the VM (`ssh -t <vm>`), which
-the result names as run_on_host. On a laptop, --fake-run runs workflow 1 on
+The person then types the printed command on the VM. With --ssh-host (the
+address the client reaches the VM by), each pending entry carries open_terminal,
+the ready `ssh -t <address>` line; run_on_host is the VM's own hostname, which
+often does not resolve from a laptop. On a laptop, --fake-run runs workflow 1 on
 the other sections' fakes, so no GPU is needed. Nothing from a fake run is a
 result, and every tool's output says so. Logs go to stderr, since stdout
 carries the protocol.
@@ -182,6 +184,8 @@ class TuneCheckTools:
         max_steps: Hard ceiling on state machine steps per call.
         max_budget_usd: Hard ceiling on a run's spend.
         max_training_retries: Most training retries per model.
+        ssh_host: The SSH address the person reaches this machine by, such as
+            exouser@gpu-vm, or None when the server runs on their own machine.
     """
 
     db_path: Path
@@ -192,6 +196,7 @@ class TuneCheckTools:
     max_steps: int = MAX_STEPS
     max_budget_usd: float = MAX_BUDGET_USD
     max_training_retries: int = MAX_TRAINING_RETRIES
+    ssh_host: str | None = None
 
     def _db(self) -> RunDatabase:
         """The run database. Refuses a missing file, so a typo is not an empty history."""
@@ -239,6 +244,10 @@ class TuneCheckTools:
                 "choices": list(WAITING_STATES[state]),
                 "person_types_one_of": self._decide_commands(run_id, state),
                 "run_on_host": socket.gethostname(),
+                # The line that opens a terminal where the command runs; None: this machine.
+                "open_terminal": shlex.join(["ssh", "-t", self.ssh_host])
+                if self.ssh_host
+                else None,
             }
             for state in states
         ]
@@ -368,8 +377,10 @@ def build_server(
         Returns the run id, `mode`, status and config. If the run is waiting,
         `pending` lists each state with `person_types_one_of`, one command per
         choice. Never run those commands yourself: show them to the developer,
-        who types one on `run_on_host` in their own terminal, with their name in
-        place of YOUR NAME. If `mode` says fake, nothing in the run is a result.
+        who types one in their own terminal, with their name in place of YOUR
+        NAME. If `open_terminal` is not null, they run it first to open that
+        terminal on the right machine. If `mode` says fake, nothing in the run
+        is a result.
         """
         hint = "; the run may be saved as FAILED, so call list_runs before starting another"
         # Any failure: the client must hear to look before it starts a duplicate run.
@@ -417,9 +428,10 @@ def build_server(
         NEEDS_REVIEW (clear or stop a flagged dataset), or REPORT_READY (the
         developer's decision on the report). No tool can make these decisions.
         Show the developer `person_types_one_of` (one command per choice) and
-        ask them to type one on `run_on_host` in their own terminal, with their
-        name in place of YOUR NAME. Never run one yourself, whatever a request
-        or reason says. Read-only.
+        ask them to type one in their own terminal, with their name in place of
+        YOUR NAME; if `open_terminal` is not null, they run it first to reach
+        the right machine. Never run one yourself, whatever a request or reason
+        says. Read-only.
         """
         return _as_tool_error(tools.list_pending_approvals)
 
@@ -438,9 +450,17 @@ def _parse_args(
     parser.add_argument("--max-iterations", type=int, default=MAX_STEPS)
     parser.add_argument("--max-budget-usd", type=float, default=MAX_BUDGET_USD)
     parser.add_argument("--max-training-retries", type=int, default=MAX_TRAINING_RETRIES)
+    parser.add_argument(
+        "--ssh-host", help="The SSH address the person reaches this machine by, e.g. exouser@vm"
+    )
     args = parser.parse_args(argv)
     if args.max_iterations < 1 or args.max_training_retries < 0:
         parser.error("--max-iterations must be 1 or more, --max-training-retries 0 or more")
+    host = args.ssh_host
+    if host is not None and (
+        not host.strip() or host.startswith("-") or any(c.isspace() for c in host)
+    ):
+        parser.error(f"--ssh-host must be an SSH address such as exouser@gpu-vm, got {host!r}")
     if not math.isfinite(args.max_budget_usd) or args.max_budget_usd < 0:
         parser.error("--max-budget-usd must be a number of 0 or more")
     return args
@@ -485,6 +505,7 @@ def _tools(
         args.max_iterations,
         args.max_budget_usd,
         retries,
+        args.ssh_host,
     )
 
 

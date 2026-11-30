@@ -105,6 +105,25 @@ def install_skill(
     return True
 
 
+def _check_vm_settings(
+    vm: str,
+    remote_repo: str,
+    served_run: str,
+) -> None:
+    """Refuse VM settings that would build a command that cannot work, naming each."""
+    if not vm.strip() or vm.startswith("-") or any(c.isspace() for c in vm):
+        raise ValueError(f"--vm must be an SSH address such as exouser@gpu-vm, got {vm!r}")
+    # "~" never expands: it is quoted for the VM's shell, and a laptop shell would
+    # expand it to the laptop's home before this sees it.
+    if not remote_repo.startswith("/") or "~" in remote_repo:
+        raise ValueError(
+            f"--remote-repo must be the absolute path of the checkout on the VM, such as "
+            f"/home/exouser/tunecheck, got {remote_repo!r}"
+        )
+    if not served_run.strip():
+        raise ValueError("--served-run must name the served run file on the VM")
+
+
 def server_command(
     vm: str | None = None,
     remote_repo: str | None = None,
@@ -113,40 +132,49 @@ def server_command(
 ) -> list[str]:
     """The command a client runs to start TuneCheck's MCP server over stdio.
 
-    Without vm, it runs here on the fakes: no GPU, and nothing it makes is a
-    result. With vm, it runs on the GPU VM over SSH on a served run file, so no
-    port is opened (decision records 0004 and 0006).
+    Without vm, it runs here on the fakes, with its own database (runs/mcp-fake/),
+    so fake runs never share history with real ones: no GPU, and nothing it makes is
+    a result. With vm, it runs on the GPU VM over SSH on a served run file, so no
+    port is opened (decision records 0004 and 0006). The SSH command:
+    - fails at once instead of waiting at a password or host-key prompt nobody can
+      answer (-o BatchMode=yes), and sends no terminal (-T: stdio carries MCP);
+    - runs the server in a login shell (bash -lc), which reads ~/.profile, so uv is
+      found where an installer put it for interactive shells only;
+    - passes --ssh-host, so every approval comes with the ready `ssh -t` line.
 
     Args:
-        vm: The SSH host of the GPU VM, such as "exouser@gpu-vm", or None.
-        remote_repo: The TuneCheck checkout on the VM. Required with vm.
+        vm: The SSH address of the GPU VM, such as "exouser@gpu-vm", or None.
+        remote_repo: The checkout's absolute path on the VM. Required with vm.
         served_run: The served run file on the VM, relative to remote_repo or
             absolute. Required with vm.
         repo: This checkout, for the local command.
 
     Raises:
-        ValueError: If vm is given without remote_repo and served_run, or they
-            are given without vm.
+        ValueError: If vm is given without remote_repo and served_run, they are
+            given without vm, or a setting cannot work (see _check_vm_settings).
     """
     remote = (remote_repo, served_run)
     if vm is None:
         if any(remote):
             raise ValueError("--remote-repo and --served-run need --vm")
-        database = repo / "runs" / "tunecheck.db"
+        database = repo / "runs" / "mcp-fake" / "tunecheck.db"
         return [
             *("uv", "run", "--project", str(repo), "python", "-m", "tunecheck.platform.mcp_server"),
             *("--db", str(database), "--fake-run"),
         ]
     if remote_repo is None or served_run is None:
         raise ValueError("--vm needs --remote-repo and --served-run")
+    _check_vm_settings(vm, remote_repo, served_run)
     # The remote shell starts in the home folder, so a relative run file is the repo's.
     run_file = str(PurePosixPath(remote_repo) / served_run)
     on_vm = [
         *("uv", "run", "--project", remote_repo, "python", "-m", "tunecheck.platform.mcp_server"),
         *("--db", f"{remote_repo}/runs/tunecheck.db", "--served-run", run_file),
+        *("--ssh-host", vm),
     ]
-    # ssh joins its arguments into one string for the remote shell, so quote it once here.
-    return ["ssh", vm, shlex.join(on_vm)]
+    # ssh joins its arguments into one string for the remote shell: quote it once there.
+    login_shell = shlex.join(["bash", "-lc", shlex.join(on_vm)])
+    return ["ssh", "-T", "-o", "BatchMode=yes", vm, login_shell]
 
 
 def register_command(
