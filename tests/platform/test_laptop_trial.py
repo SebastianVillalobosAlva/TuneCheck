@@ -178,6 +178,8 @@ def test_a_folder_that_exists_is_refused_so_two_trials_never_mix(tmp_path: Path)
         {"max_tokens": 0},
         {"max_elapsed_s": 0},
         {"max_elapsed_s": True},
+        {"max_elapsed_s": float("inf")},  # Would write Infinity into settings.json.
+        {"max_elapsed_s": float("nan")},
     ],
 )
 def test_a_limit_out_of_range_is_refused_before_anything_runs(
@@ -242,3 +244,10 @@ def test_the_cli_stops_with_a_message_when_ollama_is_down(tmp_path: Path) -> Non
 def test_the_cli_refuses_a_model_decision_0006_does_not_name() -> None:
     with pytest.raises(SystemExit):
         laptop_trial.main(["--model", "llama3.2"])
+
+
+def test_the_cli_refuses_an_infinite_time_limit_before_writing_settings(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit, match="finite number above 0"):
+        laptop_trial.main(["--max-elapsed-s", "inf", "--out", str(out)], FakeOllama().client)
+    assert not (out / "settings.json").exists()
