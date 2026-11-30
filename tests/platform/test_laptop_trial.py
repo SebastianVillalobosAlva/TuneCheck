@@ -42,6 +42,7 @@ class FakeOllama:
     fail_after: chat requests answered before the server starts returning HTTP 500.
     thinks: how a reply thinks although the pin says off: None, "field" (a
         reasoning field) or "tag" (a <think> tag in the content).
+    prefix: the path Ollama sits under behind a proxy; other paths get 404.
     """
 
     def __init__(
@@ -50,18 +51,20 @@ class FakeOllama:
         finish: str = "stop",
         fail_after: int | None = None,
         thinks: str | None = None,
+        prefix: str = "",
     ) -> None:
         self.models = [QWEN] if models is None else models
         self.finish = finish
         self.fail_after = fail_after
         self.thinks = thinks
+        self.prefix = prefix  # A reverse proxy's path, which every request must keep.
         self.requests: list[httpx.Request] = []
         self.chats: list[dict[str, Any]] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self.handle))
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        path = request.url.path
+        path = request.url.path.removeprefix(self.prefix)
         if path == "/api/version":
             return httpx.Response(200, json={"version": "0.40.2"})
         if path == "/api/tags":
@@ -147,6 +150,9 @@ def test_a_model_listed_without_its_quantization_is_refused() -> None:
         ("https://ollama.example", "https://ollama.example:443"),
         ("::1", "http://[::1]:11434"),  # A bare IPv6 address.
         (":11434", "http://127.0.0.1:11434"),  # No host means this machine.
+        # A path is kept as a prefix, for Ollama behind a reverse proxy.
+        ("https://ollama.example/proxy", "https://ollama.example:443/proxy"),
+        ("http://box:8080/a/b/", "http://box:8080/a/b"),
     ],
 )
 def test_a_host_reads_the_way_ollama_reads_it(raw: str | None, url: str) -> None:
@@ -157,7 +163,7 @@ def test_a_host_reads_the_way_ollama_reads_it(raw: str | None, url: str) -> None
     "raw",
     [
         "ftp://box",
-        "http://box:11434/v1",  # A path.
+        "http://box/pro xy",  # A path that is not plain segments.
         "box?x=1",
         "box#frag",
         "user:pw@box",  # A login, which would otherwise be dropped without a word.
@@ -398,3 +404,23 @@ def test_run_trial_makes_the_same_checks_as_check_trial(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("not a folder")
     with pytest.raises(NotADirectoryError):
         run_trial(HOST, SERVED, _limits(), tmp_path / "file" / "out", client=FakeOllama().client)
+
+
+def test_a_proxy_path_on_the_host_is_kept_on_every_request(tmp_path: Path) -> None:
+    fake = FakeOllama(prefix="/proxy")
+    argv = ["--host", "https://ollama.example/proxy", "--cases", "1", "--max-turns", "1"]
+    laptop_trial.main([*argv, "--out", str(tmp_path / "o")], fake.client)
+    paths = [request.url.path for request in fake.requests]
+    assert "/proxy/api/tags" in paths and "/proxy/v1/chat/completions" in paths
+    assert all(path.startswith("/proxy/") for path in paths)
+
+
+def test_a_broken_link_above_the_output_folder_is_refused_before_ollama(tmp_path: Path) -> None:
+    (tmp_path / "link").symlink_to(tmp_path / "gone")
+    out = tmp_path / "link" / "child" / "out"
+    with pytest.raises(FileExistsError, match="broken link"):
+        laptop_trial.check_trial(_limits(), out)
+    fake = FakeOllama()
+    with pytest.raises(SystemExit, match="broken link"):
+        laptop_trial.main(["--out", str(out)], fake.client)
+    assert fake.requests == []

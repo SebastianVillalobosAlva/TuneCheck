@@ -62,6 +62,7 @@ DEFAULT_HOST = "http://localhost:11434"
 OLLAMA_PORT = 11434
 # Ollama's default port for each scheme when the address names none (envconfig.Host).
 _SCHEME_PORTS = {"http": 80, "https": 443}
+_PATH = re.compile(r"(?:/[A-Za-z0-9._~%-]+)+")
 _HOSTNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?")
 # The Ollama models decision 0006 allows on a laptop, and the Hub model each one is.
 MODELS: dict[str, str] = {
@@ -159,18 +160,22 @@ def ollama_host(
 
     No scheme means http on port 11434; http:// or https:// without a port
     means port 80 or 443, as Ollama's own client does. An empty host (":11434")
-    means this machine, and a bare IPv6 address (::1) is accepted.
+    means this machine, and a bare IPv6 address (::1) is accepted. A path is
+    kept as a prefix, for Ollama behind a reverse proxy
+    (https://ollama.example/proxy): every request goes under it.
 
     Args:
         raw: An address such as http://localhost:11434, 127.0.0.1:11434 or
             gpu-box, or None or blank for the default.
 
     Returns:
-        The address with a scheme and a port, without a trailing slash.
+        The address with a scheme, a port and any path prefix, without a
+        trailing slash.
 
     Raises:
-        ValueError: If the address has a path, query, fragment or login, a
-            scheme other than http(s), a bad host, or a port outside 1-65535.
+        ValueError: If the address has a query, fragment or login, a path
+            that is not plain segments, a scheme other than http(s), a bad
+            host, or a port outside 1-65535.
     """
     text = (raw or "").strip() or DEFAULT_HOST
     scheme, sep, hostport = text.partition("://")
@@ -180,10 +185,13 @@ def ollama_host(
         default_port = _SCHEME_PORTS[scheme]
     else:
         raise ValueError(f"Ollama's host must be http:// or https://, got {raw!r}")
-    hostport = hostport.removesuffix("/")
-    for mark, part in (("/", "path"), ("?", "query"), ("#", "fragment"), ("@", "login")):
+    for mark, part in (("?", "query"), ("#", "fragment"), ("@", "login")):
         if mark in hostport:
-            raise ValueError(f"Ollama's host must be host[:port] only, without a {part}: {raw!r}")
+            raise ValueError(f"Ollama's host must not have a {part}: {raw!r}")
+    hostport, slash, path = hostport.partition("/")
+    prefix = "/" + path.strip("/") if slash and path.strip("/") else ""
+    if prefix and not _PATH.fullmatch(prefix):
+        raise ValueError(f"Ollama's host has a path that is not plain segments: {raw!r}")
     host, port = _split_host_port(hostport, raw)
     if port is None:
         number = default_port
@@ -191,7 +199,7 @@ def ollama_host(
         number = int(port)
     else:
         raise ValueError(f"Ollama's host has a bad port (1-65535), got {raw!r}")
-    return f"{scheme}://{_check_hostname(host or '127.0.0.1', raw)}:{number}"
+    return f"{scheme}://{_check_hostname(host or '127.0.0.1', raw)}:{number}{prefix}"
 
 
 def _check_limits(
@@ -277,6 +285,8 @@ def check_trial(
         raise FileExistsError(f"{out_dir} exists; pass a new folder with --out")
     parent = out_dir.absolute().parent
     while not parent.exists():
+        if parent.is_symlink():  # A broken link: mkdir would fail after Ollama answered.
+            raise FileExistsError(f"cannot make {out_dir}: {parent} is a broken link")
         parent = parent.parent
     if not parent.is_dir():
         raise NotADirectoryError(f"cannot make {out_dir}: {parent} is a file")
