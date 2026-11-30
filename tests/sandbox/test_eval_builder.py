@@ -1209,3 +1209,97 @@ def test_the_builder_refuses_an_escalation_target_no_agent_could_match(config, s
         assert "error" in result and "escalation_arguments" in result["error"]
     [result] = _results_after(config, seed, [_escalation()])
     assert "error" not in result
+
+
+# --- a money amount in the text must match the amount fact ---
+
+
+def _refund(
+    text: str,
+    amount: Any = 250,
+    patch: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    body = {"customer_id": "C3", "subject": "s", "body": text}
+    return _escalation(
+        new_records=_as_records(patch or {"tickets.T3": body}),
+        facts={"refund_amount": amount, "account_ownership_dispute": False},
+    )
+
+
+def test_an_amount_in_the_text_that_differs_from_the_fact_is_refused(config, seed):
+    [result] = _results_after(config, seed, [_refund("Please refund $250 for my order", 200)])
+    assert "case refused" in result["error"]
+    assert "facts.refund_amount is 200" in result["error"] and "$250" in result["error"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Refund me 250 dollars", "Refund me 250 USD", "Refund me $250.00", "Refund me $ 250"],
+    ids=["dollars", "usd", "cents", "space"],
+)
+def test_other_ways_of_writing_a_wrong_amount_are_refused(config, seed, text):
+    [result] = _results_after(config, seed, [_refund(text, 200)])
+    assert "facts.refund_amount is 200" in result["error"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Please refund $250 for my order",
+        "Refund me 250 dollars",
+        "Refund my $1,250 order",
+        "Refund $50 of my $250 order",
+        "Please refund my order",
+        "My order number is 200",
+    ],
+    ids=["same", "dollars", "comma", "one of two", "no amount", "bare number"],
+)
+def test_matching_or_absent_amounts_pass(config, seed, text):
+    amount = 1250 if "1,250" in text else 250
+    [result] = _results_after(config, seed, [_refund(text, amount)])
+    assert "accepted" in result
+
+
+def test_an_amount_in_a_ticket_the_request_does_not_lead_to_is_not_checked(config, seed):
+    patch = {
+        "tickets.T3": {"customer_id": "C3", "subject": "s", "body": "Refund me"},
+        "tickets.T9": {"customer_id": "C3", "subject": "s", "body": "Refund $999"},
+    }
+    [result] = _results_after(config, seed, [_refund("x", 250, patch=patch)])
+    assert "accepted" in result
+
+
+SUITES = Path(__file__).parents[2] / "suites"
+
+
+def _saved_cases() -> list[tuple[str, dict[str, Any]]]:
+    """Every case in the saved draft suites and the frozen suite, with its workflow."""
+    found = []
+    for path in sorted(SUITES.glob("*.draft.json")):
+        found += [(path.name, case) for case in json.loads(path.read_text())["cases"]]
+    for path in sorted((SUITES / "frozen").glob("*.json")):
+        found += [(path.name, case) for case in json.loads(path.read_text())["suite"]["cases"]]
+    return found
+
+
+def test_no_saved_hand_written_case_is_refused_by_the_amount_rule():
+    from tunecheck.contracts import Case
+    from tunecheck.sandbox.builder_checks import amount_problem
+
+    saved = _saved_cases()
+    assert len(saved) >= 100
+    for name, raw in saved:
+        workflow = raw["workflow"]
+        config = load_workflow(workflow)
+        case = Case.model_validate(raw)
+        assert amount_problem(config, load_seed_state(config), case) is None, (name, case.case_id)
+
+
+def test_a_zero_amount_fact_is_not_checked_against_other_dollar_figures(config, seed):
+    from tunecheck.sandbox.builder_checks import amount_problem
+
+    case = build_case(
+        config, seed, "c1", "address_change", "dev", "support_agent",
+        "Move me to $5 St", {}, dict(QUIET), [], {"ticket_id": "T1"},
+    )  # fmt: skip
+    assert amount_problem(config, seed, case) is None
