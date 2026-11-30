@@ -1,7 +1,7 @@
 """The benchmarks summary: which runs count, and how each figure is computed.
 
-Each rule from both sides: a record that must count and one that must not, a field that
-must be preferred and the fallback that must be flagged.
+Each rule from both sides: a record that must count and one that must not, a figure
+that must be computed and one that must be refused or marked unknown, never zero.
 """
 
 import json
@@ -11,31 +11,50 @@ from typing import Any
 import pytest
 
 from benchmarks import summarize as bench
-from benchmarks.summarize import load_records, notes, summarize, table_row
+from benchmarks.summarize import Batch, load_batch, notes, summarize, table_row, to_unit
 from tunecheck.platform.database import RunDatabase
 from tunecheck.platform.fake_approver import run_with_fake_approvals
-from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.integration import FAKE_COMMIT, fake_run_handlers
 
 REAL_REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
+README = Path(__file__).resolve().parents[2] / "benchmarks" / "README.md"
 
 
 def _record(run_id: str, **changes: Any) -> dict[str, Any]:
-    """A served, imported-adapter report's cost record, with a known, complete spend."""
+    """A served, imported-adapter report's cost record (version 4), with a known spend."""
     record: dict[str, Any] = {
         "run_id": run_id,
-        "base_revision": REAL_REVISION,
-        "report_path": f"runs/{run_id}/audit/report.json",
+        "cost_report_version": 4,
+        "ended_in": "DONE",
+        "candidate_source": "existing_adapter",
         "includes_training": False,
-        "end_to_end_s": 1000.0,
+        "base_revision": REAL_REVISION,
+        "final_model": "Qwen/Qwen3-8B",
+        "config_revision": "sha256:aaa",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2",
+        "report_path": f"runs/{run_id}/audit/report.json",
+        "end_to_end_s": 9000.0,
         "machine_s": 60.0,
-        "comparison": {
-            "total_usd": 0.5,
-            "spend_is_complete": True,
-            "input_tokens": 1000,
-            "output_tokens": 200,
-        },
+        "unreported_usage": ["PREFLIGHT"],
+        "by_state": {"AUDIT_RUN": {"total_usd": 0.5}},
+        "comparison": {"total_usd": 0.5, "input_tokens": 1000, "output_tokens": 200},
     }
     return record | changes
+
+
+def _batch(*records: dict[str, Any]) -> Batch:
+    return Batch(units=[to_unit(record) for record in records])
+
+
+def _summary(*records: dict[str, Any], **kwargs: Any) -> bench.Summary:
+    return summarize(
+        _batch(*records),
+        kwargs.pop("label", "test"),
+        kwargs.pop("concurrency", 1),
+        "2026-12-01",
+        **kwargs,
+    )
 
 
 # Percentiles
@@ -48,11 +67,12 @@ def _record(run_id: str, **changes: Any) -> dict[str, Any]:
         ([5.0], 95, 5.0),
         ([1.0, 2.0, 3.0, 4.0], 50, 2.0),  # Nearest rank: ceil(0.5 * 4) = 2nd value.
         ([4.0, 1.0, 3.0, 2.0], 95, 4.0),  # Sorted first; ceil(0.95 * 4) = 4th value.
+        ([float(v) for v in range(1, 21)], 95, 19.0),  # ceil(19.0) = 19, not 20 by float error.
         ([], 50, None),
     ],
 )
 def test_percentiles_use_nearest_rank_on_sorted_values(
-    values: list[float], q: float, expected: float | None
+    values: list[float], q: int, expected: float | None
 ) -> None:
     assert bench._percentile(values, q) == expected
 
@@ -60,92 +80,143 @@ def test_percentiles_use_nearest_rank_on_sorted_values(
 # Which runs count
 
 
-def test_only_served_reports_of_one_kind_count() -> None:
-    records = [
+def test_only_reports_of_one_comparable_kind_count_and_the_rest_are_named() -> None:
+    summary = _summary(
         _record("a"),
         _record("b"),
         _record("no-report", report_path=None),
-        _record("fake", base_revision=FAKE_CONFIG.base_revision),
-        _record("trained", includes_training=True),
-    ]
-    summary = summarize(records, "test", 1)
-    assert summary.n == 2
-    assert summary.skipped == {"no report": 1, "fake": 1, "other kind (training)": 1}
-    trained = summarize(records, "test", 1, training=True)
-    assert trained.n == 1 and trained.includes_training
+        _record("trained", candidate_source="train", includes_training=True),
+        _record("never-trained", candidate_source="train", includes_training=False),
+        _record("old", cost_report_version=2),
+    )
+    assert summary.reports == 2
+    assert summary.left_out["no report"] == 1
+    assert summary.left_out["trained candidate"] == 1
+    assert summary.left_out["cost report version 2 not known"] == 1
+    assert any(reason.startswith("not comparable") for reason in summary.left_out)
 
 
-def test_fake_runs_count_only_when_asked_and_the_row_says_so() -> None:
-    records = [_record("fake", base_revision=FAKE_CONFIG.base_revision)]
-    with pytest.raises(ValueError, match="no run counts"):
-        summarize(records, "test", 1)
-    summary = summarize(records, "laptop", 1, include_fake=True)
-    assert summary.fake and "FAKE" in table_row(summary)
-    assert any("FAKE" in line for line in notes(summary))
+def test_trained_runs_are_summarized_apart() -> None:
+    trained = _record("t", candidate_source="train", includes_training=True)
+    summary = _summary(_record("a"), trained, training=True)
+    assert summary.reports == 1 and summary.kind == "trained"
+    assert summary.left_out == {"imported candidate": 1}
 
 
-def test_a_served_run_counted_with_include_fake_is_not_marked_fake() -> None:
-    summary = summarize([_record("a")], "test", 1, include_fake=True)
-    assert not summary.fake and "FAKE" not in table_row(summary)
+def test_fake_runs_are_left_out_and_summarized_only_on_their_own() -> None:
+    fake = _record("fake", base_revision=FAKE_COMMIT)
+    assert _summary(_record("a"), fake).left_out == {"fake run": 1}
+    only_fake = _summary(_record("a"), fake, include_fake=True)
+    assert only_fake.reports == 1 and only_fake.fake
+    assert only_fake.left_out == {"real run (--include-fake summarizes fake runs only)": 1}
+    assert "FAKE" in table_row(only_fake)
+    assert "FAKE" not in table_row(_summary(_record("a")))
 
 
-# Latency
+def test_a_batch_of_more_than_one_setup_is_refused_naming_what_differs() -> None:
+    other = _record("b", suite_ref="customer_support_v1@0a5812b0b54d")
+    with pytest.raises(ValueError, match="not one setup.*suite_ref"):
+        _summary(_record("a"), other)
+    for name in bench.SETUP_FIELDS:
+        with pytest.raises(ValueError, match=name):
+            _summary(_record("a"), _record("b", **{name: "different"}))
 
 
-def test_latency_is_machine_time_not_end_to_end() -> None:
-    summary = summarize([_record("a", machine_s=60.0, end_to_end_s=9000.0)], "test", 1)
-    assert summary.latency_p50_s == 60.0 and summary.latency_field == "machine_s"
-    assert "(end_to_end_s)" not in table_row(summary)
+# Latency and throughput
 
 
-def test_a_record_without_machine_s_falls_back_to_end_to_end_and_is_named() -> None:
-    old = _record("old", end_to_end_s=500.0)
+def test_latency_is_machine_time_and_end_to_end_is_never_pooled_with_it() -> None:
+    old = _record("old")
     del old["machine_s"]
-    summary = summarize([_record("new"), old], "test", 1)
-    assert summary.end_to_end_only == ["old"]
-    assert summary.latency_field.startswith("end_to_end_s")
-    assert "(end_to_end_s)" in table_row(summary)
-    assert any("old" in line and "waiting for a person" in line for line in notes(summary))
+    summary = _summary(_record("a", machine_s=60.0), _record("b", machine_s=120.0), old)
+    assert summary.reports == 3 and summary.latency_n == 2
+    assert (summary.latency_p50_s, summary.latency_p95_s) == (60.0, 120.0)  # 9000 s not in it.
+    assert summary.no_machine_s == ["old"]
+    assert "(n=2)" in table_row(summary)
+    assert any("no machine_s" in line and "old" in line for line in notes(summary))
 
 
-def test_throughput_is_reports_per_minute_of_machine_time() -> None:
-    records = [_record("a", machine_s=60.0), _record("b", machine_s=120.0)]
-    summary = summarize(records, "test", 1)
+def test_no_machine_s_at_all_is_refused_rather_than_falling_back() -> None:
+    old = _record("old")
+    del old["machine_s"]
+    with pytest.raises(ValueError, match="version 4"):
+        _summary(old)
+
+
+def test_throughput_is_reports_per_minute_of_machine_time_with_its_n() -> None:
+    summary = _summary(_record("a", machine_s=60.0), _record("b", machine_s=120.0))
     assert summary.throughput_per_min == pytest.approx(60 * 2 / 180)
-    assert (summary.latency_p50_s, summary.latency_p95_s) == (60.0, 120.0)
+    assert "0.67 reports/min (n=2)" in table_row(summary)
 
 
-# Cost
-
-
-def test_unknown_spend_is_left_out_of_the_dollars_and_counted() -> None:
-    unknown = _record("u", comparison={"total_usd": None, "spend_is_complete": False})
-    summary = summarize([_record("a"), unknown], "test", 1)
-    assert summary.n == 2 and summary.cost_n == 1
-    assert summary.unknown_cost == ["u"] and summary.cost_p50_usd == 0.5
-    assert "(n=1)" in table_row(summary)
-    assert any("unknown spend" in line for line in notes(summary))
-
-
-def test_incomplete_spend_makes_the_dollars_a_lower_bound() -> None:
-    incomplete = _record("i", comparison={"total_usd": 0.2, "spend_is_complete": False})
-    summary = summarize([_record("a"), incomplete], "test", 1)
-    assert summary.cost_is_lower_bound and "lower bound" in table_row(summary)
-    complete = summarize([_record("a")], "test", 1)
-    assert not complete.cost_is_lower_bound and "lower bound" not in table_row(complete)
-
-
-def test_tokens_are_input_plus_output_per_report() -> None:
-    assert summarize([_record("a")], "test", 1).tokens_p50 == 1200
+def test_above_concurrency_1_throughput_and_dollars_are_not_computed() -> None:
+    summary = _summary(_record("a"), _record("b"), concurrency=4)
+    assert summary.throughput_per_min is None and summary.cost_n == 0
+    assert summary.latency_p50_s == 60.0  # Per-run latency under load still means something.
+    row = table_row(summary)
+    assert "not computed above concurrency 1" in row and "$" not in row
 
 
 @pytest.mark.parametrize("concurrency", [0, -1, 1.5, True])
 def test_a_concurrency_below_one_is_refused(concurrency: Any) -> None:
     with pytest.raises(ValueError, match="concurrency"):
-        summarize([_record("a")], "test", concurrency)
+        _summary(_record("a"), concurrency=concurrency)
 
 
-# Reading files, and the command line
+# Cost and tokens
+
+
+def test_unknown_audit_run_spend_is_unknown_never_zero() -> None:
+    # What a run with no GPU rate saves: AUDIT_RUN unreported, but comparison.total_usd 0.0.
+    no_rate = _record(
+        "no-rate",
+        unreported_usage=["PREFLIGHT", "AUDIT_RUN"],
+        by_state={"AUDIT_RUN": {"total_usd": None}},
+        comparison={"total_usd": 0.0, "input_tokens": 0, "output_tokens": 0},
+    )
+    summary = _summary(_record("a"), no_rate)
+    assert summary.cost_n == 1 and summary.cost_p50_usd == 0.5  # Not pulled toward $0.
+    assert summary.tokens_n == 1 and summary.unknown_cost == ["no-rate"]
+    assert any("unknown spend" in line for line in notes(summary))
+
+
+def test_dollars_are_always_a_lower_bound_and_tokens_are_shown_with_their_n() -> None:
+    row = table_row(_summary(_record("a")))
+    assert "$0.5000 median (n=1), lower bound; 1200 tokens median (n=1)" in row
+
+
+def test_all_spend_unknown_says_unknown_with_n_zero() -> None:
+    unknown = _record("u", unreported_usage=["AUDIT_RUN"], by_state={"AUDIT_RUN": {}})
+    row = table_row(_summary(unknown))
+    assert "$unknown median (n=0)" in row and "unknown tokens median (n=0)" in row
+
+
+# The row, files and the command line
+
+
+def test_the_row_has_one_cell_per_column_of_the_readme_table() -> None:
+    header = next(line for line in README.read_text().splitlines() if line.startswith("| Config"))
+    row = table_row(_summary(_record("a")))
+    assert row.count("|") == header.count("|")
+    assert row.rstrip(" |").endswith("2026-12-01")
+
+
+def test_unreadable_cost_files_are_left_out_and_named(tmp_path: Path) -> None:
+    _write(tmp_path, _record("good"))
+    for name, text in (("broken", "{not json"), ("list", "[]")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "cost_and_latency.json").write_text(text)
+    batch = load_batch(tmp_path)
+    assert [unit.run_id for unit in batch.units] == ["good"] and len(batch.unreadable) == 2
+    summary = summarize(batch, "x", 1, "2026-12-01")
+    assert sum("unreadable" in line for line in notes(summary)) == 2
+
+
+def test_a_missing_or_empty_folder_says_so(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="not a folder"):
+        load_batch(tmp_path / "nope")
+    with pytest.raises(ValueError, match="holds no cost_and_latency.json"):
+        load_batch(tmp_path)
 
 
 def _write(runs: Path, record: dict[str, Any]) -> None:
@@ -154,48 +225,46 @@ def _write(runs: Path, record: dict[str, Any]) -> None:
     (folder / "cost_and_latency.json").write_text(json.dumps(record))
 
 
-def test_unreadable_cost_files_are_left_out_with_a_warning(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    _write(tmp_path, _record("good"))
-    (tmp_path / "broken").mkdir()
-    (tmp_path / "broken" / "cost_and_latency.json").write_text("{not json")
-    (tmp_path / "list").mkdir()
-    (tmp_path / "list" / "cost_and_latency.json").write_text("[]")
-    records = load_records(tmp_path)
-    assert [r["run_id"] for r in records] == ["good"]
-    assert sum("left out" in r.getMessage() for r in caplog.records) == 2
-
-
-def test_the_cli_prints_the_row_and_saves_json_but_never_overwrites(
+def test_the_cli_prints_the_row_and_saves_auditable_json_but_never_overwrites(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _write(tmp_path / "runs", _record("a"))
-    out = tmp_path / "results" / "2026-11-30.json"
-    argv = ["--runs-dir", str(tmp_path / "runs"), "--label", "Qwen3-8B bf16", "--out", str(out)]
-    bench.main(argv)
+    _write(tmp_path / "batch", _record("a"))
+    out = tmp_path / "results" / "2026-12-01.json"
+    argv = ["--runs-dir", str(tmp_path / "batch"), "--label", "Qwen3-8B bf16", "--out", str(out)]
+    bench.main([*argv, "--date", "2026-12-01"])
     printed = capsys.readouterr().out
     assert printed.startswith("| Qwen3-8B bf16 | 1 | 60.00 s (n=1)")
-    assert json.loads(out.read_text())["n"] == 1
+    saved = json.loads(out.read_text())
+    assert saved["reports"] == 1 and saved["runs"][0]["run_id"] == "a"
+    assert saved["setup"]["suite_ref"] == "customer_support_v2@2920d22dbeae"
     with pytest.raises(SystemExit, match="never overwritten"):
         bench.main(argv)
 
 
-def test_the_cli_says_why_when_nothing_counts(tmp_path: Path) -> None:
+def test_the_cli_requires_a_runs_dir_and_says_why_when_nothing_counts(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        bench.main(["--label", "x"])  # No default: the batch must be named.
     with pytest.raises(SystemExit, match="no benchmark"):
         bench.main(["--runs-dir", str(tmp_path), "--label", "x"])
 
 
-def test_real_fake_runs_are_read_end_to_end(tmp_path: Path) -> None:
+def test_real_fake_runs_unknown_cost_and_no_machine_s_are_handled_end_to_end(
+    tmp_path: Path,
+) -> None:
     db = RunDatabase(tmp_path / "runs.db")
+    handlers = fake_run_handlers(tmp_path)
     for _ in range(3):
-        run_with_fake_approvals(
-            "Audit the adapter.", db, fake_run_handlers(tmp_path), runs_dir=tmp_path
-        )
-    records = load_records(tmp_path)
-    assert len(records) == 3
-    with pytest.raises(ValueError, match="fake"):
-        summarize(records, "laptop", 1)  # Fake runs are refused by default.
-    summary = summarize(records, "laptop", 1, include_fake=True)
-    assert summary.n == 3 and summary.fake
-    assert summary.latency_p50_s is not None and summary.latency_p50_s > 0
+        run_with_fake_approvals("Audit the adapter.", db, handlers, runs_dir=tmp_path)
+    batch = load_batch(tmp_path)
+    assert len(batch.units) == 3
+    # The fake AUDIT_RUN reports no usage, so its spend is unknown, never a known $0.
+    assert all(unit.fake and unit.usd is None and unit.tokens is None for unit in batch.units)
+    with pytest.raises(ValueError) as refused:
+        summarize(batch, "laptop", 1, "2026-12-01")
+    assert "'fake run': 3" in str(refused.value)
+    if all(unit.machine_s is None for unit in batch.units):  # Cost report version 3 files.
+        with pytest.raises(ValueError, match="version 4"):
+            summarize(batch, "laptop", 1, "2026-12-01", include_fake=True)
+    else:
+        summary = summarize(batch, "laptop", 1, "2026-12-01", include_fake=True)
+        assert summary.reports == 3 and summary.cost_n == 0 and len(summary.unknown_cost) == 3
