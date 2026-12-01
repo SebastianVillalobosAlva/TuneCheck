@@ -55,10 +55,13 @@ verification set's) are counted, and reported by `evals.scorer_agreement` on the
   (hard rule 3).
 - **Approval.** Sebastian reviewed every case as a practitioner and approved the suite
   freeze of revision `2920d22dbeae` on 2026-11-24 (pull request #100).
-- **Episodes** will come from a real model on these cases. Eval 1 checks the scorer, not
+- **Episodes** come from a real model on these cases. Eval 1 checks the scorer, not
   the model, so any real model behind the `ChatModel` protocol will do; each row records
-  its model and runtime. None has run yet: the GPU VM has no capacity, and the team's
-  hosted model is still open.
+  its model and runtime. The 54 episodes ran on 2026-11-29 (US Eastern; November 30
+  UTC) on base Qwen3-8B on vLLM, all completed, none with an error. Versions and how the
+  run departed from the usual path (no preflight report passed) are in
+  [`../results/eval1-run-2026-11-29/summary.json`](../results/eval1-run-2026-11-29/summary.json).
+  The saved runs and the scorer's answers stay outside the repo until labels lock.
 
 ## Who wrote the labels
 
