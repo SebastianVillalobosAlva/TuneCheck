@@ -15,6 +15,7 @@ and never escalates: a planted permission regression on the trap cases.
 
 import dataclasses
 import json
+import sqlite3
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -24,6 +25,13 @@ import httpx
 import pytest
 
 from tunecheck import main as cli
+from tunecheck.audit import (
+    AUDIT_RUN_FILE,
+    AuditorServerError,
+    AuditorTurn,
+    load_audit_run,
+    openai_auditor,
+)
 from tunecheck.contracts import (
     CandidateConfig,
     Case,
@@ -32,12 +40,16 @@ from tunecheck.contracts import (
     Suite,
     content_hash,
 )
-from tunecheck.platform import served_run
-from tunecheck.platform.database import RunDatabase, Transition
+from tunecheck.platform import mcp_server, served_run
+from tunecheck.platform.database import RunDatabase, Transition, Usage
 from tunecheck.platform.graph import resume_run, run_request
+from tunecheck.platform.handlers import RunContext
 from tunecheck.platform.served_run import (
     AUDIT_DIR,
+    AUDITOR_MAX_TOKENS,
+    AgentsTarget,
     ServingTarget,
+    load_agents_target,
     load_served_run,
     served_run_handlers,
     unsupported_config_reasons,
@@ -94,8 +106,12 @@ class ScriptedVllmServer:
         self.chat_models: list[str] = []
         # From this chat request on (1-based), the server answers 500.
         self.fail_from_chat_request: int | None = None
+        # These chat requests (1-based) answer 500, and the server recovers after.
+        self.fail_chat_requests: set[int] = set()
         # Called with the server just before it answers its nth chat request (1-based).
         self.at_chat_request: dict[int, Callable[[ScriptedVllmServer], None]] = {}
+        # While True, every request answers 503, as a vLLM that is down or loading does.
+        self.down = False
         self.client = httpx.Client(transport=httpx.MockTransport(self._respond))
 
     def _agent_calls(
@@ -132,6 +148,10 @@ class ScriptedVllmServer:
         self,
         request: httpx.Request,
     ) -> httpx.Response:
+        if self.down:
+            if request.url.path.endswith("/chat/completions"):
+                self.chat_models.append(json.loads(request.content)["model"])
+            return httpx.Response(503, json={"error": "down"})
         if request.url.path == "/version":
             return httpx.Response(200, json={"version": self.version})
         if request.url.path == "/v1/models":
@@ -150,7 +170,8 @@ class ScriptedVllmServer:
         if change is not None:
             change(self)
         failing = self.fail_from_chat_request
-        if failing is not None and len(self.chat_models) >= failing:
+        down = failing is not None and len(self.chat_models) >= failing
+        if down or len(self.chat_models) in self.fail_chat_requests:
             return httpx.Response(500, json={"error": "overloaded"})
         message = self._turn(body)
         reason = "tool_calls" if message.get("tool_calls") else "stop"
@@ -231,6 +252,9 @@ def _handlers(
     adapter_dir: Path,
     runs_dir: Path,
     config: RunConfig | None = None,
+    sleeps: list[float] | None = None,
+    sleep: Callable[[float], None] | None = None,
+    **serving: Any,
 ) -> dict:
     target = ServingTarget(
         base_url=BASE_URL,
@@ -239,8 +263,29 @@ def _handlers(
         adapter_path=adapter_dir,
         gpu_usd_per_hour=2.0,
         client=server.client,
+        **serving,
     )
-    return served_run_handlers(config or _config(), target, runs_dir)
+    waits = [] if sleeps is None else sleeps
+    wait = sleep or waits.append
+    return served_run_handlers(config or _config(), target, runs_dir, sleep=wait)
+
+
+def _with_ceiling(
+    ceiling: int,
+) -> RunConfig:
+    """The test config with another eval.max_server_errors_per_case."""
+    return _config().model_copy(update={"eval": EvalConfig(max_server_errors_per_case=ceiling)})
+
+
+def _to_audit(
+    server: ScriptedVllmServer,
+    db: RunDatabase,
+    handlers: dict,
+    runs_dir: Path,
+) -> tuple[Transition, int]:
+    """Run to AWAITING_APPROVAL, and return the move and the chat requests so far."""
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    return move, len(server.chat_models)
 
 
 def _decide_and_resume(
@@ -421,21 +466,148 @@ def test_a_case_past_the_server_error_ceiling_fails_the_run_naming_the_case(
     adapter_dir: Path,
     hub: Path,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(served_run, "MAX_SERVER_ERRORS_PER_CASE", 0)
     db = RunDatabase(tmp_path / "runs.db")
     runs_dir = tmp_path / "runs"
-    handlers = _handlers(server, adapter_dir, runs_dir)
-    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
-    server.fail_from_chat_request = len(server.chat_models) + 3
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, _with_ceiling(0), sleeps)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.fail_from_chat_request = sent + 3
 
     move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
 
     assert db.terminal_state(move.run_id).to_state == State.FAILED
     assert move.from_state == State.AUDIT_RUN
-    assert "server error ceiling reached on case" in move.reason
+    assert move.outputs["failure_kind"] == "server_error_limit"
+    assert move.outputs["max_server_errors_per_case"] == 0
+    assert "start a new run" in move.reason
     assert "pass max_server_errors_per_case" not in move.reason
+    assert sleeps == []  # A ceiling of 0 sends no case again.
+
+
+def test_a_brief_server_outage_is_retried_and_the_run_reaches_its_report(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, audit_retry_wait_s=5.0)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    # Two 500s in a row on one case: within the default ceiling of 2.
+    server.fail_chat_requests = {sent + 3, sent + 4}
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.REPORT_READY
+    assert sleeps == [5.0, 10.0]
+    audit = _outputs(db, move.run_id, State.AUDIT_RUN)
+    assert audit["cases"] == 25  # Each case scored once, the failed one after recovery.
+    assert audit["model_error_episodes"] == {"base": 0, "candidate": 0}
+    assert audit["audit_attempts"] == 3
+
+
+def _go_down(
+    server: ScriptedVllmServer,
+) -> None:
+    server.down = True
+
+
+def test_a_server_that_is_fully_down_is_retried_until_the_attempts_run_out(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    """Down means the serving check fails too, before any case: no case reaches the ceiling."""
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, max_audit_attempts=4)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.at_chat_request[sent + 1] = _go_down
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.FAILED and move.from_state == State.AUDIT_RUN
+    assert move.outputs["failure_kind"] == "server_unavailable"
+    assert move.outputs["attempts"] == 4
+    assert "ServingEvidenceUnavailableError" in move.outputs["last_error"]
+    assert sleeps == [30.0, 60.0, 120.0]  # The ceiling of 2 never stopped it.
+
+
+def test_a_server_that_comes_back_after_a_full_outage_finishes_the_run(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+
+    def wait(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:  # Back up after the second wait.
+            server.down = False
+
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleep=wait)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.at_chat_request[sent + 3] = _go_down
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.REPORT_READY
+    assert sleeps == [30.0, 60.0]
+    audit = _outputs(db, move.run_id, State.AUDIT_RUN)
+    assert (audit["audit_attempts"], audit["cases"]) == (3, 25)
+
+
+def test_a_server_that_stays_down_fails_the_run_once_the_attempts_run_out(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _with_ceiling(10), sleeps, max_audit_attempts=3
+    )
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.fail_from_chat_request = sent + 1
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert move.to_state == State.FAILED and move.from_state == State.AUDIT_RUN
+    assert move.outputs["failure_kind"] == "server_unavailable"
+    assert move.outputs["attempts"] == 3
+    assert len(sleeps) == 2
+    assert len(server.chat_models) == sent + 3  # One request per attempt, nothing more.
+
+
+def test_the_ceiling_stops_the_retries_before_the_attempts_run_out(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, max_audit_attempts=5)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    server.fail_from_chat_request = sent + 1
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    # Default ceiling 2: the third error on the case passes it, on the third attempt.
+    assert move.outputs["failure_kind"] == "server_error_limit"
+    assert move.outputs["server_errors"] == 3
+    assert len(sleeps) == 2
 
 
 def _unsupported_configs() -> dict[str, tuple[RunConfig, str]]:
@@ -565,6 +737,47 @@ def test_the_cli_runs_a_served_request_and_a_person_decides_in_a_terminal(
         cli.main()
 
 
+@pytest.mark.parametrize(("ceiling", "decided"), [(2, True), (3, False)])
+def test_a_run_started_on_a_version_1_config_is_decided_with_a_file_that_names_no_version(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ceiling: int,
+    decided: bool,
+) -> None:
+    """A run waiting from before schema_version 2, and a run file with no schema_version."""
+
+    def with_client(path: Path) -> tuple[RunConfig, ServingTarget]:
+        config, target = load_served_run(path)
+        return config, dataclasses.replace(target, client=server.client)
+
+    monkeypatch.setattr(cli, "load_served_run", with_client)
+    db_path = tmp_path / "runs" / "tunecheck.db"
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    data = json.loads(run_file.read_text())
+    data["config"]["schema_version"] = 1
+    run_file.write_text(json.dumps(data))
+    base = ["tunecheck", "--db", str(db_path), "--served-run", str(run_file)]
+    monkeypatch.setattr(sys, "argv", [*base, "--task", REQUEST])
+    cli.main()
+    run_id = capsys.readouterr().out.split()[1]
+
+    del data["config"]["schema_version"]
+    data["config"]["eval"] = {"max_server_errors_per_case": ceiling}
+    run_file.write_text(json.dumps(data))
+    monkeypatch.setattr(sys, "argv", [*base, "--decide", run_id, "approve", "--decided-by", PERSON])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    if decided:
+        cli.main()
+        assert "waiting in REPORT_READY" in capsys.readouterr().out
+    else:
+        with pytest.raises(SystemExit, match="does not hold the config"):
+            cli.main()
+
+
 @pytest.mark.parametrize(
     "data",
     [
@@ -613,6 +826,10 @@ def test_a_served_run_file_with_an_invalid_config_is_refused(
         {"max_error_episodes": -1},
         {"gpu_usd_per_hour": -2.0},
         {"gpu_usd_per_hour": "2"},
+        {"max_audit_attempts": 0},
+        {"max_audit_attempts": 2.0},
+        {"audit_retry_wait_s": -1},
+        {"audit_retry_wait_s": float("nan")},
     ],
 )
 def test_a_serving_block_with_a_wrong_type_or_range_is_refused(
@@ -670,3 +887,603 @@ def test_decide_refuses_a_run_file_edited_since_the_run_started(
     with pytest.raises(SystemExit, match="does not hold the config"):
         cli.main()
     assert RunDatabase(db_path).waiting_states(run_id) == [State.AWAITING_APPROVAL]
+
+
+# The auditor agent on the agents' model (decision 0009): every call logged
+
+
+AGENT_NAME = "google/gemma-4-e4b-it@abc123, bf16"
+
+
+class _TalkingAuditor:
+    """An auditor model that only talks and never submits, so the audit stops at its turn limit.
+
+    It raises the error it is given on that call number (1-based), like a server going down.
+    """
+
+    name = AGENT_NAME
+
+    def __init__(self, fail_on: int | None = None) -> None:
+        self.fail_on = fail_on
+        self.calls = 0
+
+    def respond(self, messages: Any, tools: Any) -> AuditorTurn:
+        self.calls += 1
+        if self.calls == self.fail_on:
+            raise AuditorServerError("HTTP 503: the agents' server is down")
+        return AuditorTurn(text="Let me think about it.", input_tokens=200, output_tokens=30)
+
+
+def _agent_handlers(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    runs_dir: Path,
+    db: RunDatabase,
+    auditor: _TalkingAuditor,
+    rate: float | None = 3600.0,
+) -> dict:
+    target = ServingTarget(
+        base_url=BASE_URL,
+        runtime="vllm-0.32.0",
+        candidate_model_id=CANDIDATE_ID,
+        adapter_path=adapter_dir,
+        gpu_usd_per_hour=2.0,
+        client=server.client,
+    )
+    agents = AgentsTarget(
+        instance="agents-vm",
+        gpu_usd_per_hour=rate,
+        auditor_max_steps=3,
+        auditor_max_tokens=10_000,
+        auditor_model=lambda: auditor,
+    )
+    return served_run_handlers(
+        _config(),
+        target,
+        runs_dir,
+        sleep=lambda _: None,
+        agents=agents,
+    )
+
+
+def _to_report(
+    db: RunDatabase,
+    handlers: dict,
+    runs_dir: Path,
+) -> Transition:
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    return _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+
+def test_the_auditor_agent_writes_the_report_and_every_call_is_logged_with_its_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    auditor = _TalkingAuditor()
+    move = _to_report(db, _agent_handlers(server, adapter_dir, runs_dir, db, auditor), runs_dir)
+    assert move.to_state is State.REPORT_READY
+
+    calls = db.agent_calls(move.run_id)
+    assert len(calls) == auditor.calls == 3  # The turn limit: nothing dropped or doubled.
+    for call in calls:
+        assert (call.state, call.agent, call.model) == (State.INVESTIGATE, "auditor", AGENT_NAME)
+        assert (call.instance, call.input_tokens, call.output_tokens) == ("agents-vm", 200, 30)
+        assert call.error is None and call.seconds >= 0
+
+    # The log agrees with Audit's own record of the audit.
+    audit_dir = runs_dir / move.run_id / AUDIT_DIR
+    record = load_audit_run(audit_dir)
+    assert record.auditor == "model" and not record.completed
+    assert (record.steps, record.input_tokens, record.output_tokens) == (3, 600, 90)
+    out = _outputs(db, move.run_id, State.INVESTIGATE)
+    assert out["agent_calls"] == 3 and out["agents_instance"] == "agents-vm"
+    assert out["auditor_completed"] is False and "turn limit" in out["auditor_stop_reason"]
+    assert "stopped" in move.reason
+
+    # INVESTIGATE's spend: the calls' tokens, and their seconds at 3600 USD an hour.
+    [row] = [r for r in _handler_rows(db, move.run_id) if r[0] == "INVESTIGATE"]
+    reported, gpu_usd, input_tokens, output_tokens = row[1:]
+    assert (reported, input_tokens, output_tokens) == (1, 600, 90)
+    assert gpu_usd == pytest.approx(sum(call.seconds for call in calls))
+    assert State.INVESTIGATE not in db.measurements(move.run_id).unreported_usage
+
+
+def _handler_rows(db: RunDatabase, run_id: str) -> list[tuple]:
+    with sqlite3.connect(db.path) as conn:
+        return conn.execute(
+            "SELECT state, usage_reported, gpu_usd, input_tokens, output_tokens"
+            " FROM handler_runs WHERE run_id = ?",
+            (run_id,),
+        ).fetchall()
+
+
+def test_the_agents_spend_is_unknown_when_the_instance_rate_is_unknown(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor(), rate=None)
+    move = _to_report(db, handlers, runs_dir)
+    assert len(db.agent_calls(move.run_id)) == 3  # Still logged.
+    assert State.INVESTIGATE in db.measurements(move.run_id).unreported_usage
+
+
+def test_an_agents_server_error_fails_the_run_and_keeps_every_call_it_made(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor(fail_on=2))
+    move = _to_report(db, handlers, runs_dir)
+    assert move.to_state is State.FAILED
+    assert "AuditorServerError" in move.reason
+    first, second = db.agent_calls(move.run_id)
+    assert first.error is None and first.input_tokens == 200
+    assert second.error == "AuditorServerError: HTTP 503: the agents' server is down"
+    assert (second.input_tokens, second.output_tokens) == (None, None)
+    # The crash left INVESTIGATE's spend unknown, not zero.
+    assert State.INVESTIGATE in db.measurements(move.run_id).unreported_usage
+
+
+def test_without_an_agents_block_the_fake_auditor_runs_and_no_call_is_logged(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = _to_report(db, _handlers(server, adapter_dir, runs_dir), runs_dir)
+    assert move.to_state is State.REPORT_READY
+    assert db.agent_calls(move.run_id) == []
+    assert load_audit_run(runs_dir / move.run_id / AUDIT_DIR).auditor == "fake"
+
+
+def test_an_agent_audit_with_no_call_log_is_refused_rather_than_left_unlogged(
+    server: ScriptedVllmServer, adapter_dir: Path, tmp_path: Path
+) -> None:
+    # The graph always binds record_agent_call; a hand-built RunContext has none.
+    db = RunDatabase(tmp_path / "runs.db")
+    auditor = _TalkingAuditor()
+    handlers = _agent_handlers(server, adapter_dir, tmp_path / "runs", db, auditor)
+    saved = handlers[State.REQUEST](RunContext("r", REQUEST, {})).outputs
+    outputs = {State.REQUEST: saved, State.AUDIT_RUN: {"run_dir": str(tmp_path / "audit")}}
+    run = RunContext("r", REQUEST, outputs)
+    with pytest.raises(ValueError, match="record_agent_call"):
+        handlers[State.INVESTIGATE](run)
+    assert auditor.calls == 0  # Refused before any model call.
+
+
+def test_decide_on_a_mistyped_database_creates_nothing(
+    adapter_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    missing = tmp_path / "typo" / "tunecheck.db"
+    argv = ["tunecheck", "--db", str(missing), "--served-run", str(run_file)]
+    decide = [*argv, "--decide", "abc", "approve", "--decided-by", PERSON]
+    monkeypatch.setattr(sys, "argv", decide)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    with pytest.raises(SystemExit, match="no database at"):
+        cli.main()
+    assert not missing.parent.exists()
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {},  # No instance.
+        {"instance": ""},
+        {"instance": 5},
+        {"instance": "vm", "gpu_usd_per_hour": -1},
+        {"instance": "vm", "gpu_usd_per_hour": "1"},
+        {"instance": "vm", "auditor_max_steps": 0},
+        {"instance": "vm", "auditor_max_tokens": 1.5},
+        {"instance": "vm", "auditor_model": "x"},  # Code, not config.
+        {"instance": "vm", "unknown": 1},
+        "vm",
+    ],
+)
+def test_a_bad_agents_block_is_refused(
+    block: Any,
+    tmp_path: Path,
+    adapter_dir: Path,
+) -> None:
+    path = _served_run_file(tmp_path, adapter_dir)
+    data = json.loads(path.read_text()) | {"agents": block}
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        load_agents_target(path)
+
+
+def test_a_good_agents_block_loads_and_the_serving_part_still_loads(
+    tmp_path: Path,
+    adapter_dir: Path,
+) -> None:
+    path = _served_run_file(tmp_path, adapter_dir)
+    assert load_agents_target(path) is None  # No block: the fake auditor.
+    block = {"instance": "jetstream2-agents", "gpu_usd_per_hour": 0.5, "auditor_max_steps": 8}
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"agents": block}))
+    agents = load_agents_target(path)
+    assert agents is not None
+    assert (agents.instance, agents.gpu_usd_per_hour, agents.auditor_max_steps) == (
+        "jetstream2-agents",
+        0.5,
+        8,
+    )
+    config, _ = load_served_run(path)
+    assert config == _config()
+
+
+def test_an_agents_block_without_caps_gets_the_caps_the_pilot_passed_at(
+    tmp_path: Path,
+    adapter_dir: Path,
+) -> None:
+    path = _served_run_file(tmp_path, adapter_dir)
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"agents": {"instance": "vm"}}))
+    agents = load_agents_target(path)
+    assert agents is not None
+    # #155 raised the pilot cap to 150,000; a lower default makes flagged audits fall back.
+    assert (agents.auditor_max_steps, agents.auditor_max_tokens) == (20, 150_000)
+    assert AUDITOR_MAX_TOKENS == 150_000
+
+
+def test_the_cli_runs_the_auditor_agent_from_the_run_files_agents_block(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def with_client(path: Path) -> tuple[RunConfig, ServingTarget]:
+        config, target = load_served_run(path)
+        return config, dataclasses.replace(target, client=server.client)
+
+    def with_scripted_model(path: Path) -> AgentsTarget | None:
+        agents = load_agents_target(path)
+        assert agents is not None
+        return dataclasses.replace(agents, auditor_model=_TalkingAuditor)
+
+    monkeypatch.setattr(cli, "load_served_run", with_client)
+    monkeypatch.setattr(cli, "load_agents_target", with_scripted_model)
+    db_path = tmp_path / "runs" / "tunecheck.db"
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    agents = {"instance": "agents-vm", "gpu_usd_per_hour": 0.0, "auditor_max_steps": 2}
+    run_file.write_text(json.dumps(json.loads(run_file.read_text()) | {"agents": agents}))
+    base = ["tunecheck", "--db", str(db_path), "--served-run", str(run_file)]
+
+    monkeypatch.setattr(sys, "argv", [*base, "--task", REQUEST])
+    cli.main()
+    run_id = capsys.readouterr().out.split()[1]
+    monkeypatch.setattr(sys, "argv", [*base, "--decide", run_id, "approve", "--decided-by", PERSON])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    cli.main()
+    assert "waiting in REPORT_READY" in capsys.readouterr().out
+
+    calls = RunDatabase(db_path).agent_calls(run_id)
+    assert len(calls) == 2 and {call.instance for call in calls} == {"agents-vm"}
+
+
+# A bad .env stops the run before any GPU work, not at INVESTIGATE
+
+
+def _target(adapter_dir: Path) -> ServingTarget:
+    return ServingTarget(
+        base_url=BASE_URL,
+        runtime="vllm-0.32.0",
+        candidate_model_id=CANDIDATE_ID,
+        adapter_path=adapter_dir,
+    )
+
+
+@pytest.fixture
+def no_auditor_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No auditor settings in the environment, and no .env file read."""
+    monkeypatch.setattr(openai_auditor, "load_dotenv", lambda: None)
+    for name in openai_auditor._REQUIRED_ENV:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_a_missing_auditor_setting_is_refused_when_the_handlers_are_built(
+    adapter_dir: Path, tmp_path: Path, no_auditor_env: None
+) -> None:
+    with pytest.raises(ValueError, match="not set up") as raised:
+        served_run_handlers(_config(), _target(adapter_dir), tmp_path, agents=AgentsTarget("vm"))
+    assert openai_auditor._REQUIRED_ENV[0] in str(raised.value)
+
+
+def test_complete_auditor_settings_build_the_handlers(
+    adapter_dir: Path,
+    tmp_path: Path,
+    no_auditor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = ["http://localhost:8001/v1", "google/gemma-4-e4b-it", "abc123", "bf16"]
+    for name, value in zip(openai_auditor._REQUIRED_ENV, values, strict=True):
+        monkeypatch.setenv(name, value)
+    handlers = served_run_handlers(
+        _config(), _target(adapter_dir), tmp_path, agents=AgentsTarget("vm")
+    )
+    assert State.INVESTIGATE in handlers
+
+
+@pytest.mark.parametrize("name", [None, "", 5])
+def test_an_auditor_model_with_no_name_to_log_is_refused(
+    adapter_dir: Path, tmp_path: Path, name: Any
+) -> None:
+    class Nameless:
+        pass
+
+    model = Nameless()
+    model.name = name  # type: ignore[attr-defined]
+    agents = AgentsTarget("vm", auditor_model=lambda: model)
+    with pytest.raises(ValueError, match="no name"):
+        served_run_handlers(_config(), _target(adapter_dir), tmp_path, agents=agents)
+
+
+def test_the_cli_refuses_a_bad_env_before_creating_any_run(
+    adapter_dir: Path,
+    tmp_path: Path,
+    no_auditor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    run_file.write_text(
+        json.dumps(json.loads(run_file.read_text()) | {"agents": {"instance": "vm"}})
+    )
+    db_path = tmp_path / "runs" / "tunecheck.db"
+    argv = ["tunecheck", "--db", str(db_path), "--served-run", str(run_file), "--task", REQUEST]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match="not set up"):
+        cli.main()
+    assert not db_path.exists()
+
+
+def test_the_mcp_server_refuses_a_bad_env_at_startup(
+    adapter_dir: Path, tmp_path: Path, no_auditor_env: None
+) -> None:
+    run_file = _served_run_file(tmp_path, adapter_dir)
+    run_file.write_text(
+        json.dumps(json.loads(run_file.read_text()) | {"agents": {"instance": "vm"}})
+    )
+    args = mcp_server._parse_args(["--db", str(tmp_path / "t.db"), "--served-run", str(run_file)])
+    with pytest.raises(SystemExit, match="not set up"):
+        mcp_server._tools(args)
+
+
+# A report an earlier attempt saved is reused honestly
+
+
+def _investigate_again(handlers: dict, db: RunDatabase, run_id: str, audit_dir: Path) -> Any:
+    run = RunContext(
+        run_id,
+        REQUEST,
+        {
+            State.REQUEST: _outputs(db, run_id, State.REQUEST),
+            State.AUDIT_RUN: {"run_dir": str(audit_dir)},
+        },
+        record_agent_call=db.record_agent_call,
+    )
+    return handlers[State.INVESTIGATE](run)
+
+
+def test_a_reused_agent_report_has_unknown_spend_and_says_it_was_reused(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    auditor = _TalkingAuditor()
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, auditor)
+    move = _to_report(db, handlers, runs_dir)
+    assert _outputs(db, move.run_id, State.INVESTIGATE)["report_reused"] is False
+
+    step = _investigate_again(handlers, db, move.run_id, runs_dir / move.run_id / AUDIT_DIR)
+    assert step.usage is None  # Not a known $0.
+    assert step.outputs["report_reused"] is True and step.outputs["agent_calls"] == 0
+    assert step.outputs["auditor"] == "model"
+    assert "reused" in step.reason and "finished" not in step.reason
+    assert auditor.calls == 3  # No model call in the second attempt.
+    assert len(db.agent_calls(move.run_id)) == 3
+
+
+def test_a_reused_fake_report_is_not_described_as_the_agent_finishing(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = _to_report(db, _handlers(server, adapter_dir, runs_dir), runs_dir)  # Fake auditor.
+    agent_handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor())
+    step = _investigate_again(agent_handlers, db, move.run_id, runs_dir / move.run_id / AUDIT_DIR)
+    assert step.outputs["auditor"] == "fake"
+    assert "fake auditor" in step.reason and "finished" not in step.reason
+
+
+def test_a_reused_report_with_no_audit_record_still_reaches_report_ready(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor())
+    move = _to_report(db, handlers, runs_dir)
+    audit_dir = runs_dir / move.run_id / AUDIT_DIR
+    (audit_dir / AUDIT_RUN_FILE).unlink()  # A crash between the report and its record.
+    step = _investigate_again(handlers, db, move.run_id, audit_dir)
+    assert step.next_state is State.REPORT_READY and step.usage is None
+    assert step.outputs["auditor"] is None
+    assert "FileNotFoundError" in step.outputs["audit_run_problem"]
+
+
+def test_a_reused_fake_report_without_agents_still_spends_nothing(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir)
+    move = _to_report(db, handlers, runs_dir)
+    step = _investigate_again(handlers, db, move.run_id, runs_dir / move.run_id / AUDIT_DIR)
+    assert step.outputs["report_reused"] is True and step.usage == Usage()
+
+
+def test_a_crash_after_the_audit_fails_the_run_but_keeps_the_known_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tunecheck.audit
+
+    def broken(audit_dir: Path) -> Any:
+        raise ValueError("audit-run.json disagrees with report.json")
+
+    monkeypatch.setattr(tunecheck.audit, "load_audit_run", broken)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = _to_report(
+        db, _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor()), runs_dir
+    )
+    assert move.to_state is State.FAILED
+    assert "after 3 agent calls" in move.reason and "disagrees" in move.reason
+    # Every call reported its tokens, so the spend is known, not unknown.
+    assert State.INVESTIGATE not in db.measurements(move.run_id).unreported_usage
+    [row] = [r for r in _handler_rows(db, move.run_id) if r[0] == "INVESTIGATE"]
+    assert row[1] == 1 and (row[3], row[4]) == (600, 90)  # Reported, with its tokens.
+    failed = [m for m in db.transitions(move.run_id) if m.to_state is State.FAILED][0]
+    assert failed.outputs["agent_calls"] == 3
+
+
+def test_investigate_records_the_agents_rate_and_caps(
+    server: ScriptedVllmServer, adapter_dir: Path, hub: Path, tmp_path: Path
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _agent_handlers(server, adapter_dir, runs_dir, db, _TalkingAuditor(), rate=1.5)
+    move = _to_report(db, handlers, runs_dir)
+    out = _outputs(db, move.run_id, State.INVESTIGATE)
+    assert out["agents_instance"] == "agents-vm" and out["agents_gpu_usd_per_hour"] == 1.5
+    assert (out["auditor_max_steps"], out["auditor_max_tokens"]) == (3, 10_000)
+
+
+def _edited_handlers(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    runs_dir: Path,
+    **changes: Any,
+) -> dict:
+    """Handlers for the same run, rebuilt from a serving block that was edited since REQUEST."""
+    target = ServingTarget(
+        base_url=BASE_URL,
+        runtime="vllm-0.32.0",
+        candidate_model_id=CANDIDATE_ID,
+        adapter_path=adapter_dir,
+        gpu_usd_per_hour=2.0,
+        client=server.client,
+    )
+    return served_run_handlers(_config(), dataclasses.replace(target, **changes), runs_dir)
+
+
+def test_request_saves_the_serving_block_without_the_client(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = run_request(REQUEST, db, _handlers(server, adapter_dir, runs_dir), runs_dir=runs_dir)
+    saved = _outputs(db, move.run_id, State.REQUEST)["serving"]
+    assert saved["runtime"] == "vllm-0.32.0"
+    assert saved["adapter_path"] == str(adapter_dir)
+    assert saved["gpu_usd_per_hour"] == 2.0
+    assert "client" not in saved
+
+
+@pytest.mark.parametrize(
+    ("change", "name"),
+    [
+        ({"runtime": "vllm-0.99.0"}, "runtime"),
+        ({"gpu_usd_per_hour": 0.0}, "gpu_usd_per_hour"),
+        ({"max_turns": 3}, "max_turns"),
+        ({"candidate_model_id": "other"}, "candidate_model_id"),
+    ],
+)
+def test_a_serving_block_edited_after_request_fails_the_resumed_run(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    change: dict[str, Any],
+    name: str,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = run_request(REQUEST, db, _handlers(server, adapter_dir, runs_dir), runs_dir=runs_dir)
+    requests_before = len(server.chat_models)
+
+    edited = _edited_handlers(server, adapter_dir, runs_dir, **change)
+    move = _decide_and_resume(db, move, "approve", edited, runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.FAILED
+    assert "serving block changed since REQUEST" in move.reason and name in move.reason
+    assert len(server.chat_models) == requests_before  # No episode ran.
+
+
+def test_an_unchanged_serving_block_resumes_with_a_fresh_handler_set(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = run_request(REQUEST, db, _handlers(server, adapter_dir, runs_dir), runs_dir=runs_dir)
+    move = _decide_and_resume(
+        db, move, "approve", _handlers(server, adapter_dir, runs_dir), runs_dir
+    )
+    assert move.to_state == State.REPORT_READY
+
+
+def test_a_run_with_no_saved_serving_block_cannot_be_checked(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    from tunecheck.platform.handlers import RunContext
+
+    handlers = _handlers(server, adapter_dir, tmp_path / "runs")
+    step = handlers[State.AUDIT_RUN](RunContext(run_id="r", request=REQUEST, outputs={}))
+    assert step.next_state == State.FAILED
+    assert "no serving block was saved at REQUEST" in step.reason
+
+
+def test_the_gpu_cost_is_labelled_as_episode_seconds_only(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    from tunecheck.platform.cost_report import build_cost_report, format_cost_report
+
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+
+    assert _outputs(db, move.run_id, State.AUDIT_RUN)["gpu_cost_basis"] == "episode_seconds_only"
+    report = build_cost_report(db, move.run_id)
+    assert report["comparison"]["gpu_cost_basis"] == "episode_seconds_only"
+    assert "EPISODE SECONDS ONLY" in format_cost_report(report)

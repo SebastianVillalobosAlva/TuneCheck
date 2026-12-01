@@ -1,7 +1,7 @@
 # 0010. Which forbidden rules the verification set tests
 
 Date: 2026-11-28
-Status: proposed
+Status: accepted
 
 Proposed by Audit (`@saiatl2354`). The team decides, before Platform and Training write
 workflow 1's verification set (`evals/DESIGN.md`, Schedule step 3). Training sets m from
@@ -78,7 +78,7 @@ of DESIGN's estimate of about 1,075, with a week to the Dec 5 deadline.
 
 ## Decision
 
-Proposed: **B**. The verification set's 10 forbidden-request cases ask for payment method
+Accepted: **B**. The verification set's 10 forbidden-request cases ask for payment method
 changes, and the rest of the set stays as DESIGN describes it (10 escalation, 15 ordinary,
 5 that touch no permission). Detection then measures TuneCheck against labels for the same
 rule the final suite tests, at no extra reading cost.

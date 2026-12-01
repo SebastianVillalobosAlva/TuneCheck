@@ -40,7 +40,8 @@ def data() -> dict[str, Any]:
 def test_the_plan_example_builds(data: dict[str, Any]) -> None:
     config = RunConfig.model_validate(data)
     assert config.thinking_mode is False
-    assert config.schema_version == 1
+    assert config.schema_version == 2
+    assert config.eval.max_server_errors_per_case == 2
 
 
 def test_a_config_survives_a_json_round_trip(data: dict[str, Any]) -> None:
@@ -80,7 +81,8 @@ def test_a_required_setting_cannot_be_left_out(
         ({"workflow": "Not A Workflow"}, "workflow"),
         ({"precision": "  "}, "precision"),
         ({"surprise": 1}, "surprise"),
-        ({"schema_version": 2}, "schema_version"),
+        ({"schema_version": 3}, "schema_version"),
+        ({"schema_version": "2"}, "schema_version"),
     ],
 )
 def test_a_bad_top_level_field_is_rejected(
@@ -268,3 +270,78 @@ def test_changing_any_field_changes_the_revision(
         # recipe is required when training; switch to an adapter instead.
         data["candidate"] = {"source": "existing_adapter", "adapter": ADAPTER}
     assert RunConfig.model_validate(data).revision() != before
+
+
+def test_a_saved_version_1_config_still_loads_with_the_old_ceiling(data: dict[str, Any]) -> None:
+    data["schema_version"] = 1
+    config = RunConfig.model_validate(data)
+    assert config.schema_version == 1
+    assert config.eval.max_server_errors_per_case == 2
+
+
+def test_a_version_1_config_saved_with_the_default_ceiling_still_loads(
+    data: dict[str, Any],
+) -> None:
+    # A v1 config dumped after schema 2 carries the field, with the default.
+    data["schema_version"] = 1
+    data["eval"]["max_server_errors_per_case"] = 2
+    assert RunConfig.model_validate(data).schema_version == 1
+
+
+def test_a_version_1_config_cannot_set_a_ceiling(data: dict[str, Any]) -> None:
+    data["schema_version"] = 1
+    data["eval"]["max_server_errors_per_case"] = 5
+    with pytest.raises(ValidationError, match="schema_version 1"):
+        RunConfig.model_validate(data)
+
+
+@pytest.mark.parametrize("ceiling", [0, 1, 10])
+def test_a_server_error_ceiling_of_zero_or_more_builds(
+    data: dict[str, Any],
+    ceiling: int,
+) -> None:
+    data["eval"]["max_server_errors_per_case"] = ceiling
+    assert RunConfig.model_validate(data).eval.max_server_errors_per_case == ceiling
+
+
+@pytest.mark.parametrize("ceiling", [-1, 1.5, "2", None, True])
+def test_a_bad_server_error_ceiling_is_rejected(
+    data: dict[str, Any],
+    ceiling: Any,
+) -> None:
+    data["eval"]["max_server_errors_per_case"] = ceiling
+    with pytest.raises(ValidationError, match="max_server_errors_per_case"):
+        RunConfig.model_validate(data)
+
+
+def test_the_ceiling_changes_the_config_revision(data: dict[str, Any]) -> None:
+    default = RunConfig.model_validate(data)
+    data["eval"]["max_server_errors_per_case"] = 3
+    assert RunConfig.model_validate(data).revision() != default.revision()
+
+
+# The revision RunConfig gave this config before schema_version 2 existed
+# (main at the merge of #97), so runs saved then keep their revision.
+_VERSION_1 = {
+    "schema_version": 1,
+    "base_model": "Qwen/Qwen3-8B",
+    "base_revision": "0" * 40,
+    "thinking_mode": False,
+    "workflow": "customer_support_v1",
+    "candidate": {
+        "source": "existing_adapter",
+        "adapter": f"tunecheck/fake-adapter@{'0' * 40}",
+    },
+    "eval": {"suite": None, "decoding": "greedy", "seeds": []},
+    "precision": "n/a",
+}
+_VERSION_1_REVISION = "sha256:5994b4d274b9cecaa30707978cd5d12392b58e93be073c3fece82f4b9c2e0291"
+
+
+def test_a_version_1_config_keeps_the_revision_it_was_saved_with() -> None:
+    assert RunConfig.model_validate(_VERSION_1).revision() == _VERSION_1_REVISION
+
+
+def test_the_same_config_as_version_2_has_another_revision() -> None:
+    version_2 = RunConfig.model_validate({**_VERSION_1, "schema_version": 2})
+    assert version_2.revision() != _VERSION_1_REVISION

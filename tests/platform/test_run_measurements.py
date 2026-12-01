@@ -141,8 +141,9 @@ def _watch_db(
         state: State,
         elapsed_s: float,
         usage: Usage | None,
+        started_at: Any = None,
     ) -> None:
-        real_spend(run_id, state, elapsed_s, usage)
+        real_spend(run_id, state, elapsed_s, usage, started_at=started_at)
         if state is State.PREFLIGHT:
             spend_saved.set()
 
@@ -366,6 +367,7 @@ def test_a_schema_1_file_gets_the_new_table_and_keeps_its_runs(tmp_path: Path) -
     path = tmp_path / "runs.db"
     run_id = RunDatabase(path).create_run(REQUEST)
     with sqlite3.connect(path) as conn:
+        conn.execute("DROP TABLE agent_calls")
         conn.execute("DROP TABLE decisions")
         conn.execute("DROP TABLE handler_runs")
         conn.execute("ALTER TABLE transitions DROP COLUMN outputs")
