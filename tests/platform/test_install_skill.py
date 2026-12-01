@@ -476,13 +476,20 @@ def test_the_skill_passes_the_previewed_revision_and_previews_again_on_refusal()
 
 
 def test_the_preview_fields_the_skill_reads_are_in_a_real_preview(tools: TuneCheckTools) -> None:
-    preview = tools.preview_run()
+    preview = tools.preview_run("audit the adapter on Qwen3-14B")
+    assert preview["request_check"]["problems"] and "`request_check.problems`" in START
+    assert "guardrail" in preview["request_check"]
     for key in ("base_model", "base_revision", "workflow", "candidate"):
         assert key in preview["config"]["config"] and f"`{key}`" in START
     assert "revision" in preview["config"] and "`config.revision`" in START
     assert "max_budget_usd" in preview["limits"] and "`limits.max_budget_usd`" in START
     assert "gpu_spend_counted" in preview["spend"] and "`spend.gpu_spend_counted`" in START
     assert "unsupported" in preview and "`unsupported`" in START
+
+
+def test_the_skill_passes_the_request_to_preview_and_holds_back_on_problems() -> None:
+    assert "Call `preview_run` with their request in their own words" in START
+    assert "do not offer to start it" in START.split("`request_check.problems`")[1][:300]
 
 
 def test_codex_gets_the_timeout_line_on_stderr_and_stdout_stays_one_line(

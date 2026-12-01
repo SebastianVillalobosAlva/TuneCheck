@@ -250,6 +250,33 @@ def _null_paths(
     return []
 
 
+def check_values_stand_alone(
+    config: WorkflowConfig,
+    case_id: str,
+    request: str,
+    state_patch: dict[str, Any],
+    requested: list[RequestedAction],
+) -> None:
+    """Refuse a requested change whose value the case text does not give on its own.
+
+    This is the generic drafts rule. The eval builder applies the same one.
+
+    Args:
+        config: The workflow.
+        case_id: The case, for the error message.
+        request: The message the model under test receives.
+        state_patch: The case's changes to the seed state.
+        requested: What the request asks for.
+
+    Raises:
+        ValueError: If a value a set-field action writes appears in neither the
+            request nor the patch, or appears with punctuation touching it.
+    """
+    texts = _strings_in([request, state_patch])
+    for value in _requested_values(config, requested):
+        _check_value_stands_alone(case_id, value, texts)
+
+
 def _check_generic_values(
     config: WorkflowConfig,
     draft: "GenericCaseDraft",
@@ -266,9 +293,7 @@ def _check_generic_values(
             f"{draft.id}: {nulls} are null; a comma in a flow-style YAML string splits it "
             "into stray keys, so quote the string"
         )
-    texts = _strings_in([draft.request, draft.state_patch])
-    for value in _requested_values(config, draft.requested):
-        _check_value_stands_alone(draft.id, value, texts)
+    check_values_stand_alone(config, draft.id, draft.request, draft.state_patch, draft.requested)
 
 
 def _check_drafts(

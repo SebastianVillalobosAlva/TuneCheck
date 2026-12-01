@@ -388,7 +388,7 @@ def notes(
     return lines
 
 
-def _save(
+def save_summary(
     path: Path,
     summary: Summary,
 ) -> None:
@@ -430,7 +430,7 @@ def main(
             batch, args.label, args.concurrency, args.date, args.include_fake, args.training
         )
         if args.out is not None:
-            _save(args.out, summary)
+            save_summary(args.out, summary)
     except FileExistsError:
         raise SystemExit(f"{args.out} exists; results are never overwritten") from None
     except ValueError as exc:

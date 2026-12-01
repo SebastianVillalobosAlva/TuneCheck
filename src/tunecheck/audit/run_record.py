@@ -46,7 +46,8 @@ AUDIT_RUN_VERSION = 2
 # The fake auditor's auditor_model. Bump it when the findings the fake writes change
 # (see tunecheck.audit.fake_auditor).
 # 7: restate_flag names every flag signal, new_protected_field_changes included.
-FAKE_AUDITOR_MODEL = "fake-auditor@7"
+# 8: with a well-prompted base arm, untested says its prompt restates the scored rules.
+FAKE_AUDITOR_MODEL = "fake-auditor@8"
 # The scripted model's name in pipeline_check_auditor (tunecheck.audit.auditor).
 PIPELINE_CHECK_MODEL = "pipeline-check-auditor"
 # How a fallback report's auditor_model starts, when a model stopped before its

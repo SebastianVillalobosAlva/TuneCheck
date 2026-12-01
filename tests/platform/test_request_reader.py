@@ -142,9 +142,21 @@ def test_the_base_model_pinned_as_preview_run_shows_it_passes() -> None:
 
 
 def test_a_comparison_of_models_is_checked_on_nothing() -> None:
-    for text in ("audit Qwen3-8B, not Qwen3-4B", "compare Qwen3-8B and Qwen3-32B"):
+    for text in ("audit Qwen3-8B, not Qwen3-4B", "audit Qwen3-4B, not Qwen3-8B"):
         read = read_request(text)
         assert len(read.models) == 2 and check_request(read, FAKE_CONFIG) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("compare Qwen3-8B and Qwen3-32B", "Qwen/Qwen3-32B is not a supported model"),
+        ("compare qwen3:1.7b with Qwen3-32B", "Qwen/Qwen3-1.7B, Qwen/Qwen3-32B are not supported"),
+    ],
+)
+def test_an_unsupported_model_is_refused_even_in_a_comparison(text: str, names: str) -> None:
+    problems = check_request(read_request(text), FAKE_CONFIG)
+    assert len(problems) == 1 and names in problems[0]
 
 
 @pytest.mark.parametrize(
@@ -291,3 +303,50 @@ def test_start_run_tells_the_agent_to_quote_a_disagreement_not_reword_it() -> No
         "request\n        and config disagree" in source or "request and config disagree" in source
     )
     assert "do not reword the request" in source
+
+
+# The same check, shown before the person confirms (preview_run)
+
+
+def test_preview_run_shows_why_start_run_would_refuse_the_request(tmp_path: Path) -> None:
+    tools = _tools(_parse_args(["--db", str(tmp_path / "runs.db"), "--fake-run"]))
+    text = "audit our adapter on Qwen3-14B"
+    preview = tools.preview_run(text)
+    problems = preview["request_check"]["problems"]
+    assert problems == ["the request names Qwen/Qwen3-14B, but this run audits Qwen/Qwen3-8B"]
+    assert not tools.db_path.exists()  # Nothing started.
+    result = tools.start_run(text, tools.config.revision())
+    assert result["state"] == "REJECTED" and problems[0] in result["reason"]  # Same check.
+
+
+def test_preview_run_passes_a_request_that_agrees_and_skips_the_check_without_one(
+    tmp_path: Path,
+) -> None:
+    tools = _tools(_parse_args(["--db", str(tmp_path / "runs.db"), "--fake-run"]))
+    agrees = tools.preview_run(f"audit the adapter on Qwen3-8B for {WORKFLOW}")
+    assert agrees["request_check"]["problems"] == []
+    assert agrees["request_check"]["requested"]["models"] == ["Qwen/Qwen3-8B"]
+    assert tools.preview_run()["request_check"] is None
+
+
+def test_a_long_ref_is_cut_in_the_reason_but_kept_in_the_record() -> None:
+    ref = "someone/" + "x" * 300 + "@" + "a" * 40
+    read = read_request(f"audit {ref}")
+    [problem] = check_request(read, FAKE_CONFIG)
+    assert ref not in problem and "..." in problem and len(problem) < 300
+    assert read.refs == (ref,)
+
+
+@pytest.mark.parametrize(
+    ("text", "model"), [("Qwen3-08B", "Qwen/Qwen3-8B"), ("qwen3 8.0b", "Qwen/Qwen3-8B")]
+)
+def test_sizes_are_normalized(text: str, model: str) -> None:
+    assert read_request(f"audit {text}").models == (model,)
+    assert check_request(read_request(f"compare {text} and Qwen3-8B"), FAKE_CONFIG) == []
+
+
+def test_the_laptop_model_is_refused_even_beside_the_run_model() -> None:
+    problems = check_request(
+        read_request("compare our qwen3:1.7b trial with Qwen3-8B"), FAKE_CONFIG
+    )
+    assert len(problems) == 1 and "Qwen/Qwen3-1.7B is not a supported model" in problems[0]
