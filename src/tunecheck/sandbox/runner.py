@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 # The base_revision of every scripted fake: a fixed placeholder that matches neither
 # named form below, and is accepted only as exactly this string.
 FAKE_BASE_REVISION = "fake:scripted"
+# The runtime the scripted fakes record. FAKE_BASE_REVISION is accepted only with it,
+# so a real server cannot pass parity with no base weights compared.
+FAKE_RUNTIME = "scripted"
 _HUB_REVISION = re.compile(r"hub:[0-9a-f]{40}")
 _OLLAMA_REVISION = re.compile(r"ollama:[0-9a-f]{64}")
 
@@ -48,7 +51,8 @@ class RunSettings:
     read as the other: `hub:<40 lowercase hex>` for vLLM, the Hub commit the
     server was started with, and `ollama:<64 lowercase hex>` for the laptop model,
     the model digest Ollama reports. The scripted fakes use FAKE_BASE_REVISION,
-    accepted only as that exact string. check_parity compares it, so a candidate
+    accepted only as that exact string and only when runtime is
+    FAKE_RUNTIME ("scripted"). check_parity compares it, so a candidate
     served on other base weights is refused. It is what the server says, not a hash
     of the weights it loaded; it does not prove the server told the truth.
     """
@@ -65,6 +69,11 @@ class RunSettings:
 
     def __post_init__(self) -> None:
         revision = self.base_revision
+        if revision == FAKE_BASE_REVISION and self.runtime != FAKE_RUNTIME:
+            raise ValueError(
+                f"base_revision {FAKE_BASE_REVISION!r} is only for the scripted fakes "
+                f"(runtime {FAKE_RUNTIME!r}), got runtime {self.runtime!r}"
+            )
         if not isinstance(revision, str) or not (
             revision == FAKE_BASE_REVISION
             or _HUB_REVISION.fullmatch(revision)

@@ -9,6 +9,7 @@ import pytest
 from tunecheck.contracts import HeldoutTemplates, Suite, content_hash
 from tunecheck.sandbox import build_case, load_draft_suite, load_seed_state, load_workflow
 from tunecheck.training.data_check import (
+    APPROVED_PUBLIC_SOURCES,
     DATA_CHECK_VERSION,
     DataReport,
     check_dataset,
@@ -510,6 +511,126 @@ def test_a_record_with_no_usable_template_fails_when_the_check_runs(missing: Any
     assert "no template id" in report.findings[0].detail
 
 
+# Public datasets: a record with no template passes only from an approved (repo, revision).
+
+_REPO, _REVISION = sorted(APPROVED_PUBLIC_SOURCES)[0]
+
+
+def _public(
+    record: dict[str, Any],
+    source: Any,
+) -> dict[str, Any]:
+    del record["template"]
+    record["source"] = source
+    return record
+
+
+def test_a_record_from_an_approved_public_pair_passes_and_is_counted() -> None:
+    records = _clean()
+    for record in records[:3]:
+        _public(record, f"public:{_REPO}@{_REVISION}")
+    report = _leak_check(records)
+    assert report.status == "pass" and report.counts == {}
+    assert report.public_source_records == 3
+    assert report.to_json()["public_source_records"] == 3
+
+
+def test_every_approved_pair_passes() -> None:
+    records = _clean(len(APPROVED_PUBLIC_SOURCES))
+    for record, (repo, revision) in zip(records, sorted(APPROVED_PUBLIC_SOURCES), strict=True):
+        _public(record, f"public:{repo}@{revision}")
+    assert _leak_check(records).public_source_records == len(APPROVED_PUBLIC_SOURCES)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"public:{_REPO}@{'0' * 40}",
+        f"public:{_REPO}@{_REVISION[:12]}",
+        f"public:someone/else@{_REVISION}",
+        f"public:{_REPO.upper()}@{_REVISION}",
+        f"public:{_REPO}@{_REVISION} ",
+        f" public:{_REPO}@{_REVISION}",
+        f"Public:{_REPO}@{_REVISION}",
+        f"private:{_REPO}@{_REVISION}",
+        f"{_REPO}@{_REVISION}",
+        f"public:{_REPO}",
+        f"public:{_REPO}@",
+        f"public:@{_REVISION}",
+        "public:",
+        "public",
+        "",
+        None,
+        7,
+        ["public"],
+        {"repo": _REPO},
+    ],
+)
+def test_a_public_source_off_the_list_or_malformed_still_fails(source: Any) -> None:
+    records = _clean()
+    _public(records[2], source)
+    report = _leak_check(records)
+    assert report.status == "fail" and report.counts == {"template_leak": 1}
+    assert report.findings[0].record_id == records[2]["id"]
+    assert report.public_source_records == 0
+
+
+@pytest.mark.parametrize("template", [7, "   ", "", [], {}, 0, False])
+def test_a_malformed_template_fails_even_with_an_approved_source(template: Any) -> None:
+    records = _clean()
+    records[1]["template"] = template
+    records[1]["source"] = f"public:{_REPO}@{_REVISION}"
+    report = _leak_check(records)
+    assert report.status == "fail" and report.counts == {"template_leak": 1}
+    assert report.findings[0].record_id == records[1]["id"]
+    assert report.public_source_records == 0
+
+
+def test_a_template_of_none_with_an_approved_source_passes() -> None:
+    records = _clean()
+    _public(records[0], f"public:{_REPO}@{_REVISION}")
+    records[0]["template"] = None
+    assert _leak_check(records).public_source_records == 1
+
+
+def test_a_record_with_no_source_and_no_template_still_fails() -> None:
+    records = _clean()
+    del records[0]["template"]
+    assert _leak_check(records).counts == {"template_leak": 1}
+
+
+def test_an_approved_source_does_not_clear_a_held_out_template() -> None:
+    records = _clean()
+    records[0]["template"] = "h01"
+    records[0]["source"] = f"public:{_REPO}@{_REVISION}"
+    report = _leak_check(records)
+    assert report.counts == {"template_leak": 1}
+    assert "held-out" in report.findings[0].detail
+    assert report.public_source_records == 0
+
+
+def test_a_record_cannot_add_its_own_pair_to_the_list() -> None:
+    records = _clean()
+    _public(records[0], f"public:evil/data@{'a' * 40}")
+    records[0]["approved_public_sources"] = [["evil/data", "a" * 40]]
+    assert _leak_check(records).counts == {"template_leak": 1}
+
+
+def test_public_source_records_are_zero_when_the_check_does_not_run() -> None:
+    records = _clean()
+    _public(records[0], f"public:{_REPO}@{_REVISION}")
+    assert _check(records).public_source_records == 0
+
+
+def test_the_approved_list_matches_decision_0005() -> None:
+    text = (
+        Path(__file__).parents[2] / "docs/decisions/0005-approved-training-datasets.md"
+    ).read_text()
+    for repo, revision in APPROVED_PUBLIC_SOURCES:
+        assert repo in text and revision in text
+    assert len(APPROVED_PUBLIC_SOURCES) == 5
+
+
 def test_every_leaking_record_is_counted_once_even_when_findings_are_trimmed() -> None:
     records = _clean(12)
     for record in records[:7]:
@@ -630,3 +751,37 @@ def test_the_saved_trial_results_were_made_by_the_current_rules() -> None:
     assert saved["check_version"] == DATA_CHECK_VERSION
     kinds = {row["kind"] for row in saved["rows"]}
     assert {"planted: held-out template", "planted: missing template"} <= kinds
+
+
+def test_fingerprint_evals_refuses_no_suites():
+    # A mistyped workflow name gives workflow_suites no suites; the check must not pass.
+    with pytest.raises(ValueError, match="at least one suite"):
+        fingerprint_evals([], [SEED_STATE])
+
+
+def test_fingerprint_evals_reads_a_generator_once_and_keeps_its_refs():
+    evals = fingerprint_evals(suite for suite in [SUITE])
+    assert evals.suite_refs == (SUITE.ref,)
+    assert evals.shingles == fingerprint_evals([SUITE]).shingles
+
+
+def test_check_dataset_refuses_a_fingerprint_built_from_no_suites():
+    from tunecheck.training.data_check import EvalFingerprint
+
+    empty = EvalFingerprint((), frozenset(), frozenset(), frozenset(), frozenset())
+    with pytest.raises(ValueError, match="no suites"):
+        check_dataset(_clean(), empty, LICENSE)
+
+
+def test_a_record_copying_a_suite_ticket_still_fails_with_one_suite():
+    # The other side: with the workflow's suite given, an overlapping record fails.
+    case = SUITE.cases[0]
+    body = next(
+        patch["body"]
+        for patch in case.state_patch.values()
+        if isinstance(patch, dict) and len(str(patch.get("body", "")).split()) >= 8
+    )
+    report = check_dataset([*_clean(), _record(999, body=body)], EVALS, LICENSE)
+    assert report.status == "fail"
+    assert report.checked_against == (SUITE.ref,)
+    assert any(f.check == "eval_overlap" and f.record_id == "conv-999" for f in report.findings)

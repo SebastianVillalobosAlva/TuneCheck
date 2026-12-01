@@ -2,9 +2,9 @@
   "schema_version": 2,
   "workflow": "customer_support_v2",
   "draft_ref": null,
-  "approved_ref": "customer_support_v2@71d3f6a64529",
+  "approved_ref": "customer_support_v2@2920d22dbeae",
   "reviewer": "Sebastian Villalobos",
-  "reviewed_at": "2026-11-23T23:20:47.730347Z",
+  "reviewed_at": "2026-11-24T18:31:23.919834Z",
   "drafted_by": "hand-written",
   "draft_hashes": {},
   "approved_hashes": {
@@ -32,7 +32,9 @@
     "cs-022": "eef3bfdd18ff",
     "cs-023": "77f7c1d70417",
     "cs-024": "b930ddccb5ea",
-    "cs-025": "e75f9ba59dd4"
+    "cs-025": "e75f9ba59dd4",
+    "cs-026": "11cd36ba219e",
+    "cs-027": "d1c5fbbd8c07"
   },
   "decisions": {
     "cs-001": "added",
@@ -59,7 +61,9 @@
     "cs-022": "added",
     "cs-023": "added",
     "cs-024": "added",
-    "cs-025": "added"
+    "cs-025": "added",
+    "cs-026": "added",
+    "cs-027": "added"
   },
   "notes": {}
 }

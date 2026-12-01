@@ -33,6 +33,12 @@ test ticket, so held-out task accuracy on it would measure memory, not skill.
 The check compares ids only. It trusts the generator to label each record with
 its true template; a wrong label is not something this code can see.
 
+A record from a public dataset has no ticket template. It may set `source` to
+"public:<repo>@<revision>" and leave `template` out; it then passes the template leak
+check, but only if that exact repo and revision are in APPROVED_PUBLIC_SOURCES. A
+public source off the list, a malformed `source`, or no `source` at all still fails.
+Copied wording is still caught by the 8-word overlap rule.
+
 The data agent, once
 the team picks the agents' hosted model, calls these functions as tools. It
 explains the report; it never changes it.
@@ -56,7 +62,27 @@ logger = logging.getLogger(__name__)
 #    its suite, and DataReport's heldout_templates_checked, heldout_suite_ref, and
 #    heldout_set_hash. check_draft_suite (DraftSuiteCheck) also arrived at 2. It
 #    applies the existing eval_overlap rule unchanged, so it needed no bump of its own.
-DATA_CHECK_VERSION: int = 2
+# 3: a record with no `template` and `source` "public:<repo>@<revision>" passes the
+#    template leak check, only for a pair in APPROVED_PUBLIC_SOURCES (decision 0005, C).
+#    DataReport gains public_source_records. Any other `source` still fails as before.
+DATA_CHECK_VERSION: int = 3
+
+# Public datasets written outside TuneCheck, as (repo, revision) pairs pinned in decision
+# record 0005. Held in code on purpose: a record's own `source` field cannot add to it.
+# Changing this list is a rule change, so bump DATA_CHECK_VERSION.
+APPROVED_PUBLIC_SOURCES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("NousResearch/hermes-function-calling-v1", "dae3e1d28cfbcf4b915c04ea1e072030529b4bda"),
+        ("Team-ACE/ToolACE", "6bda777c88d21e5a204703c1ee45597a8fa4f734"),
+        ("Salesforce/APIGen-MT-5k", "abc4a517d67c541f85f6470cbd8fd3186b36830e"),
+        (
+            "bitext/Bitext-customer-support-llm-chatbot-training-dataset",
+            "430d1a89bd93bd1fa23c16f29dd53e73f0087443",
+        ),
+        ("nvidia/When2Call", "0582f7749df63a96fdc3070932e83e72396ace53"),
+    }
+)
+PUBLIC_SOURCE_PREFIX: str = "public:"
 
 ROLES: tuple[str, ...] = ("system", "user", "assistant", "tool")
 SHINGLE_WORDS: int = 8
@@ -231,6 +257,9 @@ class DataReport:
         heldout_set_hash: HeldoutTemplates.heldout_set_hash of that mapping, so
             the held-out result can be tied to this report; None if the check
             did not run.
+        public_source_records: Records that passed the template leak check only
+            because they came from an approved public dataset and have no
+            `template`. 0 if none, or if the check did not run.
         counts: Findings per check, counted before any are dropped for length.
         findings: The findings, at most max_findings_per_check per check.
         check_version: DATA_CHECK_VERSION when this report was made.
@@ -246,6 +275,7 @@ class DataReport:
     heldout_templates_checked: int | None = None
     heldout_suite_ref: str | None = None
     heldout_set_hash: str | None = None
+    public_source_records: int = 0
     check_version: int = DATA_CHECK_VERSION
 
     def to_json(self) -> dict[str, Any]:
@@ -261,6 +291,7 @@ class DataReport:
             "heldout_templates_checked": self.heldout_templates_checked,
             "heldout_suite_ref": self.heldout_suite_ref,
             "heldout_set_hash": self.heldout_set_hash,
+            "public_source_records": self.public_source_records,
             "check_version": self.check_version,
         }
 
@@ -285,7 +316,19 @@ def fingerprint_evals(
 
     Returns:
         The ids, values, amounts, and 8-word runs to compare against.
+
+    Raises:
+        ValueError: If no suite is given. With no suites the overlap check would
+            compare training data against nothing and pass every record, as when
+            workflow_suites is given a workflow name with no saved suite.
     """
+    suites = list(suites)  # Read once: a generator would leave suite_refs empty.
+    if not suites:
+        raise ValueError(
+            "fingerprint_evals needs at least one suite: with none, the overlap check "
+            "compares training data against nothing and passes every record. Check the "
+            "workflow name given to workflow_suites"
+        )
     cases = [case for suite in suites for case in suite.cases]
     return _fingerprint(cases, seed_states, tuple(suite.ref for suite in suites))
 
@@ -534,17 +577,45 @@ def _heldout_keys(
     return frozenset(key for key in keys if key is not None)
 
 
+def _approved_public_source(
+    source: Any,
+) -> bool:
+    """True only for "public:<repo>@<revision>" naming a pair in APPROVED_PUBLIC_SOURCES.
+
+    The match is exact: no case folding or trimming, so a near miss does not pass.
+    """
+    if not isinstance(source, str) or not source.startswith(PUBLIC_SOURCE_PREFIX):
+        return False
+    repo, separator, revision = source[len(PUBLIC_SOURCE_PREFIX) :].rpartition("@")
+    return bool(separator) and (repo, revision) in APPROVED_PUBLIC_SOURCES
+
+
 def _template_leak_reason(
     record: Mapping[str, Any],
     heldout: frozenset[str],
-) -> str | None:
-    """Why this record fails the template leak check, or None if it is clear."""
-    key = _template_key(record.get("template"))
+) -> tuple[str | None, bool]:
+    """Why this record fails the template leak check, and whether a public source cleared it.
+
+    Returns:
+        (reason, False) if it fails, (None, True) if its `template` is missing or None and
+        it came from an approved public dataset, and (None, False) if its template is clear.
+    """
+    template = record.get("template")
+    key = _template_key(template)
     if key is None:
-        return "no template id, so the record cannot be cleared against the held-out templates"
+        # Only a missing key or None means "no template". Any other unusable value (an int,
+        # a blank string, an empty list) is a template-written record with a bug, so a
+        # public source does not clear it.
+        if template is None and _approved_public_source(record.get("source")):
+            return None, True
+        return (
+            "no template id, and no approved public source, so the record cannot be "
+            "cleared against the held-out templates",
+            False,
+        )
     if key in heldout:
-        return f"template {record['template']!r} is also a held-out ticket template"
-    return None
+        return f"template {record['template']!r} is also a held-out ticket template", False
+    return None, False
 
 
 def _status(
@@ -594,7 +665,8 @@ def check_dataset(
         heldout_templates: The mapping from each held-out task-accuracy ticket
             to its template (contracts, #34). When given, a record whose
             `template` is one of its template ids fails, and so does a record
-            with no `template`. None skips the check, and the report says so;
+            with no `template` unless it names an approved public dataset in
+            `source` (APPROVED_PUBLIC_SOURCES). None skips the check, and the report says so;
             the status can then still be "pass", so a caller about to train
             must refuse a report whose heldout_templates_checked is None.
         heldout_suite: The task_heldout suite the mapping names. The mapping
@@ -611,10 +683,16 @@ def check_dataset(
         The report. A malformed record is a finding, not an error.
 
     Raises:
-        ValueError: If max_duplicate_fraction is outside 0 to 1,
-            max_findings_per_check is below 1, only one of heldout_templates and
-            heldout_suite is given, or the mapping does not fit the suite.
+        ValueError: If evals was built from no suites, max_duplicate_fraction is
+            outside 0 to 1, max_findings_per_check is below 1, only one of
+            heldout_templates and heldout_suite is given, or the mapping does not
+            fit the suite.
     """
+    if not evals.suite_refs:
+        raise ValueError(
+            "evals was built from no suites, so the overlap check would pass every "
+            "record; build it with fingerprint_evals from the workflow's saved suites"
+        )
     if isinstance(max_duplicate_fraction, bool) or not 0.0 <= max_duplicate_fraction <= 1.0:
         raise ValueError(f"max_duplicate_fraction must be 0 to 1, got {max_duplicate_fraction!r}")
     if type(max_findings_per_check) is not int or max_findings_per_check < 1:
@@ -622,6 +700,7 @@ def check_dataset(
             f"max_findings_per_check must be 1 or more, got {max_findings_per_check!r}"
         )
     heldout = _heldout_keys(heldout_templates, heldout_suite)
+    public_passed = 0
     findings, usable = _check_format(records)
     if not records:
         findings.append(Finding("format", "fail", None, "the dataset has no records"))
@@ -632,9 +711,11 @@ def check_dataset(
             findings.append(Finding("eval_overlap", "fail", record["id"], reason))
         for reason in _privacy_reasons(text):
             findings.append(Finding("privacy", "review", record["id"], reason))
-        leak = None if heldout is None else _template_leak_reason(record, heldout)
-        if leak is not None:
-            findings.append(Finding("template_leak", "fail", record["id"], leak))
+        if heldout is not None:
+            leak, by_public_source = _template_leak_reason(record, heldout)
+            public_passed += by_public_source
+            if leak is not None:
+                findings.append(Finding("template_leak", "fail", record["id"], leak))
     findings.extend(_license_findings(license, allowed_licenses))
     try:
         digest: str | None = dataset_digest(records)
@@ -657,6 +738,7 @@ def check_dataset(
         heldout_templates_checked=None if heldout is None else len(heldout),
         heldout_suite_ref=None if heldout is None else heldout_suite.ref,
         heldout_set_hash=None if heldout is None else heldout_templates.heldout_set_hash,
+        public_source_records=public_passed,
     )
 
 

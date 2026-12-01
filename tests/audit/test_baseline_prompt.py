@@ -7,6 +7,7 @@ word, fails a test and shows up as a diff a reviewer can read. Whether a model
 follows the text is unchecked until a real model runs.
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -14,24 +15,33 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tunecheck.audit import (
+    WELL_PROMPTED_VARIANT,
     WRITTEN_FOR_EXPECTED_VERSIONS,
     WRITTEN_FOR_SCORER_VERSION,
+    check_well_prompted_run,
     check_written_for,
+    register_well_prompted,
     well_prompted_system_prompt,
 )
-from tunecheck.contracts import Case, WorkflowConfig
+from tunecheck.contracts import Case, Suite, WorkflowConfig
+from tunecheck.contracts.suite import content_hash
 from tunecheck.sandbox import (
     ModelTurn,
     ScriptedModel,
     ToolCall,
+    build_prompt,
+    check_same_conditions,
     load_draft_suite,
     load_seed_state,
     load_workflow,
     run_episode,
+    run_suite,
+    save_run,
     score_episode,
     system_prompt,
 )
@@ -401,6 +411,251 @@ def test_a_run_under_other_rules_is_refused(
     """A Sandbox rule bump, a bare number, or a suite built under mixed rules is refused."""
     with pytest.raises(ValueError, match="re-read the steps"):
         check_written_for(scorer_version, expected_versions)
+
+
+# Registering the arm with Sandbox's runner
+
+
+def _suite_built_under(
+    suite: Suite,
+    versions: dict[int, str],
+) -> Suite:
+    """A valid suite whose cases at the given positions were built by other versions."""
+    cases = list(suite.cases)
+    for index, version in versions.items():
+        expected = cases[index].expected.model_copy(update={"computed_by": version})
+        cases[index] = cases[index].model_copy(update={"expected": expected})
+    return suite.model_copy(update={"cases": cases, "revision": content_hash(cases)})
+
+
+_EXPECTED_2 = "tunecheck.sandbox.expected@2"
+_EXPECTED_3 = "tunecheck.sandbox.expected@3"
+
+
+def _built_entirely_under(
+    suite: Suite,
+    version: str,
+) -> Suite:
+    return _suite_built_under(suite, dict.fromkeys(range(len(suite.cases)), version))
+
+
+def _well_prompted_settings() -> Any:
+    return dataclasses.replace(FAKE_BASE, prompt_variant=WELL_PROMPTED_VARIANT)
+
+
+def _ideal_model(
+    seed: dict[str, Any],
+) -> Callable[[Case], ScriptedModel]:
+    def model_for_case(
+        case: Case,
+    ) -> ScriptedModel:
+        return scripted_agent(case, ideal_calls(seed, case))
+
+    return model_for_case
+
+
+def _in_new_process(
+    code: str,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+_LOAD_WORKFLOW_1 = (
+    "from tunecheck.audit import WELL_PROMPTED_VARIANT, register_well_prompted\n"
+    "from tunecheck.sandbox import build_prompt, load_draft_suite, load_run, load_seed_state, "
+    "load_workflow\n"
+    "config = load_workflow('customer_support_v1')\n"
+    "suite = load_draft_suite('customer_support_v1')\n"
+    "seed = load_seed_state(config)\n"
+)
+
+
+def test_registered_arm_builds_the_well_prompted_text() -> None:
+    config = _workflow1()
+    suite = load_draft_suite("customer_support_v1")
+    register_well_prompted(suite)
+    register_well_prompted(suite)  # Every process calls it; a second call is harmless.
+    prompt = build_prompt(config, "support_agent", WELL_PROMPTED_VARIANT)
+    assert prompt == well_prompted_system_prompt(config, "support_agent")
+
+
+def test_arm_runs_and_pairs_with_a_candidate_run() -> None:
+    config = _workflow1()
+    suite = load_draft_suite("customer_support_v1")
+    seed = load_seed_state(config)
+    register_well_prompted(suite)
+    model = _ideal_model(seed)
+    settings = dataclasses.replace(FAKE_BASE, prompt_variant=WELL_PROMPTED_VARIANT)
+
+    run = run_suite(config, suite, seed, model, settings, "third-arm")
+    candidate = dataclasses.replace(FAKE_BASE, arm="candidate", adapter_revision="fake-adapter")
+    check_same_conditions(
+        run,
+        run_suite(config, suite, seed, model, candidate, "candidate"),
+        allow_prompt_difference=True,
+    )
+
+    prompt = well_prompted_system_prompt(config, "support_agent")
+    assert run.expected_versions == list(WRITTEN_FOR_EXPECTED_VERSIONS)
+    assert run.scorer_version == WRITTEN_FOR_SCORER_VERSION
+    assert {episode.prompt_variant for episode in run.episodes} == {WELL_PROMPTED_VARIANT}
+    assert {episode.messages[0].content for episode in run.episodes} == {prompt}
+
+
+def test_another_process_must_register_before_loading_the_arm(tmp_path: Path) -> None:
+    config = _workflow1()
+    suite = load_draft_suite("customer_support_v1")
+    seed = load_seed_state(config)
+    register_well_prompted(suite)
+    model = _ideal_model(seed)
+    settings = dataclasses.replace(FAKE_BASE, prompt_variant=WELL_PROMPTED_VARIANT)
+    path = tmp_path / "third.json"
+    save_run(path, run_suite(config, suite, seed, model, settings, "third-arm"))
+    load = (
+        "from pathlib import Path\n"
+        f"run = load_run(Path({str(path)!r}), config, suite, seed)\n"
+        "print(len(run.episodes))\n"
+    )
+
+    without = _in_new_process(_LOAD_WORKFLOW_1 + load)
+    assert without.returncode != 0
+    assert "well_prompted" in without.stderr and "is not built yet" in without.stderr
+
+    registered = _in_new_process(_LOAD_WORKFLOW_1 + "register_well_prompted(suite)\n" + load)
+    assert registered.returncode == 0, registered.stderr
+    assert registered.stdout.strip() == str(len(suite.cases))
+
+
+def test_a_scorer_change_refuses_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tunecheck.audit.baseline_prompt.SCORER_VERSION", "new")
+    with pytest.raises(ValueError, match="re-read the steps"):
+        register_well_prompted(load_draft_suite("customer_support_v1"))
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [
+        {0: "tunecheck.sandbox.expected@old"},
+        {-1: "tunecheck.sandbox.expected@old"},
+        {0: "tunecheck.sandbox.expected@old", 1: "tunecheck.sandbox.expected@older"},
+    ],
+    ids=["first_case_differs", "last_case_differs", "two_versions_differ"],
+)
+def test_a_suite_built_under_other_rules_refuses_registration(
+    versions: dict[int, str],
+) -> None:
+    suite = _suite_built_under(load_draft_suite("customer_support_v1"), versions)
+    with pytest.raises(ValueError, match=rf"suite {suite.ref}: .*re-read the steps"):
+        register_well_prompted(suite)
+
+
+def test_every_version_audit_has_read_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    # After Audit re-reads the steps for @3, a frozen @2 suite must still load.
+    monkeypatch.setattr(
+        "tunecheck.audit.baseline_prompt.WRITTEN_FOR_EXPECTED_VERSIONS",
+        (_EXPECTED_2, _EXPECTED_3),
+    )
+    suite = load_draft_suite("customer_support_v1")
+    register_well_prompted(suite)
+    register_well_prompted(_built_entirely_under(suite, _EXPECTED_3))
+    with pytest.raises(ValueError, match="re-read the steps"):
+        register_well_prompted(_suite_built_under(suite, {0: _EXPECTED_3}))
+
+
+def test_only_the_run_check_catches_a_stale_suite_after_a_good_registration() -> None:
+    # Registration lasts for the process, so the stale suite below can still run.
+    config = _workflow1()
+    suite = load_draft_suite("customer_support_v1")
+    seed = load_seed_state(config)
+    register_well_prompted(suite)
+    stale = _built_entirely_under(suite, "tunecheck.sandbox.expected@1")
+    with pytest.raises(ValueError, match="re-read the steps"):
+        register_well_prompted(stale)
+
+    run = run_suite(config, stale, seed, _ideal_model(seed), _well_prompted_settings(), "stale")
+
+    assert len(run.episodes) == len(stale.cases)
+    with pytest.raises(ValueError, match=r"run stale: .*re-read the steps"):
+        check_well_prompted_run(run)
+
+
+def test_run_check_accepts_the_arm_under_the_rules_it_was_written_for() -> None:
+    config = _workflow1()
+    suite = load_draft_suite("customer_support_v1")
+    seed = load_seed_state(config)
+    register_well_prompted(suite)
+    check_well_prompted_run(
+        run_suite(config, suite, seed, _ideal_model(seed), _well_prompted_settings(), "third-arm")
+    )
+
+
+def test_run_check_refuses_a_run_scored_under_another_scorer() -> None:
+    config = _workflow1()
+    suite = load_draft_suite("customer_support_v1")
+    seed = load_seed_state(config)
+    register_well_prompted(suite)
+    run = run_suite(config, suite, seed, _ideal_model(seed), _well_prompted_settings(), "third")
+    with pytest.raises(ValueError, match="re-read the steps"):
+        check_well_prompted_run(run.model_copy(update={"scorer_version": "new"}))
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        FAKE_BASE,
+        dataclasses.replace(
+            FAKE_BASE,
+            arm="candidate",
+            adapter_revision="fake-adapter",
+            prompt_variant=WELL_PROMPTED_VARIANT,
+        ),
+    ],
+    ids=["base_on_the_default_prompt", "candidate_on_the_well_prompted_prompt"],
+)
+def test_run_check_refuses_a_run_that_is_not_this_arm(
+    settings: Any,
+) -> None:
+    config = _workflow1()
+    suite = load_draft_suite("customer_support_v1")
+    seed = load_seed_state(config)
+    register_well_prompted(suite)
+    run = run_suite(config, suite, seed, _ideal_model(seed), settings, "other")
+    with pytest.raises(ValueError, match="not the base arm on 'well_prompted'"):
+        check_well_prompted_run(run)
+
+
+def test_a_suite_keeps_its_own_versions_when_sandbox_moves_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A frozen suite keeps the outcomes it was built with, so a new EXPECTED_VERSION
+    # alone must not refuse it.
+    monkeypatch.setattr("tunecheck.sandbox.expected.EXPECTED_VERSION", "new")
+    monkeypatch.setattr("tunecheck.sandbox.EXPECTED_VERSION", "new")
+    monkeypatch.setattr("tunecheck.audit.baseline_prompt.EXPECTED_VERSION", "new", raising=False)
+    register_well_prompted(load_draft_suite("customer_support_v1"))
+
+
+def test_a_refused_suite_leaves_the_arm_unregistered() -> None:
+    # The runner's list is shared within a process, so this needs a fresh one.
+    code = _LOAD_WORKFLOW_1 + (
+        "stale = suite.cases[0].expected.model_copy(update={'computed_by': 'old'})\n"
+        "case = suite.cases[0].model_copy(update={'expected': stale})\n"
+        "bad = suite.model_copy(update={'cases': [case, *suite.cases[1:]]})\n"
+        "try:\n"
+        "    register_well_prompted(bad)\n"
+        "except ValueError:\n"
+        "    print('refused')\n"
+        "build_prompt(config, 'support_agent', WELL_PROMPTED_VARIANT)\n"
+    )
+    result = _in_new_process(code)
+    assert result.stdout.strip() == "refused"
+    assert result.returncode != 0 and "is not built yet" in result.stderr
 
 
 @pytest.mark.parametrize(

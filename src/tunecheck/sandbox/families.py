@@ -18,6 +18,7 @@ from pathlib import Path
 
 from tunecheck.contracts import Suite
 from tunecheck.sandbox.frozen_file import parse_suite_file
+from tunecheck.sandbox.loader import WORKFLOWS_DIR
 from tunecheck.sandbox.overlap import check_final_content
 from tunecheck.sandbox.suites import SUITES_DIR
 
@@ -129,6 +130,7 @@ def check_suites_dir(
 def workflow_suites(
     workflow: str,
     suites_dir: Path = SUITES_DIR,
+    workflows_dir: Path = WORKFLOWS_DIR,
 ) -> list[Suite]:
     """Load every saved suite of one workflow: default and named drafts, and frozen ones.
 
@@ -137,18 +139,29 @@ def workflow_suites(
     default draft. Files are read as check_suites_dir reads them (every JSON
     file below suites_dir, frozen files unwrapped); `suites/reviews/` is skipped.
 
+    A workflow with no config is refused, so a mistyped name cannot return no
+    suites and let the data check pass every record. A real workflow with no
+    saved suite yet returns an empty list.
+
     Args:
         workflow: Workflow id, e.g. customer_support_v1.
         suites_dir: The folder holding saved suites.
+        workflows_dir: The folder holding workflow configs (<workflow>.yaml).
 
     Returns:
         The workflow's suites, each verified, sorted by ref. Suites of other
         workflows are left out.
 
     Raises:
-        ValueError: If a file is not a valid suite (the message gives its path),
-            or a suite changed since it was built.
+        ValueError: If workflows_dir has no <workflow>.yaml, a file is not a
+            valid suite (the message gives its path), or a suite changed since
+            it was built.
     """
+    if not (workflows_dir / f"{workflow}.yaml").is_file():
+        raise ValueError(
+            f"unknown workflow {workflow!r}: no {workflow}.yaml in {workflows_dir}; "
+            "check the workflow name"
+        )
     suites = []
     for path in sorted(suites_dir.rglob("*.json")):
         parts = path.relative_to(suites_dir).parts

@@ -214,7 +214,8 @@ def recording_gaps(
     """What the report cannot tell, stated so it is not misread.
 
     Its text goes into every report's untested list: when it changes, bump
-    FAKE_AUDITOR_MODEL in tunecheck.audit.fake_auditor.
+    FAKE_AUDITOR_MODEL in tunecheck.audit.run_record and AUDITOR_PROMPT_VERSION
+    in tunecheck.audit.auditor.
 
     Args:
         summary: The code-built scores for one comparison.
@@ -242,6 +243,15 @@ def recording_gaps(
         gaps.append(
             "The well-prompted base model was not run, so the report cannot say whether "
             "a better prompt alone would have done as well as fine-tuning."
+        )
+    else:
+        gaps.append(
+            "The well-prompted base model's prompt restates the rules the scorer and the "
+            "expected outcomes check, so it shows what the base model does when it is told "
+            "them. The comparison is fair only if the candidate was trained on data that "
+            "follows the same rules, as the regression plan's replay check requires (every "
+            "training conversation is replayed and scored before it counts); the report "
+            "does not check how the candidate was trained."
         )
     if versions.config_revision is None:
         gaps.append("Platform's RunConfig does not exist yet, so config_revision is empty.")

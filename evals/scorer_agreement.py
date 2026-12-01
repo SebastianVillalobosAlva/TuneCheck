@@ -56,7 +56,9 @@ from evals._labels import (
 from tunecheck.contracts import Episode, ScoreRecord, Suite, WorkflowConfig
 from tunecheck.sandbox import (
     SuiteRun,
+    check_frozen_suite_file,
     load_draft_suite,
+    load_frozen_suite,
     load_run,
     load_seed_state,
     load_workflow,
@@ -879,12 +881,59 @@ def _load_key(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _recorded_suite(
+    path: Path,
+) -> tuple[str, bool]:
+    """The suite ref and frozen flag a saved run file says it ran, read without loading it."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return str(data["suite_ref"]), bool(data["suite_frozen"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"{path} is not a saved run (suite_ref, suite_frozen): {exc}") from exc
+
+
+def _suite_for_runs(
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    paths: list[Path],
+) -> Suite:
+    """Load the suite the saved runs ran: the frozen file for a frozen run, else the draft.
+
+    The runs must all name the same suite, and either all be frozen or all be drafts. A frozen
+    suite is loaded and re-checked from suites/frozen/ (revision, expected outcomes, config
+    and seed hashes). A run on a draft suite still loads the draft, as before. load_run then
+    checks that each run is what this code would produce from that suite.
+
+    Raises:
+        ValueError: If no run is given, the runs name different suites or mix frozen and
+            draft, a run is for another workflow, or the frozen suite fails its checks.
+        FileNotFoundError: If a frozen run's suite file is not in suites/frozen/.
+    """
+    if not paths:
+        raise ValueError("give at least one run")
+    recorded = {path: _recorded_suite(path) for path in paths}
+    refs = {ref for ref, _ in recorded.values()}
+    if len(refs) != 1:
+        raise ValueError(f"the runs name different suites: {sorted(refs)}")
+    if len({frozen for _, frozen in recorded.values()}) != 1:
+        raise ValueError("the runs mix a frozen suite and a draft; build one sheet per suite")
+    ref = refs.pop()
+    workflow, _, revision = ref.partition("@")
+    if workflow != config.workflow:
+        raise ValueError(f"the runs are for '{workflow}', not '{config.workflow}'")
+    if not next(iter(recorded.values()))[1]:
+        return load_draft_suite(config.workflow)
+    return load_frozen_suite(config, seed_state, revision)
+
+
 def _run_sheet(args: argparse.Namespace) -> None:
     """The sheet command: load the saved run and write the three files."""
     config = load_workflow(args.workflow)
-    suite = load_draft_suite(args.workflow)
     seed_state = load_seed_state(config)
+    suite = _suite_for_runs(config, seed_state, args.run)
     runs = [load_run(path, config, suite, seed_state) for path in args.run]
+    for run in runs:
+        check_frozen_suite_file(run)  # A frozen run's suite file must be unchanged since.
     paths = write_sheet_files(runs, suite, config, args.out, seed=args.seed)
     logger.info(f"wrote {paths['sheet']}: give a copy of this to each labeler")
     logger.info(f"wrote {paths['key']}: NOT for labelers (maps sheet ids to episodes)")
