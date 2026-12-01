@@ -132,7 +132,7 @@
 <text x="354.2" y="781.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Cost, latency and deployment</text>
 <text x="354.2" y="799.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Ishika Gobin</text>
 <text x="616.4" y="799.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<text x="616.4" y="814.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 8 in review</text>
+<text x="616.4" y="814.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">2 of 8 in review</text>
 <circle cx="361.2" cy="832.0" r="7" fill="#1A7F37"/><path d="M357.7 832.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="374.2" y="836.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Elapsed time and cost per run;</text>
 <text x="374.2" y="853.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">budget enforced</text>
@@ -148,12 +148,12 @@
 <circle cx="361.2" cy="992.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
 <text x="374.2" y="996.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">TuneCheck and its agents running on</text>
 <text x="374.2" y="1013.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">the GPU VM</text>
-<circle cx="361.2" cy="1032.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="374.2" y="1036.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Benchmarks: p50 and p95 latency,</text>
-<text x="374.2" y="1053.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">cost per comparison</text>
-<circle cx="361.2" cy="1072.0" r="7" fill="#1A7F37"/><path d="M357.7 1072.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="374.2" y="1076.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Benchmark summary from saved runs</text>
-<text x="374.2" y="1093.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">(numbers wait for VM runs)</text>
+<rect x="354.2" y="1024.0" width="38" height="16" rx="8" fill="#0969DA"/><text x="373.2" y="1036.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#178</text>
+<text x="398.2" y="1036.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Benchmarks: p50 and p95 latency,</text>
+<text x="398.2" y="1053.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">cost per comparison (smoke</text>
+<text x="398.2" y="1070.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter)</text>
+<circle cx="361.2" cy="1089.0" r="7" fill="#1A7F37"/><path d="M357.7 1089.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="374.2" y="1093.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Benchmark summary from saved runs</text>
 <circle cx="361.2" cy="1112.0" r="7" fill="#1A7F37"/><path d="M357.7 1112.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="374.2" y="1116.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Setup docs: fake run, laptop trial</text>
 <text x="374.2" y="1133.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">on Qwen3-1.7B, GPU VM over SSH; each</text>

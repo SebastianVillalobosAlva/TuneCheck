@@ -90,8 +90,8 @@ groups:
           - {status: built, text: "Latency is machine time: waiting for a person kept out"}
           - {status: pr, pr: 152, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
-          - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
-          - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
+          - {status: pr, pr: 178, text: "Benchmarks: p50 and p95 latency, cost per comparison (smoke adapter)"}
+          - {status: built, text: "Benchmark summary from saved runs"}
           - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
   training:
