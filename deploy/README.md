@@ -76,20 +76,25 @@ Two kinds of failure look different:
 
 ## 4. Claude Code or Codex
 
-The skill teaches your coding agent to run TuneCheck through five MCP tools, and to show
+The skill teaches your coding agent to run TuneCheck through six MCP tools, and to show
 you the command to type whenever a run needs a person's decision. It never approves
-anything itself. Full details are in [skill/README.md](skill/README.md). In short:
+anything itself, and it asks you before it starts a run. Full details are in
+[skill/README.md](skill/README.md). In short:
 
 ```bash
 uv run python -m tunecheck.platform.install_skill --client claude   # or --client codex
 # then run the one command it prints, for example:
 claude mcp add --scope user tunecheck -- uv run --project <repo> python -m tunecheck.platform.mcp_server \
-    --db <repo>/runs/tunecheck.db --fake-run
+    --db <repo>/runs/mcp-fake/tunecheck.db --fake-run
 ```
 
-Restart your client, then ask it to "audit the support adapter with TuneCheck". With the
-fake server it runs path A, and stops at the suite approval with a command for you to type
-in your own terminal.
+On Codex, also add `tool_timeout_sec = 3600` directly below the `[mcp_servers.tunecheck]`
+line in `~/.codex/config.toml` (the installer prints this). Codex stops a tool call after
+60 seconds otherwise, and a GPU run takes longer.
+
+Restart your client, then ask it to "audit the support adapter with TuneCheck". It shows
+what the run would audit and asks before starting. With the fake server it runs path A,
+and stops at the suite approval with a command for you to type in your own terminal.
 
 ## 5. Path C: real runs on the GPU VM
 
@@ -135,22 +140,24 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    ```
    Set `gpu_usd_per_hour` to the instance's rate if you know it. Left null, spend is saved
    as unknown, never as zero.
-6. Optional, for the auditor agent (once PR #152 is merged): add `"agents": {"instance": "<agents VM name>",
+6. Optional, for the auditor agent: add `"agents": {"instance": "<agents VM name>",
    "gpu_usd_per_hour": null}` to the file, and set the `TUNECHECK_AUDITOR_*` variables in
    `.env` (see `.env.example`). Without the block, the fake auditor writes the findings. A
    missing setting stops the run at the start, before any GPU work.
 
 **On your laptop, once:**
 
-1. Make sure SSH logs in with a key and no prompt, and that `uv` is on the VM's path for a
-   non-interactive shell. Both must work, because the coding agent cannot type a password
-   or answer a host key question:
+1. Make sure SSH logs in with a key and no prompt, and that a login shell on the VM finds
+   `uv`. The registered command runs exactly this way (`BatchMode` makes it fail at once
+   instead of waiting at a prompt nobody can answer):
    ```bash
-   ssh -o BatchMode=yes exouser@<gpu-vm> 'uv --version'
+   ssh -o BatchMode=yes exouser@<gpu-vm> "bash -lc 'uv --version'"
    ```
-   If that prints `uv: command not found`, the VM adds uv to the path only for interactive
-   shells. Move the line that adds `~/.local/bin` to the top of `~/.bashrc` on the VM,
-   above the line that returns early for non-interactive shells.
+   It must print only uv's version line: anything else a login script prints would break
+   the MCP connection, which shares that output. `Host key verification failed`: log in
+   once with plain `ssh exouser@<gpu-vm>` and accept the key. `uv: command not found`: add
+   `export PATH="$HOME/.local/bin:$PATH"` to `~/.bash_profile` on the VM if it has one, or
+   else to `~/.profile` (a login shell reads only the first of these it finds).
 2. Install the skill and print the command that registers the server over SSH. The
    installer needs only Python's standard library, so it runs without the full install
    (and works on a Mac that cannot install PyTorch); run this from the clone:
@@ -158,17 +165,61 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    uv run --no-project --python 3.12 src/tunecheck/platform/install_skill.py --client claude \
        --vm exouser@<gpu-vm> --remote-repo /home/exouser/tunecheck --served-run run.json
    ```
-   `--remote-repo` is the absolute path of the checkout on the VM. Run the command it
-   prints.
+   `--remote-repo` is the absolute path of the checkout on the VM (quote it if you use `~`,
+   or your laptop's shell turns it into your laptop's home). Run the command it prints. If
+   `tunecheck` is already registered, remove it first (`claude mcp remove tunecheck`, or
+   `codex mcp remove tunecheck`): `mcp add` refuses a name that exists, and an older
+   registration does not pass the SSH address the approvals need.
 
 **Each run:** ask your coding agent to audit the adapter. When the run waits for you, it
-shows a `--decide` command. Open a terminal on the VM inside `tmux`
-(`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`) and type it there, with your name.
-That command carries the run on (the audit itself, on the GPU), and a run whose terminal
-closes cannot be resumed today. Inside `tmux` it keeps going if your laptop sleeps or the
-connection drops; reattach with the same command. The result names the machine to
-type it on as `run_on_host`, which is the VM's own hostname; use the SSH address you
-registered with, not that name.
+shows a `--decide` command and, first, the line to open a terminal for it (`open_terminal`):
+`ssh -t exouser@<gpu-vm> tmux new -A -s tunecheck`. Run that, then type the command there,
+with your name. The command carries the run on (the audit itself, on the GPU), and a run
+whose terminal closes cannot be resumed today; inside `tmux` it keeps going if your laptop
+sleeps or the connection drops, and the same line reattaches. The server builds that line
+from the SSH address you registered it with; `run_on_host`, the VM's own hostname, often
+does not resolve from a laptop.
+
+### Benchmark day, in order
+
+The benchmarks deliverable needs numbers from this VM (`benchmarks/README.md`). With the
+steps above done once, this is the whole session; run every step inside `tmux`.
+
+1. **Time a cold model load.** Make sure nothing answers on port 8000 (the timer refuses
+   to start otherwise, since an old server would be timed instead). Right after the VM
+   boots, or after dropping the page cache, start vLLM through the timer, with the
+   command step 4 printed and the full path to the vLLM environment's `vllm`:
+   ```bash
+   VLLM_SERVER_DEV_MODE=1 uv run python -m benchmarks.model_loading --state cold \
+       --base-url http://localhost:8000/v1 --label "Qwen3-8B bf16 + adapter" \
+       --hardware "Jetstream2 g3.large" -- /path/to/vllm-env/bin/vllm serve <the rest>
+   ```
+   It prints the README row, appends the measurement to
+   `benchmarks/results/model_loading.jsonl`, and leaves the server running for the batch.
+2. **One run first.** `uv run python -m benchmarks.run_batch --served-run run.json --count 1
+   --task "audit the support adapter" --runs-dir runs/bench-<date>-try --label "try"
+   --max-batch-usd 2`. It should end at `REPORT_READY`. If it stops, the printed reason
+   says where.
+3. **The batch.** The same command with `--count 5` (or more), a new `--runs-dir`, the
+   real label (model, precision, runtime, instance), a `--max-batch-usd` cap, and
+   `--out benchmarks/results/<date>.json`. It runs one at a time, leaves each run at
+   `REPORT_READY` undecided (do not decide them: the summary is already taken), and stops
+   at the first run that does not make a report, or once known spend reaches the cap. A
+   batch that stops prints its row marked STOPPED and saves no results file. Set
+   `gpu_usd_per_hour` in `run.json`, or spend is unknown and the cap cannot bound it.
+   **Until #123 is merged, every served run waits at `AWAITING_APPROVAL`** for a person to
+   approve the draft suite, so the batch stops after run 1. Until then: start each run with
+   `uv run python -m tunecheck.main --db runs/bench-<date>/tunecheck.db --served-run
+   run.json --task "..."`, approve it with the `--decide` command it prints, then `uv run
+   python -m benchmarks.summarize --runs-dir runs/bench-<date> --label "..." --out
+   benchmarks/results/<date>.json`. The time spent waiting for you is not counted as
+   latency.
+4. **Time a warm load.** Stop the server with the command step 1 printed
+   (`kill -- -<pid>`, which reaches vLLM's worker processes too), wait until port 8000
+   stops answering, then run step 1 again with `--state warm --stop`.
+5. **Commit the numbers.** Copy the printed rows into the tables in `benchmarks/README.md`,
+   and commit them with `benchmarks/results/<date>.json` and
+   `benchmarks/results/model_loading.jsonl` in one pull request.
 
 ### The agents VM (Gemma)
 
@@ -194,8 +245,11 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   `.env.example`). Once PR #150 lands, all four agents share one set of `TUNECHECK_AGENT_*`
   variables instead. That PR is still pending, so this guide changes then; until it merges,
   follow `.env.example` on your branch.
-- Smoke audits on it used almost all of the 60k-token audit cap, so raise the cap before
-  a pilot that needs more.
+- Use `--max-tokens 150000` for audits on it. The 5 audits of the unchanged fake in the
+  auditor pilot used about 86k tokens each and submitted on step 20 of 20, so a 60k cap
+  would have ended them in a fallback. On prompt v10, 5 audits of a regressed candidate
+  used 106k to 119k tokens (laptop runs, not a server pilot), one only 192 under 120k. The cap is summed over all turns of one audit; the
+  16k context limit applies to each single prompt.
 
 ## 6. When something goes wrong
 
@@ -203,7 +257,8 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
 |---|---|
 | `uv sync` fails on torch, on a Mac | An Intel Mac, or macOS 13 or older. Use Linux or an Apple silicon Mac on macOS 14+; for path C's laptop side, use the installer command in section 5 |
 | The coding agent says the TuneCheck tools are missing | The server was registered in another folder; register again with `--scope user` |
-| The MCP server fails to start over SSH | `ssh -o BatchMode=yes <vm> 'uv --version'` fails (section 5) |
+| The MCP server fails to start over SSH | `ssh -o BatchMode=yes <vm> "bash -lc 'uv --version'"` fails, or prints more than uv's version (section 5) |
+| An approval shows no `open_terminal` line | The server was registered without the SSH address: remove it and register again (section 5) |
 | `cannot use run.json: the agents' model is not set up` | A `TUNECHECK_AUDITOR_*` variable is missing in the VM's `.env` (with #152) |
 | `--decide must be typed by a person in a terminal` | The command was run by an agent or without a terminal; type it yourself |
 | A run ends `BLOCKED` at preflight | Read the run's reason (`get_run`, or the run folder's `preflight-*.json`): the model failed the tool-use or memory check, or the server could not be verified |

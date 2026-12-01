@@ -202,6 +202,27 @@ def test_submit_schema_matches_the_contract() -> None:
 # Refused findings go back to the model, which can fix them
 
 
+def test_a_refused_submission_is_logged_with_its_reason(
+    saved: Saved,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = [*BILLING, "cs-001"]
+    turns = [
+        _turn(_call("flag_status")),
+        _turn(_call(SUBMIT_TOOL, 2, **bad)),
+        _turn(_call(SUBMIT_TOOL, 3, **_good_findings(saved[0]))),
+    ]
+    with caplog.at_level("INFO", logger="tunecheck.audit.auditor"):
+        run, _ = _run(saved, turns)
+
+    refused = [r.getMessage() for r in caplog.records if "submission refused" in r.getMessage()]
+    assert run.rejected_submissions == 1
+    assert len(refused) == 1  # Not logged for the other tool call or the accepted one.
+    assert refused[0].startswith("turn 2: submission refused:")
+    assert "cases ['cs-001'] did not move that way" in refused[0]
+
+
 def test_finding_citing_an_unchanged_case_is_refused_then_fixed(saved: Saved) -> None:
     bad = _good_findings(saved[0])
     bad["findings"][0]["case_ids"] = [*BILLING, "cs-001"]

@@ -1,7 +1,7 @@
 """The TuneCheck skill and its installer (decision record 0006).
 
 The skill is a prompt, so these tests check that it stays true to the server it
-teaches: the same five tools, the same result fields, every choice a person can
+teaches: the same six tools, the same result fields, every choice a person can
 make, and the rule that the agent never types a decision itself.
 """
 
@@ -22,6 +22,7 @@ from tunecheck.contracts.report import (
     ScoreSummary,
 )
 from tunecheck.platform import install_skill as installer
+from tunecheck.platform import mcp_server
 from tunecheck.platform.database import RunDatabase
 from tunecheck.platform.graph import resume_run
 from tunecheck.platform.install_skill import (
@@ -31,7 +32,7 @@ from tunecheck.platform.install_skill import (
     server_command,
     skill_destination,
 )
-from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.mcp_server import (
     DECIDED_BY_PLACEHOLDER,
     FAKE_MODE,
@@ -64,6 +65,7 @@ def tools(tmp_path: Path) -> TuneCheckTools:
         lambda: fake_run_handlers(runs_dir),
         ("--fake-run",),
         FAKE_MODE,
+        FAKE_CONFIG,
     )
 
 
@@ -91,13 +93,15 @@ def test_the_skill_names_exactly_the_tools_the_server_offers(tools: TuneCheckToo
 
 
 def test_the_fields_the_skill_reads_are_in_a_real_waiting_result(tools: TuneCheckTools) -> None:
-    result = tools.start_run("Audit our support adapter against Qwen3-8B on customer support.")
+    result = tools.start_run(
+        "Audit our support adapter against Qwen3-8B on customer support.", FAKE_CONFIG.revision()
+    )
     assert result["status"] == "waiting"
     [entry] = result["pending"]
     assert "run_id" in result and "get_run(run_id)" in SKILL
     for key in ("mode", "config", "status", "pending"):
         assert key in result and f"`{key}`" in SKILL
-    for key in ("choices", "person_types_one_of", "run_on_host"):
+    for key in ("choices", "person_types_one_of", "open_terminal", "run_on_host"):
         assert key in entry and f"`{key}`" in SKILL
     assert DECIDED_BY_PLACEHOLDER in next(iter(entry["person_types_one_of"].values()))
     assert f"`{DECIDED_BY_PLACEHOLDER}`" in SKILL
@@ -161,7 +165,9 @@ def test_the_skill_says_which_metrics_are_counts_not_cases() -> None:
 
 
 def test_the_run_fields_the_skill_names_are_in_a_real_run(tools: TuneCheckTools) -> None:
-    started = tools.start_run("Audit our support adapter against Qwen3-8B on customer support.")
+    started = tools.start_run(
+        "Audit our support adapter against Qwen3-8B on customer support.", FAKE_CONFIG.revision()
+    )
     run_id = started["run_id"]
     config = started["config"]["config"]
     for name in ("base_model", "base_revision", "workflow", "candidate"):
@@ -261,29 +267,61 @@ def test_a_copy_the_installer_did_not_write_is_not_overwritten_without_force(
 # The server command
 
 
-def test_the_local_command_runs_the_fakes_from_this_checkout(tmp_path: Path) -> None:
+def _server_args(command: list[str]) -> list[str]:
+    """The MCP server's own arguments, after `-m tunecheck.platform.mcp_server`."""
+    return command[command.index("tunecheck.platform.mcp_server") + 1 :]
+
+
+def _on_vm(command: list[str], vm: str = "vm") -> list[str]:
+    """What the VM runs: ssh's remote string, then the login shell's -c string, unquoted."""
+    assert command[:5] == ["ssh", "-T", "-o", "BatchMode=yes", vm]  # The host it connects to.
+    shell = shlex.split(command[5])  # What the VM's shell parses.
+    assert shell[:2] == ["bash", "-lc"] and len(shell) == 3
+    return shlex.split(shell[2])  # What bash -lc runs.
+
+
+def test_the_local_command_runs_the_fakes_on_their_own_database(tmp_path: Path) -> None:
     command = server_command(repo=tmp_path)
     assert command[:4] == ["uv", "run", "--project", str(tmp_path)]
-    assert command[-3:] == ["--db", str(tmp_path / "runs" / "tunecheck.db"), "--fake-run"]
-    assert "tunecheck.platform.mcp_server" in command
+    args = mcp_server._parse_args(_server_args(command))  # The server accepts what we print.
+    assert args.fake_run and args.db == tmp_path / "runs" / "mcp-fake" / "tunecheck.db"
+    assert args.ssh_host is None
 
 
-def test_the_vm_command_runs_a_served_run_over_ssh_with_the_remote_part_quoted() -> None:
+def test_the_vm_command_fails_fast_finds_uv_and_names_the_ssh_host() -> None:
     command = server_command("exouser@gpu-vm", "/home/exouser/tune check", "run.json")
-    assert command[:2] == ["ssh", "exouser@gpu-vm"]
-    remote = shlex.split(command[2])  # What the VM's shell will see.
+    remote = _on_vm(command, vm="exouser@gpu-vm")
     assert remote[:4] == ["uv", "run", "--project", "/home/exouser/tune check"]
-    assert remote[-4:] == [
-        "--db",
-        "/home/exouser/tune check/runs/tunecheck.db",
-        "--served-run",
-        "/home/exouser/tune check/run.json",  # The remote shell starts in home, not the repo.
-    ]
+    args = mcp_server._parse_args(_server_args(remote))
+    assert args.db == Path("/home/exouser/tune check/runs/tunecheck.db")
+    # The remote shell starts in home, not the repo, so a relative run file is the repo's.
+    assert args.served_run == Path("/home/exouser/tune check/run.json")
+    assert args.ssh_host == "exouser@gpu-vm"
 
 
 def test_an_absolute_run_file_on_the_vm_is_kept_as_given() -> None:
-    command = server_command("vm", "/repo", "/data/runs/run.json")
-    assert shlex.split(command[2])[-1] == "/data/runs/run.json"
+    remote = _on_vm(server_command("vm", "/repo", "/data/runs/run.json"))
+    assert mcp_server._parse_args(_server_args(remote)).served_run == Path("/data/runs/run.json")
+
+
+@pytest.mark.parametrize(
+    ("vm", "remote_repo", "served_run", "names"),
+    [
+        ("vm", "~/tunecheck", "run.json", "absolute"),
+        ("vm", "tunecheck", "run.json", "absolute"),
+        ("vm", "", "run.json", "absolute"),
+        ("vm", "/repo", "  ", "--served-run"),
+        ("vm", "/repo", "~/run.json", "--served-run"),
+        ("-oProxyCommand=x", "/repo", "run.json", "SSH address"),
+        ("exo user@vm", "/repo", "run.json", "SSH address"),
+        ("", "/repo", "run.json", "SSH address"),
+    ],
+)
+def test_vm_settings_that_cannot_work_are_refused_by_name(
+    vm: str, remote_repo: str, served_run: str, names: str
+) -> None:
+    with pytest.raises(ValueError, match=names):
+        server_command(vm, remote_repo, served_run)
 
 
 @pytest.mark.parametrize(
@@ -354,3 +392,138 @@ def test_the_cli_refuses_to_overwrite_an_edited_skill(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="--force"):
         installer.main(["--home", str(tmp_path)])
     assert destination.read_text() == "edited"
+
+
+def test_a_tilde_inside_an_absolute_path_is_allowed() -> None:
+    remote = _on_vm(server_command("vm", "/home/a~b/repo", "run.json"))
+    assert mcp_server._parse_args(_server_args(remote)).db == Path(
+        "/home/a~b/repo/runs/tunecheck.db"
+    )
+
+
+def test_a_trailing_slash_does_not_double_up_in_the_paths() -> None:
+    args = mcp_server._parse_args(_server_args(_on_vm(server_command("vm", "/repo/", "run.json"))))
+    assert (str(args.db), str(args.served_run)) == ("/repo/runs/tunecheck.db", "/repo/run.json")
+
+
+def test_a_path_under_this_laptops_home_is_flagged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: Path("/Users/someone"))
+    server_command("vm", "/Users/someone/tunecheck", "run.json")  # What `~/tunecheck` becomes.
+    assert any("laptop's home" in record.getMessage() for record in caplog.records)
+    caplog.clear()
+    server_command("vm", "/home/exouser/tunecheck", "run.json")
+    assert not any("laptop's home" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.parametrize("remote", [("", None), (None, "")])
+def test_an_empty_vm_setting_without_vm_is_refused_not_ignored(remote: tuple) -> None:
+    with pytest.raises(ValueError, match="need --vm"):
+        server_command(None, *remote)
+
+
+def test_the_cli_refuses_a_vm_that_is_not_an_address(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        installer.main(
+            [
+                "--print-mcp",
+                "--vm=-oProxyCommand=x",
+                "--remote-repo",
+                "/r",
+                "--served-run",
+                "r.json",
+            ]
+        )
+    assert "SSH address" in capsys.readouterr().err
+
+
+# Asking before a run, the trigger, and Codex's tool timeout
+
+
+def _flat(text: str) -> str:
+    """Text with every run of whitespace as one space, so a reflow does not break a match."""
+    return " ".join(text.split())
+
+
+START = _flat(SKILL[SKILL.index("## Starting an audit") : SKILL.index("## What the result means")])
+
+
+def test_the_skill_loads_only_when_the_developer_names_tunecheck() -> None:
+    description = _frontmatter(SKILL)["description"]
+    assert "Use only when the developer names TuneCheck" in description
+    assert "Not for fine-tuning or model questions that do not mention TuneCheck" in description
+
+
+def test_the_skill_previews_and_asks_before_it_starts_a_run() -> None:
+    assert START.index("Call `preview_run`") < START.index("Call `start_run`")
+    assert "never call `start_run` until the person has said yes" in START
+    assert "Start only on a clear yes" in START
+    assert "Start a run the person has not said yes to" in _flat(SKILL)
+
+
+def test_the_skill_does_not_call_the_budget_a_cap() -> None:
+    assert "`limits.max_budget_usd` is not a hard cap" in START
+    assert "`spend.gpu_spend_counted` is false" in START
+    assert "the most the run may spend" not in _flat(SKILL)
+
+
+def test_the_skill_passes_the_previewed_revision_and_previews_again_on_refusal() -> None:
+    assert "`expected_revision` set to `config.revision` from the preview" in START
+    assert "nothing ran: call `preview_run` again" in START
+
+
+def test_the_preview_fields_the_skill_reads_are_in_a_real_preview(tools: TuneCheckTools) -> None:
+    preview = tools.preview_run("audit the adapter on Qwen3-14B")
+    assert preview["request_check"]["problems"] and "`request_check.problems`" in START
+    assert "guardrail" in preview["request_check"]
+    for key in ("base_model", "base_revision", "workflow", "candidate"):
+        assert key in preview["config"]["config"] and f"`{key}`" in START
+    assert "revision" in preview["config"] and "`config.revision`" in START
+    assert "max_budget_usd" in preview["limits"] and "`limits.max_budget_usd`" in START
+    assert "gpu_spend_counted" in preview["spend"] and "`spend.gpu_spend_counted`" in START
+    assert "unsupported" in preview and "`unsupported`" in START
+
+
+def test_the_skill_passes_the_request_to_preview_and_holds_back_on_problems() -> None:
+    assert "Call `preview_run` with their request in their own words" in START
+    assert "do not offer to start it" in START.split("`request_check.problems`")[1][:300]
+
+
+def test_codex_gets_the_timeout_line_on_stderr_and_stdout_stays_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    installer.main(["--client", "codex", "--home", str(tmp_path)])
+    captured = capsys.readouterr()
+    assert len(captured.out.strip().splitlines()) == 1
+    assert f"tool_timeout_sec = {installer.CODEX_TOOL_TIMEOUT_S}" in captured.err
+    assert "~/.codex/config.toml" in captured.err and "directly below" in captured.err
+    assert "Add it again" in captured.err
+    # codex mcp add writes the table; a second [mcp_servers.tunecheck] header is invalid TOML.
+    assert "[mcp_servers.tunecheck]" not in [line.strip() for line in captured.err.splitlines()]
+
+
+def test_the_codex_note_follows_codex_home(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", "/opt/codex")
+    installer.main(["--client", "codex", "--home", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert "/opt/codex/config.toml" in err and "~/.codex" not in err
+
+
+def test_claude_gets_no_codex_timeout_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    installer.main(["--client", "claude", "--home", str(tmp_path)])
+    assert "tool_timeout_sec" not in capsys.readouterr().err
+
+
+def test_the_codex_timeout_in_the_docs_matches_the_installer() -> None:
+    line = f"tool_timeout_sec = {installer.CODEX_TOOL_TIMEOUT_S}"
+    assert line in (installer.REPO_ROOT / "deploy" / "skill" / "README.md").read_text()
+    assert f"`{line}`" in (installer.REPO_ROOT / "deploy" / "README.md").read_text()
+    assert f"`{line}` on the line directly below `[mcp_servers.tunecheck]`" in START
