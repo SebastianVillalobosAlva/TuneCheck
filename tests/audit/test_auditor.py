@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -13,6 +13,7 @@ from tunecheck.audit import build_report, load_report, write_report
 from tunecheck.audit.__main__ import main
 from tunecheck.audit.auditor import (
     _BAD_IDS,
+    _MAX_QUOTED_CHARS,
     _PROSE_NOT_CHECKED,
     _SUBMIT_PARAMETERS,
     _SUBMIT_SOON,
@@ -33,7 +34,15 @@ from tunecheck.audit.auditor import (
 )
 from tunecheck.audit.fake_auditor import fake_findings, restate_flag
 from tunecheck.audit.scores import build_score_summary, recording_gaps
-from tunecheck.contracts import AuditorFindings, Finding, Report, ScoreSummary, case_signals
+from tunecheck.contracts import (
+    METRICS,
+    AuditorFindings,
+    Finding,
+    Report,
+    ScoreSummary,
+    SignalName,
+    case_signals,
+)
 from tunecheck.sandbox import Comparison
 from tunecheck.sandbox.fakes import fake_comparison
 
@@ -253,6 +262,97 @@ def test_bad_finding_is_refused(
     assert not run.completed
     assert run.rejected_submissions == 1
     assert error in _tool_results(model)[0]["error"]
+
+
+def _refusal_for(
+    saved: Saved,
+    **changes: Any,
+) -> str:
+    """The refusal for _good_findings with the first finding changed."""
+    bad = _good_findings(saved[0])
+    bad["findings"][0].update(changes)
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert run.rejected_submissions == 1
+    return _tool_results(model)[0]["error"]
+
+
+def test_refusal_names_the_bad_metric_and_lists_the_allowed_ones(saved: Saved) -> None:
+    error = _refusal_for(saved, metric="task_success")
+
+    assert "finding f1 (findings.0) metric: 'task_success' is not allowed." in error
+    assert all(name in error for name in METRICS)
+    assert error.endswith("or leave metric out")
+
+
+def test_refusal_says_a_signal_name_belongs_in_signal(saved: Saved) -> None:
+    # The pilot's bad metrics fell on every fifth finding, as if the five signal names
+    # were cycled through the metric field.
+    error = _refusal_for(saved, metric="new_task_failures")
+
+    assert (
+        "finding f1 (findings.0) metric: 'new_task_failures' is a signal name: "
+        "put it in signal, not metric. metric should be 'task_success_rate'"
+    ) in error
+    assert error.endswith("or leave metric out")
+
+
+def test_refusal_says_a_metric_name_belongs_in_metric(saved: Saved) -> None:
+    error = _refusal_for(saved, signal="missed_escalations")
+
+    assert "signal: 'missed_escalations' is a metric name: put it in metric, not signal." in error
+    assert all(name in error for name in get_args(SignalName))
+    assert error.endswith("or leave signal out")
+
+
+def test_refusal_quotes_a_bad_kind_without_offering_to_leave_it_out(saved: Saved) -> None:
+    error = _refusal_for(saved, kind="regresion")
+
+    assert "finding f1 (findings.0) kind: 'regresion' is not allowed." in error
+    assert "leave kind out" not in error
+
+
+@pytest.mark.parametrize("value", [5, ["task_success_rate"], ""])
+def test_refusal_quotes_a_bad_metric_that_is_not_a_name(saved: Saved, value: Any) -> None:
+    error = _refusal_for(saved, metric=value)
+    assert f"metric: {value!r} is not allowed." in error
+
+
+def test_refusal_names_every_bad_finding_by_its_id(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["metric"] = "new_forbidden_actions"
+    bad["findings"][1]["metric"] = "task_success"
+    _, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+
+    error = _tool_results(model)[0]["error"]
+    assert "finding f1 (findings.0) metric: 'new_forbidden_actions' is a signal name" in error
+    assert "finding f2 (findings.1) metric: 'task_success' is not allowed." in error
+
+
+def test_refusal_falls_back_to_the_position_without_a_usable_id(saved: Saved) -> None:
+    error = _refusal_for(saved, finding_id="not an id!", metric="task_success")
+    assert "findings.0.metric: 'task_success' is not allowed." in error
+    assert "finding not an id!" not in error
+
+
+def test_refusal_quotes_a_long_bad_value_shortened(saved: Saved) -> None:
+    error = _refusal_for(saved, metric="x" * 500)
+
+    assert "'" + "x" * (_MAX_QUOTED_CHARS - 1) + "..." in error
+    assert "x" * _MAX_QUOTED_CHARS not in error
+
+
+def test_refusal_does_not_quote_a_field_error_that_is_not_a_choice(saved: Saved) -> None:
+    # A field-level error, so a rule that quoted every error with a field path would fail.
+    error = _refusal_for(saved, summary=5)
+
+    assert "finding f1 (findings.0) summary: Input should be a valid string" in error
+    assert "is not allowed" not in error
+    assert "leave" not in error
+
+
+def test_refusal_does_not_quote_a_rule_about_the_whole_findings(saved: Saved) -> None:
+    error = _refusal_for(saved, case_ids=["cs-999"])
+    assert "is not allowed" not in error
 
 
 @pytest.mark.parametrize("missing", ["overview", "findings", "untested"])
