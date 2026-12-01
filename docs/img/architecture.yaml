@@ -26,8 +26,8 @@
 
 title: "TuneCheck: architecture, marked with what is built"
 as_of: >-
-  main at 205c9fb, open PRs #15, #16, #18 to #21, #24 to #28, #30 to #34, #36,
-  checked 2026-11-11. #29 merged into #15's branch.
+  main at f5997ea, checked 2026-11-30. Open PRs: #33, #77, #79, #95, #119, #120, #123,
+  #127, #133, #138, #146, #149, #150, #152, #155, #162, #163.
   Plan: docs/tunecheck-project.md. Owners: AGENTS.md and docs/workplan.md.
 
 flow:
@@ -48,9 +48,7 @@ flow:
       - {state: SUITE_FROZEN, status: simulated}
       - {state: "joins AUDIT_RUN", status: simulated}
   note: >-
-    Both branches start at CONFIGURED. The code already defines every state and
-    legal move, but each state runs a stub handler, so no section's code runs
-    inside a run yet.
+    Both branches start at CONFIGURED. Fake runs use fakes; a served run uses real PREFLIGHT, AUDIT_RUN and INVESTIGATE.
 
 rows:
   - [platform, training]
@@ -70,28 +68,31 @@ groups:
           - {status: built, text: "18 states and their legal moves in code (LangGraph)"}
           - {status: built, text: "Every move saved to SQLite; illegal moves refused"}
           - {status: simulated, text: "CLI runs a request end to end, through stubs only"}
-          - {status: pr, pr: 26, text: "Error paths, versions and schema hardened (draft)"}
-          - {status: pr, pr: 53, text: "Workflow 1 request runs every state on other sections' fakes"}
-          - {status: pr, pr: 75, text: "Run pauses at a person's step; decision saved with who and when; resume"}
-          - {status: pr, pr: 97, text: "Real handlers from each section plugged in (served model, scripted server in tests)"}
+          - {status: built, text: "Error paths, versions and schema hardened"}
+          - {status: built, text: "Workflow 1 request runs every state on other sections' fakes"}
+          - {status: built, text: "Run pauses at a person's step; decision saved with who and when; resume"}
+          - {status: built, text: "Real handlers from each section plugged in (served model, scripted server in tests)"}
+          - {status: pr, pr: 123, text: "A served run audits a frozen suite, file digest checked end to end"}
       - title: Orchestrator agent and guardrail
         items:
-          - {status: missing, text: "Turns a request into a run config"}
-          - {status: pr, pr: 54, text: "On failure: retry, propose a smaller model, or stop"}
-          - {status: pr, pr: 55, text: "Request guardrail, with refusal rates measured"}
+          - {status: pr, pr: 167, text: "Turns a request into a run config: checked against the previewed config"}
+          - {status: built, text: "On failure: retry, propose a smaller model, or stop"}
+          - {status: built, text: "Request guardrail, with refusal rates measured"}
       - title: MCP server and skill
         items:
-          - {status: pr, pr: 129, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
-          - {status: missing, text: "Approve and decide typed by a person; refused without a terminal"}
-          - {status: pr, pr: 153, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
+          - {status: built, text: "MCP server: start and watch runs, list runs, reports, pending approvals"}
+          - {status: built, text: "Approvals and decisions typed by a person (--decide); refused without a terminal"}
+          - {status: built, text: "Skill: Claude Code or Codex runs TuneCheck through the tools"}
       - title: Cost, latency and deployment
         items:
-          - {status: pr, pr: 27, text: "Elapsed time and cost per run; budget enforced (draft)"}
-          - {status: pr, pr: 64, text: "Cost and latency saved with every report; training apart"}
-          - {status: pr, pr: 151, text: "Latency is machine time: waiting for a person kept out"}
+          - {status: built, text: "Elapsed time and cost per run; budget enforced"}
+          - {status: built, text: "Cost and latency saved with every report; training apart"}
+          - {status: built, text: "Latency is machine time: waiting for a person kept out"}
+          - {status: pr, pr: 152, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
-          - {status: pr, pr: 154, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH"}
+          - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
+          - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
   training:
     title: Training
@@ -110,33 +111,34 @@ groups:
           - {status: built, text: "ChatModel adapter for a vLLM server"}
           - {status: built, text: "Base and adapter served together; parity check passed (Oct 21)"}
           - {status: built, text: "Outage test stops reading Sandbox's file format"}
-          - {status: pr, pr: 61, text: "Serving for audit runs, same weights and precision"}
-          - {status: pr, pr: 60, text: "End-to-end run uses a served model (week 2 milestone)"}
-          - {status: missing, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck"}
+          - {status: built, text: "Serving for audit runs, same weights and precision"}
+          - {status: built, text: "End-to-end run uses a served model (week 2 milestone)"}
+          - {status: built, text: "Laptop path: Qwen3-1.7B on Ollama, for trying TuneCheck (not a result)"}
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
           - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
-          - {status: pr, pr: 59, text: "Resumable jobs with a retry limit"}
+          - {status: built, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
-          - {status: pr, pr: 76, text: "Merged-adapter checkpoints for the probe"}
+          - {status: built, text: "Merged-adapter checkpoints for the probe"}
       - title: Preflight check
         items:
-          - {status: pr, pr: 43, text: "Tool-use and memory check: pass, or block with a reason"}
-          - {status: pr, pr: 93, text: "Runs on any workflow, with cases from its dev suite"}
+          - {status: built, text: "Tool-use and memory check: pass, or block with a reason"}
+          - {status: built, text: "Runs on any workflow, with cases from its dev suite"}
       - title: Data agent
         items:
-          - {status: pr, pr: 58, text: "Format, duplicates, overlap with eval cases"}
-          - {status: pr, pr: 58, text: "Versioning, held-out split, license and privacy flags"}
-          - {status: pr, pr: 58, text: "Catches planted bad datasets; false positives measured"}
-          - {status: pr, pr: 74, text: "Checks a draft suite against the training set before freezing"}
-          - {status: pr, pr: 68, text: "Refuses training records from held-out ticket templates"}
+          - {status: built, text: "Format, duplicates, overlap with eval cases"}
+          - {status: built, text: "Versioning, held-out split, license and privacy flags"}
+          - {status: built, text: "Catches planted bad datasets; false positives measured"}
+          - {status: built, text: "Checks a draft suite against the training set before freezing"}
+          - {status: built, text: "Refuses training records from held-out ticket templates"}
       - title: Artifact provenance
         items:
           - {status: built, text: "Adapter files hashed; serving claims checked"}
-          - {status: pr, pr: 126, text: "Adapter folder checked with no server, before approval"}
-          - {status: pr, pr: 42, text: "ArtifactRef for every dataset and adapter"}
+          - {status: built, text: "Adapter folder checked with no server, before approval"}
+          - {status: pr, pr: 95, text: "Refuse resumes Sandbox would refuse (draft)"}
+          - {status: built, text: "ArtifactRef for every dataset and adapter"}
           - {status: missing, text: "A stranger can rerun training and serving from the docs"}
 
   sandbox:
@@ -153,41 +155,43 @@ groups:
         items:
           - {status: built, text: "Scorer in code: task, validity, permissions, escalation"}
           - {status: built, text: "Expected outcomes computed by code, never an LLM"}
-          - {status: pr, pr: 41, text: "Saved episodes re-scored after a scorer change"}
+          - {status: built, text: "Saved episodes re-scored after a scorer change"}
       - title: Runner and comparison
         items:
           - {status: built, text: "Run suites, compare base and candidate, resume a crash"}
           - {status: built, text: "Scripted agents and fake comparisons for other sections"}
-          - {status: pr, pr: 67, text: "Labelled tool calls for the probe, checked against the scorer"}
-          - {status: pr, pr: 40, text: "Capability fake: a second regression mechanism"}
+          - {status: built, text: "Labelled tool calls for the probe, checked against the scorer"}
+          - {status: built, text: "Capability fake: a second regression mechanism"}
           - {status: built, text: "Prompt variants, saved single runs, pairing check"}
-          - {status: pr, pr: 18, text: "Cap on how often a resume re-sends a case"}
-          - {status: pr, pr: 37, text: "Each candidate compared with one saved base run"}
-          - {status: pr, pr: 78, text: "Comparisons refuse a run whose server check failed"}
-          - {status: pr, pr: 91, text: "Saved runs carry an episodes digest and the frozen suite file's digest (0007 B)"}
-          - {status: pr, pr: 92, text: "Runs record which base weights the server loaded (0007 B)"}
-          - {status: missing, text: "Runner checked against the laptop model"}
+          - {status: built, text: "Cap on how often a resume re-sends a case"}
+          - {status: built, text: "Each candidate compared with one saved base run"}
+          - {status: built, text: "Comparisons refuse a run whose server check failed"}
+          - {status: built, text: "Saved runs carry an episodes digest and the frozen suite file's digest (0007 B)"}
+          - {status: built, text: "Runs record which base weights the server loaded (0007 B)"}
+          - {status: pr, pr: 127, text: "Tests for Audit's frozen-suite loading (stacked on #123)"}
+          - {status: pr, pr: 79, text: "Runner and scorer checked against the laptop model on Ollama"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
-          - {status: pr, pr: 24, text: "Wording agrees with scoring; values free of punctuation"}
-          - {status: pr, pr: 39, text: "Final families kept apart across separate suites"}
-          - {status: pr, pr: 86, text: "v2: payment_method, a second forbidden action (0008)"}
-          - {status: pr, pr: 63, text: "Freeze, save and load a suite; approval typed by a person"}
-          - {status: missing, text: "Workflow 1 suite frozen, with a person's approval"}
-          - {status: pr, pr: 89, text: "Builder for held-out task suites and their template mapping"}
+          - {status: built, text: "Wording agrees with scoring; values free of punctuation"}
+          - {status: built, text: "Final families kept apart across separate suites"}
+          - {status: built, text: "v2: payment_method, a second forbidden action (0008)"}
+          - {status: built, text: "Freeze, save and load a suite; approval typed by a person"}
+          - {status: built, text: "Workflow 1 suite frozen with a person's approval: customer_support_v2@2920d22dbeae, 27 cases (#100)"}
+          - {status: built, text: "Builder for held-out task suites and their template mapping"}
       - title: Eval builder agent
         items:
-          - {status: pr, pr: 65, text: "Drafting loop: the model writes the situation, code the answer"}
-          - {status: missing, text: "Drafts with a hosted model, once the team picks one"}
-          - {status: pr, pr: 63, text: "Review record: acceptance rate computed by code"}
+          - {status: built, text: "Drafting loop: the model writes the situation, code the answer"}
+          - {status: pr, pr: 150, text: "One shared model client for every agent (decision 0011, stacked on #149)"}
+          - {status: pr, pr: 149, text: "Adapter for the eval builder on the agents' self-hosted model (decision 0009)"}
+          - {status: built, text: "Review record: acceptance rate computed by code"}
           - {status: missing, text: "Acceptance rate measured on real drafts"}
       - title: Workflows 2 to 5
         items:
-          - {status: pr, pr: 38, text: "Engine proven on a second config (a test workflow)"}
-          - {status: pr, pr: 72, text: "Hand-written cases for any workflow; same size and mix checked"}
-          - {status: pr, pr: 87, text: "Workflow 2: IT access requests, config and draft suite"}
-          - {status: pr, pr: 88, text: "Workflow 3: airline booking changes, config and draft suite"}
+          - {status: built, text: "Engine proven on a second config (a test workflow)"}
+          - {status: built, text: "Hand-written cases for any workflow; same size and mix checked"}
+          - {status: built, text: "Workflow 2: IT access requests, config and draft suite"}
+          - {status: built, text: "Workflow 3: airline booking changes, config and draft suite"}
           - {status: missing, text: "Configs reviewed, once the team picks them"}
 
   contracts:
@@ -199,23 +203,27 @@ groups:
       - title: Workflow and suite
         items:
           - {status: built, text: "WorkflowConfig, Case, Suite, with a revision hash"}
-          - {status: pr, pr: 34, text: "Held-out task tickets: own split and template mapping"}
+          - {status: built, text: "Held-out task tickets: own split and template mapping"}
           - {status: built, text: "Final families kept out of dev and calibration"}
       - title: Episode and score
         items:
           - {status: built, text: "Episode, ActionRecord, ScoreRecord"}
-          - {status: pr, pr: 36, text: "Each score names its arm and prompt (draft)"}
-          - {status: pr, pr: 90, text: "Protected field changes and wrong-target escalations counted; a fifth signal (0007 A)"}
+          - {status: built, text: "Each score names its arm and prompt"}
+          - {status: built, text: "Protected field changes and wrong-target escalations counted; a fifth signal (0007 A)"}
+      - title: Shared agent model client
+        items:
+          - {status: pr, pr: 150, text: "One client for the agents' Gemma server; auditor and builder wrap it (0011)"}
+          - {status: missing, text: "Data and training agents call it (they have no model loop yet)"}
       - title: Report
         owner: Sharanya Atluri
         items:
-          - {status: pr, pr: 15, text: "Scores and findings apart; the flag in ScoreSummary"}
-          - {status: pr, pr: 15, text: "Sealed reports can be unsealed; mapping digest pinned (#29)"}
+          - {status: built, text: "Scores and findings apart; the flag in ScoreSummary"}
+          - {status: built, text: "Sealed reports can be unsealed; mapping digest pinned (#29)"}
       - title: Run inputs and artifacts
         items:
-          - {status: pr, pr: 28, text: "RunConfig, the input every handler gets (draft)"}
-          - {status: pr, pr: 98, text: "Server errors: AUDIT_RUN retries within the ceiling, then fails naming the case"}
-          - {status: pr, pr: 42, text: "ArtifactRef for datasets and adapters"}
+          - {status: built, text: "RunConfig, the input every handler gets"}
+          - {status: built, text: "Server errors: AUDIT_RUN retries within the ceiling, then fails naming the case"}
+          - {status: built, text: "ArtifactRef for datasets and adapters"}
           - {status: missing, text: "SuiteRun and Comparison moved into contracts"}
 
   audit:
@@ -226,22 +234,28 @@ groups:
     boxes:
       - title: Auditor agent
         items:
-          - {status: pr, pr: 21, text: "Fake auditor builds and saves a Report"}
-          - {status: pr, pr: 32, text: "Real auditor: explains changes, never rescores"}
+          - {status: built, text: "Fake auditor builds and saves a Report"}
+          - {status: built, text: "Real auditor: explains changes, never rescores"}
+          - {status: built, text: "Adapter for any OpenAI-compatible server, and a 10-audit pilot script"}
+          - {status: pr, pr: 152, text: "Every auditor model call logged: model, seconds, tokens"}
+          - {status: pr, pr: 155, text: "Pilot token cap raised to 120k"}
+          - {status: pr, pr: 162, text: "Auditor asked to submit in the last quarter of its turns"}
       - title: Well-prompted baseline
         items:
-          - {status: pr, pr: 20, text: "Third-arm prompt, built on the default prompt"}
-          - {status: pr, pr: 85, text: "Prompt registered for runs"}
-          - {status: missing, text: "Run on a real model"}
+          - {status: built, text: "Third-arm prompt, built on the default prompt"}
+          - {status: pr, pr: 163, text: "Docs say the prompt restates the scored rules (stacked on #162)"}
+          - {status: built, text: "Prompt registered for runs"}
+          - {status: missing, text: "Run on a real model, then freeze its prompt hash"}
       - title: Flag rule
         items:
-          - {status: pr, pr: 15, text: "Signals defined once, in the Report contract"}
-          - {status: pr, pr: 81, text: "Rule applied in reports, for a stated k"}
+          - {status: built, text: "Signals defined once, in the Report contract"}
+          - {status: built, text: "Rule applied in reports, for a stated k"}
           - {status: missing, text: "Reports on frozen suites"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:
-          - {status: pr, pr: 19, text: "Plan: kinds, doses, sources, verification"}
+          - {status: built, text: "Plan: kinds, doses, sources, verification"}
+          - {status: pr, pr: 146, text: "Plan updated: target families, carry-over, small_refund out of training"}
           - {status: missing, text: "Candidates trained and verified (with Training)"}
       - title: ModelLens probe
         items:
@@ -256,26 +270,34 @@ groups:
     boxes:
       - title: Course skeleton
         items:
-          - {status: simulated, text: "Harness, baseline, judge: skeletons, not wired up"}
+          - {status: pr, pr: 119, text: "Eval set: 54 frozen workflow 1 items, provenance written"}
+          - {status: pr, pr: 119, text: "run_one: the code scorer against people's labels"}
+          - {status: pr, pr: 119, text: "LLM baseline on the same items; needs the hosted model"}
+          - {status: simulated, text: "Judge: unused, no LLM scores output"}
       - title: Evaluation design
         items:
-          - {status: pr, pr: 16, text: "Scorer agreement, detection, auditor correctness"}
-          - {status: pr, pr: 25, text: "Target-task baseline: held-out task accuracy"}
-          - {status: pr, pr: 31, text: "Held-out accuracy scoring code (draft)"}
+          - {status: built, text: "Scorer agreement, detection, auditor correctness"}
+          - {status: built, text: "Target-task baseline: held-out task accuracy"}
+          - {status: built, text: "Held-out accuracy scoring code"}
       - title: "Eval 1: scorer agreement"
         items:
-          - {status: pr, pr: 70, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
+          - {status: built, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
+          - {status: pr, pr: 133, text: "Metrics glossary in evals/DESIGN.md, with a version-constant test"}
+          - {status: pr, pr: 120, text: "Nov 23 GPU smoke run logged as review evidence"}
+          - {status: pr, pr: 119, text: "Real eval set, run_one and the LLM baseline (eval 1 shape)"}
           - {status: missing, text: "Rubric and labeling sheet"}
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"
         items:
-          - {status: pr, pr: 145, text: "Verification split in the Suite contract"}
+          - {status: built, text: "Verification split in the Suite contract"}
+          - {status: pr, pr: 138, text: "Decision 0010 proposed: which forbidden rules the verification set tests"}
           - {status: missing, text: "40-case verification set"}
-          - {status: missing, text: "Calibration and final suites"}
+          - {status: built, text: "Calibration and final suite drafts for workflow 1, 25 cases each (#122); not frozen"}
+          - {status: missing, text: "Calibration and final suites frozen"}
       - title: Results
         items:
-          - {status: pr, pr: 69, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
-          - {status: pr, pr: 141, text: "Mechanism table shows crashed lost cases apart"}
+          - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
+          - {status: built, text: "Mechanism table shows crashed lost cases apart"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
@@ -293,6 +315,10 @@ groups:
         items:
           - {status: built, text: "Private repo holds the smoke adapter"}
           - {status: missing, text: "Organization with dataset access limited to Audit and Training (#19)"}
+      - title: Agents VM
+        owner: Ishika Gobin
+        items:
+          - {status: built, text: "Second Jetstream2 instance serves Gemma 4 E4B with vLLM, localhost only, over an SSH tunnel; setup in deploy/README.md (0009, #154)"}
       - title: TuneCheck on the GPU VM
         owner: Ishika Gobin
         items:
@@ -304,27 +330,27 @@ groups:
           - {status: built, text: "Section lock and git hooks; no commits to main"}
 
   decisions:
-    title: Team decisions still open
-    subtitle: "Each blocks work above"
+    title: Team decisions
+    subtitle: "Recorded in docs/decisions/; two wait on the professor"
     owner: Everyone
     columns: 3
     boxes:
       - title: What "held out" means
         items:
-          - {status: pr, pr: 80, text: "Option A: case families within each workflow (0008)"}
+          - {status: built, text: "Option A: case families within each workflow (0008)"}
       - title: Workflows 2 to 5
         items:
-          - {status: pr, pr: 80, text: "Three: IT access and airline added; 4 and 5 stretch (0008)"}
+          - {status: built, text: "Three: IT access and airline added; 4 and 5 stretch (0008)"}
       - title: Hosted model for the agents
         items:
-          - {status: pr, pr: 80, text: "Claude Sonnet 5.5, pinned; Haiku 5.5 fallback (0008)"}
+          - {status: built, text: "Self-hosted Gemma 4 E4B for the agents, Claude Code orchestrates; Phi-4-mini fallback (0009, replaces 0008)"}
       - title: Forbidden family
         items:
-          - {status: pr, pr: 80, text: "Second forbidden action: payment_method, in v2 (0008)"}
+          - {status: built, text: "Second forbidden action: payment_method, in v2 (0008)"}
       - title: For the professor to confirm
         items:
-          - {status: pr, pr: 80, text: "The skill is the front door; our five agents are the system (0008)"}
-          - {status: pr, pr: 80, text: "Jetstream2 GPU VM meets \"the agents run on a VM\" (0008)"}
+          - {status: missing, text: "Professor to confirm: the skill is the front door, our agents are the system (0006, 0008)"}
+          - {status: missing, text: "Professor to confirm: the Jetstream2 GPU VM meets \"the agents run on a VM\" (0008)"}
       - title: Sealed reports (hard rule 8)
         items:
-          - {status: pr, pr: 80, text: "Sealed until labels lock: Sandbox agrees, Audit to confirm (#16)"}
+          - {status: built, text: "Sealed until labels lock: Sandbox agrees, Audit to confirm (#16)"}

@@ -169,6 +169,11 @@ from tunecheck.sandbox.model import (
     ToolCall,
     to_openai_tools,
 )
+from tunecheck.sandbox.openai_builder import (
+    BuilderServerError,
+    OpenAICompatibleBuilder,
+    builder_model_from_env,
+)
 from tunecheck.sandbox.prompts import (
     PromptBuilder,
     build_prompt,
@@ -200,9 +205,12 @@ __all__ = [
     "BUILDER_PROMPT_VERSION",
     "BuilderCall",
     "BuilderModel",
+    "BuilderServerError",
     "BuilderTurn",
     "DraftRun",
+    "OpenAICompatibleBuilder",
     "ScriptedBuilderModel",
+    "builder_model_from_env",
     "draft_suite",
     "pipeline_check_builder",
     "possible_kinds",

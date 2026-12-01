@@ -244,6 +244,7 @@ def build_report(
     report_id: str | None = None,
     auditor: FindingsBuilder = _fake,
     k: int | None = None,
+    suites_dir: Path | None = None,
 ) -> Report:
     """Build a Report for a comparison saved on disk, with the fake auditor by default.
 
@@ -262,6 +263,8 @@ def build_report(
         report_id: Id for the report. Random if not given.
         auditor: Writes the findings; llm_auditor(...) for the auditor agent.
         k: Lost cases needed to flag the candidate. None builds no flag.
+        suites_dir: Where a frozen suite's frozen/ folder is. None means
+            Sandbox's suites/.
 
     Returns:
         The validated Report.
@@ -277,6 +280,7 @@ def build_report(
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
         k=k,
+        suites_dir=suites_dir,
     )
     report, _ = _report_and_run(summary, comparison, report_id, auditor)
     return report
@@ -331,6 +335,7 @@ def write_report(
     sealed_mapping_sha256: str | None,
     auditor: FindingsBuilder = _fake,
     k: int | None = None,
+    suites_dir: Path | None = None,
 ) -> Path:
     """Build the report for a saved comparison and save it beside the runs.
 
@@ -350,6 +355,8 @@ def write_report(
         auditor: Writes the findings: the fake by default, or llm_auditor(...).
         k: Lost cases needed to flag the candidate. None builds no flag, which the
             contract refuses for a frozen suite.
+        suites_dir: Where a frozen suite's frozen/ folder is. None means
+            Sandbox's suites/.
 
     Returns:
         The path of the saved report.
@@ -379,6 +386,7 @@ def write_report(
         dataset_revision=dataset_revision,
         sealed_mapping_sha256=sealed_mapping_sha256,
         k=k,
+        suites_dir=suites_dir,
     )
     report, run = _report_and_run(summary, comparison, None, auditor)
     # The record is built and checked against the report before either file is
