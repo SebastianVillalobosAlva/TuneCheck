@@ -91,9 +91,8 @@ def _auditor_turn(
 class OpenAICompatibleAuditor(OpenAIChatClient):
     """An AuditorModel served by vLLM or Ollama through the OpenAI chat API.
 
-    One adapter serves one audit (llm_auditor asks for a fresh one each time), so it can
-    compare each turn's prompt size with the turn before. Arguments are those of
-    `tunecheck.agent_model.OpenAIChatClient`.
+    Arguments are those of `tunecheck.agent_model.OpenAIChatClient`, which compares each
+    turn's prompt size only with earlier turns of the same conversation.
 
     Raises:
         ValueError: If a setting is empty or malformed, or a limit is out of range.
