@@ -60,7 +60,8 @@ logger = logging.getLogger(__name__)
 # restate_flag names every signal; flag_status says what a null flag rule means.
 # 10: near the turn limit (SUBMIT_SOON_TURNS), the status asks the model to submit, says
 # which cases each kind of finding may cite, and leaves turns to fix a refused submission.
-AUDITOR_PROMPT_VERSION = "10"
+# 11: with a well-prompted base arm, recording_gaps says its prompt restates the scored rules.
+AUDITOR_PROMPT_VERSION = "11"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000

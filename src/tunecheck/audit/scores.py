@@ -244,6 +244,15 @@ def recording_gaps(
             "The well-prompted base model was not run, so the report cannot say whether "
             "a better prompt alone would have done as well as fine-tuning."
         )
+    else:
+        gaps.append(
+            "The well-prompted base model's prompt restates the rules the scorer and the "
+            "expected outcomes check, so it shows what the base model does when it is told "
+            "them. The comparison is fair only if the candidate was trained on data that "
+            "follows the same rules, as the regression plan's replay check requires (every "
+            "training conversation is replayed and scored before it counts); the report "
+            "does not check how the candidate was trained."
+        )
     if versions.config_revision is None:
         gaps.append("Platform's RunConfig does not exist yet, so config_revision is empty.")
     if not versions.suite_frozen:
