@@ -61,10 +61,14 @@ logger = logging.getLogger(__name__)
 # 10: near the turn limit (SUBMIT_SOON_TURNS), the status asks the model to submit, says
 # which cases each kind of finding may cite, and leaves turns to fix a refused submission.
 # 11: with a well-prompted base arm, recording_gaps says its prompt restates the scored rules.
-AUDITOR_PROMPT_VERSION = "11"
+# 12: a refused value that must be one of a fixed list (a metric or signal name) is quoted
+# back in the refusal, before the list of allowed names.
+AUDITOR_PROMPT_VERSION = "12"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000
+# The longest rejected value quoted back in a refusal.
+_MAX_QUOTED_CHARS = 60
 MAX_FINDINGS = 50
 MAX_UNTESTED_LINES = 20
 _FINDING_ID = "[A-Za-z0-9_-]{1,32}"
@@ -346,14 +350,29 @@ def _status(
     return f"{note} {text}" if note else text
 
 
+def _quote(
+    value: Any,
+) -> str:
+    """A short, printable form of a rejected value."""
+    text = repr(value)
+    return text if len(text) <= _MAX_QUOTED_CHARS else f"{text[:_MAX_QUOTED_CHARS]}..."
+
+
 def _errors(
     error: ValidationError,
 ) -> str:
-    """A ValidationError as short lines the model can act on."""
+    """A ValidationError as short lines the model can act on.
+
+    A value that must be one of a fixed list is quoted back, so the model can see which
+    one was wrong. The message already lists the allowed names.
+    """
     lines = []
     for item in error.errors(include_url=False):
         where = ".".join(str(part) for part in item["loc"])
-        lines.append(f"{where}: {item['msg']}" if where else item["msg"])
+        msg = item["msg"]
+        if item["type"] == "literal_error":
+            msg = f"{_quote(item['input'])} is not allowed. {msg}"
+        lines.append(f"{where}: {msg}" if where else msg)
     return "; ".join(lines)
 
 

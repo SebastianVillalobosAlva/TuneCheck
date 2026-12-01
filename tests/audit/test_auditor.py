@@ -33,7 +33,14 @@ from tunecheck.audit.auditor import (
 )
 from tunecheck.audit.fake_auditor import fake_findings, restate_flag
 from tunecheck.audit.scores import build_score_summary, recording_gaps
-from tunecheck.contracts import AuditorFindings, Finding, Report, ScoreSummary, case_signals
+from tunecheck.contracts import (
+    METRICS,
+    AuditorFindings,
+    Finding,
+    Report,
+    ScoreSummary,
+    case_signals,
+)
 from tunecheck.sandbox import Comparison
 from tunecheck.sandbox.fakes import fake_comparison
 
@@ -232,6 +239,41 @@ def test_bad_finding_is_refused(
     assert not run.completed
     assert run.rejected_submissions == 1
     assert error in _tool_results(model)[0]["error"]
+
+
+def test_refusal_names_the_bad_metric_and_lists_the_allowed_ones(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["metric"] = "task_success"
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+
+    error = _tool_results(model)[0]["error"]
+    assert run.rejected_submissions == 1
+    assert "findings.0.metric: 'task_success' is not allowed." in error
+    assert all(name in error for name in METRICS)
+
+
+def test_refusal_quotes_a_long_bad_value_shortened(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["metric"] = "x" * 500
+    _, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+
+    error = _tool_results(model)[0]["error"]
+    assert "xxx..." in error
+    assert "x" * 100 not in error
+
+
+def test_refusal_does_not_quote_values_that_are_not_choices(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    _, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+
+    assert "is not allowed" not in _tool_results(model)[0]["error"]
+
+
+def test_an_allowed_metric_is_accepted(saved: Saved) -> None:
+    good = _good_findings(saved[0])
+    run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **good))])
+    assert run.rejected_submissions == 0
 
 
 @pytest.mark.parametrize("missing", ["overview", "findings", "untested"])
