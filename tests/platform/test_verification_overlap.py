@@ -144,7 +144,10 @@ def test_a_ticket_copied_from_a_generic_draft_is_flagged(tmp_path: Path) -> None
     ("data", "message"),
     [
         ({"templates": ["x"]}, "expected a drafts file"),
-        ({"cases": [{"id": "a", "note": "no text"}]}, "no ticket text read"),
+        ({"cases": [{"id": "a", "note": "no text"}]}, "case a has no ticket text"),
+        # One readable case does not excuse an unreadable one beside it.
+        ({"cases": [_case("ok", "x", "a real body"), {"id": "b", "note": "no text"}]}, "case b"),
+        ({"cases": [_case("ok", "x", "a real body"), {"note": "no id or text"}]}, "case #2"),
         ({"cases": ["a string"]}, "must be a mapping"),
         ({"cases": [_case("a", "x", "one"), _case("a", "y", "two")]}, "appears twice"),
         ({"cases": [{"subject": "s", "body": "a body"}]}, "has no id"),
@@ -265,3 +268,19 @@ def test_every_real_suite_draft_yields_tickets() -> None:
     counts = {path.name: len(load_tickets(path)) for path in sorted(SUITE_DRAFTS.glob("*.yaml"))}
     empty = sorted(name for name, count in counts.items() if count == 0)
     assert empty == [] and sum(counts.values()) >= 150
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        ["--max-containment", "nan"],
+        ["--max-containment", "1.5"],
+        ["--max-template", "inf"],
+        ["--max-template", "0"],
+        ["--max-containment", "-0.1"],
+    ],
+)
+def test_thresholds_must_be_finite_from_zero_to_one(tmp_path: Path, flag: list[str]) -> None:
+    suite = _write(tmp_path / "suite.yaml", SUITE)
+    with pytest.raises(SystemExit):
+        _run(tmp_path, [_case("v1", "Late", SUITE["cases"][1]["body"])], suite, extra=flag)

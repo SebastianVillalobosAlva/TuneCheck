@@ -15,9 +15,9 @@ ones that are too close:
 Tickets are read from both draft formats: ticket format (subject and body) and
 generic format (each state_patch "requests.*" body; the case's own request
 field is the same pointer text in every case and is left out). Training
-templates are a YAML list of strings or of {subject, body} mappings. A file that
-holds cases but yields no ticket is refused, never skipped, and the summary
-counts the tickets read from each file.
+templates are a YAML list of strings or of {subject, body} mappings. A case the
+check cannot read is refused with its id, never skipped, and the summary counts
+the tickets read from each file. Both thresholds must be finite, from 0 to 1.
 
 The report names ids and scores only, never ticket text, so whoever writes the
 tickets stays blind to the suite (safeguard 1); a file that does not parse is
@@ -43,6 +43,7 @@ paraphrase of the same situation.
 import argparse
 import difflib
 import json
+import math
 import re
 import sys
 from dataclasses import asdict, dataclass
@@ -137,8 +138,9 @@ def load_tickets(
         templates). Commented-out cases are not in the file at all.
 
     Raises:
-        ValueError: If the file does not parse, is neither shape, holds cases
-            but no ticket, has a case without an id, or repeats an id.
+        ValueError: If the file does not parse, is neither shape, has a case
+            with no readable ticket text (named by id or position), a case
+            without an id, or a repeated id.
     """
     data = _yaml(path)
     name = (
@@ -157,18 +159,17 @@ def load_tickets(
         raise ValueError(f"{path}: expected a drafts file with cases, or a list of templates")
     cases = data["cases"] or []
     tickets: dict[str, str] = {}
-    for case in cases:
+    for index, case in enumerate(cases, start=1):
         text = _case_text(case, path)
         if not text:
-            continue
+            label = case.get("id") if case.get("id") is not None else f"#{index}"
+            raise ValueError(f"{path}: case {label} has no ticket text the check can read")
         if case.get("id") is None or str(case["id"]).strip() == "":
             raise ValueError(f"{path}: a case with ticket text has no id")
         key = f"{name}:{case['id']}"
         if key in tickets:
             raise ValueError(f"{path}: case id {case['id']!r} appears twice")
         tickets[key] = text
-    if cases and not tickets:
-        raise ValueError(f"{path}: {len(cases)} cases but no ticket text read; is it a new format?")
     return tickets
 
 
@@ -278,6 +279,10 @@ def _parse_args(
     parser.add_argument("--max-template", type=float, default=MAX_TEMPLATE)
     parser.add_argument("--json", type=Path, help="Also save every score as JSON (a new file)")
     args = parser.parse_args(argv)
+    for name in ("max_containment", "max_template"):
+        value = getattr(args, name)
+        if not math.isfinite(value) or not 0 < value <= 1:
+            parser.error(f"--{name.replace('_', '-')} must be a number above 0 and at most 1")
     if args.json is not None and args.json.exists():
         parser.error(f"{args.json} exists; scores are never overwritten")
     return args
