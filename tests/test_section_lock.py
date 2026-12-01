@@ -73,6 +73,14 @@ def test_contracts_edit_allowed_for_every_section(repo: Path) -> None:
         assert result.returncode == 0, section
 
 
+def test_agent_model_edit_allowed_for_every_section(repo: Path) -> None:
+    for section in ("platform", "training", "sandbox", "audit"):
+        result = _run_hook(repo, repo / "src/tunecheck/agent_model/client.py", section=section)
+        assert result.returncode == 0, section
+        result = _run_hook(repo, repo / "tests/agent_model/test_client.py", section=section)
+        assert result.returncode == 0, section
+
+
 def test_path_traversal_is_normalized(repo: Path) -> None:
     sneaky = repo / "src/tunecheck/platform/../audit/report.py"
     result = _run_hook(repo, sneaky, section="platform")

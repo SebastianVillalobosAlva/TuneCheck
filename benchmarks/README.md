@@ -25,7 +25,7 @@ and never added to the comparison. Each `elapsed_s` is handler seconds added up
 across both parallel branches (training and eval), so a sum can exceed
 `end_to_end_s`.
 
-**The latency number is `machine_s`** (cost report version 4, issue #134).
+**The latency number is `machine_s`** (cost report version 4 or later, issue #134).
 `end_to_end_s` runs from a run's first move to its last, so it also counts the
 hours a run can sit at `AWAITING_APPROVAL`, `NEEDS_REVIEW` or `REPORT_READY`.
 `person_wait_s` is the part of it when every branch waited for a person and the
@@ -53,7 +53,8 @@ A run cannot see this time: vLLM loads the base model and adapter before the run
 starts, and the run's `setup_and_model_loading_s` stays `None` ("not measured in
 this run", never 0). Measure it here once per server start instead, cold (weights
 not in the page cache) and warm, from launching the server to its first successful
-`/v1/models` response. Not measured yet.
+`/v1/models` response, with `python -m benchmarks.model_loading` (it launches the server,
+times it, and appends to `results/model_loading.jsonl`). Not measured yet.
 
 | Server | Model and precision | Hardware | Cold or warm | Seconds to ready | n | Date |
 |---|---|---|---|---|---|---|
@@ -70,8 +71,10 @@ under load, which is the condition anyone using your system will be in.
 
 ## Producing the numbers
 
-Run each batch into its own folder, one at a time, then summarize that folder into one row
-of the table below:
+`python -m benchmarks.run_batch` runs a batch into a new folder, one run at a time, and
+prints the row; `deploy/README.md` ("Benchmark day, in order") has the whole session on the
+VM. By hand, run each batch into its own folder, one at a time, then summarize that folder
+into one row of the table below:
 
 ```bash
 uv run python -m tunecheck.main --db runs/bench-2026-12-01/tunecheck.db --served-run run.json --task "..."
@@ -84,8 +87,10 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
 - **What counts:** runs that produced a report, of one comparability kind (imported
   adapters, or with `--training` trained candidates). Fake runs only with
   `--include-fake`, which summarizes fake runs alone and marks the row FAKE.
-- **Latency** is `machine_s`, which needs cost report version 4 (#151). A record without
+- **Latency** is `machine_s`, which needs cost report version 4 or later (#151). A record without
   it is left out of the time figures and named, never replaced by `end_to_end_s`.
+  Version 5 (#166) counts a person's-step handler as machine time, where 4 counted it
+  as waiting, so a batch with `machine_s` from both versions is refused.
   p50 and p95 are nearest-rank, with the n behind them.
 - **Throughput** is reports per minute of machine time, for runs made one at a time.
   Above `--concurrency 1`, throughput and dollars are not computed: overlapping runs need

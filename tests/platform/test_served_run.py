@@ -26,6 +26,8 @@ import httpx
 import pytest
 
 from tunecheck import main as cli
+from tunecheck.agent_model.config import REQUIRED as _AGENT_REQUIRED
+from tunecheck.agent_model.config import env_name
 from tunecheck.audit import (
     AUDIT_RUN_FILE,
     AuditorServerError,
@@ -1224,11 +1226,14 @@ def _bare_target(adapter_dir: Path) -> ServingTarget:
     )
 
 
+_AUDITOR_REQUIRED_ENV = tuple(env_name("AUDITOR", key) for key in _AGENT_REQUIRED)
+
+
 @pytest.fixture
 def no_auditor_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """No auditor settings in the environment, and no .env file read."""
     monkeypatch.setattr(openai_auditor, "load_dotenv", lambda: None)
-    for name in openai_auditor._REQUIRED_ENV:
+    for name in _AUDITOR_REQUIRED_ENV:
         monkeypatch.delenv(name, raising=False)
 
 
@@ -1239,7 +1244,7 @@ def test_a_missing_auditor_setting_is_refused_when_the_handlers_are_built(
         served_run_handlers(
             _config(), _bare_target(adapter_dir), tmp_path, agents=AgentsTarget("vm")
         )
-    assert openai_auditor._REQUIRED_ENV[0] in str(raised.value)
+    assert _AUDITOR_REQUIRED_ENV[0] in str(raised.value)
 
 
 def test_complete_auditor_settings_build_the_handlers(
@@ -1249,7 +1254,7 @@ def test_complete_auditor_settings_build_the_handlers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     values = ["http://localhost:8001/v1", "google/gemma-4-e4b-it", "abc123", "bf16"]
-    for name, value in zip(openai_auditor._REQUIRED_ENV, values, strict=True):
+    for name, value in zip(_AUDITOR_REQUIRED_ENV, values, strict=True):
         monkeypatch.setenv(name, value)
     handlers = served_run_handlers(
         _config(), _bare_target(adapter_dir), tmp_path, agents=AgentsTarget("vm")
