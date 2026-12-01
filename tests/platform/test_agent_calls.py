@@ -150,9 +150,10 @@ def test_the_new_table_reaches_an_older_file(tmp_path: Path) -> None:
     path = tmp_path / "runs.db"
     run_id = RunDatabase(path).create_run("old")
     with sqlite3.connect(path) as conn:
+        # Back to schema 4: before agent_calls (5) and handler_runs.started_at (6).
+        conn.execute("ALTER TABLE handler_runs DROP COLUMN started_at")
         conn.execute("DROP TABLE agent_calls")
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
-        conn.execute(f"PRAGMA user_version = {version - 1}")
+        conn.execute("PRAGMA user_version = 4")
     db = RunDatabase(path)
     db.record_agent_call(_call(run_id))
     assert len(db.agent_calls(run_id)) == 1
