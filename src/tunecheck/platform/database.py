@@ -32,6 +32,9 @@ Every handler run is saved with its elapsed time and spend, even if its move is
 then refused or the run already ended: that time and money were still spent.
 Measured time comes from these rows, not from transition timestamps, because
 the two branches advance in lock-step (see graph.py).
+
+Every call to an agent's model is saved in agent_calls with the model, the
+instance, its seconds and tokens, failed calls included (agent_calls.py).
 """
 
 import json
@@ -40,10 +43,10 @@ import math
 import sqlite3
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -149,6 +152,30 @@ _MIGRATIONS: list[list[str]] = [
             UNIQUE (run_id, entered_by)
         )""",
     ],
+    [
+        # One row per call to an agent's model (decision 0009): which model, on
+        # which instance, how long it took, and the tokens the server reported.
+        # NULL tokens mean the server did not report them, never 0.
+        """CREATE TABLE agent_calls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL REFERENCES runs(run_id),
+            state TEXT NOT NULL,
+            agent TEXT NOT NULL,
+            model TEXT NOT NULL,
+            instance TEXT NOT NULL,
+            seconds REAL NOT NULL,
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            error TEXT,
+            created_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX agent_calls_by_run ON agent_calls(run_id)",
+    ],
+    [
+        # When the handler began, on the same wall clock as created_at. NULL on
+        # rows saved before this column; those fall back to created_at - elapsed_s.
+        "ALTER TABLE handler_runs ADD COLUMN started_at TEXT",
+    ],
 ]
 
 
@@ -221,6 +248,51 @@ class Usage:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 2**63:
                 return f"{name} must be a whole number from 0 to 2**63 - 1, got {value!r}"
+        return None
+
+
+@dataclass(frozen=True)
+class AgentCall:
+    """One call to an agent's model, as Platform saw it (decision 0009, hard rule 8).
+
+    model is the client's name, "<model>@<revision>, <quantization>", as
+    configured; the server is not asked to confirm it. instance names the
+    machine that served it. seconds is wall time on a monotonic clock, failed
+    calls included. A token count the server did not report is None, never 0.
+    error is set when the call raised; its tokens are then None.
+    """
+
+    run_id: str
+    state: State
+    agent: str
+    model: str
+    instance: str
+    seconds: float
+    input_tokens: int | None
+    output_tokens: int | None
+    error: str | None = None
+    created_at: str = ""
+
+    def problem(self) -> str | None:
+        """Why this call cannot be saved, or None if it can."""
+        for name in ("run_id", "agent", "model", "instance"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                return f"{name} must be a non-empty string, got {value!r}"
+        if not isinstance(self.state, State):
+            return f"state must be a State, got {self.state!r}"
+        if not _is_number(self.seconds) or self.seconds < 0:
+            return f"seconds must be a finite number of at least 0, got {self.seconds!r}"
+        for name in ("input_tokens", "output_tokens"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 2**63:
+                return f"{name} must be None or a whole number from 0 to 2**63 - 1, got {value!r}"
+        if self.error is not None and (not isinstance(self.error, str) or not self.error.strip()):
+            return f"error must be None or a non-empty string, got {self.error!r}"
+        if self.error is not None and (self.input_tokens, self.output_tokens) != (None, None):
+            return "a call that raised has no reported tokens: both must be None"
         return None
 
 
@@ -365,18 +437,56 @@ class Transition:
     outputs: dict[str, Any] = field(default_factory=dict)
 
 
+def _replay(
+    rows: list[Transition],
+) -> Iterator[tuple[Transition, Counter[State]]]:
+    """Each saved move, with how many branches are in each state just after it.
+
+    A move into a terminal state ends the run: it comes with no branches, and
+    the replay stops there. Each move comes with its own copy of the counts.
+    """
+    branches: Counter[State] = Counter()
+    for row in rows:
+        if row.to_state in TERMINAL_STATES:
+            yield row, Counter()
+            return
+        if row.from_state is not None:
+            branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
+        branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
+        yield row, Counter(branches)
+
+
 def _active(
     rows: list[Transition],
 ) -> Counter[State]:
     """How many branches are in each state now, replayed from the saved moves."""
     branches: Counter[State] = Counter()
-    for row in rows:
-        if row.to_state in TERMINAL_STATES:
-            return Counter()
-        if row.from_state is not None:
-            branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
-        branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
+    for _, after in _replay(rows):
+        branches = after
     return branches
+
+
+def _wait_end(
+    began: datetime,
+    following: Transition,
+    handler_starts: Sequence[tuple[State, datetime]],
+) -> datetime:
+    """When a stretch of waiting ended: the first person's-step handler start in it.
+
+    Once a person decides, that step's handler runs (reading the decision,
+    writing the report choice), which is machine work. With two branches at a
+    person's step, either handler may start first, so the earliest start of any
+    person's-step handler in the stretch ends the wait. A start from an earlier
+    visit falls before the stretch began, so it never does. With no start in
+    the stretch, the wait ends at the next move.
+    """
+    end = datetime.fromisoformat(following.created_at)
+    starts = [
+        start
+        for state, start in handler_starts
+        if State(state) in WAITING_STATES and began <= start <= end
+    ]
+    return min(starts, default=end)
 
 
 def _machine_has_work(
@@ -396,6 +506,7 @@ def _machine_has_work(
 
 def person_wait_s(
     moves: list[Transition],
+    handler_starts: Sequence[tuple[State, datetime]] = (),
 ) -> float:
     """Seconds the run spent waiting for a person, from its saved moves.
 
@@ -406,25 +517,25 @@ def person_wait_s(
     The wait lasts until the run moves on, so a decision saved but not yet
     resumed still counts as waiting. A run paused now has no move after its
     last one, so its current wait is not counted, as end_to_end_s does not
-    count it either.
+    count it either. A wait at a person's step ends where the first
+    person's-step handler in it starts, since the handler is machine work.
 
     Args:
         moves: The run's transitions, oldest first.
+        handler_starts: When each handler run began, as (state, timezone-aware
+            time), from handler_runs. Without them a wait ends at the next move.
 
     Returns:
         The seconds, 0.0 for a run that never waited.
     """
-    branches: Counter[State] = Counter()
     waited = 0.0
-    for move, following in zip(moves, moves[1:], strict=False):
+    for (move, branches), following in zip(_replay(moves), moves[1:], strict=False):
         if move.to_state in TERMINAL_STATES:
-            break
-        if move.from_state is not None:
-            branches[move.from_state] -= _branches_used(move.from_state, move.to_state)
-        branches[move.to_state] += BRANCHES_STARTED.get(move.to_state, 1)
+            break  # Needed: the terminal move's empty counts would read as waiting.
         if _machine_has_work(branches):
             continue
-        gap = datetime.fromisoformat(following.created_at) - datetime.fromisoformat(move.created_at)
+        began = datetime.fromisoformat(move.created_at)
+        gap = _wait_end(began, following, handler_starts) - began
         # A wall clock stepped back (NTP) would make the gap negative; it waited 0, not less.
         waited += max(gap.total_seconds(), 0.0)
     return waited
@@ -479,6 +590,24 @@ def _add(
         input_tokens=totals.input_tokens + row[5],
         output_tokens=totals.output_tokens + row[6],
     )
+
+
+def _handler_starts(
+    rows: list[tuple],
+) -> list[tuple[State, datetime]]:
+    """When each handler_runs row's handler began (state, elapsed, ..., created_at, started_at).
+
+    started_at as saved; rows from before that column take created_at less elapsed_s.
+    """
+    return [
+        (
+            State(row[0]),
+            datetime.fromisoformat(row[8])
+            if row[8] is not None
+            else datetime.fromisoformat(row[7]) - timedelta(seconds=row[1]),
+        )
+        for row in rows
+    ]
 
 
 def _check_reason(
@@ -821,6 +950,7 @@ class RunDatabase:
         state: State,
         elapsed_s: float,
         usage: Usage | None,
+        started_at: datetime | None = None,
     ) -> None:
         """Save one handler run's time and spend. Allowed after the run ended.
 
@@ -829,13 +959,20 @@ class RunDatabase:
             state: The state whose handler ran.
             elapsed_s: How long it took, from a monotonic clock.
             usage: What it spent, or None if that is unknown.
+            started_at: When the handler began, timezone-aware, on the clock
+                created_at uses. None if unknown; person_wait_s then takes
+                created_at - elapsed_s.
 
         Raises:
             RunNotFoundError: If the run does not exist.
-            ValueError: If elapsed_s or usage is not a valid amount.
+            ValueError: If elapsed_s, usage or started_at is not valid.
         """
         if not _is_number(elapsed_s) or elapsed_s < 0:
             raise ValueError(f"elapsed_s must be a finite number of at least 0, got {elapsed_s!r}")
+        if started_at is not None and (
+            not isinstance(started_at, datetime) or started_at.utcoffset() is None
+        ):
+            raise ValueError(f"started_at must be a timezone-aware datetime, got {started_at!r}")
         spent = usage or Usage()
         problem = spent.problem()
         if problem:
@@ -845,8 +982,8 @@ class RunDatabase:
                 raise RunNotFoundError(run_id)
             conn.execute(
                 "INSERT INTO handler_runs (run_id, state, elapsed_s, usage_reported,"
-                " hosted_api_usd, gpu_usd, input_tokens, output_tokens, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " hosted_api_usd, gpu_usd, input_tokens, output_tokens, created_at,"
+                " started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     state,
@@ -857,8 +994,69 @@ class RunDatabase:
                     spent.input_tokens,
                     spent.output_tokens,
                     _now(),
+                    started_at.astimezone(UTC).isoformat() if started_at else None,
                 ),
             )
+
+    def record_agent_call(
+        self,
+        call: AgentCall,
+    ) -> None:
+        """Save one call to an agent's model. Allowed after the run ended.
+
+        Args:
+            call: The call. Its created_at is ignored; the database stamps the time.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+            ValueError: If a field is not valid (AgentCall.problem).
+        """
+        problem = call.problem()
+        if problem:
+            raise ValueError(problem)
+        with self._connect(write=True) as conn:
+            found = conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (call.run_id,)).fetchone()
+            if found is None:
+                raise RunNotFoundError(call.run_id)
+            conn.execute(
+                "INSERT INTO agent_calls (run_id, state, agent, model, instance, seconds,"
+                " input_tokens, output_tokens, error, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    call.run_id,
+                    call.state,
+                    call.agent,
+                    call.model,
+                    call.instance,
+                    call.seconds,
+                    call.input_tokens,
+                    call.output_tokens,
+                    call.error,
+                    _now(),
+                ),
+            )
+
+    def agent_calls(
+        self,
+        run_id: str,
+    ) -> list[AgentCall]:
+        """Every call to an agent's model the run made, oldest first, failed ones included.
+
+        Args:
+            run_id: The run to read.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect() as conn:
+            if conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone() is None:
+                raise RunNotFoundError(run_id)
+            rows = conn.execute(
+                "SELECT run_id, state, agent, model, instance, seconds, input_tokens,"
+                " output_tokens, error, created_at FROM agent_calls WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            ).fetchall()
+        return [AgentCall(row[0], State(row[1]), *row[2:]) for row in rows]
 
     def spent_usd(
         self,
@@ -893,7 +1091,7 @@ class RunDatabase:
             moves = self._rows(conn, run_id)
             rows = conn.execute(
                 "SELECT state, elapsed_s, usage_reported, hosted_api_usd, gpu_usd,"
-                " input_tokens, output_tokens, created_at"
+                " input_tokens, output_tokens, created_at, started_at"
                 " FROM handler_runs WHERE run_id = ? ORDER BY id",
                 (run_id,),
             ).fetchall()
@@ -929,7 +1127,7 @@ class RunDatabase:
         return RunMeasurements(
             run_id=run_id,
             end_to_end_s=(last - first).total_seconds(),
-            person_wait_s=person_wait_s(moves),
+            person_wait_s=person_wait_s(moves, _handler_starts(rows)),
             comparison=comparison,
             training=training,
             handler_runs=len(rows),

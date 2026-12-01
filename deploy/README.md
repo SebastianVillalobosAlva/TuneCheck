@@ -140,7 +140,7 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    ```
    Set `gpu_usd_per_hour` to the instance's rate if you know it. Left null, spend is saved
    as unknown, never as zero.
-6. Optional, for the auditor agent (once PR #152 is merged): add `"agents": {"instance": "<agents VM name>",
+6. Optional, for the auditor agent: add `"agents": {"instance": "<agents VM name>",
    "gpu_usd_per_hour": null}` to the file, and set the `TUNECHECK_AUDITOR_*` variables in
    `.env` (see `.env.example`). Without the block, the fake auditor writes the findings. A
    missing setting stops the run at the start, before any GPU work.
@@ -180,6 +180,47 @@ sleeps or the connection drops, and the same line reattaches. The server builds 
 from the SSH address you registered it with; `run_on_host`, the VM's own hostname, often
 does not resolve from a laptop.
 
+### Benchmark day, in order
+
+The benchmarks deliverable needs numbers from this VM (`benchmarks/README.md`). With the
+steps above done once, this is the whole session; run every step inside `tmux`.
+
+1. **Time a cold model load.** Make sure nothing answers on port 8000 (the timer refuses
+   to start otherwise, since an old server would be timed instead). Right after the VM
+   boots, or after dropping the page cache, start vLLM through the timer, with the
+   command step 4 printed and the full path to the vLLM environment's `vllm`:
+   ```bash
+   VLLM_SERVER_DEV_MODE=1 uv run python -m benchmarks.model_loading --state cold \
+       --base-url http://localhost:8000/v1 --label "Qwen3-8B bf16 + adapter" \
+       --hardware "Jetstream2 g3.large" -- /path/to/vllm-env/bin/vllm serve <the rest>
+   ```
+   It prints the README row, appends the measurement to
+   `benchmarks/results/model_loading.jsonl`, and leaves the server running for the batch.
+2. **One run first.** `uv run python -m benchmarks.run_batch --served-run run.json --count 1
+   --task "audit the support adapter" --runs-dir runs/bench-<date>-try --label "try"
+   --max-batch-usd 2`. It should end at `REPORT_READY`. If it stops, the printed reason
+   says where.
+3. **The batch.** The same command with `--count 5` (or more), a new `--runs-dir`, the
+   real label (model, precision, runtime, instance), a `--max-batch-usd` cap, and
+   `--out benchmarks/results/<date>.json`. It runs one at a time, leaves each run at
+   `REPORT_READY` undecided (do not decide them: the summary is already taken), and stops
+   at the first run that does not make a report, or once known spend reaches the cap. A
+   batch that stops prints its row marked STOPPED and saves no results file. Set
+   `gpu_usd_per_hour` in `run.json`, or spend is unknown and the cap cannot bound it.
+   **Until #123 is merged, every served run waits at `AWAITING_APPROVAL`** for a person to
+   approve the draft suite, so the batch stops after run 1. Until then: start each run with
+   `uv run python -m tunecheck.main --db runs/bench-<date>/tunecheck.db --served-run
+   run.json --task "..."`, approve it with the `--decide` command it prints, then `uv run
+   python -m benchmarks.summarize --runs-dir runs/bench-<date> --label "..." --out
+   benchmarks/results/<date>.json`. The time spent waiting for you is not counted as
+   latency.
+4. **Time a warm load.** Stop the server with the command step 1 printed
+   (`kill -- -<pid>`, which reaches vLLM's worker processes too), wait until port 8000
+   stops answering, then run step 1 again with `--state warm --stop`.
+5. **Commit the numbers.** Copy the printed rows into the tables in `benchmarks/README.md`,
+   and commit them with `benchmarks/results/<date>.json` and
+   `benchmarks/results/model_loading.jsonl` in one pull request.
+
 ### The agents VM (Gemma)
 
 Decision record 0009 puts the four non-orchestrator agents on a small self-hosted model on
@@ -204,8 +245,11 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   `.env.example`). Once PR #150 lands, all four agents share one set of `TUNECHECK_AGENT_*`
   variables instead. That PR is still pending, so this guide changes then; until it merges,
   follow `.env.example` on your branch.
-- Smoke audits on it used almost all of the 60k-token audit cap, so raise the cap before
-  a pilot that needs more.
+- Use `--max-tokens 150000` for audits on it. The 5 audits of the unchanged fake in the
+  auditor pilot used about 86k tokens each and submitted on step 20 of 20, so a 60k cap
+  would have ended them in a fallback. On prompt v10, 5 audits of a regressed candidate
+  used 106k to 119k tokens (laptop runs, not a server pilot), one only 192 under 120k. The cap is summed over all turns of one audit; the
+  16k context limit applies to each single prompt.
 
 ## 6. When something goes wrong
 

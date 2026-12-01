@@ -32,7 +32,11 @@ from tunecheck.platform.handlers import CONFIG_KEY, Handler, stub_handlers
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.mcp_server import DECIDED_BY_PLACEHOLDER
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
-from tunecheck.platform.served_run import load_served_run, served_run_handlers
+from tunecheck.platform.served_run import (
+    load_agents_target,
+    load_served_run,
+    served_run_handlers,
+)
 from tunecheck.platform.states import WAITING_STATES, State
 
 logging.basicConfig(
@@ -217,23 +221,50 @@ def run(
     )
 
 
+def build_handlers(
+    served_run: Path | None,
+    fake_run: bool,
+    runs_dir: Path,
+    max_training_retries: int = MAX_TRAINING_RETRIES,
+) -> dict[State, Handler]:
+    """The handlers a run uses: served, fake, or the stubs.
+
+    The CLI and benchmarks.run_batch both build runs here, so a benchmark
+    measures the same setup a person runs.
+
+    Args:
+        served_run: The served run file, or None.
+        fake_run: Use the fakes (only when served_run is None).
+        runs_dir: Each run's files go in runs_dir/<run_id>.
+        max_training_retries: Most training retries per model.
+
+    Raises:
+        OSError, ValueError: If the served run file, or the agents' model it
+            names, cannot be used. The agents' model is built here, so a bad
+            .env stops before any GPU work.
+    """
+    if served_run is not None:
+        config, target = load_served_run(served_run)
+        agents = load_agents_target(served_run)
+        handlers = served_run_handlers(config, target, runs_dir, agents=agents)
+    elif fake_run:
+        handlers = fake_run_handlers(runs_dir, max_training_retries=max_training_retries)
+    else:
+        handlers = stub_handlers()
+    handlers[State.TRAINING_FAILED] = training_failed_handler(max_training_retries)
+    return handlers
+
+
 def _handlers(
     args: argparse.Namespace,
 ) -> dict[State, Handler]:
-    """The handlers a run uses: served, fake, or the stubs."""
-    retries = args.max_training_retries
-    if args.served_run is not None:
-        try:
-            config, target = load_served_run(args.served_run)
-        except (OSError, ValueError) as exc:
-            raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
-        handlers = served_run_handlers(config, target, args.db.parent)
-    elif args.fake_run:
-        handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
-    else:
-        handlers = stub_handlers()
-    handlers[State.TRAINING_FAILED] = training_failed_handler(retries)
-    return handlers
+    """The handlers for the CLI's arguments; a bad run file ends the command."""
+    try:
+        return build_handlers(
+            args.served_run, args.fake_run, args.db.parent, args.max_training_retries
+        )
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
 
 
 def _report_end(
