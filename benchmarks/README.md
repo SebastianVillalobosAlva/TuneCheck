@@ -53,7 +53,8 @@ A run cannot see this time: vLLM loads the base model and adapter before the run
 starts, and the run's `setup_and_model_loading_s` stays `None` ("not measured in
 this run", never 0). Measure it here once per server start instead, cold (weights
 not in the page cache) and warm, from launching the server to its first successful
-`/v1/models` response. Not measured yet.
+`/v1/models` response, with `python -m benchmarks.model_loading` (it launches the server,
+times it, and appends to `results/model_loading.jsonl`). Not measured yet.
 
 | Server | Model and precision | Hardware | Cold or warm | Seconds to ready | n | Date |
 |---|---|---|---|---|---|---|
@@ -70,8 +71,10 @@ under load, which is the condition anyone using your system will be in.
 
 ## Producing the numbers
 
-Run each batch into its own folder, one at a time, then summarize that folder into one row
-of the table below:
+`python -m benchmarks.run_batch` runs a batch into a new folder, one run at a time, and
+prints the row; `deploy/README.md` ("Benchmark day, in order") has the whole session on the
+VM. By hand, run each batch into its own folder, one at a time, then summarize that folder
+into one row of the table below:
 
 ```bash
 uv run python -m tunecheck.main --db runs/bench-2026-12-01/tunecheck.db --served-run run.json --task "..."
