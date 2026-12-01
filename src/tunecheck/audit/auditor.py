@@ -557,7 +557,10 @@ def _answer_turn(
         findings, result = _answer(summary, comparison, view, model_name, call)
         if findings is not None:
             return findings, added
-        tally.rejected += call.name == SUBMIT_TOOL
+        if call.name == SUBMIT_TOOL:
+            tally.rejected += 1
+            # The model sees this error; the log keeps it, so a fallback can be diagnosed.
+            logger.info(f"turn {tally.steps}: submission refused: {result}")
         if added + len(result) > MAX_TURN_RESULT_CHARS:
             result = _TURN_FULL
         added += len(result)
