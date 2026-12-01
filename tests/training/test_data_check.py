@@ -785,3 +785,59 @@ def test_a_record_copying_a_suite_ticket_still_fails_with_one_suite():
     assert report.status == "fail"
     assert report.checked_against == (SUITE.ref,)
     assert any(f.check == "eval_overlap" and f.record_id == "conv-999" for f in report.findings)
+
+
+@pytest.mark.parametrize("leaks", [False, True])
+def test_checked_qlora_cli_gates_gpu_jobs(tmp_path, monkeypatch, leaks):
+    import json
+    import sys
+
+    from tunecheck.training import checked_qlora
+    from tunecheck.training.job import FakeTrainer, run_training_job
+
+    templates, suite = _heldout(("h01", "h02"))
+    records = _clean()
+    if leaks:
+        records[0]["template"] = "h01"
+    dataset = tmp_path / "records.jsonl"
+    dataset.write_text("\n".join(json.dumps(record) for record in records))
+    suite_path = tmp_path / "suite.json"
+    suite_path.write_text(suite.model_dump_json())
+    templates_path = tmp_path / "templates.json"
+    templates_path.write_text(templates.model_dump_json())
+    job_dir = tmp_path / "job"
+
+    def run_on_cpu(spec, trainer, path, checkpoint_every, max_attempts):
+        assert trainer.records == records
+        assert spec.dataset_digest == dataset_digest(records)
+        result = run_training_job(spec, FakeTrainer(), path, checkpoint_every, max_attempts)
+        return result
+
+    monkeypatch.setattr(checked_qlora, "workflow_suites", lambda workflow: [SUITE])
+    monkeypatch.setattr(checked_qlora, "run_training_job", run_on_cpu)
+    monkeypatch.setattr(checked_qlora, "adapter_digest", lambda path: "abc")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "checked_qlora",
+            "--dataset",
+            str(dataset),
+            "--license",
+            "cc-by-4.0",
+            "--heldout-suite",
+            str(suite_path),
+            "--heldout-templates",
+            str(templates_path),
+            "--job-dir",
+            str(job_dir),
+            "--checkpoint-every",
+            "5",
+            "--max-attempts",
+            "2",
+        ],
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        checked_qlora.main()
+    assert exit_info.value.code == (2 if leaks else 0)
+    assert job_dir.exists() is not leaks

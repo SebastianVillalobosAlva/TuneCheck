@@ -74,6 +74,8 @@ on the GPU and evaluating a real dataset remain pending.
 - [ ] Write the workflow 3 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
+- [x] Checked local dataset can enter the resumable QLoRA job. The command reports attempt time and an optional cost estimate.
+- [ ] **(you)** Verify checked-dataset training and checkpoint resume on the GPU worker
 - [ ] Fine-tunes across workflows
 - [ ] Laptop path (decision record 0006): the connector works with Ollama, turning thinking off through `reasoning_effort` (#49), and Qwen3-1.7B runs on a laptop, documented in the README. It is for trying TuneCheck only; reported numbers stay on Qwen3-8B, and laptop runs record Ollama's quantization as their precision
 

@@ -703,3 +703,29 @@ an existing adapter anyway, it ends the run in `FAILED` and does no work.
 orchestrator's retry: `{1: RuntimeError("node lost")}` fails the first attempt,
 and the retry continues from the checkpoint. Every output dict carries
 `"fake": True`, so no run on these reads as a result.
+
+### Run QLoRA on a checked local dataset
+
+On the GPU worker, run from the repository root with the GPU training dependencies
+installed. Supply the approved JSONL, its license, and the task-held-out suite and
+template mapping for its workflow.
+
+```sh
+uv run python -m tunecheck.training.checked_qlora \
+  --dataset /path/to/training.jsonl --license cc-by-4.0 \
+  --heldout-suite /path/to/task-heldout.json \
+  --heldout-templates /path/to/heldout-templates.json \
+  --job-dir /path/to/job --checkpoint-every 20 --max-attempts 3
+```
+
+The command checks every saved suite for that workflow and refuses to train if the
+Data Agent fails the dataset or flags it for human review. The fixed recipe takes
+one step per record and learns from the final assistant message. A record that
+exceeds the token limit fails instead of being silently truncated.
+
+Retry with the same arguments to resume from the last checkpoint. The checkpoint
+stores the adapter, optimizer, and random number generator states. Use a separate
+job directory per dataset or workflow. The job writes `training-result.json`
+with its dataset digest, base revision, elapsed attempt time, and adapter hash
+on success. Pass `--gpu-hourly-usd` to estimate training cost from the elapsed
+attempt time. Keep the job directory private.

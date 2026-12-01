@@ -72,11 +72,18 @@ def _example(
         {"role": "system", "content": "Give a short, helpful customer-support reply."},
         {"role": "user", "content": prompt},
     ]
+    return _batch(tokenizer, [*messages, {"role": "assistant", "content": answer}])
+
+
+def _batch(
+    tokenizer: Any,
+    messages: list[dict[str, Any]],
+) -> dict[str, Any]:
     prefix = tokenizer.apply_chat_template(
-        messages, tokenize=True, add_generation_prompt=True, enable_thinking=False
+        messages[:-1], tokenize=True, add_generation_prompt=True, enable_thinking=False
     )
     full = tokenizer.apply_chat_template(
-        [*messages, {"role": "assistant", "content": answer}],
+        messages,
         tokenize=True,
         add_generation_prompt=False,
         enable_thinking=False,
@@ -87,11 +94,11 @@ def _example(
     if not isinstance(full, list):
         full = full["input_ids"]
     if len(full) <= len(prefix):
-        raise ValueError("smoke example has no assistant target tokens")
+        raise ValueError("training example has no assistant target tokens")
     if full[: len(prefix)] != prefix:
         raise ValueError("Qwen chat template changed; cannot mask the prompt safely")
     if len(full) > RECIPE.max_tokens:
-        raise ValueError(f"smoke example exceeds the fixed {RECIPE.max_tokens}-token limit")
+        raise ValueError(f"training example exceeds the fixed {RECIPE.max_tokens}-token limit")
     import torch
 
     return {
@@ -105,21 +112,17 @@ def _example(
     }
 
 
-def train(output_dir: Path) -> dict[str, object]:
-    """Train four steps, save a PEFT adapter, and return measured metadata."""
-    if output_dir.exists():
-        raise FileExistsError(f"smoke output already exists: {output_dir}")
+def _model_and_optimizer(
+    checkpoint_adapter: Path | None = None,
+) -> tuple[Any, Any]:
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from transformers import AutoModelForCausalLM, BitsAndBytesConfig
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("this recipe requires an NVIDIA GPU with BF16 support")
     torch.manual_seed(RECIPE.seed)
     torch.cuda.manual_seed_all(RECIPE.seed)
-    load_start = time.perf_counter()
-    tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL, revision=BASE_REVISION)
-    batches = [_example(tokenizer, prompt, answer) for prompt, answer in EXAMPLES]
     compute_dtype = {"bf16": torch.bfloat16}[RECIPE.compute_dtype]
     quantization = BitsAndBytesConfig(
         load_in_4bit=RECIPE.load_in_4bit,
@@ -135,22 +138,41 @@ def train(output_dir: Path) -> dict[str, object]:
         device_map={"": 0},
     )
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
-    model = get_peft_model(
-        model,
-        LoraConfig(
-            revision=BASE_REVISION,
-            r=RECIPE.lora_r,
-            lora_alpha=RECIPE.lora_alpha,
-            lora_dropout=RECIPE.lora_dropout,
-            bias=RECIPE.bias,
-            target_modules=list(RECIPE.target_modules),
-            task_type=RECIPE.task_type,
-        ),
-    )
+    if checkpoint_adapter is not None:
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, checkpoint_adapter, is_trainable=True)
+    else:
+        model = get_peft_model(
+            model,
+            LoraConfig(
+                revision=BASE_REVISION,
+                r=RECIPE.lora_r,
+                lora_alpha=RECIPE.lora_alpha,
+                lora_dropout=RECIPE.lora_dropout,
+                bias=RECIPE.bias,
+                target_modules=list(RECIPE.target_modules),
+                task_type=RECIPE.task_type,
+            ),
+        )
     model.train()
     optimizer = torch.optim.AdamW(
         (p for p in model.parameters() if p.requires_grad), lr=RECIPE.learning_rate
     )
+    return model, optimizer
+
+
+def train(output_dir: Path) -> dict[str, object]:
+    """Train four steps, save a PEFT adapter, and return measured metadata."""
+    if output_dir.exists():
+        raise FileExistsError(f"smoke output already exists: {output_dir}")
+    import torch
+    from transformers import AutoTokenizer
+
+    load_start = time.perf_counter()
+    model, optimizer = _model_and_optimizer()
+    tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL, revision=BASE_REVISION)
+    batches = [_example(tokenizer, prompt, answer) for prompt, answer in EXAMPLES]
     losses = []
     torch.cuda.synchronize()
     model_load_s = time.perf_counter() - load_start
