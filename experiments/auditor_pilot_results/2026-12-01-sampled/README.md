@@ -1,5 +1,9 @@
 # Auditor pilot, sampled repeats (2026-12-01)
 
+Status (see [the run index](../README.md)): the 20-turn set is the baseline for the prompt
+v12 reruns and is superseded by the newest of them once #175 merges. The temperature-0 run is superseded. The
+24-turn setting was not adopted. No result here was changed or removed.
+
 Decision 0009 pilot for #162 (auditor prompt v10), repeated 20 times with sampling on so
 repeats differ. The pilot on its own runs at temperature 0, where vLLM repeats were close to
 identical (`temp0-baseline/`, 10 of 10 investigated).
