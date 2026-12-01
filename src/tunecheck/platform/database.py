@@ -43,10 +43,10 @@ import math
 import sqlite3
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -170,6 +170,11 @@ _MIGRATIONS: list[list[str]] = [
             created_at TEXT NOT NULL
         )""",
         "CREATE INDEX agent_calls_by_run ON agent_calls(run_id)",
+    ],
+    [
+        # When the handler began, on the same wall clock as created_at. NULL on
+        # rows saved before this column; those fall back to created_at - elapsed_s.
+        "ALTER TABLE handler_runs ADD COLUMN started_at TEXT",
     ],
 ]
 
@@ -432,18 +437,56 @@ class Transition:
     outputs: dict[str, Any] = field(default_factory=dict)
 
 
+def _replay(
+    rows: list[Transition],
+) -> Iterator[tuple[Transition, Counter[State]]]:
+    """Each saved move, with how many branches are in each state just after it.
+
+    A move into a terminal state ends the run: it comes with no branches, and
+    the replay stops there. Each move comes with its own copy of the counts.
+    """
+    branches: Counter[State] = Counter()
+    for row in rows:
+        if row.to_state in TERMINAL_STATES:
+            yield row, Counter()
+            return
+        if row.from_state is not None:
+            branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
+        branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
+        yield row, Counter(branches)
+
+
 def _active(
     rows: list[Transition],
 ) -> Counter[State]:
     """How many branches are in each state now, replayed from the saved moves."""
     branches: Counter[State] = Counter()
-    for row in rows:
-        if row.to_state in TERMINAL_STATES:
-            return Counter()
-        if row.from_state is not None:
-            branches[row.from_state] -= _branches_used(row.from_state, row.to_state)
-        branches[row.to_state] += BRANCHES_STARTED.get(row.to_state, 1)
+    for _, after in _replay(rows):
+        branches = after
     return branches
+
+
+def _wait_end(
+    began: datetime,
+    following: Transition,
+    handler_starts: Sequence[tuple[State, datetime]],
+) -> datetime:
+    """When a stretch of waiting ended: the first person's-step handler start in it.
+
+    Once a person decides, that step's handler runs (reading the decision,
+    writing the report choice), which is machine work. With two branches at a
+    person's step, either handler may start first, so the earliest start of any
+    person's-step handler in the stretch ends the wait. A start from an earlier
+    visit falls before the stretch began, so it never does. With no start in
+    the stretch, the wait ends at the next move.
+    """
+    end = datetime.fromisoformat(following.created_at)
+    starts = [
+        start
+        for state, start in handler_starts
+        if State(state) in WAITING_STATES and began <= start <= end
+    ]
+    return min(starts, default=end)
 
 
 def _machine_has_work(
@@ -463,6 +506,7 @@ def _machine_has_work(
 
 def person_wait_s(
     moves: list[Transition],
+    handler_starts: Sequence[tuple[State, datetime]] = (),
 ) -> float:
     """Seconds the run spent waiting for a person, from its saved moves.
 
@@ -473,25 +517,25 @@ def person_wait_s(
     The wait lasts until the run moves on, so a decision saved but not yet
     resumed still counts as waiting. A run paused now has no move after its
     last one, so its current wait is not counted, as end_to_end_s does not
-    count it either.
+    count it either. A wait at a person's step ends where the first
+    person's-step handler in it starts, since the handler is machine work.
 
     Args:
         moves: The run's transitions, oldest first.
+        handler_starts: When each handler run began, as (state, timezone-aware
+            time), from handler_runs. Without them a wait ends at the next move.
 
     Returns:
         The seconds, 0.0 for a run that never waited.
     """
-    branches: Counter[State] = Counter()
     waited = 0.0
-    for move, following in zip(moves, moves[1:], strict=False):
+    for (move, branches), following in zip(_replay(moves), moves[1:], strict=False):
         if move.to_state in TERMINAL_STATES:
-            break
-        if move.from_state is not None:
-            branches[move.from_state] -= _branches_used(move.from_state, move.to_state)
-        branches[move.to_state] += BRANCHES_STARTED.get(move.to_state, 1)
+            break  # Needed: the terminal move's empty counts would read as waiting.
         if _machine_has_work(branches):
             continue
-        gap = datetime.fromisoformat(following.created_at) - datetime.fromisoformat(move.created_at)
+        began = datetime.fromisoformat(move.created_at)
+        gap = _wait_end(began, following, handler_starts) - began
         # A wall clock stepped back (NTP) would make the gap negative; it waited 0, not less.
         waited += max(gap.total_seconds(), 0.0)
     return waited
@@ -546,6 +590,24 @@ def _add(
         input_tokens=totals.input_tokens + row[5],
         output_tokens=totals.output_tokens + row[6],
     )
+
+
+def _handler_starts(
+    rows: list[tuple],
+) -> list[tuple[State, datetime]]:
+    """When each handler_runs row's handler began (state, elapsed, ..., created_at, started_at).
+
+    started_at as saved; rows from before that column take created_at less elapsed_s.
+    """
+    return [
+        (
+            State(row[0]),
+            datetime.fromisoformat(row[8])
+            if row[8] is not None
+            else datetime.fromisoformat(row[7]) - timedelta(seconds=row[1]),
+        )
+        for row in rows
+    ]
 
 
 def _check_reason(
@@ -888,6 +950,7 @@ class RunDatabase:
         state: State,
         elapsed_s: float,
         usage: Usage | None,
+        started_at: datetime | None = None,
     ) -> None:
         """Save one handler run's time and spend. Allowed after the run ended.
 
@@ -896,13 +959,20 @@ class RunDatabase:
             state: The state whose handler ran.
             elapsed_s: How long it took, from a monotonic clock.
             usage: What it spent, or None if that is unknown.
+            started_at: When the handler began, timezone-aware, on the clock
+                created_at uses. None if unknown; person_wait_s then takes
+                created_at - elapsed_s.
 
         Raises:
             RunNotFoundError: If the run does not exist.
-            ValueError: If elapsed_s or usage is not a valid amount.
+            ValueError: If elapsed_s, usage or started_at is not valid.
         """
         if not _is_number(elapsed_s) or elapsed_s < 0:
             raise ValueError(f"elapsed_s must be a finite number of at least 0, got {elapsed_s!r}")
+        if started_at is not None and (
+            not isinstance(started_at, datetime) or started_at.utcoffset() is None
+        ):
+            raise ValueError(f"started_at must be a timezone-aware datetime, got {started_at!r}")
         spent = usage or Usage()
         problem = spent.problem()
         if problem:
@@ -912,8 +982,8 @@ class RunDatabase:
                 raise RunNotFoundError(run_id)
             conn.execute(
                 "INSERT INTO handler_runs (run_id, state, elapsed_s, usage_reported,"
-                " hosted_api_usd, gpu_usd, input_tokens, output_tokens, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " hosted_api_usd, gpu_usd, input_tokens, output_tokens, created_at,"
+                " started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     state,
@@ -924,6 +994,7 @@ class RunDatabase:
                     spent.input_tokens,
                     spent.output_tokens,
                     _now(),
+                    started_at.astimezone(UTC).isoformat() if started_at else None,
                 ),
             )
 
@@ -1020,7 +1091,7 @@ class RunDatabase:
             moves = self._rows(conn, run_id)
             rows = conn.execute(
                 "SELECT state, elapsed_s, usage_reported, hosted_api_usd, gpu_usd,"
-                " input_tokens, output_tokens, created_at"
+                " input_tokens, output_tokens, created_at, started_at"
                 " FROM handler_runs WHERE run_id = ? ORDER BY id",
                 (run_id,),
             ).fetchall()
@@ -1056,7 +1127,7 @@ class RunDatabase:
         return RunMeasurements(
             run_id=run_id,
             end_to_end_s=(last - first).total_seconds(),
-            person_wait_s=person_wait_s(moves),
+            person_wait_s=person_wait_s(moves, _handler_starts(rows)),
             comparison=comparison,
             training=training,
             handler_runs=len(rows),

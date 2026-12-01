@@ -266,7 +266,10 @@ groups:
     boxes:
       - title: Course skeleton
         items:
-          - {status: simulated, text: "Harness, baseline, judge: skeletons, not wired up"}
+          - {status: pr, pr: 119, text: "Eval set: 54 frozen workflow 1 items, provenance written"}
+          - {status: pr, pr: 119, text: "run_one: the code scorer against people's labels"}
+          - {status: pr, pr: 119, text: "LLM baseline on the same items; needs the hosted model"}
+          - {status: simulated, text: "Judge: unused, no LLM scores output"}
       - title: Evaluation design
         items:
           - {status: built, text: "Scorer agreement, detection, auditor correctness"}

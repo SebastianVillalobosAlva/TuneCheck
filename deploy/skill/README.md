@@ -3,7 +3,8 @@
 `tunecheck/SKILL.md` teaches Claude Code or Codex to run TuneCheck through its six MCP
 tools (decision records 0004 and 0006). The coding agent starts and follows runs and reads
 reports. It loads only when you name TuneCheck. Before it starts a run it shows what the
-run would audit and what spend is counted (`preview_run`), and asks you; `start_run` then
+run would audit, what spend is counted, and any reason your request would be refused
+(`preview_run`), and asks you; `start_run` then
 refuses if the server now audits another config than the one you saw. It never approves
 or decides anything: when a run waits for a person, it shows the command to type, and the
 person types it in their own terminal.
