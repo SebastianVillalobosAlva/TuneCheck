@@ -12,8 +12,15 @@ this reads one batch's files and prints one row of the README table, plus notes.
 The rules, so every figure means what the row says:
 
 - One batch, one setup. --runs-dir must be a folder holding only this batch (give each
-  batch its own --db). Runs whose model, base revision, config, suite or state machine
-  version differ are refused, not averaged together.
+  batch its own --db). Runs whose model, base revision, config, suite, state machine
+  version or auditor differ are refused, not averaged together.
+- The auditor is part of the setup: a fake-auditor run and a model-backed one did
+  different INVESTIGATE work, as did model-backed runs with another model or caps.
+  The cost report saves it from version 6 (auditor: kind, model, max_steps,
+  max_tokens). A record without it (version 5 or older), or whose run never saved
+  which auditor ran, cannot be placed in a setup, so it is left out and named.
+  So in practice no version 5 record reaches a figure, though MACHINE_S_RULE pools
+  5 and 6.
 - Only runs that produced a report count. Runs are grouped by the cost report's own
   comparability rule: imported adapters (candidate_source existing_adapter, no training)
   or trained candidates (candidate_source train, training ran), never both. Anything
@@ -46,7 +53,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tunecheck.platform.cost_report import COST_REPORT_FILE
+from tunecheck.platform.cost_report import AUDITOR_FIELDS, COST_REPORT_FILE
 from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
@@ -66,6 +73,9 @@ SETUP_FIELDS = (
     "suite_ref",
     "state_machine_version",
 )
+# The auditor's fields, also part of the setup: setup["auditor_kind"] and so on.
+AUDITOR_SETUP_FIELDS = tuple(f"auditor_{name}" for name in AUDITOR_FIELDS)
+NO_AUDITOR = "auditor not recorded (cost report before version 6, or the run never saved it)"
 
 
 def _is_number(
@@ -108,6 +118,16 @@ def _spend(
     return float(usd), (counts[0] + counts[1]) if known else None
 
 
+def _auditor_setup(
+    record: dict[str, Any],
+) -> dict[str, Any] | None:
+    """The record's auditor as setup fields, or None when which auditor ran is unknown."""
+    auditor = record.get("auditor")
+    if not isinstance(auditor, dict) or auditor.get("kind") is None:
+        return None
+    return {f"auditor_{name}": auditor.get(name) for name in AUDITOR_FIELDS}
+
+
 def _percentile(
     values: list[float],
     q: int,
@@ -122,7 +142,10 @@ def _percentile(
 
 @dataclass(frozen=True)
 class Unit:
-    """One run's cost file, read once. machine_s, usd and tokens are None when unknown."""
+    """One run's cost file, read once. machine_s, usd and tokens are None when unknown.
+
+    setup is None when the record does not say which auditor ran (NO_AUDITOR).
+    """
 
     run_id: str
     version: Any
@@ -130,10 +153,20 @@ class Unit:
     kind: str
     fake: bool
     has_report: bool
-    setup: dict[str, Any]
+    setup: dict[str, Any] | None
     machine_s: float | None
     usd: float | None
     tokens: int | None
+
+
+def _setup(
+    record: dict[str, Any],
+) -> dict[str, Any] | None:
+    """The fields one batch must share, auditor included; None if the auditor is unknown."""
+    auditor = _auditor_setup(record)
+    if auditor is None:
+        return None
+    return {name: record.get(name) for name in SETUP_FIELDS} | auditor
 
 
 def to_unit(
@@ -149,7 +182,7 @@ def to_unit(
         kind=_kind(record),
         fake=record.get("base_revision") == FAKE_COMMIT,
         has_report=bool(record.get("report_path")),
-        setup={name: record.get(name) for name in SETUP_FIELDS},
+        setup=_setup(record),
         machine_s=float(machine) if _is_number(machine) else None,
         usd=usd,
         tokens=tokens,
@@ -207,6 +240,8 @@ def _reason(
         return "fake run" if unit.fake else "real run (--include-fake summarizes fake runs only)"
     if unit.kind != wanted:
         return unit.kind if unit.kind.startswith("not") else f"{unit.kind} candidate"
+    if unit.setup is None:
+        return NO_AUDITOR
     return None
 
 
@@ -231,11 +266,12 @@ def _one_setup(
     units: list[Unit],
 ) -> dict[str, Any]:
     """The batch's setup, or a refusal naming every field that differs between runs."""
-    seen = {name: sorted({str(unit.setup[name]) for unit in units}) for name in SETUP_FIELDS}
+    names = (*SETUP_FIELDS, *AUDITOR_SETUP_FIELDS)
+    seen = {name: sorted({str(unit.setup[name]) for unit in units}) for name in names}
     differs = {name: values for name, values in seen.items() if len(values) > 1}
     if differs:
         raise ValueError(f"the runs are not one setup; these differ: {differs}")
-    return dict(units[0].setup)
+    return dict(units[0].setup or {})
 
 
 @dataclass(frozen=True)

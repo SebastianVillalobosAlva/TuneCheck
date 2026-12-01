@@ -1045,6 +1045,14 @@ def test_the_auditor_agent_writes_the_report_and_every_call_is_logged_with_its_s
     text = format_cost_report(report)
     assert "agent calls: 3 (0 failed, 0 unpriced)" in text and AGENT_NAME in text
     assert "agent calls by state (state, calls, failed, unpriced, seconds, tokens in/out):" in text
+    # Which auditor ran, so benchmarks never pool this run with a fake-auditor one.
+    assert report["auditor"] == {
+        "kind": "agents' model",
+        "model": AGENT_NAME,  # The configured model, not the audit record's auditor_model.
+        "max_steps": out["auditor_max_steps"],
+        "max_tokens": out["auditor_max_tokens"],
+    }
+    assert isinstance(out["auditor_max_steps"], int)
 
 
 def _handler_rows(db: RunDatabase, run_id: str) -> list[tuple]:
@@ -1551,6 +1559,13 @@ def test_the_gpu_cost_is_labelled_as_episode_seconds_only(
     report = build_cost_report(db, move.run_id)
     assert report["comparison"]["gpu_cost_basis"] == "episode_seconds_only"
     assert "EPISODE SECONDS ONLY" in format_cost_report(report)
+    # No agents block: Audit's fake auditor wrote the report, and the record says so.
+    assert report["auditor"] == {
+        "kind": "fake",
+        "model": None,
+        "max_steps": None,
+        "max_tokens": None,
+    }
 
 
 def _frozen_suites_dir(

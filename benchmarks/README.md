@@ -84,7 +84,15 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
 ```
 
 - **One batch, one setup.** `--runs-dir` has no default: name the batch's folder. Runs
-  whose model, base revision, config, suite or state machine version differ are refused.
+  whose model, base revision, config, suite, state machine version or auditor differ are
+  refused.
+- **The auditor is part of the setup.** A fake-auditor run and a model-backed one do
+  different work at INVESTIGATE, as do model-backed runs with another model or caps, so
+  they are never pooled. The cost report saves the auditor from version 6 (`auditor`:
+  kind, configured model, max_steps, max_tokens). A record without it, from version 5 or
+  older or from a run that never saved it, is left out and counted with that reason.
+  So in practice no version 5 record reaches a figure, even though 5 and 6 measure
+  `machine_s` alike.
 - **What counts:** runs that produced a report, of one comparability kind (imported
   adapters, or with `--training` trained candidates). Fake runs only with
   `--include-fake`, which summarizes fake runs alone and marks the row FAKE.

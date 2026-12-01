@@ -21,6 +21,7 @@ import pytest
 from tunecheck import main as cli
 from tunecheck.contracts import CandidateConfig, RunConfig
 from tunecheck.platform.cost_report import (
+    AUDITOR_FIELDS,
     COST_REPORT_FILE,
     COST_REPORT_VERSION,
     build_cost_report,
@@ -108,6 +109,22 @@ def test_setup_and_model_loading_is_not_measured_not_zero(db: RunDatabase) -> No
     report = build_cost_report(db, end.run_id)
     assert report["setup_and_model_loading_s"] is None
     assert "Not measured" in report["setup_and_model_loading_note"]
+
+
+def test_a_fake_run_records_the_fake_auditor(db: RunDatabase, tmp_path: Path) -> None:
+    handlers = fake_run_handlers(tmp_path / "runs", lambda run_dir: run_dir / "report.json")
+    end = run_with_fake_approvals(REQUEST, db, handlers)
+    auditor = build_cost_report(db, end.run_id)["auditor"]
+    assert auditor == {"kind": "fake", "model": None, "max_steps": None, "max_tokens": None}
+
+
+def test_a_run_that_never_left_investigate_has_no_auditor(db: RunDatabase) -> None:
+    handlers = _handlers()
+    handlers[State.INVESTIGATE] = lambda run: Step(State.FAILED, "auditor crashed", None)
+    end = run_request(REQUEST, db, handlers)
+    report = build_cost_report(db, end.run_id)
+    assert set(report["auditor"]) == set(AUDITOR_FIELDS)
+    assert all(value is None for value in report["auditor"].values())
 
 
 # Training kept apart

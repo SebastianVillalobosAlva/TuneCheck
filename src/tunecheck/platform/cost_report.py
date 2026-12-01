@@ -26,6 +26,8 @@ Version 6 added agent_calls (promised in #152): every call to an agent's model,
 by state, with how many failed or went unpriced, their seconds, tokens, models
 and instances; an unpriced call makes spend_is_complete false.
 spend_meaning now says gpu_usd also counts the agents' GPU time at INVESTIGATE.
+It also added auditor: which auditor INVESTIGATE was set up with, model and caps,
+so benchmarks never pool a fake-auditor run with a model-backed one (#171 review).
 machine_s is measured as in 5, so benchmarks pool 5 and 6.
 
 Not for blinded readers. The record says whether the candidate was trained or
@@ -85,6 +87,13 @@ tokens are ints):
   run (the process died mid-handler) is unpriced: in no dollar figure. Any
   unpriced call makes spend_is_complete false. INVESTIGATE's own outputs count
   only that attempt's calls (an int), not the run's
+- auditor: which auditor the run was configured to use at INVESTIGATE: kind
+  ("fake", "agents' model", or None when the run never saved one), model (the
+  configured model's name), max_steps and max_tokens (None for the fake, which
+  runs no model and has no caps). It is the setup, not the outcome: a model
+  that stopped early and fell back to the fake's findings still has kind
+  "agents' model". Runs whose auditor differs did different INVESTIGATE work,
+  so their seconds and dollars are not one setup
 - setup_and_model_loading_s: None. The model servers start before a run, so a
   run cannot see their loading time; benchmarks/ measures it once per server
   start. None means "not measured in this run", never 0
@@ -150,6 +159,13 @@ SPEND_MEANING: dict[str, str] = {
         "not as 0; agent calls from an attempt that saved nothing are counted as unpriced in "
         "agent_calls. Training does not report GPU cost yet."
     ),
+}
+# INVESTIGATE output keys copied into the record's auditor block, under these names.
+AUDITOR_FIELDS: dict[str, str] = {
+    "kind": "auditor_mode",
+    "model": "auditor_configured_model",
+    "max_steps": "auditor_max_steps",
+    "max_tokens": "auditor_max_tokens",
 }
 _TRAINED = "Includes training. Compare only with other runs that include training."
 _IMPORTED = (
@@ -258,6 +274,13 @@ def _suite(
         if outputs.get("suite_ref") == refs[0] and isinstance(frozen, bool):
             return refs[0], frozen
     return refs[0], None
+
+
+def _auditor(
+    outputs: dict[str, Any],
+) -> dict[str, Any]:
+    """Which auditor wrote the report, with its model and caps; None where not saved."""
+    return {name: outputs.get(key) for name, key in AUDITOR_FIELDS.items()}
 
 
 def _versions(
@@ -397,6 +420,7 @@ def build_cost_report(
         "unreported_usage": list(dict.fromkeys(str(s) for s in measured.unreported_usage)),
         "spend_is_complete": not measured.unreported_usage and not agents["total"]["unpriced"],
         "agent_calls": agents,
+        "auditor": _auditor(_last_outputs(transitions, State.INVESTIGATE)),
         "setup_and_model_loading_s": None,
         "setup_and_model_loading_note": _SETUP_NOTE,
     }

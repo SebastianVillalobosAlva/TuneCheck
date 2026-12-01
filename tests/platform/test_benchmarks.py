@@ -20,6 +20,15 @@ REAL_REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
 README = Path(__file__).resolve().parents[2] / "benchmarks" / "README.md"
 
 
+MODEL_AUDITOR = {
+    "kind": "agents' model",
+    "model": "Qwen/Qwen3-8B",
+    "max_steps": 30,
+    "max_tokens": 4096,
+}
+FAKE_AUDITOR = {"kind": "fake", "model": None, "max_steps": None, "max_tokens": None}
+
+
 def _record(run_id: str, **changes: Any) -> dict[str, Any]:
     """A served, imported-adapter report's cost record (version 4), with a known spend."""
     record: dict[str, Any] = {
@@ -39,6 +48,7 @@ def _record(run_id: str, **changes: Any) -> dict[str, Any]:
         "unreported_usage": ["PREFLIGHT"],
         "by_state": {"AUDIT_RUN": {"total_usd": 0.5}},
         "comparison": {"total_usd": 0.5, "input_tokens": 1000, "output_tokens": 200},
+        "auditor": dict(MODEL_AUDITOR),  # Saved from version 6; given here so every test has one.
     }
     return record | changes
 
@@ -326,3 +336,50 @@ def test_machine_s_from_a_version_with_no_rule_is_refused() -> None:
 def test_the_known_versions_come_from_the_machine_s_rules() -> None:
     assert bench.KNOWN_VERSIONS == (3, *bench.MACHINE_S_RULE)
     assert bench.MACHINE_S_RULE[5] == bench.MACHINE_S_RULE[6] != bench.MACHINE_S_RULE[4]
+
+
+# The auditor is part of the setup (#171 review)
+
+
+def test_a_fake_auditor_run_beside_a_model_backed_one_is_refused() -> None:
+    fake = _record("f", cost_report_version=6, auditor=dict(FAKE_AUDITOR))
+    model = _record("m", cost_report_version=6)  # Every other setup field the same.
+    with pytest.raises(ValueError, match="not one setup.*auditor_kind"):
+        _summary(model, fake)
+
+
+@pytest.mark.parametrize(
+    "change", [{"model": "Qwen/Qwen3-14B"}, {"max_steps": 10}, {"max_tokens": 1024}]
+)
+def test_model_backed_runs_with_another_auditor_setting_are_refused(change: dict) -> None:
+    other = _record("o", cost_report_version=6, auditor=MODEL_AUDITOR | change)
+    with pytest.raises(ValueError, match="not one setup.*auditor_"):
+        _summary(_record("a", cost_report_version=6), other)
+
+
+@pytest.mark.parametrize("auditor", [FAKE_AUDITOR, MODEL_AUDITOR])
+def test_runs_with_the_same_auditor_pool_and_the_setup_names_it(auditor: dict) -> None:
+    runs = [_record(name, cost_report_version=6, auditor=dict(auditor)) for name in "ab"]
+    summary = _summary(*runs)
+    assert summary.reports == 2 and summary.setup["auditor_kind"] == auditor["kind"]
+    assert summary.setup["auditor_model"] == auditor["model"]
+
+
+@pytest.mark.parametrize("auditor", [None, {}, {"kind": None, "model": "x"}, "fake"])
+def test_a_record_that_does_not_say_which_auditor_ran_is_left_out_and_named(
+    auditor: object,
+) -> None:
+    old = _record("old", cost_report_version=5)
+    if auditor is None:
+        del old["auditor"]  # Version 5 and older never saved it.
+    else:
+        old["auditor"] = auditor
+    summary = _summary(_record("a", cost_report_version=6), old)
+    assert summary.reports == 1 and summary.left_out == {bench.NO_AUDITOR: 1}
+
+
+def test_a_batch_of_only_records_without_an_auditor_is_refused() -> None:
+    old = _record("old", cost_report_version=5)
+    del old["auditor"]
+    with pytest.raises(ValueError, match="no run counts"):
+        _summary(old)
