@@ -50,7 +50,10 @@ tells us when you started evaluating.
 ## TuneCheck's evals: what runs now
 
 The design is in [DESIGN.md](DESIGN.md). Eval 2 (detection and false alarms, the
-headline), eval 1 (scorer agreement) and eval 3 (auditor correctness) are built. None has a real number yet: that needs runs on the GPU and human labels.
+headline), eval 1 (scorer agreement) and eval 3 (auditor correctness) are built. None
+has a real number yet: that needs more runs on the GPU and human labels. Eval 1's 54
+episodes have run and await labels
+([run record](results/eval1-run-2026-11-29/summary.json), which holds no score).
 
 ```bash
 uv run python -m evals.harness                 # the pipeline check on scripted fakes
@@ -89,7 +92,6 @@ the composition and what each metric shows on failure are in
 
 | Missing | Waits on |
 |---|---|
-| Episodes for the 54 items | A real model: Qwen3-8B on the GPU VM (no capacity yet), or any model behind the `ChatModel` protocol |
 | Labels | Two people reading each episode's sheet (DESIGN, "Schedule", step 2) |
 | A baseline number | The team's hosted model (decision record 0008) and a key in `.env` |
 | Eval 2's LLM baseline (reads base and candidate traces per case) | The same model, plus trained candidates; not built yet |
