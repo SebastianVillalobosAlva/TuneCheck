@@ -164,6 +164,7 @@ def test_a_host_reads_the_way_ollama_reads_it(raw: str | None, url: str) -> None
     [
         "ftp://box",
         "http://box/pro xy",  # A path that is not plain segments.
+        "http://box/proxy%oops",  # A percent escape needs two hex digits.
         "box?x=1",
         "box#frag",
         "user:pw@box",  # A login, which would otherwise be dropped without a word.
@@ -406,13 +407,14 @@ def test_run_trial_makes_the_same_checks_as_check_trial(tmp_path: Path) -> None:
         run_trial(HOST, SERVED, _limits(), tmp_path / "file" / "out", client=FakeOllama().client)
 
 
-def test_a_proxy_path_on_the_host_is_kept_on_every_request(tmp_path: Path) -> None:
-    fake = FakeOllama(prefix="/proxy")
-    argv = ["--host", "https://ollama.example/proxy", "--cases", "1", "--max-turns", "1"]
+@pytest.mark.parametrize("prefix", ["/proxy", "/proxy/v1:beta@team"])
+def test_a_proxy_path_on_the_host_is_kept_on_every_request(tmp_path: Path, prefix: str) -> None:
+    fake = FakeOllama(prefix=prefix)
+    argv = ["--host", f"https://ollama.example{prefix}", "--cases", "1", "--max-turns", "1"]
     laptop_trial.main([*argv, "--out", str(tmp_path / "o")], fake.client)
     paths = [request.url.path for request in fake.requests]
-    assert "/proxy/api/tags" in paths and "/proxy/v1/chat/completions" in paths
-    assert all(path.startswith("/proxy/") for path in paths)
+    assert f"{prefix}/api/tags" in paths and f"{prefix}/v1/chat/completions" in paths
+    assert all(path.startswith(f"{prefix}/") for path in paths)
 
 
 def test_a_broken_link_above_the_output_folder_is_refused_before_ollama(tmp_path: Path) -> None:
