@@ -62,7 +62,8 @@ DEFAULT_HOST = "http://localhost:11434"
 OLLAMA_PORT = 11434
 # Ollama's default port for each scheme when the address names none (envconfig.Host).
 _SCHEME_PORTS = {"http": 80, "https": 443}
-_PATH = re.compile(r"(?:/[A-Za-z0-9._~%-]+)+")
+# RFC 3986 path segment characters, including percent-encoded octets.
+_PATH = re.compile(r"(?:/(?:[A-Za-z0-9._~!_PATH = re.compile(r"(?:/[A-Za-z0-9._~%-]+)+")'()*+,;=:@-]|%[0-9A-Fa-f]{2})+)+")
 _HOSTNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?")
 # The Ollama models decision 0006 allows on a laptop, and the Hub model each one is.
 MODELS: dict[str, str] = {
@@ -185,10 +186,12 @@ def ollama_host(
         default_port = _SCHEME_PORTS[scheme]
     else:
         raise ValueError(f"Ollama's host must be http:// or https://, got {raw!r}")
-    for mark, part in (("?", "query"), ("#", "fragment"), ("@", "login")):
+    for mark, part in (("?", "query"), ("#", "fragment")):
         if mark in hostport:
             raise ValueError(f"Ollama's host must not have a {part}: {raw!r}")
     hostport, slash, path = hostport.partition("/")
+    if "@" in hostport:
+        raise ValueError(f"Ollama's host must not have a login: {raw!r}")
     prefix = "/" + path.strip("/") if slash and path.strip("/") else ""
     if prefix and not _PATH.fullmatch(prefix):
         raise ValueError(f"Ollama's host has a path that is not plain segments: {raw!r}")
