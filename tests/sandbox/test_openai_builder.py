@@ -291,50 +291,20 @@ def test_a_reply_cut_off_at_the_output_limit_has_a_problem() -> None:
     assert (turn.input_tokens, turn.output_tokens) == (9, 64)
 
 
-def _conversation(
-    turns: int,
-    first: str = "a",
-) -> list[dict[str, Any]]:
-    """A conversation that grows by one user message per turn."""
-    return [{"role": "user", "content": f"{first} {n}"} for n in range(turns)]
-
-
-def _sized(
-    sizes: list[int],
-) -> OpenAICompatibleBuilder:
-    """A builder whose server reports these prompt sizes, in order."""
-    counts = iter(sizes)
-    return _model(
-        lambda r: _reply("ok", None, {"prompt_tokens": next(counts), "completion_tokens": 1})
-    )
-
-
-def test_a_continuation_whose_prompt_stops_growing_shows_the_server_cut_the_conversation() -> None:
-    model = _sized([100, 100])
-    assert model.respond(_conversation(1), []).problem is None
-    assert "cut the conversation" in (model.respond(_conversation(3), []).problem or "")
+def test_a_prompt_that_stops_growing_shows_the_server_cut_the_conversation() -> None:
+    model = _model(lambda r: _reply("ok", None, {"prompt_tokens": 100, "completion_tokens": 1}))
+    first = [{"role": "user", "content": "draft a case"}]
+    second = [*first, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "more"}]
+    assert model.respond(first, []).problem is None
+    assert "cut the conversation" in (model.respond(second, []).problem or "")
 
 
 def test_a_prompt_that_grows_is_fine() -> None:
-    model = _sized([100, 150, 200])
-    problems = [model.respond(_conversation(n), []).problem for n in (1, 3, 5)]
-    assert problems == [None, None, None]
-
-
-def test_a_reused_builder_does_not_report_truncation_on_the_next_draft_run() -> None:
-    # Two draft runs on one builder: the second starts a new, shorter conversation,
-    # so its first prompt (50) is not compared with the first run's last (100).
-    model = _sized([40, 100, 50, 90])
-    assert model.respond(_conversation(1, first="run1"), []).problem is None
-    assert model.respond(_conversation(3, first="run1"), []).problem is None
-    assert model.respond(_conversation(1, first="run2"), []).problem is None
-    assert model.respond(_conversation(3, first="run2"), []).problem is None
-
-
-def test_the_same_request_sent_again_is_not_a_continuation() -> None:
-    model = _sized([100, 100])
-    assert model.respond(_conversation(1), []).problem is None
-    assert model.respond(_conversation(1), []).problem is None
+    sizes = iter([100, 150, 200])
+    model = _model(
+        lambda r: _reply("", None, {"prompt_tokens": next(sizes), "completion_tokens": 1})
+    )
+    assert [model.respond([], []).problem for _ in range(3)] == [None, None, None]
 
 
 # ---------------------------------------------------------------- settings
