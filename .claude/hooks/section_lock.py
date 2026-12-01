@@ -19,6 +19,8 @@ from pathlib import Path
 SHARED = (
     "src/tunecheck/contracts/",
     "tests/contracts/",
+    "src/tunecheck/agent_model/",
+    "tests/agent_model/",
     "deliverables/",
     "docs/architecture.md",
     "docs/decisions/",
