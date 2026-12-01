@@ -63,7 +63,7 @@ OLLAMA_PORT = 11434
 # Ollama's default port for each scheme when the address names none (envconfig.Host).
 _SCHEME_PORTS = {"http": 80, "https": 443}
 # RFC 3986 path segment characters, including percent-encoded octets.
-_PATH = re.compile(r"(?:/(?:[A-Za-z0-9._~!_PATH = re.compile(r"(?:/[A-Za-z0-9._~%-]+)+")'()*+,;=:@-]|%[0-9A-Fa-f]{2})+)+")
+_PATH = re.compile(r"(?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+)+")
 _HOSTNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?")
 # The Ollama models decision 0006 allows on a laptop, and the Hub model each one is.
 MODELS: dict[str, str] = {
