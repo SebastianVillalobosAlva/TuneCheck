@@ -314,8 +314,7 @@ def test_stopping_reaches_the_servers_child_processes(tmp_path: Path) -> None:
         grace_s=2,
     )
     assert not _answers(port)  # The child that served is gone too.
-    with pytest.raises(ProcessLookupError):
-        os.killpg(process.pid, 0)
+    assert not model_loading._group_alive(process.pid)  # Gone, or zombies only (macOS).
 
 
 def test_a_server_already_on_the_port_is_refused_and_nothing_is_launched(tmp_path: Path) -> None:
@@ -423,3 +422,50 @@ def test_the_printed_stop_command_kills_the_group(
     pgid = int(line.rsplit("-", 1)[1])
     assert line.endswith(f"kill -- -{pgid}")
     os.killpg(pgid, signal.SIGTERM)
+
+
+def test_the_grace_period_covers_a_child_still_shutting_down_after_the_launcher_exits(
+    tmp_path: Path,
+) -> None:
+    # Like vLLM: the launcher exits at once on SIGTERM; its engine child needs 0.5 s to
+    # clean up, then writes a marker. SIGKILL right after the launcher left would lose it.
+    port, marker = _free_port(), tmp_path / "cleaned-up"
+    child = f"""
+import signal, sys, time
+def done(*a):
+    time.sleep(0.5)
+    open({str(marker)!r}, "w").close()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, done)
+{_server_script(port, 0.0, ["candidate"])}
+"""
+    launcher = f"""
+import signal, subprocess, sys
+subprocess.Popen([sys.executable, "-c", {child!r}])
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+signal.pause()
+"""
+    _, _, process = time_to_ready(
+        [sys.executable, "-c", launcher],
+        f"http://127.0.0.1:{port}/v1",
+        tmp_path / "s.log",
+        timeout_s=20,
+        poll_s=0.05,
+        stop=True,
+        grace_s=5,
+    )
+    assert marker.exists()  # The child finished its cleanup inside the grace period.
+    assert not model_loading._group_alive(process.pid)  # Gone, or zombies only (macOS).
+
+
+@pytest.mark.parametrize("name", ["timeout_s", "poll_s", "grace_s"])
+@pytest.mark.parametrize("value", [float("inf"), float("nan")])
+def test_non_finite_timer_limits_are_refused_before_launch(
+    tmp_path: Path, name: str, value: float
+) -> None:
+    marker = tmp_path / "launched"
+    limits = {"timeout_s": 5.0, "poll_s": 0.05, "grace_s": 1.0} | {name: value}
+    command = [sys.executable, "-c", f"open({str(marker)!r}, 'w')"]
+    with pytest.raises(ValueError, match="finite"):
+        time_to_ready(command, "http://127.0.0.1:1/v1", tmp_path / "s.log", **limits)
+    assert not marker.exists()

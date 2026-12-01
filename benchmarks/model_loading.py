@@ -32,6 +32,7 @@ model, and records the seconds:
 import argparse
 import json
 import logging
+import math
 import os
 import shlex
 import signal
@@ -101,14 +102,21 @@ def stop_server(
     process: subprocess.Popen,
     grace_s: float = 60.0,
 ) -> None:
-    """Stop the server's whole process group: SIGTERM, then SIGKILL after grace_s."""
+    """Stop the server's whole process group: SIGTERM, then SIGKILL after grace_s.
+
+    The grace period covers the whole group, not only the launcher: vLLM's
+    engine runs in a child that can still be shutting down after the launcher
+    exits, so the group gets SIGKILL only if any member outlives grace_s.
+    """
     if process.poll() is not None and not _group_alive(process.pid):
         return
     _signal_group(process.pid, signal.SIGTERM)
-    try:
-        process.wait(timeout=grace_s)
-    except subprocess.TimeoutExpired:
-        pass
+    deadline = time.monotonic() + grace_s
+    while time.monotonic() < deadline:
+        process.poll()  # Reaps the launcher once it exits, so it stops counting as alive.
+        if not _group_alive(process.pid):
+            return
+        time.sleep(0.05)
     _signal_group(process.pid, signal.SIGKILL)
     process.wait()
 
@@ -119,8 +127,8 @@ def _signal_group(
 ) -> None:
     try:
         os.killpg(pgid, sig)
-    except ProcessLookupError:
-        pass  # The group is gone already.
+    except (ProcessLookupError, PermissionError):
+        pass  # The group is gone already, or only zombies are left (see _group_alive).
 
 
 def _group_alive(
@@ -129,6 +137,11 @@ def _group_alive(
     try:
         os.killpg(pgid, 0)
     except ProcessLookupError:
+        return False
+    except PermissionError:
+        # macOS answers EPERM when only zombies are left (exited, not yet reaped
+        # by init): nothing is running. The group is our own child's, never another
+        # user's, so EPERM cannot mean a live process we may not signal.
         return False
     return True
 
@@ -164,6 +177,9 @@ def time_to_ready(
     """
     if not command:
         raise ValueError("give the server command after --")
+    limits = {"timeout_s": timeout_s, "poll_s": poll_s, "grace_s": grace_s}
+    if not all(math.isfinite(value) for value in limits.values()):
+        raise ValueError(f"timer limits must be finite numbers, got {limits}")
     if not timeout_s > 0 or not poll_s > 0 or not grace_s >= 0:
         raise ValueError("timeout_s and poll_s must be above 0, grace_s at least 0")
     base_url = base_url.rstrip("/")
