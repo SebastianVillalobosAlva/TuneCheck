@@ -302,6 +302,7 @@ groups:
         items:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: built, text: "Mechanism table shows crashed lost cases apart"}
+          - {status: pr, pr: 183, text: "Zero adapters and run guide for the unchanged control pilot"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
