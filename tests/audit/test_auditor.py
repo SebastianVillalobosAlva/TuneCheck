@@ -225,6 +225,45 @@ def test_a_refused_submission_is_logged_with_its_reason(
     assert "cases ['cs-001'] did not move that way" in refused[0]
 
 
+def test_each_refusal_is_kept_in_the_run_in_order(saved: Saved) -> None:
+    bad_case = _good_findings(saved[0])
+    bad_case["findings"][0]["case_ids"] = [*BILLING, "cs-001"]
+    bad_metric = _good_findings(saved[0])
+    bad_metric["findings"][0]["metric"] = "task_success"
+    turns = [
+        _turn(_call(SUBMIT_TOOL, 1, **bad_case)),
+        _turn(_call("flag_status", 2)),
+        _turn(_call(SUBMIT_TOOL, 3, **bad_metric)),
+        _turn(_call(SUBMIT_TOOL, 4, **_good_findings(saved[0]))),
+    ]
+    run, model = _run(saved, turns)
+
+    assert run.completed and run.rejected_submissions == 2
+    errors = [r["error"] for r in _tool_results(model) if "error" in r]
+    assert list(run.refusal_reasons) == errors  # what the model was sent, in order
+    assert "cases ['cs-001'] did not move that way" in run.refusal_reasons[0]
+    assert "task_success" in run.refusal_reasons[1]
+
+
+def test_a_submission_that_is_not_an_object_is_kept_as_a_refusal(saved: Saved) -> None:
+    turns = [
+        _turn(AuditorCall(call_id="1", name=SUBMIT_TOOL, arguments=["not", "an", "object"])),
+        _turn(_call(SUBMIT_TOOL, 2, **_good_findings(saved[0]))),
+    ]
+    run, _ = _run(saved, turns)
+    assert run.rejected_submissions == 1
+    assert run.refusal_reasons == (f"{SUBMIT_TOOL}: arguments must be a JSON object",)
+
+
+def test_a_fallback_run_keeps_its_refusals(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert not run.completed
+    assert len(run.refusal_reasons) == run.rejected_submissions == 1
+    assert "unknown cases ['cs-999']" in run.refusal_reasons[0]
+
+
 def test_finding_citing_an_unchanged_case_is_refused_then_fixed(saved: Saved) -> None:
     bad = _good_findings(saved[0])
     bad["findings"][0]["case_ids"] = [*BILLING, "cs-001"]

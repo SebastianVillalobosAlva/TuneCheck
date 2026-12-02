@@ -43,7 +43,12 @@ from tunecheck.audit.fake_auditor import (
     fake_findings,
     restate_flag,
 )
-from tunecheck.audit.run_record import FALLBACK_PREFIX, PIPELINE_CHECK_MODEL, AuditRun
+from tunecheck.audit.run_record import (
+    FALLBACK_PREFIX,
+    PIPELINE_CHECK_MODEL,
+    AuditRun,
+    refusal_text,
+)
 from tunecheck.audit.scores import recording_gaps
 from tunecheck.audit.tools import TOOLS, AuditView, call_tool
 from tunecheck.contracts import METRICS, AuditorFindings, Report, ScoreSummary, SignalName
@@ -635,8 +640,7 @@ def _answer_turn(
         if findings is not None:
             return findings, added
         if call.name == SUBMIT_TOOL:
-            tally.rejected += 1
-            # The model sees this error; the log keeps it, so a fallback can be diagnosed.
+            tally.refuse(result)
             logger.info(f"turn {tally.steps}: submission refused: {result}")
         if added + len(result) > MAX_TURN_RESULT_CHARS:
             result = _TURN_FULL
@@ -689,6 +693,19 @@ class _Tally:
     input_tokens: int = 0
     output_tokens: int = 0
     rejected: int = 0
+    reasons: list[str] = field(default_factory=list)
+
+    def refuse(
+        self,
+        result: str,
+    ) -> None:
+        """Count a refused submission and keep the error the model was sent for it."""
+        self.rejected += 1
+        try:
+            error = json.loads(result).get("error", result)
+        except (ValueError, AttributeError):
+            error = result
+        self.reasons.append(refusal_text(str(error) or result))
 
     def run(
         self,
@@ -707,6 +724,7 @@ class _Tally:
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
             rejected_submissions=self.rejected,
+            refusal_reasons=tuple(self.reasons),
         )
 
     def stopped(
