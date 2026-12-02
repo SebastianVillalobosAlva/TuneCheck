@@ -61,13 +61,24 @@ logger = logging.getLogger(__name__)
 # 10: near the turn limit (SUBMIT_SOON_TURNS), the status asks the model to submit, says
 # which cases each kind of finding may cite, and leaves turns to fix a refused submission.
 # 11: with a well-prompted base arm, recording_gaps says its prompt restates the scored rules.
-AUDITOR_PROMPT_VERSION = "11"
+# 12: a refused value that must be one of a fixed list (a kind, metric or signal) is quoted
+# back; a metric or signal refusal says the field can be left out, and names the other field
+# when the value belongs there; an error inside a finding names it by its id, such as
+# "finding f5 (findings.4)", not only by its list position.
+AUDITOR_PROMPT_VERSION = "12"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000
+# The longest rejected value quoted back in a refusal.
+_MAX_QUOTED_CHARS = 60
 MAX_FINDINGS = 50
 MAX_UNTESTED_LINES = 20
 _FINDING_ID = "[A-Za-z0-9_-]{1,32}"
+# For a metric or signal refusal: the other field, and its names.
+_OTHER_LIST: Mapping[str, tuple[str, frozenset[str]]] = {
+    "metric": ("signal", frozenset(get_args(SignalName))),
+    "signal": ("metric", frozenset(METRICS)),
+}
 # The most tool-result text one turn adds to the conversation. Two full results fit.
 MAX_TURN_RESULT_CHARS = 32_000
 # A rough size for text the model has not been charged for yet. Only the provider's
@@ -346,14 +357,79 @@ def _status(
     return f"{note} {text}" if note else text
 
 
+def _quote(
+    value: Any,
+) -> str:
+    """A short, printable form of a rejected value."""
+    text = repr(value)
+    return text if len(text) <= _MAX_QUOTED_CHARS else f"{text[:_MAX_QUOTED_CHARS]}..."
+
+
+def _where(
+    loc: tuple[Any, ...],
+    arguments: Mapping[str, Any],
+) -> str:
+    """Where an error is, naming a finding by its id as well as its list position.
+
+    The prompt asks for ids such as f1, and the other refusals name findings by id, so
+    "findings.4" alone reads as f4 to a model whose fifth finding is f5.
+    """
+    path = ".".join(str(part) for part in loc)
+    if len(loc) < 2 or loc[0] != "findings" or not isinstance(loc[1], int):
+        return path
+    submitted = arguments.get("findings")
+    index = loc[1]
+    finding_id = None
+    if isinstance(submitted, list) and 0 <= index < len(submitted):
+        entry = submitted[index]
+        finding_id = entry.get("finding_id") if isinstance(entry, Mapping) else None
+    rest = ".".join(str(part) for part in loc[2:])
+    if not isinstance(finding_id, str) or not re.fullmatch(_FINDING_ID, finding_id):
+        return path
+    head = f"finding {finding_id} (findings.{index})"
+    return f"{head} {rest}" if rest else head
+
+
+def _not_a_choice(
+    item: Mapping[str, Any],
+) -> str:
+    """A refused fixed-list value: what was sent, and what to do instead.
+
+    metric and signal are both optional, and their names are easy to swap, so the
+    refusal says the field can be left out, and names the other field when the value
+    is one of its names.
+    """
+    value = item["input"]
+    field_name = item["loc"][-1] if item["loc"] else ""
+    text = f"{_quote(value)} is not allowed. {item['msg']}"
+    other = _OTHER_LIST.get(field_name)
+    if other is None:
+        return text
+    other_field, other_names = other
+    if isinstance(value, str) and value in other_names:
+        allowed = item["msg"].removeprefix("Input should be ")
+        text = (
+            f"{_quote(value)} is a {other_field} name: put it in {other_field}, "
+            f"not {field_name}. {field_name} should be {allowed}"
+        )
+    return f"{text}, or leave {field_name} out"
+
+
 def _errors(
     error: ValidationError,
+    arguments: Mapping[str, Any],
 ) -> str:
-    """A ValidationError as short lines the model can act on."""
+    """A ValidationError as short lines the model can act on.
+
+    A value that must be one of a fixed list is quoted back, so the model can see which
+    one was wrong (see _not_a_choice), and an error inside a finding names the finding
+    by its id (see _where).
+    """
     lines = []
     for item in error.errors(include_url=False):
-        where = ".".join(str(part) for part in item["loc"])
-        lines.append(f"{where}: {item['msg']}" if where else item["msg"])
+        where = _where(tuple(item["loc"]), arguments)
+        msg = _not_a_choice(item) if item["type"] == "literal_error" else item["msg"]
+        lines.append(f"{where}: {msg}" if where else msg)
     return "; ".join(lines)
 
 
@@ -440,7 +516,7 @@ def _submit(
             audit=findings,
         )
     except ValidationError as error:
-        return _errors(error)
+        return _errors(error, arguments)
     return findings
 
 
