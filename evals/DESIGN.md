@@ -347,7 +347,7 @@ Code: `evals/scorer_agreement.py`, `evals/stats.py`. Governed by `RUBRIC_VERSION
 - **Recall and precision, per question**: each case counts once. Recall is the share of cases a person called "yes" that the scorer also called "yes" on every episode. Precision is the share of cases the scorer called "yes" on any episode that the person also called "yes" on every episode.
 - **Interval**: Wilson 95% with n = cases (`wilson_interval`), the family breakdown, and the lowest rate after dropping one family (`drop_one_range`).
 - **Exact count match**: questions 2 and 3, rows where the scorer's count equals the person's.
-- **Course single score**: items where the scorer matched the people on every answer. Not the headline, because it pools questions. Needs PR #119.
+- **Course single score**: items where the scorer matched the people on every answer. Not the headline, because it pools questions.
 
 ### Eval 2: detection and false alarms (Audit, the headline)
 
@@ -379,7 +379,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 - **`end_to_end_s`**: the latency number. Whole run, training included. Quote this, not the sum of `elapsed_s` fields, because parallel branches make the sum larger.
 - **Dollars and tokens per bucket**: summed from handler usage; `None` when no handler reported usage.
 - **Training buckets**: always reported apart. An imported-adapter run is never compared with one that includes training.
-- **GPU dollars for a served run** (PR #131): count episode seconds only, so they leave out model loading and idle server time and understate GPU cost.
+- **GPU dollars for a served run**: count episode seconds only, so they leave out model loading and idle server time and understate GPU cost.
 - **`None`** means "not measured", never 0.
 
 ### Components
@@ -421,6 +421,6 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `STATE_MACHINE_VERSION` | `platform/states.py` | States and legal transitions |
 | `BASELINE_PROMPT_VERSION` | `evals/baseline.py` | The baseline's instructions to the LLM that reads each case |
 | `ITEM_FORMAT_VERSION` | `evals/eval_set.py` | Fields of an item in the course eval set file |
-| `AUDITOR_PROMPT_VERSION` | `audit/auditor.py` | The auditor agent's prompt |
-| `AUDIT_RUN_VERSION` | `audit/run_record.py` | The audit run record (`audit-run.json`) |
+| `AUDITOR_PROMPT_VERSION` | `audit/auditor.py` | The auditor's prompt and tool rules |
+| `AUDIT_RUN_VERSION` | `audit/run_record.py` | The `audit-run.json` record eval 3 uses to leave out fallback and fake reports |
 | `READER_VERSION` | `platform/request_reader.py` | Rules for reading a request |
