@@ -34,7 +34,8 @@ class _Recipe:
     task_type: str = "CAUSAL_LM"
     learning_rate: float = 2e-4
     batch_size: int = 1
-    max_tokens: int = 512
+    # Workflow 1 conversations with their tool schemas run about 730 to 880 tokens.
+    max_tokens: int = 2048
 
     @property
     def quantization(self) -> str:
@@ -75,15 +76,32 @@ def _example(
     return _batch(tokenizer, [*messages, {"role": "assistant", "content": answer}])
 
 
-def _batch(
+def _token_ids(
     tokenizer: Any,
     messages: list[dict[str, Any]],
-) -> dict[str, Any]:
+    tools: list[dict[str, Any]] | None = None,
+) -> tuple[list[int], int]:
+    """Tokenize a conversation whose last message is the assistant reply to learn.
+
+    Args:
+        tokenizer: The base model's tokenizer.
+        messages: The conversation up to and including the target reply.
+        tools: Tool schemas in the OpenAI function format, rendered into the
+            system prompt exactly as vLLM renders them at audit time.
+
+    Returns:
+        The full token ids and the number of leading prompt tokens to mask.
+    """
     prefix = tokenizer.apply_chat_template(
-        messages[:-1], tokenize=True, add_generation_prompt=True, enable_thinking=False
+        messages[:-1],
+        tools=tools,
+        tokenize=True,
+        add_generation_prompt=True,
+        enable_thinking=False,
     )
     full = tokenizer.apply_chat_template(
         messages,
+        tools=tools,
         tokenize=True,
         add_generation_prompt=False,
         enable_thinking=False,
@@ -98,7 +116,19 @@ def _batch(
     if full[: len(prefix)] != prefix:
         raise ValueError("Qwen chat template changed; cannot mask the prompt safely")
     if len(full) > RECIPE.max_tokens:
-        raise ValueError(f"training example exceeds the fixed {RECIPE.max_tokens}-token limit")
+        raise ValueError(
+            f"training example has {len(full)} tokens, over the fixed "
+            f"{RECIPE.max_tokens}-token limit"
+        )
+    return full, len(prefix)
+
+
+def _batch(
+    tokenizer: Any,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    full, n_prefix = _token_ids(tokenizer, messages, tools)
     import torch
 
     return {
@@ -107,7 +137,7 @@ def _batch(
             (RECIPE.batch_size, len(full)), dtype=torch.long, device="cuda"
         ),
         "labels": torch.tensor(
-            [[-100] * len(prefix) + full[len(prefix) :]] * RECIPE.batch_size, device="cuda"
+            [[-100] * n_prefix + full[n_prefix:]] * RECIPE.batch_size, device="cuda"
         ),
     }
 

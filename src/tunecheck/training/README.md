@@ -719,9 +719,31 @@ uv run python -m tunecheck.training.checked_qlora \
 ```
 
 The command checks every saved suite for that workflow and refuses to train if the
-Data Agent fails the dataset or flags it for human review. The fixed recipe takes
-one step per record and learns from the final assistant message. A record that
-exceeds the token limit fails instead of being silently truncated.
+Data Agent fails the dataset or flags it for human review.
+
+What the model learns from (recipe `qlora_checked_v2`):
+
+- **Tool schemas.** Every record is rendered with the workflow's tools, built by
+  Sandbox's `to_openai_tools` from the workflow config, the same list vLLM gives the
+  model at audit time. A record may leave `tools` out; if it sets `tools`, they must
+  equal the workflow's, or the command exits with code 2 before any job starts. The
+  job's recipe name carries a hash of the schemas, so a job cannot resume under
+  different tools.
+- **Every assistant turn.** The loss covers every assistant message, tool calls
+  included, not only the final reply. Qwen3 renders an earlier assistant turn
+  without the empty thinking block that comes before a turn it generates, so each
+  turn is trained as its own sequence, ending at that turn, after exactly the
+  prompt the model sees at audit time. The turns of one record share one optimizer
+  step, weighted by their target tokens. A record with k assistant turns costs about
+  k forward and backward passes.
+- **Token limit 2,048.** Workflow 1 conversations with their tool schemas run about
+  730 to 880 tokens. Every turn of every record is tokenized and checked when an
+  attempt starts, before the model loads, so a record over the limit stops the job
+  at once instead of partway through. Nothing is silently truncated.
+
+Record shape: assistant tool calls go in `tool_calls` as
+`[{"type": "function", "function": {"name": ..., "arguments": ...}}]`, and each
+result is a `{"role": "tool", "content": "..."}` message.
 
 Retry with the same arguments to resume from the last checkpoint. The checkpoint
 stores the adapter, optimizer, and random number generator states. Use a separate

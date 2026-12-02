@@ -1,7 +1,14 @@
-"""Train a fixed QLoRA recipe on a local dataset that passes the data checks."""
+"""Train a fixed QLoRA recipe on a local dataset that passes the data checks.
+
+Every record is rendered with the workflow's tool schemas, the same ones vLLM
+gives the model at audit time, and the loss covers every assistant turn, tool
+calls included, not only the final reply. Each assistant turn is scored against
+the exact prompt the model sees when it produces that turn at audit time.
+"""
 
 import argparse
 import fcntl
+import hashlib
 import json
 import logging
 import math
@@ -9,18 +16,78 @@ from pathlib import Path
 from typing import Any
 
 from tunecheck.contracts import HeldoutTemplates, Suite
-from tunecheck.sandbox import workflow_suites
+from tunecheck.sandbox import load_workflow, to_openai_tools, workflow_suites
 from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
 from tunecheck.training.job import JobSpec, NotRetryableError, run_training_job
 from tunecheck.training.provenance import BASE_REVISION, adapter_digest
-from tunecheck.training.smoke_qlora import BASE_MODEL, RECIPE, _batch, _model_and_optimizer
+from tunecheck.training.smoke_qlora import (
+    BASE_MODEL,
+    RECIPE,
+    _batch,
+    _model_and_optimizer,
+    _token_ids,
+)
 
 logger = logging.getLogger(__name__)
 
+# Bump when what the trainer learns from changes. v2: tool schemas in the prompt,
+# loss on every assistant turn, 2,048-token limit (v1: no tools, last reply, 512).
+TRAINING_RECIPE = "qlora_checked_v2"
+
+
+def _tools_digest(
+    tools: list[dict[str, Any]],
+) -> str:
+    """A short hash of the tool schemas, so a job cannot resume under other tools."""
+    text = json.dumps(tools, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _record_problem(
+    record: dict[str, Any],
+    tools: list[dict[str, Any]],
+) -> str | None:
+    """Why this record cannot be trained against the workflow's tools, or None."""
+    if "tools" in record and record["tools"] != tools:
+        return "its tools differ from the workflow's tool schemas served at audit time"
+    seen_user = False
+    for index, message in enumerate(record["messages"]):
+        seen_user = seen_user or message["role"] == "user"
+        if message["role"] == "assistant" and not seen_user:
+            return f"assistant message {index} comes before any user message"
+    return None
+
+
+def _turn_targets(
+    tokenizer: Any,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+) -> list[list[dict[str, Any]]]:
+    """One training conversation per assistant turn, each ending at that turn.
+
+    Qwen3 renders an assistant turn in the history without the empty thinking
+    block it is generated after, so the turns cannot share one sequence without
+    training on a prompt the model never sees. Each turn is checked here, before
+    any GPU work, against the token limit and the prompt-mask rule.
+    """
+    turns = [
+        messages[: index + 1]
+        for index, message in enumerate(messages)
+        if message["role"] == "assistant"
+    ]
+    for turn in turns:
+        _token_ids(tokenizer, turn, tools)
+    return turns
+
 
 class _QLoRATrainer:
-    def __init__(self, records: list[Any]) -> None:
+    def __init__(
+        self,
+        records: list[Any],
+        tools: list[dict[str, Any]],
+    ) -> None:
         self.records = records
+        self.tools = tools
 
     def load(self, checkpoint: Path | None) -> None:
         import torch
@@ -29,6 +96,12 @@ class _QLoRATrainer:
         if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
             raise NotRetryableError("QLoRA requires an NVIDIA GPU with BF16 support")
         self.tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL, revision=BASE_REVISION)
+        self.turns = []
+        for index, record in enumerate(self.records):
+            try:
+                self.turns.append(_turn_targets(self.tokenizer, record["messages"], self.tools))
+            except ValueError as error:
+                raise NotRetryableError(f"record at index {index}: {error}") from error
         adapter = None if checkpoint is None else checkpoint / "adapter"
         self.model, self.optimizer = _model_and_optimizer(adapter)
         if checkpoint is not None:
@@ -38,16 +111,26 @@ class _QLoRATrainer:
             torch.cuda.set_rng_state(state["cuda_rng"])
 
     def step(self, index: int) -> float:
-        try:
-            batch = _batch(self.tokenizer, self.records[index]["messages"])
-        except ValueError as error:
-            raise NotRetryableError(f"record at index {index}: {error}") from error
+        """One optimizer step on every assistant turn of one record.
+
+        Each turn's mean loss is weighted by its share of the record's target
+        tokens, so the step equals the mean loss over all assistant tokens.
+        """
+        batches = [_batch(self.tokenizer, turn, self.tools) for turn in self.turns[index]]
+        sizes = [int((batch["labels"] != -100).sum()) for batch in batches]
+        total = sum(sizes)
         self.optimizer.zero_grad(set_to_none=True)
-        loss = self.model(**batch).loss
-        value = float(loss.detach().cpu())
+        value = 0.0
+        for batch, size in zip(batches, sizes, strict=True):
+            loss = self.model(**batch).loss * (size / total)
+            part = float(loss.detach().cpu())
+            value += part
+            if math.isfinite(part):
+                loss.backward()
         if math.isfinite(value):
-            loss.backward()
             self.optimizer.step()
+        else:
+            self.optimizer.zero_grad(set_to_none=True)
         return value
 
     def save(self, checkpoint: Path) -> None:
@@ -92,6 +175,16 @@ def _run(args: argparse.Namespace) -> int:
     )
     if report.status != "pass" or report.content_digest is None:
         return 2
+    tools = to_openai_tools(load_workflow(heldout.workflow).tools)
+    problems = [
+        (record["id"], problem)
+        for record in records
+        if (problem := _record_problem(record, tools)) is not None
+    ]
+    for record_id, problem in problems:
+        logger.error("Record %s cannot be trained: %s", record_id, problem)
+    if problems:
+        return 2
 
     job_dir = args.job_dir.resolve()
     spec = JobSpec(
@@ -99,7 +192,7 @@ def _run(args: argparse.Namespace) -> int:
         BASE_MODEL,
         BASE_REVISION,
         report.content_digest,
-        "qlora_checked_v1",
+        f"{TRAINING_RECIPE}+tools:{_tools_digest(tools)}",
         RECIPE.seed,
         len(records),
     )
@@ -110,12 +203,18 @@ def _run(args: argparse.Namespace) -> int:
         except BlockingIOError:
             logger.error("Another training process is using %s", job_dir)
             return 1
-        return _attempt(args, records, job_dir, spec)
+        return _attempt(args, records, tools, job_dir, spec)
 
 
-def _attempt(args: argparse.Namespace, records: list[Any], job_dir: Path, spec: JobSpec) -> int:
+def _attempt(
+    args: argparse.Namespace,
+    records: list[Any],
+    tools: list[dict[str, Any]],
+    job_dir: Path,
+    spec: JobSpec,
+) -> int:
     result = run_training_job(
-        spec, _QLoRATrainer(records), job_dir, args.checkpoint_every, args.max_attempts
+        spec, _QLoRATrainer(records, tools), job_dir, args.checkpoint_every, args.max_attempts
     )
     output = result.outputs()
     output.update(
@@ -123,6 +222,8 @@ def _attempt(args: argparse.Namespace, records: list[Any], job_dir: Path, spec: 
         base_revision=spec.base_revision,
         dataset_digest=spec.dataset_digest,
         recipe=spec.recipe,
+        max_tokens=RECIPE.max_tokens,
+        tool_names=[tool["function"]["name"] for tool in tools],
     )
     output["estimated_training_cost_usd"] = (
         None if args.gpu_hourly_usd is None else result.training_s / 3600 * args.gpu_hourly_usd
