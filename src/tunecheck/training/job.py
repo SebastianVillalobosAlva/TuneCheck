@@ -164,7 +164,12 @@ def _read_state(
     path = job_dir / STATE_FILE
     if not path.exists():
         return _State(spec=asdict(spec))
-    saved = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise JobFolderError(f"{path} cannot be read, so the folder's job is unknown") from error
+    if not isinstance(saved, dict):
+        raise JobFolderError(f"{path} is not a job state, so the folder's job is unknown")
     if saved.get("state_version") != JOB_STATE_VERSION:
         raise JobFolderError(
             f"{path} was written under state version {saved.get('state_version')!r}, "

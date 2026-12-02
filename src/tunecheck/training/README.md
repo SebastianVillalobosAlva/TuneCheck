@@ -745,12 +745,14 @@ What the model learns from (recipe `qlora_checked_v2`):
 
 Before any job folder is touched, the command refuses (exit 2, naming each record)
 any record whose shape the audit could not produce: an assistant message that does
-not follow a user or tool message, assistant content that is not text or holds a
-thinking block, a tool call to a tool the workflow does not define, or arguments
-that are not a JSON object, miss a required argument, add one the tool does not
-take, or use a value outside the tool's `enum`. It then loads the tokenizer on CPU and renders and
-masks every turn of every record exactly as training will, so a record over the
-token limit, or one the chat template cannot render, also stops here.
+not follow a user or tool message; assistant content that is not text, holds a
+thinking block or `reasoning_content`, or writes a `<tool_call>` into the text
+instead of `tool_calls`; a tool call to a tool the workflow does not define; or
+arguments that are not a JSON object, miss a required argument, add one the tool
+does not take, or use a value outside the tool's `enum`. It also loads the
+tokenizer on CPU and renders and masks every turn of every record exactly as
+training will, so a record over the token limit, or one the chat template cannot
+render, stops here too. One run names every record that needs fixing.
 
 Record shape: assistant tool calls go in `tool_calls` as
 `[{"id": ..., "type": "function", "function": {"name": ..., "arguments": {...}}}]`,
@@ -762,9 +764,10 @@ This has not yet been compared against a live vLLM render. Each result is a
 
 Retry with the same arguments to resume from the last checkpoint. A job folder
 belongs to one job: rerunning with other data or other tools in the same folder
-exits 2 and moves that folder's `training-result.json` to
-`training-result.previous.json`, so the other job's success never reads as this
-run's result. The checkpoint
+exits 2. Every run that exits 2 (a refused record, a bad limit, another job's
+folder, or an unreadable state file) moves the folder's `training-result.json`
+to `training-result.previous.json`, so an earlier success never reads as this
+run's result. Rerunning the folder's own job writes it again. The checkpoint
 stores the adapter, optimizer, and random number generator states. Use a separate
 job directory per dataset or workflow. The job writes `training-result.json`
 with its dataset digest, base revision, elapsed attempt time, and adapter hash

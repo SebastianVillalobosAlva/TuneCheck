@@ -18,7 +18,7 @@ from typing import Any
 from tunecheck.contracts import HeldoutTemplates, Suite
 from tunecheck.sandbox import load_workflow, to_openai_tools, workflow_suites
 from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
-from tunecheck.training.job import JobFolderError, JobSpec, NotRetryableError, run_training_job
+from tunecheck.training.job import JobSpec, NotRetryableError, run_training_job
 from tunecheck.training.provenance import BASE_REVISION, adapter_digest
 from tunecheck.training.smoke_qlora import (
     BASE_MODEL,
@@ -65,7 +65,7 @@ def _call_problem(
     if not isinstance(function, dict):
         return "a tool call is not {'type': 'function', 'function': {...}}"
     name = function.get("name")
-    if name not in schemas:
+    if not isinstance(name, str) or name not in schemas:
         return f"it calls {name!r}, which the workflow does not define"
     arguments = _arguments(function.get("arguments"))
     if arguments is None:
@@ -98,8 +98,14 @@ def _message_problem(
     content = message.get("content")
     if content is not None and not isinstance(content, str):
         return f"assistant message {index} has content that is not text"
-    if "<think>" in (content or "") or "</think>" in (content or ""):
+    text = content or ""
+    if "<think>" in text or "</think>" in text or message.get("reasoning_content"):
         return f"assistant message {index} holds a thinking block; training runs with thinking off"
+    if "<tool_call>" in text or "</tool_call>" in text:
+        return (
+            f"assistant message {index} writes a tool call into its text; "
+            "put it in tool_calls so it is checked against the workflow's tools"
+        )
     calls = message.get("tool_calls") or []
     if not isinstance(calls, list):
         return f"assistant message {index} has tool_calls that are not a list"
@@ -274,22 +280,35 @@ def _refused_records(
     """Log every record that cannot be trained; True if there is any.
 
     Runs before a job folder is touched, so a bad record never starts a job.
+    Every record is checked in one run: a record with no shape problem is
+    still rendered, so one run names every record that needs fixing.
     """
+    tokenizer = _tokenizer()
     problems = [
         (record["id"], problem)
         for record in records
-        if (problem := _record_problem(record, tools)) is not None
+        if (problem := _record_problem(record, tools) or _render_problem(tokenizer, record, tools))
+        is not None
     ]
-    if not problems:
-        tokenizer = _tokenizer()
-        problems = [
-            (record["id"], problem)
-            for record in records
-            if (problem := _render_problem(tokenizer, record, tools)) is not None
-        ]
     for record_id, problem in problems:
         logger.error("Record %s cannot be trained: %s", record_id, problem)
     return bool(problems)
+
+
+def _set_aside_result(
+    job_dir: Path,
+) -> None:
+    """Move a refused run's folder result aside, so it never reads as this run's.
+
+    The file describes an earlier run in that folder. It is renamed, not
+    deleted; rerunning that folder's own job writes it again.
+    """
+    report_path = job_dir / "training-result.json"
+    if not report_path.exists():
+        return
+    aside = job_dir / "training-result.previous.json"
+    report_path.replace(aside)
+    logger.error("Moved the folder's earlier result to %s", aside)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -355,17 +374,9 @@ def _attempt(
         result = run_training_job(
             spec, _QLoRATrainer(records, tools), job_dir, args.checkpoint_every, args.max_attempts
         )
-    except JobFolderError as error:
-        logger.error("Refused to start: %s", error)
-        report_path = job_dir / "training-result.json"
-        if report_path.exists():
-            # Its success describes the folder's other job, so it must not read
-            # as this run's result.
-            aside = job_dir / "training-result.previous.json"
-            report_path.replace(aside)
-            logger.error("Moved the other job's result to %s", aside)
-        return 2
     except ValueError as error:
+        # A JobFolderError (another job's folder) or a bad limit. main() sets
+        # the folder's old result aside, as for every refusal.
         logger.error("Refused to start: %s", error)
         return 2
     output = result.outputs()
@@ -414,7 +425,10 @@ def main() -> None:
         level=logging.INFO,
         format="%(asctime)s,p%(process)s,{%(filename)s:%(lineno)d},%(levelname)s,%(message)s",
     )
-    raise SystemExit(_run(args))
+    code = _run(args)
+    if code == 2:
+        _set_aside_result(args.job_dir.resolve())
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":

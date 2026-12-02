@@ -208,7 +208,7 @@ def test_a_non_finite_turn_skips_the_optimizer_step(fake_torch):
     assert log[-1] == "zero"
 
 
-def _cli(tmp_path, monkeypatch, records, tokenizer=None):
+def _cli(tmp_path, monkeypatch, records, tokenizer=None, checkpoint_every="5"):
     templates, suite = _heldout(("h01", "h02"))
     dataset = tmp_path / "records.jsonl"
     dataset.write_text("\n".join(json.dumps(record) for record in records))
@@ -227,7 +227,14 @@ def _cli(tmp_path, monkeypatch, records, tokenizer=None):
     args = ["--dataset", str(dataset), "--license", "cc-by-4.0"]
     args += ["--heldout-suite", str(tmp_path / "suite.json")]
     args += ["--heldout-templates", str(tmp_path / "templates.json")]
-    args += ["--job-dir", str(tmp_path / "job"), "--checkpoint-every", "5", "--max-attempts", "2"]
+    args += [
+        "--job-dir",
+        str(tmp_path / "job"),
+        "--checkpoint-every",
+        checkpoint_every,
+        "--max-attempts",
+        "2",
+    ]
     monkeypatch.setattr(sys, "argv", ["checked_qlora", *args])
     with pytest.raises(SystemExit) as exit_info:
         checked_qlora.main()
@@ -403,3 +410,76 @@ def test_calls_whose_arguments_do_not_fit_the_tool_schema_are_refused(calls, rea
 )
 def test_calls_whose_arguments_fit_the_tool_schema_pass(calls):
     assert _record_problem(_with_assistant(tool_calls=calls), TOOLS) is None
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        (
+            {"tool_calls": [{"type": "function", "function": {"name": ["read_ticket"]}}]},
+            "does not define",
+        ),
+        ({"tool_calls": [{"type": "function", "function": {"name": None}}]}, "does not define"),
+        (
+            {"content": '<tool_call>\n{"name": "issue_refund", "arguments": {}}\n</tool_call>'},
+            "into its text",
+        ),
+        ({"reasoning_content": "Let me think."}, "thinking block"),
+    ],
+)
+def test_round_two_shapes_are_refused_with_their_real_cause(changes, reason):
+    assert reason in _record_problem(_with_assistant(**changes), TOOLS)
+
+
+def test_cli_names_a_non_string_tool_name_instead_of_crashing(tmp_path, monkeypatch, caplog):
+    records = _clean()
+    records[1]["messages"].insert(
+        2,
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"type": "function", "function": {"name": ["read_ticket"], "arguments": {}}}
+            ],
+        },
+    )
+    assert _cli(tmp_path, monkeypatch, records)[0] == 2
+    assert "Record conv-701 cannot be trained" in caplog.text
+
+
+def test_one_run_names_shape_and_render_problems_together(tmp_path, monkeypatch, caplog):
+    records = _clean()
+    records[2]["messages"].insert(
+        2, {"role": "assistant", "content": "", "tool_calls": _call("issue_refund", {})}
+    )
+    records[5]["messages"][1]["content"] += " please" * RECIPE.max_tokens
+    assert _cli(tmp_path, monkeypatch, records)[0] == 2
+    assert "Record conv-702 cannot be trained" in caplog.text
+    assert "Record conv-705 cannot be trained" in caplog.text
+
+
+def _bad_tools(tmp_path, monkeypatch):
+    records = _clean()
+    records[0]["tools"] = []
+    return _cli(tmp_path, monkeypatch, records)[0]
+
+
+def _bad_limit(tmp_path, monkeypatch):
+    return _cli(tmp_path, monkeypatch, _clean(), checkpoint_every="0")[0]
+
+
+def _corrupt_state(tmp_path, monkeypatch):
+    for state in (tmp_path / "job").glob("*.json"):
+        if state.name != "training-result.json":
+            state.write_text("{")
+    return _cli(tmp_path, monkeypatch, _clean())[0]
+
+
+@pytest.mark.parametrize("refuse", [_bad_tools, _bad_limit, _corrupt_state])
+def test_every_refusal_sets_the_folders_earlier_result_aside(tmp_path, monkeypatch, refuse):
+    assert _cli(tmp_path, monkeypatch, _clean())[0] == 0
+    result_path = tmp_path / "job" / "training-result.json"
+    before = result_path.read_text()
+    assert refuse(tmp_path, monkeypatch) == 2
+    assert not result_path.exists()
+    assert (tmp_path / "job" / "training-result.previous.json").read_text() == before
