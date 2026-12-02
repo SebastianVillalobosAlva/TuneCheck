@@ -816,6 +816,7 @@ def test_checked_qlora_cli_gates_gpu_jobs(tmp_path, monkeypatch, leaks):
     monkeypatch.setattr(checked_qlora, "workflow_suites", lambda workflow: [SUITE])
     monkeypatch.setattr(checked_qlora, "run_training_job", run_on_cpu)
     monkeypatch.setattr(checked_qlora, "adapter_digest", lambda path: "abc")
+    monkeypatch.setattr(checked_qlora, "_tokenizer", lambda: _RenderingTokenizer())
     monkeypatch.setattr(
         sys,
         "argv",
@@ -841,3 +842,10 @@ def test_checked_qlora_cli_gates_gpu_jobs(tmp_path, monkeypatch, leaks):
         checked_qlora.main()
     assert exit_info.value.code == (2 if leaks else 0)
     assert job_dir.exists() is not leaks
+
+
+class _RenderingTokenizer:
+    """Renders two tokens per message, so every turn has one target token."""
+
+    def apply_chat_template(self, messages, **kwargs):
+        return list(range(2 * len(messages) + int(kwargs["add_generation_prompt"])))

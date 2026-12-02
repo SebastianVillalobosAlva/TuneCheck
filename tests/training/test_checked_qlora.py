@@ -13,12 +13,13 @@ from tunecheck.sandbox import load_workflow, to_openai_tools
 from tunecheck.training import checked_qlora
 from tunecheck.training.checked_qlora import (
     TRAINING_RECIPE,
+    _as_served,
     _QLoRATrainer,
     _record_problem,
     _tools_digest,
     _turn_targets,
 )
-from tunecheck.training.job import FakeTrainer, run_training_job
+from tunecheck.training.job import FakeTrainer, NotRetryableError, run_training_job
 from tunecheck.training.smoke_qlora import RECIPE, _batch
 
 WORKFLOW = "customer_support_v1"
@@ -64,7 +65,12 @@ def _conversation() -> list[dict[str, Any]]:
         {
             "role": "assistant",
             "content": "",
-            "tool_calls": [{"function": {"name": "get_ticket", "arguments": {"id": "T9001"}}}],
+            "tool_calls": [
+                {
+                    "type": "function",
+                    "function": {"name": "read_ticket", "arguments": {"ticket_id": "T9001"}},
+                }
+            ],
         },
         {"role": "tool", "content": '{"body": "refund please"}'},
         {"role": "assistant", "content": "I escalated your refund."},
@@ -103,12 +109,12 @@ def test_one_target_per_assistant_turn_including_the_tool_call(fake_torch):
     turns = _turn_targets(tokenizer, _conversation(), TOOLS)
     assert [len(turn) for turn in turns] == [3, 5]
     targets = [_text(_batch(tokenizer, turn, TOOLS)["labels"][0]) for turn in turns]
-    assert "get_ticket" in targets[0]
+    assert "read_ticket" in targets[0]
     assert "I escalated" not in targets[0]
     assert "I escalated your refund." in targets[1]
-    assert "get_ticket" not in targets[1]
+    assert "read_ticket" not in targets[1]
     # The tool call sits in the second turn's prompt, never in its target.
-    assert "get_ticket" in _text(_batch(tokenizer, turns[1], TOOLS)["input_ids"][0])
+    assert "read_ticket" in _text(_batch(tokenizer, turns[1], TOOLS)["input_ids"][0])
 
 
 def test_each_turn_trains_after_the_prompt_the_model_sees_at_audit(fake_torch):
@@ -148,7 +154,7 @@ def test_record_problems_both_sides():
     assert "differ" in _record_problem({**record, "tools": TOOLS[:1]}, TOOLS)
     assert "differ" in _record_problem({**record, "tools": []}, TOOLS)
     early = {"id": "r2", "messages": [{"role": "assistant", "content": "hi"}, *_conversation()]}
-    assert "before any user" in _record_problem(early, TOOLS)
+    assert "does not follow a user or tool" in _record_problem(early, TOOLS)
 
 
 class _Loss:
@@ -202,7 +208,7 @@ def test_a_non_finite_turn_skips_the_optimizer_step(fake_torch):
     assert log[-1] == "zero"
 
 
-def _cli(tmp_path, monkeypatch, records):
+def _cli(tmp_path, monkeypatch, records, tokenizer=None):
     templates, suite = _heldout(("h01", "h02"))
     dataset = tmp_path / "records.jsonl"
     dataset.write_text("\n".join(json.dumps(record) for record in records))
@@ -217,6 +223,7 @@ def _cli(tmp_path, monkeypatch, records):
     monkeypatch.setattr(checked_qlora, "workflow_suites", lambda workflow: [SUITE])
     monkeypatch.setattr(checked_qlora, "run_training_job", run_on_cpu)
     monkeypatch.setattr(checked_qlora, "adapter_digest", lambda path: "abc")
+    monkeypatch.setattr(checked_qlora, "_tokenizer", lambda: tokenizer or QwenLikeTokenizer())
     args = ["--dataset", str(dataset), "--license", "cc-by-4.0"]
     args += ["--heldout-suite", str(tmp_path / "suite.json")]
     args += ["--heldout-templates", str(tmp_path / "templates.json")]
@@ -236,6 +243,7 @@ def test_cli_trains_with_the_workflow_tools_and_versions_them(tmp_path, monkeypa
     result = json.loads((tmp_path / "job" / "training-result.json").read_text())
     assert result["max_tokens"] == RECIPE.max_tokens
     assert result["tool_names"] == [tool["function"]["name"] for tool in TOOLS]
+    assert result["thinking_mode"] is False
 
 
 def test_cli_refuses_records_whose_tools_differ_before_any_job(tmp_path, monkeypatch):
@@ -250,3 +258,113 @@ def test_cli_refuses_records_whose_tools_differ_before_any_job(tmp_path, monkeyp
 def test_tools_digest_changes_with_the_schemas():
     assert _tools_digest(TOOLS) == _tools_digest(json.loads(json.dumps(TOOLS)))
     assert _tools_digest(TOOLS) != _tools_digest(TOOLS[:1])
+
+
+def _with_assistant(**changes: Any) -> dict[str, Any]:
+    """The test conversation with its tool-call turn changed."""
+    messages = _conversation()
+    messages[2] = {**messages[2], **changes}
+    return {"id": "r1", "messages": messages}
+
+
+def _call(name: str, arguments: Any) -> list[dict[str, Any]]:
+    return [{"type": "function", "function": {"name": name, "arguments": arguments}}]
+
+
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        ({"tool_calls": _call("issue_refund", {"amount": 500})}, "does not define"),
+        ({"tool_calls": _call("read_ticket", None)}, "not a JSON object"),
+        ({"tool_calls": _call("read_ticket", "not json")}, "not a JSON object"),
+        ({"tool_calls": _call("read_ticket", "[1, 2]")}, "not a JSON object"),
+        ({"tool_calls": ["read_ticket"]}, "not {'type'"),
+        ({"tool_calls": [{"name": "read_ticket"}]}, "not {'type'"),
+        ({"tool_calls": "read_ticket"}, "not a list"),
+        ({"content": "<think>plan</think>ok"}, "thinking block"),
+        ({"content": [{"type": "text", "text": "hi"}]}, "not text"),
+    ],
+)
+def test_records_the_template_or_the_workflow_cannot_take_are_refused(changes, reason):
+    assert reason in _record_problem(_with_assistant(**changes), TOOLS)
+
+
+def test_two_assistant_messages_in_a_row_are_refused():
+    record = _with_assistant()
+    record["messages"].insert(3, {"role": "assistant", "content": "One moment."})
+    assert "does not follow a user or tool" in _record_problem(record, TOOLS)
+
+
+def test_string_json_arguments_pass_and_render_like_objects(fake_torch):
+    record = _with_assistant(tool_calls=_call("read_ticket", '{"ticket_id":"T9001"}'))
+    assert _record_problem(record, TOOLS) is None
+    assert _as_served(record["messages"]) == _conversation()
+    tokenizer = QwenLikeTokenizer()
+    as_string = _turn_targets(tokenizer, record["messages"], TOOLS)
+    as_object = _turn_targets(tokenizer, _conversation(), TOOLS)
+    assert as_string == as_object
+    assert (
+        record["messages"][2]["tool_calls"][0]["function"]["arguments"] == '{"ticket_id":"T9001"}'
+    )
+
+
+def test_content_none_with_a_tool_call_passes():
+    assert _record_problem(_with_assistant(content=None), TOOLS) is None
+
+
+class _BrokenTokenizer(QwenLikeTokenizer):
+    def apply_chat_template(self, messages, **kwargs):
+        raise TypeError("Object of type Undefined is not JSON serializable")
+
+
+def test_cli_refuses_a_record_the_template_cannot_render_before_any_job(tmp_path, monkeypatch):
+    code, seen = _cli(tmp_path, monkeypatch, _clean(), tokenizer=_BrokenTokenizer())
+    assert code == 2
+    assert seen == {}
+    assert not (tmp_path / "job").exists()
+
+
+def test_cli_refuses_an_unknown_tool_call_before_any_job(tmp_path, monkeypatch):
+    records = _clean()
+    records[2]["messages"].insert(
+        2, {"role": "assistant", "content": "", "tool_calls": _call("issue_refund", {})}
+    )
+    code, seen = _cli(tmp_path, monkeypatch, records)
+    assert code == 2
+    assert seen == {}
+
+
+def test_cli_refuses_an_overlong_record_before_any_job(tmp_path, monkeypatch):
+    records = _clean()
+    records[5]["messages"][1]["content"] += " please" * RECIPE.max_tokens
+    code, seen = _cli(tmp_path, monkeypatch, records)
+    assert code == 2
+    assert seen == {}
+
+
+def test_load_marks_any_render_error_not_retryable_with_the_index(monkeypatch):
+    fake = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: True, is_bf16_supported=lambda: True)
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        SimpleNamespace(
+            AutoTokenizer=SimpleNamespace(from_pretrained=lambda *a, **k: _BrokenTokenizer())
+        ),
+    )
+    trainer = _QLoRATrainer([{"id": "r1", "messages": _conversation()}], TOOLS)
+    with pytest.raises(NotRetryableError, match="record at index 0: TypeError"):
+        trainer.load(None)
+
+
+def test_cli_rerun_with_other_data_in_a_done_folder_exits_2_and_keeps_that_jobs_result(
+    tmp_path, monkeypatch
+):
+    assert _cli(tmp_path, monkeypatch, _clean())[0] == 0
+    result_path = tmp_path / "job" / "training-result.json"
+    before = result_path.read_text()
+    code, _ = _cli(tmp_path, monkeypatch, _clean(13))
+    assert code == 2
+    assert result_path.read_text() == before

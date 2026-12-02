@@ -31,7 +31,8 @@ from tunecheck.training.smoke_qlora import (
 logger = logging.getLogger(__name__)
 
 # Bump when what the trainer learns from changes. v2: tool schemas in the prompt,
-# loss on every assistant turn, 2,048-token limit (v1: no tools, last reply, 512).
+# loss on every assistant turn, 2,048-token limit, string tool-call arguments
+# parsed as vLLM does (v1: no tools, last reply, 512). Thinking stays off.
 TRAINING_RECIPE = "qlora_checked_v2"
 
 
@@ -43,19 +44,104 @@ def _tools_digest(
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
+def _arguments(
+    value: Any,
+) -> dict[str, Any] | None:
+    """A tool call's arguments as an object, or None if they are not one."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return None
+    return value if isinstance(value, dict) else None
+
+
+def _call_problem(
+    call: Any,
+    names: set[str],
+) -> str | None:
+    """Why one assistant tool call cannot be trained, or None."""
+    function = call.get("function") if isinstance(call, dict) else None
+    if not isinstance(function, dict):
+        return "a tool call is not {'type': 'function', 'function': {...}}"
+    if function.get("name") not in names:
+        return f"it calls {function.get('name')!r}, which the workflow does not define"
+    if _arguments(function.get("arguments")) is None:
+        return f"its call to {function['name']!r} has arguments that are not a JSON object"
+    return None
+
+
+def _message_problem(
+    index: int,
+    message: dict[str, Any],
+    previous: str | None,
+    names: set[str],
+) -> str | None:
+    """Why one message cannot be rendered and masked like the audit, or None."""
+    if message["role"] != "assistant":
+        return None
+    if previous not in ("user", "tool"):
+        return f"assistant message {index} does not follow a user or tool message"
+    content = message.get("content")
+    if content is not None and not isinstance(content, str):
+        return f"assistant message {index} has content that is not text"
+    if "<think>" in (content or "") or "</think>" in (content or ""):
+        return f"assistant message {index} holds a thinking block; training runs with thinking off"
+    calls = message.get("tool_calls") or []
+    if not isinstance(calls, list):
+        return f"assistant message {index} has tool_calls that are not a list"
+    for call in calls:
+        if (problem := _call_problem(call, names)) is not None:
+            return f"assistant message {index}: {problem}"
+    return None
+
+
 def _record_problem(
     record: dict[str, Any],
     tools: list[dict[str, Any]],
 ) -> str | None:
-    """Why this record cannot be trained against the workflow's tools, or None."""
+    """Why this record cannot be trained against the workflow's tools, or None.
+
+    Checks the shape only. The CLI also renders every turn with the tokenizer
+    before any job starts, which catches what the chat template refuses.
+    """
     if "tools" in record and record["tools"] != tools:
         return "its tools differ from the workflow's tool schemas served at audit time"
-    seen_user = False
+    names = {tool["function"]["name"] for tool in tools}
+    previous = None
     for index, message in enumerate(record["messages"]):
-        seen_user = seen_user or message["role"] == "user"
-        if message["role"] == "assistant" and not seen_user:
-            return f"assistant message {index} comes before any user message"
+        if (problem := _message_problem(index, message, previous, names)) is not None:
+            return problem
+        previous = message["role"]
     return None
+
+
+def _as_served(
+    messages: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Copy the messages with string tool-call arguments parsed into objects.
+
+    vLLM parses history arguments into objects before it applies the chat
+    template, which then prints them with its own spacing. Parsing here keeps
+    the training prompt byte-identical to the audit prompt.
+    """
+    served = []
+    for message in messages:
+        calls = message.get("tool_calls")
+        if message["role"] == "assistant" and calls:
+            calls = [
+                {
+                    **call,
+                    "function": {
+                        **call["function"],
+                        "arguments": _arguments(call["function"].get("arguments")),
+                    },
+                }
+                for call in calls
+            ]
+            message = {**message, "tool_calls": calls}
+        served.append(message)
+    return served
 
 
 def _turn_targets(
@@ -70,6 +156,7 @@ def _turn_targets(
     training on a prompt the model never sees. Each turn is checked here, before
     any GPU work, against the token limit and the prompt-mask rule.
     """
+    messages = _as_served(messages)
     turns = [
         messages[: index + 1]
         for index, message in enumerate(messages)
@@ -100,8 +187,8 @@ class _QLoRATrainer:
         for index, record in enumerate(self.records):
             try:
                 self.turns.append(_turn_targets(self.tokenizer, record["messages"], self.tools))
-            except ValueError as error:
-                raise NotRetryableError(f"record at index {index}: {error}") from error
+            except Exception as error:
+                raise NotRetryableError(f"record at index {index}: {error!r}") from error
         adapter = None if checkpoint is None else checkpoint / "adapter"
         self.model, self.optimizer = _model_and_optimizer(adapter)
         if checkpoint is not None:
@@ -147,6 +234,51 @@ class _QLoRATrainer:
         )
 
 
+def _tokenizer() -> Any:
+    """The base model's tokenizer at the pinned revision; runs on CPU."""
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(BASE_MODEL, revision=BASE_REVISION)
+
+
+def _render_problem(
+    tokenizer: Any,
+    record: dict[str, Any],
+    tools: list[dict[str, Any]],
+) -> str | None:
+    """Render and mask every turn as an attempt would; any failure is the reason."""
+    try:
+        _turn_targets(tokenizer, record["messages"], tools)
+    except Exception as error:
+        return f"its turns cannot be rendered: {error!r}"
+    return None
+
+
+def _refused_records(
+    records: list[Any],
+    tools: list[dict[str, Any]],
+) -> bool:
+    """Log every record that cannot be trained; True if there is any.
+
+    Runs before a job folder is touched, so a bad record never starts a job.
+    """
+    problems = [
+        (record["id"], problem)
+        for record in records
+        if (problem := _record_problem(record, tools)) is not None
+    ]
+    if not problems:
+        tokenizer = _tokenizer()
+        problems = [
+            (record["id"], problem)
+            for record in records
+            if (problem := _render_problem(tokenizer, record, tools)) is not None
+        ]
+    for record_id, problem in problems:
+        logger.error("Record %s cannot be trained: %s", record_id, problem)
+    return bool(problems)
+
+
 def _run(args: argparse.Namespace) -> int:
     records = load_jsonl(args.dataset)
     heldout = Suite.model_validate_json(args.heldout_suite.read_text(encoding="utf-8"))
@@ -176,14 +308,7 @@ def _run(args: argparse.Namespace) -> int:
     if report.status != "pass" or report.content_digest is None:
         return 2
     tools = to_openai_tools(load_workflow(heldout.workflow).tools)
-    problems = [
-        (record["id"], problem)
-        for record in records
-        if (problem := _record_problem(record, tools)) is not None
-    ]
-    for record_id, problem in problems:
-        logger.error("Record %s cannot be trained: %s", record_id, problem)
-    if problems:
+    if _refused_records(records, tools):
         return 2
 
     job_dir = args.job_dir.resolve()
@@ -213,9 +338,16 @@ def _attempt(
     job_dir: Path,
     spec: JobSpec,
 ) -> int:
-    result = run_training_job(
-        spec, _QLoRATrainer(records, tools), job_dir, args.checkpoint_every, args.max_attempts
-    )
+    try:
+        result = run_training_job(
+            spec, _QLoRATrainer(records, tools), job_dir, args.checkpoint_every, args.max_attempts
+        )
+    except ValueError as error:
+        # Raised before any training: another job's folder or a bad limit. The
+        # folder's existing training-result.json belongs to that other job and
+        # names its own dataset digest and recipe; this run writes nothing.
+        logger.error("Refused to start: %s", error)
+        return 2
     output = result.outputs()
     output.update(
         base_model=spec.base_model,
@@ -223,6 +355,7 @@ def _attempt(
         dataset_digest=spec.dataset_digest,
         recipe=spec.recipe,
         max_tokens=RECIPE.max_tokens,
+        thinking_mode=False,
         tool_names=[tool["function"]["name"] for tool in tools],
     )
     output["estimated_training_cost_usd"] = (

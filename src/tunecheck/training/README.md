@@ -738,15 +738,31 @@ What the model learns from (recipe `qlora_checked_v2`):
   step, weighted by their target tokens. A record with k assistant turns costs about
   k forward and backward passes.
 - **Token limit 2,048.** Workflow 1 conversations with their tool schemas run about
-  730 to 880 tokens. Every turn of every record is tokenized and checked when an
-  attempt starts, before the model loads, so a record over the limit stops the job
-  at once instead of partway through. Nothing is silently truncated.
+  730 to 880 tokens. Nothing is silently truncated.
+- **Thinking off.** Every turn is rendered with `enable_thinking=False`, and
+  `training-result.json` records `"thinking_mode": false`. Audit the adapter with
+  thinking off too.
+
+Before any job folder is touched, the command refuses (exit 2, naming each record)
+any record whose shape the audit could not produce: an assistant message that does
+not follow a user or tool message, assistant content that is not text or holds a
+thinking block, a tool call to a tool the workflow does not define, or arguments
+that are not a JSON object. It then loads the tokenizer on CPU and renders and
+masks every turn of every record exactly as training will, so a record over the
+token limit, or one the chat template cannot render, also stops here.
 
 Record shape: assistant tool calls go in `tool_calls` as
-`[{"type": "function", "function": {"name": ..., "arguments": ...}}]`, and each
-result is a `{"role": "tool", "content": "..."}` message.
+`[{"id": ..., "type": "function", "function": {"name": ..., "arguments": {...}}}]`,
+the shape `serving.py` sends vLLM. `arguments` may be an object or a JSON string
+of one; a string is parsed before rendering, as vLLM's chat preprocessing does,
+so the chat template prints it with the same spacing in training and in the audit.
+This has not yet been compared against a live vLLM render. Each result is a
+`{"role": "tool", "tool_call_id": ..., "content": "..."}` message.
 
-Retry with the same arguments to resume from the last checkpoint. The checkpoint
+Retry with the same arguments to resume from the last checkpoint. A job folder
+belongs to one job: rerunning with other data or other tools in the same folder
+exits 2 and writes nothing, and that folder's `training-result.json` still
+describes its own job (its dataset digest and recipe). The checkpoint
 stores the adapter, optimizer, and random number generator states. Use a separate
 job directory per dataset or workflow. The job writes `training-result.json`
 with its dataset digest, base revision, elapsed attempt time, and adapter hash
