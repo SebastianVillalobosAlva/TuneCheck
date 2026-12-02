@@ -31,7 +31,7 @@ from typing import Any
 
 from tunecheck.contracts import RunConfig
 from tunecheck.platform.database import CONFIG_KEY as CONFIG_KEY  # Handlers write it.
-from tunecheck.platform.database import Decision, Usage
+from tunecheck.platform.database import AgentCall, Decision, Usage
 from tunecheck.platform.states import TERMINAL_STATES, WAITING_STATES, State
 
 
@@ -48,6 +48,10 @@ class RunContext:
     (AWAITING_APPROVAL, NEEDS_REVIEW, REPORT_READY), and None in every other
     state. The graph runs a waiting state's handler only once a decision exists,
     and refuses a move that does not lead where the decision leads.
+
+    record_agent_call saves one call an agent made to its model in the run's own
+    database (agent_calls.py wraps the model to call it). The graph always sets
+    it; it is None only in a RunContext a test builds by hand.
     """
 
     run_id: str
@@ -55,6 +59,7 @@ class RunContext:
     outputs: dict[State, dict[str, Any]] = field(default_factory=dict)
     config: RunConfig | None = None
     decision: Decision | None = None
+    record_agent_call: Callable[[AgentCall], None] | None = None
 
 
 @dataclass(frozen=True)

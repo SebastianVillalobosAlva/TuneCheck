@@ -30,6 +30,8 @@ from tunecheck.platform.orchestrator import (
 from tunecheck.platform.states import State
 
 REQUEST = "fine-tune Qwen3-8B on support tickets for customer_support_v1"
+# The request side checks the named model against the config (request_reader).
+REQUEST_14B = "fine-tune Qwen3-14B on support tickets for customer_support_v1"
 
 TRAINED = RunConfig(
     base_model="Qwen/Qwen3-8B",
@@ -373,7 +375,8 @@ def test_out_of_memory_on_every_model_stops_at_the_smallest(db: RunDatabase) -> 
             State.TRAINING_FAILED, "CUDA out of memory", outputs={"failure_kind": OUT_OF_MEMORY}
         )
 
-    end = run_request(REQUEST, db, _handlers(training, config=_with_model("Qwen/Qwen3-14B")))
+    config = _with_model("Qwen/Qwen3-14B")
+    end = run_request(REQUEST_14B, db, _handlers(training, config=config))
     assert end.to_state is State.FAILED
     assert trained == ["Qwen/Qwen3-14B", "Qwen/Qwen3-8B", "Qwen/Qwen3-4B"]
     assert end.reason.endswith("no smaller supported model to try")
@@ -459,7 +462,7 @@ def test_a_worst_case_chooser_is_still_capped(db: RunDatabase) -> None:
 
     handlers = _handlers(training, config=_with_model("Qwen/Qwen3-14B"))
     handlers[State.TRAINING_FAILED] = training_failed_handler(1, choose=greedy)
-    end = run_request(REQUEST, db, handlers, max_steps=500)
+    end = run_request(REQUEST_14B, db, handlers, max_steps=500)
     assert end.to_state is State.FAILED
     # (max_retries + 1) tries per model, on each of the three models, and no more.
     assert attempts == ["Qwen/Qwen3-14B"] * 2 + ["Qwen/Qwen3-8B"] * 2 + ["Qwen/Qwen3-4B"] * 2

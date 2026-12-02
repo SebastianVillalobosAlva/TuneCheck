@@ -29,6 +29,7 @@ import math
 import operator
 import time
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
@@ -54,6 +55,7 @@ from tunecheck.platform.handlers import (
     Step,
     stub_handlers,
 )
+from tunecheck.platform.request_reader import read_then_check
 from tunecheck.platform.states import (
     BRANCHES_JOINED,
     LEGAL_TRANSITIONS,
@@ -114,7 +116,7 @@ def _context(
         if CONFIG_KEY in row.outputs:
             config = RunConfig.model_validate(row.outputs[CONFIG_KEY])
     decision = db.decision_for(run_id, state) if state in WAITING_STATES else None
-    return RunContext(run_id, request, outputs, config, decision)
+    return RunContext(run_id, request, outputs, config, decision, db.record_agent_call)
 
 
 # For an existing adapter there is no dataset to check and nothing to train. The run
@@ -269,11 +271,12 @@ def _advance(
     if skipped is not None:
         # No handler ran, so there is no handler_runs row and nothing was spent.
         return _save(db, run.run_id, state, skipped)
+    started_at = datetime.now(UTC)  # The wall clock moves are stamped on, for person_wait_s.
     started = time.perf_counter()
     step = _run_handler(state, handler, run)
     elapsed_s = time.perf_counter() - started
     # Saved before the move: the time and money were spent even if it is refused.
-    db.record_handler_run(run.run_id, state, elapsed_s, step.usage)
+    db.record_handler_run(run.run_id, state, elapsed_s, step.usage, started_at=started_at)
     return _save(db, run.run_id, state, _follow_decision(state, step, run.decision))
 
 
@@ -501,7 +504,9 @@ def run_request(
 
     The request guardrail runs first, on every run: a refused request ends in
     REJECTED before the REQUEST handler runs. To run without it, pass
-    allow_everything explicitly.
+    allow_everything explicitly. Then the config the REQUEST handler chooses is
+    checked against what the request names (request_reader): a request naming
+    another model, workflow, adapter or thinking setting ends in REJECTED.
 
     A run stops at AWAITING_APPROVAL, NEEDS_REVIEW and REPORT_READY until a
     person's decision is saved (RunDatabase.record_decision). It then waits in
@@ -535,7 +540,8 @@ def run_request(
     _check_limits(max_steps, max_budget_usd)
     handlers = dict(stub_handlers() if handlers is None else handlers)
     if State.REQUEST in handlers:
-        handlers[State.REQUEST] = guard_request(handlers[State.REQUEST], guardrail)
+        checked = read_then_check(handlers[State.REQUEST])
+        handlers[State.REQUEST] = guard_request(checked, guardrail)
     graph = build_graph(db, handlers, max_budget_usd)
     run_id = db.create_run(request)
     start: _GraphState = {"run_id": run_id, "request": request, "next": {}}

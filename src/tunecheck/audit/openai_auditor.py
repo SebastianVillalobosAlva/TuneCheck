@@ -1,0 +1,151 @@
+"""The auditor's AuditorModel for an OpenAI-compatible chat server (decision 0009).
+
+A thin wrapper over the shared client in `tunecheck.agent_model`, which holds the request
+format, the `problem` rules (a cut-off reply, a context-window 400, a prompt that stops
+growing), the settings checks and the error handling that the module docstring there
+describes. This file only maps its `ModelTurn` to `AuditorTurn`, names `AuditorServerError`,
+and reads the `TUNECHECK_AUDITOR_*` variables (falling back to the shared
+`TUNECHECK_AGENT_*` ones).
+
+Two behaviours the auditor loop depends on, both from the shared client: a token count the
+server leaves out is None, never 0, so the loop stops the audit and records why (pilot
+check 1); and a turn whose `problem` is set stops the audit with that reason, so the report
+is a recorded fallback, not a lost audit. A transport error, a timeout, a 5xx, or a reply
+with no message object raises AuditorServerError, which stops the audit (AuditorModel's
+contract); write_report then saves no report. Any other 4xx raises ValueError.
+
+The model names itself "<model>@<revision>, <quantization>", which goes into every report's
+`auditor_model` (hard rule 8; pilot check 4).
+
+From the environment (or .env):
+    TUNECHECK_AUDITOR_BASE_URL           the API root, for example http://agents-vm:8000/v1
+    TUNECHECK_AUDITOR_MODEL              the served model id
+    TUNECHECK_AUDITOR_REVISION           the pinned Hub commit (or the Ollama model digest)
+    TUNECHECK_AUDITOR_QUANTIZATION       for example bf16, or an Ollama tag such as q4_K_M
+    TUNECHECK_AUDITOR_API_KEY            optional; sent as a bearer token if set
+    TUNECHECK_AUDITOR_TIMEOUT_S          optional; seconds per request (default 120)
+    TUNECHECK_AUDITOR_MAX_OUTPUT_TOKENS  optional; the most tokens one reply may write
+                                         (default 4096)
+Each falls back to the same name with TUNECHECK_AGENT_ in place of TUNECHECK_AUDITOR_.
+On Ollama, raise its context window (OLLAMA_CONTEXT_LENGTH) above the audit's max_tokens
+budget; its OpenAI endpoint cannot set it per request.
+"""
+
+import logging
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import httpx
+from dotenv import load_dotenv
+
+from tunecheck.agent_model import (
+    ModelServerError,
+    ModelTurn,
+    OpenAIChatClient,
+    env_name,
+    settings_from_env,
+)
+from tunecheck.audit.auditor import AuditorCall, AuditorTurn
+
+logger = logging.getLogger(__name__)
+
+_AGENT = "AUDITOR"
+ENV_BASE_URL = env_name(_AGENT, "BASE_URL")
+ENV_MODEL = env_name(_AGENT, "MODEL")
+ENV_REVISION = env_name(_AGENT, "REVISION")
+ENV_QUANTIZATION = env_name(_AGENT, "QUANTIZATION")
+ENV_API_KEY = env_name(_AGENT, "API_KEY")
+ENV_TIMEOUT_S = env_name(_AGENT, "TIMEOUT_S")
+ENV_MAX_OUTPUT_TOKENS = env_name(_AGENT, "MAX_OUTPUT_TOKENS")
+
+DEFAULT_TIMEOUT_S = 120.0
+# The most tokens one reply may write. A long submit_findings call (an overview and
+# about ten findings) passes 2,048, so the default leaves room; set it from .env.
+DEFAULT_MAX_OUTPUT_TOKENS = 4096
+
+
+class AuditorServerError(ModelServerError):
+    """The agents' model server failed or sent no usable reply. It stops the audit."""
+
+
+def _new_client(
+    timeout_s: float,
+) -> httpx.Client:
+    """The HTTP client for one adapter. A function, so tests can replace it."""
+    return httpx.Client(timeout=timeout_s)
+
+
+def _auditor_turn(
+    turn: ModelTurn,
+) -> AuditorTurn:
+    """The shared client's turn as the auditor loop's turn."""
+    return AuditorTurn(
+        text=turn.text,
+        calls=tuple(AuditorCall(c.call_id, c.name, c.arguments) for c in turn.calls),
+        input_tokens=turn.input_tokens,
+        output_tokens=turn.output_tokens,
+        problem=turn.problem,
+    )
+
+
+class OpenAICompatibleAuditor(OpenAIChatClient):
+    """An AuditorModel served by vLLM or Ollama through the OpenAI chat API.
+
+    Arguments are those of `tunecheck.agent_model.OpenAIChatClient`, which compares each
+    turn's prompt size only with earlier turns of the same conversation.
+
+    Raises:
+        ValueError: If a setting is empty or malformed, or a limit is out of range.
+    """
+
+    server_error = AuditorServerError
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        revision: str,
+        quantization: str,
+        api_key: str | None = None,
+        timeout_s: float = DEFAULT_TIMEOUT_S,
+        max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+        client: httpx.Client | None = None,
+    ) -> None:
+        super().__init__(
+            base_url=base_url,
+            model=model,
+            revision=revision,
+            quantization=quantization,
+            api_key=api_key,
+            timeout_s=timeout_s,
+            max_output_tokens=max_output_tokens,
+            client=client,
+            client_factory=lambda timeout: _new_client(timeout),
+        )
+
+    def respond(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]],
+    ) -> AuditorTurn:
+        """Send the conversation and return the model's next turn.
+
+        Raises:
+            AuditorServerError: On a transport error, a timeout, a 5xx, or a reply with no
+                message object. It stops the audit.
+            ValueError: On a 4xx other than a context-window 400 (a wrong URL, model or key).
+        """
+        return _auditor_turn(self.chat(messages, tools))
+
+
+def auditor_model_from_env() -> OpenAICompatibleAuditor:
+    """Build the auditor's model from the environment, after loading .env.
+
+    Raises:
+        ValueError: If a required variable is not set (naming every missing one), or a
+            setting is malformed.
+    """
+    load_dotenv()
+    settings = settings_from_env(_AGENT, default_max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS)
+    return OpenAICompatibleAuditor(**settings)

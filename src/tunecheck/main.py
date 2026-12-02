@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from tunecheck.contracts import RunConfig
+from tunecheck.contracts import DEFAULT_MAX_SERVER_ERRORS_PER_CASE, RunConfig
 from tunecheck.platform.cost_report import build_cost_report, format_cost_report
 from tunecheck.platform.database import (
     DecisionRefusedError,
@@ -29,9 +29,14 @@ from tunecheck.platform.database import (
 from tunecheck.platform.fake_approver import run_with_fake_approvals
 from tunecheck.platform.graph import MAX_BUDGET_USD, resume_run, run_request
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, stub_handlers
-from tunecheck.platform.integration import fake_run_handlers
+from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
+from tunecheck.platform.mcp_server import DECIDED_BY_PLACEHOLDER
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
-from tunecheck.platform.served_run import load_served_run, served_run_handlers
+from tunecheck.platform.served_run import (
+    load_agents_target,
+    load_served_run,
+    served_run_handlers,
+)
 from tunecheck.platform.states import WAITING_STATES, State
 
 logging.basicConfig(
@@ -124,7 +129,8 @@ terminal, so a coding agent cannot approve for them.
         "--decide",
         nargs=2,
         metavar=("RUN_ID", "CHOICE"),
-        help="Save a person's decision for a waiting run, then resume it (needs --served-run)",
+        help="Save a person's decision for a waiting run, then resume it (needs --served-run or "
+        "--fake-run, as the run started)",
     )
     parser.add_argument(
         "--decided-by",
@@ -215,23 +221,50 @@ def run(
     )
 
 
+def build_handlers(
+    served_run: Path | None,
+    fake_run: bool,
+    runs_dir: Path,
+    max_training_retries: int = MAX_TRAINING_RETRIES,
+) -> dict[State, Handler]:
+    """The handlers a run uses: served, fake, or the stubs.
+
+    The CLI and benchmarks.run_batch both build runs here, so a benchmark
+    measures the same setup a person runs.
+
+    Args:
+        served_run: The served run file, or None.
+        fake_run: Use the fakes (only when served_run is None).
+        runs_dir: Each run's files go in runs_dir/<run_id>.
+        max_training_retries: Most training retries per model.
+
+    Raises:
+        OSError, ValueError: If the served run file, or the agents' model it
+            names, cannot be used. The agents' model is built here, so a bad
+            .env stops before any GPU work.
+    """
+    if served_run is not None:
+        config, target = load_served_run(served_run)
+        agents = load_agents_target(served_run)
+        handlers = served_run_handlers(config, target, runs_dir, agents=agents)
+    elif fake_run:
+        handlers = fake_run_handlers(runs_dir, max_training_retries=max_training_retries)
+    else:
+        handlers = stub_handlers()
+    handlers[State.TRAINING_FAILED] = training_failed_handler(max_training_retries)
+    return handlers
+
+
 def _handlers(
     args: argparse.Namespace,
 ) -> dict[State, Handler]:
-    """The handlers a run uses: served, fake, or the stubs."""
-    retries = args.max_training_retries
-    if args.served_run is not None:
-        try:
-            config, target = load_served_run(args.served_run)
-        except (OSError, ValueError) as exc:
-            raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
-        handlers = served_run_handlers(config, target, args.db.parent)
-    elif args.fake_run:
-        handlers = fake_run_handlers(args.db.parent, max_training_retries=retries)
-    else:
-        handlers = stub_handlers()
-    handlers[State.TRAINING_FAILED] = training_failed_handler(retries)
-    return handlers
+    """The handlers for the CLI's arguments; a bad run file ends the command."""
+    try:
+        return build_handlers(
+            args.served_run, args.fake_run, args.db.parent, args.max_training_retries
+        )
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot use {args.served_run}: {exc}") from None
 
 
 def _report_end(
@@ -250,18 +283,33 @@ def _report_end(
 def _check_same_config(
     db: RunDatabase,
     run_id: str,
-    run_file: Path,
+    config: RunConfig,
+    source: str,
 ) -> None:
-    """Refuse a run file whose config is not the one the run started with.
+    """Refuse handlers whose config is not the one the run started with.
 
-    A resumed run uses its saved config, so an edited file would be ignored.
+    A resumed run uses its saved config, so an edited run file would be
+    ignored, and the fake handlers on a served run would audit the wrong model.
+
+    Args:
+        db: The run database.
+        run_id: The run to resume.
+        config: The config the given handlers were built for.
+        source: Where that config came from, for the error message.
     """
-    config, _ = load_served_run(run_file)
     started = next(
         (m.outputs[CONFIG_KEY] for m in db.transitions(run_id) if CONFIG_KEY in m.outputs), None
     )
-    if started is None or RunConfig.model_validate(started).revision() != config.revision():
-        raise SystemExit(f"{run_file} does not hold the config run {run_id} started with")
+    if started is None:
+        raise SystemExit(f"run {run_id} saved no config to check {source} against")
+    saved = RunConfig.model_validate(started)
+    if saved.schema_version == 1 and config.schema_version == 2:
+        # A file with no schema_version is version 2 now. With the version 1
+        # default ceiling it is the same config the run started with.
+        if config.eval.max_server_errors_per_case == DEFAULT_MAX_SERVER_ERRORS_PER_CASE:
+            config = config.model_copy(update={"schema_version": 1})
+    if saved.revision() != config.revision():
+        raise SystemExit(f"{source} does not hold the config run {run_id} started with")
 
 
 def _decide(
@@ -279,11 +327,19 @@ def _decide(
         raise SystemExit(f"no database at {args.db}")
     db = RunDatabase(args.db)
     try:
-        _check_same_config(db, run_id, args.served_run)
-        waiting = sorted(db.waiting_states(run_id))
-        if len(waiting) != 1:
-            raise SystemExit(f"run {run_id} is waiting in {waiting or 'no state'}, not one state")
-        db.record_decision(run_id, waiting[0], choice, args.decided_by)
+        if args.served_run is not None:
+            config, _ = load_served_run(args.served_run)
+            _check_same_config(db, run_id, config, str(args.served_run))
+        else:
+            _check_same_config(db, run_id, FAKE_CONFIG, "--fake-run")
+        # The choices at the waiting states do not overlap, so the choice names the state.
+        waiting = db.waiting_states(run_id)
+        deciding = [state for state in waiting if choice in WAITING_STATES[state]]
+        if len(deciding) != 1:
+            raise SystemExit(
+                f"run {run_id} is not waiting for {choice!r}; it waits in {waiting or 'no state'}"
+            )
+        db.record_decision(run_id, deciding[0], choice, args.decided_by)
     except RunNotFoundError:
         raise SystemExit(f"no run {run_id!r} in {args.db}") from None
     except (DecisionRefusedError, RunFinishedError) as exc:
@@ -318,8 +374,11 @@ def main() -> None:
         return
 
     if args.decide is not None:
-        if args.served_run is None or not args.decided_by:
-            parser.error("--decide needs --served-run and --decided-by")
+        modes = int(args.served_run is not None) + int(args.fake_run)
+        if modes != 1 or not args.decided_by:
+            parser.error("--decide needs --decided-by and one of --served-run or --fake-run")
+        if args.decided_by.strip() == DECIDED_BY_PLACEHOLDER:
+            parser.error(f"--decided-by: put your own name in place of {DECIDED_BY_PLACEHOLDER}")
         _report_end(_decide(args, _handlers(args)))
         return
 

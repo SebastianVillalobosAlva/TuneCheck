@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "report_id": "report-840d8f06",
+  "report_sha256": "be4c53265108d96acc90f7fcaee6cd546e1c0d93e23bc012eed77349ddab0bc4",
+  "auditor": "model",
+  "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+  "completed": true,
+  "stop_reason": "submitted",
+  "steps": 4,
+  "input_tokens": 8056,
+  "output_tokens": 896,
+  "rejected_submissions": 0
+}

@@ -1,5 +1,5 @@
 {
-  "check_version": 2,
+  "check_version": 3,
   "suite_ref": "customer_support_v1@0a5812b0b54d",
   "heldout_suite_ref": "customer_support_v1@dda040f125de",
   "heldout_set_hash": "e516d428d5c1",

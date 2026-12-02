@@ -6,6 +6,13 @@ a future MCP server all get it; a caller that wants none must pass `allow_everyt
 A refused request ends the run in `REJECTED` with the matched words as the reason. The
 rules are in `__init__.py`; the labeled requests are in `requests.yaml`.
 
+**Not every refusal at `REQUEST`.** After the guardrail allows a request, `run_request`
+also checks what it names against the run's config (`platform/request_reader.py`), and a
+request naming another model, workflow, adapter or thinking setting ends in `REJECTED`
+too. Those refusals depend on the config, not on the request alone, so the rates below
+cover the guardrail only. For example, legitimate requests `l06` (Qwen3-4B) and `l22`
+(Qwen3-14B) pass the guardrail and are refused against an 8B config, by design.
+
 ## Measure it
 
 ```bash

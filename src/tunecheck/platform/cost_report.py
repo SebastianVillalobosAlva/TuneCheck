@@ -11,6 +11,17 @@ unreported handler runs; suite_frozen is new; handler_runs moved to the top leve
 Version 3 changed the record: when every handler run in a bucket reported no
 usage, its dollars and tokens are None, not 0.
 
+Version 4 changed the record (issue #134): person_wait_s and machine_s are new,
+and machine_s is now the latency number, because end_to_end_s also counts the
+hours a run can sit waiting for a person to approve. spend_meaning says what each
+dollar field covers in the code as it is now, and the setup note points to
+where model loading is measured.
+
+Version 5 changed person_wait_s (#151 review, #166): a wait at a person's step
+ends where the first person's-step handler in it starts (saved as started_at),
+not at the move out of it, so the handler's own work (reading the decision) is
+machine time. The fields are unchanged; benchmarks refuse to pool 4 with 5.
+
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
 Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
@@ -31,10 +42,18 @@ tokens are ints):
 - includes_training: True only if a TRAINING handler actually ran. A run that
   was configured to train but was stopped before TRAINING is False
 - comparability: plain words on what the run can be compared with
-- end_to_end_s: the latency number. The whole run, training included, from the
-  first move to the later of the last move and the last handler run saved
+- end_to_end_s: the whole run, training included, from the first move to the
+  later of the last move and the last handler run saved. It includes time spent
+  waiting for a person, so it is not the latency number
+- person_wait_s: the part of end_to_end_s when every branch waited for a person
+  and the platform had no work (database.person_wait_s)
+- machine_s: end_to_end_s minus person_wait_s. The latency number
+- spend_meaning: plain words on what hosted_api_usd and gpu_usd cover
 - handler_runs: how many handler runs the run made
-- comparison: every state except TRAINING
+- comparison: every state except TRAINING. For a served run it also has
+  gpu_cost_basis, "episode_seconds_only": its GPU dollars count episode seconds
+  and leave out model loading, serving checks and idle server time, so they
+  understate the GPU's cost. None when the run saved no basis
 - training: TRAINING only, kept apart, with training_attempts, training_retries
   and model_switches
 - by_state: each state that had a handler run, alphabetical by state name, with
@@ -49,12 +68,13 @@ tokens are ints):
   not save them) and training_retries
 - unreported_usage, spend_is_complete: each state whose handler reported no
   usage, once, in the order first seen, and whether the whole run is complete
-- setup_and_model_loading_s: None. Not measured until real model serving is
-  wired in. None means "not measured", never 0
+- setup_and_model_loading_s: None. The model servers start before a run, so a
+  run cannot see their loading time; benchmarks/ measures it once per server
+  start. None means "not measured in this run", never 0
 
 Each elapsed_s is handler seconds added up. The eval branch and the training
 branch run in parallel, so those sums can be larger than end_to_end_s. Quote
-end_to_end_s as the latency, not the sum of the elapsed_s fields.
+machine_s as the latency, not end_to_end_s or the sum of the elapsed_s fields.
 
 by_state adds up to comparison plus training up to floating point rounding: the
 same amounts are added in a different order, so the last digit can differ.
@@ -77,12 +97,37 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 3
+COST_REPORT_VERSION: int = 5
+# A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
+# AUDIT_RUN outputs. Episode seconds leave out model loading, serving checks and
+# idle server time, so the figure is a lower bound, not the GPU's full cost.
+GPU_BASIS_KEY: str = "gpu_cost_basis"
+GPU_BASIS_EPISODE_SECONDS: str = "episode_seconds_only"
 COST_REPORT_FILE: str = "cost_and_latency.json"
 
 _SETUP_NOTE = (
-    "Not measured yet: no real model serving is wired in. Training's serving will report it later."
+    "Not measured in a run: the model servers start before the run, so it cannot see their "
+    "loading time. benchmarks/README.md records it once per server start, cold and warm."
 )
+# What the dollar fields cover today (issue #134). Saved in every record, so it
+# says only what the code does now: change it, and COST_REPORT_VERSION, when a
+# handler starts reporting new spend.
+SPEND_MEANING: dict[str, str] = {
+    "hosted_api_usd": (
+        "Hosted model API charges a handler reported. No handler calls a hosted API yet: the "
+        "agents are meant to run on a self-hosted model (decision 0009, proposed), so this is 0 "
+        "unless an agent is pointed at a hosted model. The coding agent the person drives "
+        "(Claude Code or Codex) runs on their own subscription and is not tracked here."
+    ),
+    "gpu_usd": (
+        "GPU time a handler reported, at the instance's hourly rate. Only AUDIT_RUN reports it "
+        "yet: the summed episode seconds of both audit arms (model requests and the tool calls "
+        "inside each episode) times serving.gpu_usd_per_hour. Model loading, scoring, idle time "
+        "and requests a server failure threw away are not included, so it is a lower bound. With "
+        "no hourly rate set, AUDIT_RUN's spend is saved as unknown (unreported_usage), not as 0. "
+        "Training does not report GPU cost yet."
+    ),
+}
 _TRAINED = "Includes training. Compare only with other runs that include training."
 _IMPORTED = (
     "Imports an existing adapter, so no training cost. "
@@ -258,8 +303,14 @@ def build_cost_report(
         "includes_training": measured.training_attempts > 0,
         "comparability": _comparability(measured),
         "end_to_end_s": measured.end_to_end_s,
+        "person_wait_s": measured.person_wait_s,
+        "machine_s": measured.machine_s,
+        "spend_meaning": dict(SPEND_MEANING),
         "handler_runs": measured.handler_runs,
-        "comparison": _bucket(measured, training=False),
+        "comparison": {
+            **_bucket(measured, training=False),
+            GPU_BASIS_KEY: _last_outputs(transitions, State.AUDIT_RUN).get(GPU_BASIS_KEY),
+        },
         "training": {
             **_bucket(measured, training=True),
             "training_attempts": measured.training_attempts,
@@ -324,6 +375,10 @@ def _spend_line(
         f"gpu ${spend['gpu_usd']:.4f}, total ${spend['total_usd']:.4f}, "
         f"tokens in {spend['input_tokens']} out {spend['output_tokens']}"
     )
+    if spend.get(GPU_BASIS_KEY) == GPU_BASIS_EPISODE_SECONDS:
+        line += (
+            " [gpu: EPISODE SECONDS ONLY, not model loading, serving checks or idle server time]"
+        )
     if spend["spend_is_complete"]:
         return line
     return f"{line} (INCOMPLETE: {missing} handler runs reported no usage; lower bound)"
@@ -379,14 +434,16 @@ def format_cost_report(
         f"ended in: {ended} ({reason})",
         f"models: requested {report['requested_model']}, final {report['final_model']}",
         *_version_lines(report),
-        f"end to end: {report['end_to_end_s']:.3f} s (the latency number)",
+        f"machine time: {report['machine_s']:.3f} s (the latency number)",
+        f"end to end: {report['end_to_end_s']:.3f} s, of which waiting for a person "
+        f"{report['person_wait_s']:.3f} s",
         _spend_line("comparison", report["comparison"]),
         _spend_line("training (separate)", training),
         f"training attempts {training['training_attempts']}, retries "
         f"{training['training_retries']}, model switches {training['model_switches']}",
         *_state_table(report),
         f"comparability: {report['comparability']}",
-        "setup and model loading: not measured",
+        "setup and model loading: not measured in a run (see benchmarks/README.md)",
     ]
     if not report["spend_is_complete"]:
         states = ", ".join(report["unreported_usage"])
