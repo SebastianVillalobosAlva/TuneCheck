@@ -22,7 +22,8 @@ recorded, and its results go to `evals/results/pipeline/`, out of the score hist
 
 `--rows` runs eval 2 on a rows file anywhere outside `evals/dataset/`, for a pilot that
 must not borrow the calibration or final name (experiments/eval2-pilot.md). Its results
-go beside the rows file unless `--out` says otherwise, and record the dataset as "rows".
+go beside the rows file as rows-<stamp>.json unless `--out` says otherwise, never in
+`evals/results` itself, and record the dataset as "rows" with its repo-relative path.
 
 Why the confidence interval is not optional: a rate without n beside it cannot be
 compared to anything. Twenty questions cannot separate 80 percent from 60 percent,
@@ -62,6 +63,8 @@ DATASET_PATH: Path = Path("evals/dataset/eval_set.jsonl")
 RESULTS_DIR: Path = Path("evals/results")
 DATASET_DIR: Path = Path("evals/dataset")
 ROWS_DATASET = "rows"
+# The repo root, so --rows checks and records paths the same way from any working folder.
+REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 PIPELINE_DIR_NAME = "pipeline"
 CANDIDATE_DATASETS: tuple[str, ...] = ("candidates_calibration", "candidates_final")
 LABEL_DATASETS: tuple[str, ...] = ("scorer_agreement", "findings")
@@ -389,41 +392,68 @@ def _results_path(
     dataset: str,
     stamp: str,
 ) -> Path:
-    """Where a run's file goes. A pipeline check may never land in evals/results itself."""
+    """Where a run's file goes.
+
+    A pipeline check or a --rows pilot may never land in evals/results itself, which
+    holds the score history. A pipeline check defaults to evals/results/pipeline/; a
+    pilot's default (beside its rows file) is set by run_dataset and checked here.
+    """
     if dataset == "pipeline":
         path = out_path or RESULTS_DIR / PIPELINE_DIR_NAME / f"{stamp}.json"
-        if path.resolve().parent == RESULTS_DIR.resolve():
-            raise ValueError(
-                f"a pipeline check is out of the score history: write it under "
-                f"{RESULTS_DIR / PIPELINE_DIR_NAME}, not {RESULTS_DIR}"
-            )
-        return path
-    return out_path or RESULTS_DIR / f"{dataset}-{stamp}.json"
+        where = f"write it under {RESULTS_DIR / PIPELINE_DIR_NAME}"
+    elif dataset == ROWS_DATASET and out_path is not None:
+        path = out_path
+        where = "keep the rows file in a folder of its own"
+    else:
+        return out_path or RESULTS_DIR / f"{dataset}-{stamp}.json"
+    if path.resolve().parent == RESULTS_DIR.resolve():
+        raise ValueError(
+            f"a {dataset} run is out of the score history: {where}, not in {RESULTS_DIR} itself"
+        )
+    return path
 
 
-def _rows_file(
+def check_rows_file(
     rows_path: Path,
 ) -> Path:
-    """Check a --rows file: it exists and is not in evals/dataset, whose files --dataset reads."""
+    """Check a --rows file and return it resolved.
+
+    The file must exist, be a file, sit inside the repo (so the results can name it
+    relative to the repo root), and not be in evals/dataset, whose files --dataset reads
+    and DESIGN commits only when labels lock. The check is the same from any working folder.
+
+    Raises:
+        ValueError: Naming which of these the file breaks.
+    """
+    if not rows_path.exists():
+        raise ValueError(f"{rows_path} does not exist")
     if not rows_path.is_file():
-        raise FileNotFoundError(rows_path)
-    if DATASET_DIR.resolve() in rows_path.resolve().parents:
-        raise ValueError(
-            f"{rows_path} is in {DATASET_DIR}; run those files with --dataset, and keep a "
-            "pilot's rows file beside its results instead"
-        )
-    return rows_path
+        raise ValueError(f"{rows_path} is not a file")
+    resolved = rows_path.resolve()
+    if not resolved.is_relative_to(REPO_ROOT):
+        raise ValueError(f"{rows_path} is outside the repo; keep it under evals/results")
+    dataset_dirs = {DATASET_DIR.resolve(), (REPO_ROOT / "evals" / "dataset").resolve()}
+    for seen in (resolved, rows_path.absolute()):
+        if any(seen.is_relative_to(folder) for folder in dataset_dirs):
+            raise ValueError(
+                f"{rows_path} is in {DATASET_DIR}; run those files with --dataset, and keep a "
+                "pilot's rows file beside its results instead"
+            )
+    return resolved
 
 
 def _candidate_rows(
     dataset: str,
     rows_path: Path | None,
 ) -> tuple[Path, list[CandidateRow], dict[str, Any]]:
-    """Load a candidates dataset or a --rows file: its folder, rows, and dataset header."""
-    file = _rows_file(rows_path) if rows_path is not None else DATASET_DIR / f"{dataset}.jsonl"
-    name = ROWS_DATASET if rows_path is not None else dataset
+    """Load a candidates dataset or a checked --rows file: its folder, rows, and header."""
+    if rows_path is not None:
+        file, recorded = rows_path, str(rows_path.relative_to(REPO_ROOT))
+    else:
+        file = DATASET_DIR / f"{dataset}.jsonl"
+        recorded = str(file)
     rows = load_candidates(file)
-    return file.parent, rows, {"name": name, "path": str(file), "sha256": _sha256_file(file)}
+    return file.parent, rows, {"name": dataset, "path": recorded, "sha256": _sha256_file(file)}
 
 
 def run_dataset(
@@ -438,26 +468,29 @@ def run_dataset(
     """Run eval 2 on the pipeline fakes or on a candidates file, and write the results.
 
     Args:
-        dataset: "pipeline", "candidates_calibration" or "candidates_final". Ignored
-            when rows_path is given.
+        dataset: "pipeline", "candidates_calibration", "candidates_final", or "rows"
+            for a --rows file.
         k: Lost cases that flag a candidate. Fixed for the pipeline check.
         m: Verification lost cases that make a candidate regressed. Fixed for the pipeline check.
         limit: Only use the first rows.
         confidence: Interval confidence level.
         out_path: Where to write, or None for the default place (beside a rows file).
-        rows_path: A rows file outside evals/dataset, run in place of dataset.
+        rows_path: The rows file, already passed through check_rows_file. Given exactly
+            when dataset is "rows".
 
     Returns:
         The results payload and the path it was written to.
 
     Raises:
-        FileNotFoundError: If a candidates or rows file does not exist.
-        ValueError: If a row, comparison, rows path or output path is refused.
+        FileNotFoundError: If a candidates file does not exist.
+        ValueError: If a row, comparison or output path is refused, or rows_path is given
+            without dataset "rows" or the other way round.
     """
+    if (dataset == ROWS_DATASET) != (rows_path is not None):
+        raise ValueError(f"rows_path goes with dataset {ROWS_DATASET!r} and only with it")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     if rows_path is not None:
-        dataset = ROWS_DATASET
-        out_path = out_path or rows_path.parent / f"eval2-{stamp}.json"
+        out_path = out_path or rows_path.parent / f"{ROWS_DATASET}-{stamp}.json"
     path = _results_path(out_path, dataset, stamp)
     header: dict[str, Any] = {"pipeline_check": False}
     with tempfile.TemporaryDirectory() as scratch:
@@ -657,12 +690,13 @@ Example usage:
     uv run python -m evals.harness --dataset findings --seed 1
 """,
     )
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
         "--dataset",
         choices=["pipeline", EVAL_SET_DATASET, *CANDIDATE_DATASETS, *LABEL_DATASETS],
         help="Which dataset to run (default: pipeline)",
     )
-    parser.add_argument(
+    source.add_argument(
         "--rows",
         type=Path,
         help="Eval 2 on this rows file instead of a --dataset (a pilot's, outside evals/dataset)",
@@ -755,33 +789,26 @@ def main(
     args = parser.parse_args(argv)
     if args.debug:
         logging.getLogger().setLevel(logging.DEBUG)
-    if args.rows is not None and args.dataset is not None:
-        parser.error("--rows replaces --dataset; give one of them")
-    args.dataset = args.dataset or "pipeline"
+    args.dataset = ROWS_DATASET if args.rows is not None else (args.dataset or "pipeline")
     if args.dataset in LABEL_DATASETS:
         return _main_label_dataset(parser, args)
     if args.dataset == EVAL_SET_DATASET:
         return _main_eval_set(parser, args)
-    if (
-        args.rows is None
-        and args.dataset == "pipeline"
-        and (args.k is not None or args.m is not None)
-    ):
+    if args.dataset == "pipeline" and (args.k is not None or args.m is not None):
         parser.error(
             f"the pipeline check fixes k={PIPELINE_K} and m={PIPELINE_M}; do not pass --k or --m"
         )
-    if (args.rows is not None or args.dataset != "pipeline") and (args.k is None or args.m is None):
+    if args.dataset != "pipeline" and (args.k is None or args.m is None):
         parser.error(
             "--k and --m are required for a candidates dataset or --rows; "
             "no default is chosen for a reported number"
         )
     try:
+        rows_path = check_rows_file(args.rows) if args.rows is not None else None
         payload, path = run_dataset(
-            args.dataset, args.k, args.m, args.limit, args.confidence, args.out, args.rows
+            args.dataset, args.k, args.m, args.limit, args.confidence, args.out, rows_path
         )
     except FileNotFoundError:
-        if args.rows is not None:
-            parser.exit(1, f"error: {args.rows} does not exist\n")
         print(
             f"{DATASET_DIR / (args.dataset + '.jsonl')} does not exist: the labels are not "
             "locked yet, so the file is not committed.",
