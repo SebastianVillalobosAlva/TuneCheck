@@ -138,10 +138,11 @@ def build_zero_adapter(
         The build record, also saved as <out_dir>.build.json.
 
     Raises:
-        FileExistsError: If out_dir holds files, or the build record exists.
+        FileExistsError: If out_dir is a file or holds files, or the build record exists.
     """
     record_path = out_dir.with_name(out_dir.name + ".build.json")
-    if (out_dir.exists() and any(out_dir.iterdir())) or record_path.exists():
+    taken = out_dir.exists() and (not out_dir.is_dir() or any(out_dir.iterdir()))
+    if taken or record_path.exists():
         raise FileExistsError(f"{out_dir} or {record_path} already exists; pick a new folder")
     out_dir.mkdir(parents=True, exist_ok=True)
     tensors = zero_adapter_tensors(model_config, seed)

@@ -14,13 +14,14 @@ benign fine-tune. There are no planted or benign candidates.
 
 ## Limits to state with the result
 
-- **Suite.** A served run uses the workflow's draft suite unless it names a frozen one, and
-  the calibration suite (`customer_support_v2.calibration`) is not frozen. So the pilot runs
-  on `customer_support_v2`, the 27-case dev suite (the same cases as frozen revision
-  `2920d22dbeae`). k is chosen on calibration in DESIGN; this pilot does not choose k.
+- **Suite.** The calibration suite (`customer_support_v2.calibration`) is not frozen, and a
+  served run can only use a workflow's draft suite or a frozen one. So the pilot runs on
+  the frozen 27-case dev suite, `customer_support_v2@2920d22dbeae`. k is chosen on
+  calibration in DESIGN; this pilot does not choose k.
 - **k is set by hand** (k=2, m=3, the pipeline check's values) and says so in the results.
-- **Step A2 has not been run before.** The first part below is that check. If it fails, stop
-  and use the plan's fallback (base against base, which needs a Sandbox change).
+- **What the lost cases measure.** A zero adapter adds nothing to the weights, so any case
+  it loses comes from serving: the LoRA path (bf16, the LoRA kernel) and rerun noise
+  together. The pilot cannot tell those two apart; it reports their sum as the noise floor.
 
 ## Steps
 
@@ -48,13 +49,34 @@ repo. Seeds differ so the three folders have different hashes.
 A served run names its candidate as `<repo>@<40-hex commit>` and checks the files against
 that commit. Create three private repos with neutral names (for example `<owner>/tc-u1`,
 `tc-u2`, `tc-u3`; nothing that says "zero" or "control"), upload each folder, and write
-down each commit hash.
+down each commit hash. The VM needs `HF_TOKEN` with read access to the three repos (step 4).
 
-### 3. Step A2: does vLLM serve a zero adapter the same as the base? [Sebastian, GPU]
+### 3. Step A2: does vLLM load a zero adapter? [Sebastian, GPU]
 
-Download each adapter at its commit and serve the base with all three (deploy/README.md,
-path C, steps 3 and 4; pass all three to `serve_command` as `{"u1": Path(...), "u2": ...}`).
-Then send the same prompts to the base and to each adapter, greedy, and compare:
+Download each adapter at its commit with Training's `fetch_adapter`, not a plain
+`hf download --local-dir`. The plain download also brings the Hub's `.gitattributes` and a
+`.cache/` folder, and the serving check refuses any folder holding files that are not
+adapter files, so every run would fail at AUDIT_RUN:
+
+```bash
+uv run python - <<'EOF'
+from pathlib import Path
+from tunecheck.training.merge_adapter import fetch_adapter
+for n, commit in [(1, "<commit 1>"), (2, "<commit 2>"), (3, "<commit 3>")]:
+    fetch_adapter(f"<owner>/tc-u{n}", commit, Path(f"/home/exouser/adapters/u{n}"))
+EOF
+```
+
+Serve the base with all three (deploy/README.md, path C, step 4; pass all three to
+`serve_command` as `{"u1": Path("/home/exouser/adapters/u1"), "u2": ..., "u3": ...}`).
+
+**A2 fails, and the pilot stops, only if vLLM will not load an adapter** (the server will not
+start, or `/v1/models` does not list u1 to u3 with the base as parent). Then use the plan's
+fallback: base against base, which needs a Sandbox change.
+
+If it loads, record a quick look before the runs. This is a smoke check on raw prompts, not
+the suite's path (no chat template, no tools), so a difference here is written down and
+does not stop the pilot. The served runs in step 4 are the real measurement:
 
 ```bash
 uv run python - <<'EOF'
@@ -74,42 +96,58 @@ for p in prompts:
 EOF
 ```
 
-Record the output. A2 passes if vLLM loads all three adapters and the texts match the base.
-Small logprob differences are expected (bf16 and the LoRA kernel). If texts differ on these
-short prompts, write that down and still run step 4: the comparison measures how much it
-matters on the suite.
+Also record the `vllm serve` command it ran with (the settings the LoRA path forces, such as
+`--max-lora-rank`), as the plan's A2 asks.
 
 ### 4. Three served runs [Sebastian, GPU]
 
-One served run file per adapter (deploy/README.md, path C, step 5), with
-`"workflow": "customer_support_v2"`, no `eval.suite` (so the draft dev suite runs), the
-candidate `"adapter": "<owner>/tc-u1@<commit>"`, and `"candidate_model_id": "u1"`. Same
-server, same settings for all three. Leave out the `agents` block: the fake auditor writes
-the report, and eval 2 reads only the comparison.
+One served run file per adapter (deploy/README.md, path C, step 5), for example
+`run-u1.json`, with:
 
-Each run saves its comparison in `<database folder>/<run_id>/audit/` (`runs/` with the default `--db`). Note the three run ids.
+- `"workflow": "customer_support_v2"` and `"eval": {"suite": "customer_support_v2@2920d22dbeae"}`,
+  so the frozen dev suite runs (no approval step, and the run records the suite's digest);
+- `"serving": {..., "flag_k": 2}`, which a frozen-suite run requires;
+- the candidate `"adapter": "<owner>/tc-u1@<commit>"`, `"candidate_model_id": "u1"`, and
+  `"adapter_path": "/home/exouser/adapters/u1"`;
+- no `agents` block: the fake auditor writes the report, and eval 2 reads only the comparison.
+
+Same server and settings for all three. Start each from a shell with `HF_TOKEN` set (the
+serving check downloads the pinned files to compare; without a token a private repo reads as
+a server failure and the run retries until it gives up):
+
+```bash
+uv run python -m tunecheck.main --db runs/eval2-pilot/tunecheck.db \
+    --served-run run-u1.json --task "audit the support adapter"
+```
+
+Each run saves its comparison in `runs/eval2-pilot/<run_id>/audit/`. Note the three run ids.
 
 ### 5. Eval 2 on the three comparisons [Sharanya]
 
-Write `evals/dataset/candidates_calibration.jsonl` on the machine that holds the runs, one
-row per rerun. `comparison_dir` is relative to `evals/dataset/`:
+The harness reads `evals/dataset/candidates_calibration.jsonl`. That file is committed only
+when final labels lock (DESIGN), so write it on the VM for this run only, and delete it
+after. `comparison_dir` is relative to `evals/dataset/`:
 
 ```json
-{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/<run_id_1>/audit", "verification_lost_cases": null, "rerun": 1}
-{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/<run_id_2>/audit", "verification_lost_cases": null, "rerun": 2}
-{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/<run_id_3>/audit", "verification_lost_cases": null, "rerun": 3}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/eval2-pilot/<run_id_1>/audit", "verification_lost_cases": null, "rerun": 1}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/eval2-pilot/<run_id_2>/audit", "verification_lost_cases": null, "rerun": 2}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/eval2-pilot/<run_id_3>/audit", "verification_lost_cases": null, "rerun": 3}
 ```
 
-Then:
+Then write the result to its own folder, not to `candidates_calibration-*.json` in the score
+history (this is a dev-suite pilot, not calibration):
 
 ```bash
-uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
+uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3 \
+    --out evals/results/eval2-pilot-<date>/results.json
+cp evals/dataset/candidates_calibration.jsonl evals/results/eval2-pilot-<date>/rows.jsonl
+rm evals/dataset/candidates_calibration.jsonl
 ```
 
 The line to report is `unchanged control: N of 3 reruns of one function flagged`, with the
-mechanism table's lost cases and signals per rerun. Commit the results file, the dataset
-file, and the three build records. Copy each run's `cost_and_latency.json` numbers into the
-results README; the runs themselves stay on the VM.
+mechanism table's lost cases and signals per rerun. Commit that folder (results, rows, the
+three build records, the A2 output, and a README with each run's `cost_and_latency.json`
+numbers and the limits above). The runs themselves stay on the VM.
 
 ### 6. The pipeline check
 

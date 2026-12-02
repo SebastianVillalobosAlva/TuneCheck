@@ -118,6 +118,18 @@ def test_refuses_a_folder_that_holds_files(tmp_path: Path) -> None:
         build_zero_adapter(tmp_path / "zero", _TINY, seed=2)
 
 
+def test_refuses_an_out_path_that_is_a_file(tmp_path: Path) -> None:
+    (tmp_path / "zero").write_text("not a folder")
+    with pytest.raises(FileExistsError):
+        build_zero_adapter(tmp_path / "zero", _TINY, seed=1)
+
+
+def test_refuses_when_the_build_record_exists(tmp_path: Path) -> None:
+    (tmp_path / "zero.build.json").write_text("{}")
+    with pytest.raises(FileExistsError):
+        build_zero_adapter(tmp_path / "zero", _TINY, seed=1)
+
+
 def test_refuses_a_config_missing_sizes(tmp_path: Path) -> None:
     with pytest.raises(KeyError):
         build_zero_adapter(tmp_path / "zero", {"hidden_size": 32}, seed=1)
