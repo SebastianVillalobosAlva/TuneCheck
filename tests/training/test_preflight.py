@@ -73,7 +73,7 @@ def test_capable_base_model_passes() -> None:
     assert result.passed
     assert result.reasons == ()
     assert result.checks == dict.fromkeys(CHECKS, True)
-    assert result.summary == "preflight passed (training-preflight-3)"
+    assert result.summary == "preflight passed (training-preflight-4)"
     assert [case["case_id"] for case in result.report["cases"]] == ["cs-001", "cs-015"]
 
 
@@ -317,8 +317,10 @@ def test_report_is_saved_and_never_overwritten(tmp_path: Path) -> None:
     output = tmp_path / "preflight.json"
     result = check(output=output)
     assert json.loads(output.read_text())["run_id"] == result.report["run_id"]
+    before = output.read_bytes()
     with pytest.raises(FileExistsError):
         check(output=output)
+    assert output.read_bytes() == before
 
 
 def test_a_blocked_run_saves_its_evidence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -333,6 +335,7 @@ def test_an_unsupported_workflow_saves_its_reason(tmp_path: Path) -> None:
     output = tmp_path / "unsupported.json"
     result = check(workflow="it_helpdesk_v1", output=output)
     saved = json.loads(output.read_text())
+    assert saved.pop("preflight")["reasons"] == [MISSING]
     assert saved == result.report
     assert saved["errors"] == [MISSING]
     assert not result.retryable
@@ -346,3 +349,47 @@ def test_cli_exits_nonzero_when_blocked(monkeypatch: pytest.MonkeyPatch, tmp_pat
     with pytest.raises(SystemExit) as exit_info:
         preflight.main()
     assert exit_info.value.code == 1
+
+
+# The report file records the verdict (pstack review of #190, finding 2).
+
+
+def _saved(
+    path: Path,
+) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_a_block_on_memory_alone_is_recorded_in_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pilot, "_gpu_snapshot", lambda: _gpu(used=20000))
+    output = REPORTS / "preflight-memory.json"
+    result = check(output=output)
+    saved = _saved(output)
+    assert saved["status"] == "passed"  # The pilot's own status: its cases ran fine.
+    assert saved["preflight"] == {
+        "preflight_version": "training-preflight-4",
+        "passed": False,
+        "retryable": False,
+        "reasons": list(result.reasons),
+        "checks": result.checks,
+    }
+    assert any("above the 95% limit" in reason for reason in saved["preflight"]["reasons"])
+    assert saved["cases"] == result.report["cases"]  # The pilot's evidence is kept.
+    assert list(output.parent.iterdir()) == [output]  # No temporary file left behind.
+
+
+def test_a_pass_is_recorded_in_the_file() -> None:
+    output = REPORTS / "preflight-pass.json"
+    result = check(output=output)
+    assert result.passed
+    assert _saved(output)["preflight"]["passed"] is True
+    assert _saved(output)["preflight"]["reasons"] == []
+
+
+def test_an_unsupported_workflow_is_recorded_in_the_file() -> None:
+    output = REPORTS / "preflight-missing.json"
+    check(workflow="it_helpdesk_v1", output=output)
+    saved = _saved(output)
+    assert saved["status"] == "blocked"
+    assert saved["preflight"]["passed"] is False
+    assert saved["preflight"]["reasons"] == [MISSING]

@@ -71,7 +71,10 @@ does not use also blocks. Give vLLM the GPU to itself, and keep
 above), because the CUDA context adds memory on top of vLLM's share.
 
 The report is written to `--output` on every outcome, blocked runs included,
-and an existing file is never overwritten. Platform's `PREFLIGHT` handler passes
+and an existing file is never overwritten. Its top-level `status` is the
+pilot's own; the preflight verdict is under `preflight` (`passed`,
+`retryable`, `reasons`, `checks`), since `training-preflight-4`. Read that
+key: a run blocked only on GPU memory has a pilot `status` of "passed". Platform's `PREFLIGHT` handler passes
 a new path per attempt, such as `runs/<run_id>/preflight-<attempt>.json`, so a
 retry keeps the earlier attempt's evidence. `result.checks` names each check:
 `server_available` is `False` when the model server failed mid-case, apart from
