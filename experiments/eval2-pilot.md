@@ -156,7 +156,7 @@ Then:
 uv run python -m evals.harness --rows evals/results/eval2-pilot-<date>/rows.jsonl --k 2 --m 3
 ```
 
-The results go beside the rows file as `eval2-<stamp>.json`, with the dataset recorded as
+The results go beside the rows file as `rows-<stamp>.json`, with the dataset recorded as
 `"rows"` and the file's hash. The line to report is `unchanged control: N of 3 reruns of
 one function flagged`, with the mechanism table's lost cases and signals per rerun. Commit
 that folder (rows, results, the three build records, the A2 output, and a README with each
