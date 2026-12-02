@@ -225,7 +225,7 @@
 <circle cx="1288.4666666666667" cy="527.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 527.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="1301.5" y="531.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Merged-adapter checkpoints for the</text>
 <text x="1301.5" y="548.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">probe</text>
-<rect x="668.4" y="597.0" width="286.5" height="272.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="668.4" y="597.0" width="286.5" height="258.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
 <text x="680.4" y="619.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Preflight check</text>
 <text x="680.4" y="637.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
 <text x="944.9" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
@@ -235,7 +235,7 @@
 <circle cx="687.4" cy="696.0" r="7" fill="#1A7F37"/><path d="M683.9 696.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="700.4" y="700.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Runs on any workflow, with cases from</text>
 <text x="700.4" y="717.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">its dev suite</text>
-<rect x="968.9" y="597.0" width="286.5" height="272.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="968.9" y="597.0" width="286.5" height="258.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
 <text x="980.9" y="619.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Data agent</text>
 <text x="980.9" y="637.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
 <text x="1245.5" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
@@ -254,26 +254,25 @@
 <circle cx="987.9333333333334" cy="816.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 816.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="1000.9" y="820.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Refuses training records from held-</text>
 <text x="1000.9" y="837.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">out ticket templates</text>
-<rect x="1269.5" y="597.0" width="286.5" height="272.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="1269.5" y="597.0" width="286.5" height="258.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
 <text x="1281.5" y="619.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Artifact provenance</text>
 <text x="1281.5" y="637.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
-<text x="1546.0" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<text x="1546.0" y="652.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 5 in review</text>
-<circle cx="1288.4666666666667" cy="670.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 670.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="674.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter files hashed; serving claims</text>
-<text x="1301.5" y="691.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">checked</text>
-<circle cx="1288.4666666666667" cy="710.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 710.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="714.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter folder checked with no</text>
-<text x="1301.5" y="731.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">server, before approval</text>
-<rect x="1281.4666666666667" y="742.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="1297.0" y="754.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#95</text>
-<text x="1318.5" y="754.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Refuse resumes Sandbox would</text>
-<text x="1318.5" y="771.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">refuse (draft)</text>
-<circle cx="1288.4666666666667" cy="790.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 790.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="794.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ArtifactRef for every dataset and</text>
-<text x="1301.5" y="811.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter</text>
-<circle cx="1288.4666666666667" cy="830.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="1301.5" y="834.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">A stranger can rerun training and</text>
-<text x="1301.5" y="851.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">serving from the docs</text>
+<text x="1546.0" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
+<circle cx="1288.4666666666667" cy="656.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 656.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="660.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter files hashed; serving claims</text>
+<text x="1301.5" y="677.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">checked</text>
+<circle cx="1288.4666666666667" cy="696.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 696.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="700.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter folder checked with no</text>
+<text x="1301.5" y="717.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">server, before approval</text>
+<rect x="1281.4666666666667" y="728.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="1297.0" y="740.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#95</text>
+<text x="1318.5" y="740.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Refuse resumes Sandbox would</text>
+<text x="1318.5" y="757.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">refuse (draft)</text>
+<circle cx="1288.4666666666667" cy="776.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 776.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="780.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ArtifactRef for every dataset and</text>
+<text x="1301.5" y="797.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter</text>
+<rect x="1281.4666666666667" y="808.0" width="38" height="16" rx="8" fill="#0969DA"/><text x="1300.5" y="820.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#190</text>
+<text x="1325.5" y="820.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">A stranger can rerun training and</text>
+<text x="1325.5" y="837.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">serving from the docs</text>
 <rect x="30.0" y="1285.0" width="915.6" height="1013.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
 <text x="44.0" y="1311.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Sandbox</text>
 <text x="44.0" y="1331.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/sandbox/, workflows/, suites/ · owner: Sebastian Villalobos</text>

@@ -142,7 +142,7 @@ groups:
           - {status: built, text: "Adapter folder checked with no server, before approval"}
           - {status: pr, pr: 95, text: "Refuse resumes Sandbox would refuse (draft)"}
           - {status: built, text: "ArtifactRef for every dataset and adapter"}
-          - {status: missing, text: "A stranger can rerun training and serving from the docs"}
+          - {status: pr, pr: 190, text: "A stranger can rerun training and serving from the docs"}
 
   sandbox:
     title: Sandbox
