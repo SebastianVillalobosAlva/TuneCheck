@@ -22,7 +22,12 @@ from tunecheck.audit import (
     pipeline_check_auditor,
     write_report,
 )
-from tunecheck.audit.auditor import _pipeline_model
+from tunecheck.audit.auditor import (
+    SUBMIT_TOOL,
+    AuditorCall,
+    AuditorTurn,
+    _pipeline_model,
+)
 from tunecheck.audit.run_record import (
     FAKE_AUDITOR_MODEL,
     FAKE_STOP_REASON,
@@ -362,23 +367,74 @@ def test_a_version_2_record_still_loads_and_has_no_reasons() -> None:
         AuditRunRecord.model_validate(_model_record(schema_version=2))
 
 
-def test_the_committed_pilot_records_are_not_refused_for_lacking_reasons() -> None:
-    """Version 3 must not make the saved version 2 records unreadable.
+def test_the_committed_version_2_records_still_load_without_reasons() -> None:
+    """Version 3 must not make the saved version 2 pilot records unreadable.
 
-    Some of them already fail for another reason: fallbacks written by fake-auditor@7
-    do not match today's FALLBACK_PREFIX (fake-auditor@8). That is checked elsewhere;
-    here, no record may be refused over refusal_reasons.
+    22 of them already fail on main for another reason: fallbacks written by
+    fake-auditor@7 do not match today's FALLBACK_PREFIX (fake-auditor@8). Those may
+    fail only on that kind check; every other version 2 record must load.
     """
     root = Path(__file__).resolve().parents[2] / "experiments" / "auditor_pilot_results"
-    files = sorted(root.rglob("*.audit-run.json"))
-    assert files
-    for path in files:
+    old = []
+    for path in sorted(root.rglob("*.audit-run.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
-        assert data["schema_version"] == 2 and "refusal_reasons" not in data
+        if data["schema_version"] == 2:
+            old.append((path, data))
+    assert old
+    loaded = 0
+    for path, data in old:
         try:
-            AuditRunRecord.model_validate(data)
+            record = AuditRunRecord.model_validate(data)
         except ValidationError as exc:
-            assert "refusal_reasons" not in str(exc), path
+            assert "fake-auditor@7, fallback for" in str(exc), path
+            assert "is written for auditor='model'" in str(exc), path
+            continue
+        assert record.refusal_reasons is None
+        loaded += 1
+    assert loaded >= len(old) - 22
+
+
+def _refuses_then_submits(
+    run_dir: Path,
+    seen: list[ScriptedAuditorModel],
+):
+    """llm_auditor with a scripted model whose first submission is refused with a long
+    error, then accepted. Each model it makes is added to seen."""
+    summary, _ = build_score_summary(
+        run_dir, candidate_source="imported", dataset_revision=None, sealed_mapping_sha256=None
+    )
+    good_turns = _pipeline_model(summary).turns
+    submit = good_turns[-1].calls[-1]
+    findings = [
+        {**finding, "finding_id": f"bad{i}", "metric": f"not_a_metric_{i}"}
+        for i, finding in enumerate(submit.arguments["findings"] * 10)
+    ]
+    bad = AuditorCall(
+        call_id="bad", name=SUBMIT_TOOL, arguments={**submit.arguments, "findings": findings}
+    )
+    first = AuditorTurn(calls=(bad,), input_tokens=10, output_tokens=10)
+
+    def model_for() -> ScriptedAuditorModel:
+        model = ScriptedAuditorModel(turns=[first, *good_turns], name="hosted-stand-in")
+        seen.append(model)
+        return model
+
+    return llm_auditor(model_for, max_steps=6, max_tokens=100_000)
+
+
+def test_refusal_reasons_survive_write_report_and_load(tmp_path: Path) -> None:
+    run_dir = _saved_dir(tmp_path)
+    seen: list[ScriptedAuditorModel] = []
+    _write(run_dir, auditor=_refuses_then_submits(run_dir, seen))
+
+    record = load_audit_run(run_dir)
+    assert record.investigated and record.schema_version == 3
+    assert record.rejected_submissions == 1
+    sent = [m for m in seen[0].seen[1] if m.get("tool_call_id") == "bad"]
+    error = json.loads(sent[0]["content"])["error"]
+    assert len(error) > MAX_REFUSAL_CHARS  # long enough to be cut
+    assert record.refusal_reasons == [refusal_text(error)]
+    assert record.refusal_reasons[0].endswith(REFUSAL_CUT)
 
 
 def test_refusal_text_cuts_a_long_error_and_marks_it() -> None:

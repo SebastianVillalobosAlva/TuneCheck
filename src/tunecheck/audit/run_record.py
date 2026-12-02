@@ -49,6 +49,9 @@ AUDIT_RUN_VERSION = 3
 # The longest refusal kept; a longer one is cut and ends in REFUSAL_CUT.
 MAX_REFUSAL_CHARS = 1000
 REFUSAL_CUT = " [cut]"
+# How a refusal starts when its error was not sent: the turn's tool results were full,
+# so the model was told only to make the call again later.
+NOT_SENT_PREFIX = "not sent, the turn's tool results were full: "
 
 # The fake auditor's auditor_model. Bump it when the findings the fake writes change
 # (see tunecheck.audit.fake_auditor).
@@ -82,10 +85,14 @@ class AuditRun:
     steps: int
     input_tokens: int
     output_tokens: int
-    rejected_submissions: int
-    # The error the model was sent for each refused submission, in order (see
-    # refusal_text). Empty when nothing was refused.
-    refusal_reasons: tuple[str, ...] = ()
+    # The error for each refused submission, in order, as refusal_text keeps it: the
+    # error the model was sent, or NOT_SENT_PREFIX + the error when it was held back.
+    refusal_reasons: tuple[str, ...]
+
+    @property
+    def rejected_submissions(self) -> int:
+        """How many submissions were refused: one per reason, so the two cannot differ."""
+        return len(self.refusal_reasons)
 
 
 def refusal_text(
@@ -109,7 +116,7 @@ def fake_run(
         steps=0,
         input_tokens=0,
         output_tokens=0,
-        rejected_submissions=0,
+        refusal_reasons=(),
     )
 
 
@@ -157,9 +164,10 @@ class AuditRunRecord(BaseModel):
     rejected_submissions: int = Field(ge=0)
     refusal_reasons: list[str] | None = Field(
         default=None,
-        description="Version 3: the error sent for each refused submission, in order, each "
-        f"at most {MAX_REFUSAL_CHARS} characters. None in a version 2 record, which did "
-        "not keep them.",
+        description="Version 3: the error for each refused submission, in order, each at "
+        f"most {MAX_REFUSAL_CHARS} characters. It is the error the model was sent, or starts "
+        f"with {NOT_SENT_PREFIX!r} when the turn was full and the model was told only to "
+        "call again. None in a version 2 record, which did not keep them.",
     )
 
     def _check_refusals(self) -> None:

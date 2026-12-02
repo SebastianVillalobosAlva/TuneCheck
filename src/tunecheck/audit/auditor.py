@@ -45,6 +45,7 @@ from tunecheck.audit.fake_auditor import (
 )
 from tunecheck.audit.run_record import (
     FALLBACK_PREFIX,
+    NOT_SENT_PREFIX,
     PIPELINE_CHECK_MODEL,
     AuditRun,
     refusal_text,
@@ -608,16 +609,20 @@ def _answer(
     view: AuditView,
     model_name: str,
     call: AuditorCall,
-) -> tuple[AuditorFindings | None, str]:
-    """Run one call: accepted findings, or the tool result to send back to the model."""
+) -> AuditorFindings | str:
+    """Run one call: accepted findings, or the text to send back to the model.
+
+    Only submit_findings can return findings. A refused submission returns its error as
+    plain text (see _answer_turn); any other call returns the tool's JSON result.
+    """
     if call.name != SUBMIT_TOOL:
-        return None, call_tool(view, call.name, call.arguments)
+        return call_tool(view, call.name, call.arguments)
     if not isinstance(call.arguments, Mapping):
-        return None, json.dumps({"error": f"{SUBMIT_TOOL}: arguments must be a JSON object"})
+        return f"{SUBMIT_TOOL}: arguments must be a JSON object"
     checked = _submit(summary, comparison, model_name, call.arguments)
     if isinstance(checked, AuditorFindings):
-        return checked, ""
-    return None, json.dumps({"error": f"findings refused: {checked}"})
+        return checked
+    return f"findings refused: {checked}"
 
 
 def _answer_turn(
@@ -632,18 +637,24 @@ def _answer_turn(
     """Answer a turn's calls: accepted findings, and the tool-result characters added.
 
     A result that would pass MAX_TURN_RESULT_CHARS is replaced by an error asking
-    for it again later, so one turn cannot grow the next request without limit.
+    for it again later, so one turn cannot grow the next request without limit. A
+    refused submission is recorded after that check, so the record says whether its
+    error was sent or held back.
     """
     added = 0
     for call in turn.calls:
-        findings, result = _answer(summary, comparison, view, model_name, call)
-        if findings is not None:
-            return findings, added
-        if call.name == SUBMIT_TOOL:
-            tally.refuse(result)
-            logger.info(f"turn {tally.steps}: submission refused: {result}")
-        if added + len(result) > MAX_TURN_RESULT_CHARS:
+        answer = _answer(summary, comparison, view, model_name, call)
+        if isinstance(answer, AuditorFindings):
+            return answer, added
+        refused = call.name == SUBMIT_TOOL
+        result = json.dumps({"error": answer}) if refused else answer
+        sent = added + len(result) <= MAX_TURN_RESULT_CHARS
+        if not sent:
             result = _TURN_FULL
+        if refused:
+            tally.refuse(answer if sent else NOT_SENT_PREFIX + answer)
+            held = "" if sent else " (not sent: the turn's tool results were full)"
+            logger.info(f"turn {tally.steps}: submission refused{held}: {answer}")
         added += len(result)
         messages.append({"role": "tool", "tool_call_id": call.call_id, "content": result})
     return None, added
@@ -692,20 +703,15 @@ class _Tally:
     steps: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
-    rejected: int = 0
+    # One entry per refused submission; their number is the refusal count.
     reasons: list[str] = field(default_factory=list)
 
     def refuse(
         self,
-        result: str,
+        error: str,
     ) -> None:
-        """Count a refused submission and keep the error the model was sent for it."""
-        self.rejected += 1
-        try:
-            error = json.loads(result).get("error", result)
-        except (ValueError, AttributeError):
-            error = result
-        self.reasons.append(refusal_text(str(error) or result))
+        """Keep a refused submission's error, as the record stores it."""
+        self.reasons.append(refusal_text(error))
 
     def run(
         self,
@@ -723,7 +729,6 @@ class _Tally:
             steps=self.steps,
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
-            rejected_submissions=self.rejected,
             refusal_reasons=tuple(self.reasons),
         )
 
@@ -734,7 +739,7 @@ class _Tally:
         reason: str,
     ) -> AuditRun:
         """The run of an audit that ended before its findings were accepted."""
-        return self.run(_fallback(summary, model_name, reason, self.rejected), False, reason)
+        return self.run(_fallback(summary, model_name, reason, len(self.reasons)), False, reason)
 
 
 def investigate(
