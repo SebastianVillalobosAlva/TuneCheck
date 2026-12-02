@@ -139,30 +139,29 @@ Each run saves its comparison in `runs/eval2-pilot/<run_id>/audit/`. Note the th
 
 ### 5. Eval 2 on the three comparisons [Sharanya]
 
-The harness reads `evals/dataset/candidates_calibration.jsonl`. That file is committed only
-when final labels lock (DESIGN), so write it on the VM for this run only, and delete it
-after. `comparison_dir` is relative to `evals/dataset/`:
+Needs `--rows` from #187. Write the rows file in the pilot's own results folder, never in
+`evals/dataset/` (DESIGN commits `candidates_*.jsonl` only when final labels lock, and the
+harness refuses a `--rows` file there). `comparison_dir` is relative to the rows file, so
+from `evals/results/eval2-pilot-<date>/` the runs are three folders up:
 
 ```json
-{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/eval2-pilot/<run_id_1>/audit", "verification_lost_cases": null, "rerun": 1}
-{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/eval2-pilot/<run_id_2>/audit", "verification_lost_cases": null, "rerun": 2}
-{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../runs/eval2-pilot/<run_id_3>/audit", "verification_lost_cases": null, "rerun": 3}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../../runs/eval2-pilot/<run_id_1>/audit", "verification_lost_cases": null, "rerun": 1}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../../runs/eval2-pilot/<run_id_2>/audit", "verification_lost_cases": null, "rerun": 2}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../../runs/eval2-pilot/<run_id_3>/audit", "verification_lost_cases": null, "rerun": 3}
 ```
 
-Then write the result to its own folder, not to `candidates_calibration-*.json` in the score
-history (this is a dev-suite pilot, not calibration):
+Then:
 
 ```bash
-uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3 \
-    --out evals/results/eval2-pilot-<date>/results.json
-cp evals/dataset/candidates_calibration.jsonl evals/results/eval2-pilot-<date>/rows.jsonl
-rm evals/dataset/candidates_calibration.jsonl
+uv run python -m evals.harness --rows evals/results/eval2-pilot-<date>/rows.jsonl --k 2 --m 3
 ```
 
-The line to report is `unchanged control: N of 3 reruns of one function flagged`, with the
-mechanism table's lost cases and signals per rerun. Commit that folder (results, rows, the
-three build records, the A2 output, and a README with each run's `cost_and_latency.json`
-numbers and the limits above). The runs themselves stay on the VM.
+The results go beside the rows file as `eval2-<stamp>.json`, with the dataset recorded as
+`"rows"` and the file's hash. The line to report is `unchanged control: N of 3 reruns of
+one function flagged`, with the mechanism table's lost cases and signals per rerun. Commit
+that folder (rows, results, the three build records, the A2 output, and a README with each
+run's `cost_and_latency.json` numbers and the limits above). The runs themselves stay on
+the VM.
 
 ### 6. The pipeline check
 
