@@ -581,7 +581,18 @@ comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir
   A folder with no `serving-check.json` still loads, so a caller that needs
   the server check must confirm
   `comparison.run_checks.get("serving") == "passed"`.
-  A resume is refused if the earlier attempt failed or the server changed.
+  "failed" means the server answered and changed. If the server cannot be read
+  at the second check, the file stays "running" with the error in `errors`,
+  and `run_audit(..., resume=True)` checks it again once the server is up.
+  A resume continues only a folder that says "running". A folder that already
+  says "passed" is loaded with `load_comparison` and returned unchanged, with
+  no request sent and no file written, so Platform's crash resume of
+  AUDIT_RUN (which passes `resume=True` whenever `serving-check.json` exists)
+  gets the same comparison. A resume refuses any other status, a file that is
+  not a JSON object, and a server that changed since.
+  Each file records `check_version` (`training-serving-check-3`); a file with
+  none came from version 1, which wrote "failed" when the server could not be
+  read.
 - Both arms decode greedily (temperature 0) and send no seed, so both record
   `seed` as None.
 - `ServingEvidenceUnavailableError`, a kind of `ServingNotVerifiedError`, means
