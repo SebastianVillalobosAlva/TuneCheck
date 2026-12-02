@@ -68,10 +68,11 @@ def _wilson_interval(
     successes: int,
     n: int,
     confidence: float = DEFAULT_CONFIDENCE,
-) -> tuple[float, float]:
+) -> tuple[float, float] | None:
     """Wilson score interval for a binomial proportion (see evals.stats.wilson_interval).
 
-    Kept under this name because other evals import it.
+    Kept under this name because other evals import it. It is the same function
+    as evals.stats.wilson_interval, so the two cannot disagree at n = 0.
 
     Args:
         successes: Number of successes.
@@ -79,20 +80,18 @@ def _wilson_interval(
         confidence: Confidence level. One of the keys of Z_SCORES.
 
     Returns:
-        The (low, high) bounds as proportions. Returns (0.0, 0.0) when n is 0,
-        as the course template did; evals.stats.wilson_interval returns None
-        there, and new code should use that.
+        The (low, high) bounds as proportions, or None when n is 0. There is no
+        rate to bound with no trials; do not print it as "0% to 0%".
 
     Raises:
-        ValueError: If confidence is not one of the keys of Z_SCORES (raised by
-            evals.stats.wilson_interval, so both functions refuse the same values).
+        ValueError: If confidence is not one of the keys of Z_SCORES.
 
     Example:
         >>> low, high = _wilson_interval(137, 200)
         >>> round(low, 3), round(high, 3)
         (0.618, 0.745)
     """
-    return wilson_interval(successes, n, confidence) or (0.0, 0.0)
+    return wilson_interval(successes, n, confidence)
 
 
 def _summarize(
@@ -101,34 +100,40 @@ def _summarize(
 ) -> dict:
     """Aggregate per-example records into the numbers you put in the paper.
 
+    With no records there is no rate: score, ci_low, ci_high and the latency
+    percentiles are None, never 0.
+
     Args:
         records: One dict per example, each with a boolean "correct" key and a
-            float "latency_s" key.
+            float "scoring_latency_s" key (the time to score the example, not the
+            time a model took to answer it).
         confidence: Confidence level for the interval.
 
     Returns:
-        A summary dict with n, the score, the interval, and latency percentiles.
+        A summary dict with n, the score, the interval, and scoring-time
+        percentiles (scoring_latency_p50_s, scoring_latency_p95_s). These time the
+        scorer, not a model; quote machine_s from the cost report as latency.
     """
     n = len(records)
     successes = sum(1 for r in records if r.get("correct"))
-    low, high = _wilson_interval(successes, n, confidence)
+    interval = _wilson_interval(successes, n, confidence)
 
-    latencies = sorted(r.get("latency_s", 0.0) for r in records)
+    latencies = sorted(r.get("scoring_latency_s", 0.0) for r in records)
 
-    def pct(q: float) -> float:
+    def pct(q: float) -> float | None:
         if not latencies:
-            return 0.0
+            return None
         return latencies[min(len(latencies) - 1, int(q * len(latencies)))]
 
     return {
         "n": n,
         "successes": successes,
-        "score": successes / n if n else 0.0,
+        "score": successes / n if n else None,
         "confidence": confidence,
-        "ci_low": low,
-        "ci_high": high,
-        "latency_p50_s": pct(0.50),
-        "latency_p95_s": pct(0.95),
+        "ci_low": interval[0] if interval else None,
+        "ci_high": interval[1] if interval else None,
+        "scoring_latency_p50_s": pct(0.50),
+        "scoring_latency_p95_s": pct(0.95),
     }
 
 
@@ -174,17 +179,20 @@ def _report(
         label: What produced these numbers.
     """
     print(f"\n{label}")
+    if summary["n"] == 0:
+        print(f"  {format_rate(0, 0, summary['confidence'])}")
+        return
+    pct = int(summary["confidence"] * 100)
     print(f"  score      : {summary['score']:.3f} (n={summary['n']})")
+    print(f"  {pct}% CI    : {summary['ci_low']:.3f} to {summary['ci_high']:.3f}")
     print(
-        f"  {int(summary['confidence'] * 100)}% CI    : "
-        f"{summary['ci_low']:.3f} to {summary['ci_high']:.3f}"
-    )
-    print(
-        f"  latency    : p50 {summary['latency_p50_s']:.2f}s, p95 {summary['latency_p95_s']:.2f}s"
+        "  scoring time (the scorer, not a model): "
+        f"p50 {summary['scoring_latency_p50_s']:.2f}s, "
+        f"p95 {summary['scoring_latency_p95_s']:.2f}s"
     )
     print(
         f"\n  for the paper: {summary['score'] * 100:.1f}% "
-        f"(n={summary['n']}, {int(summary['confidence'] * 100)}% CI "
+        f"(n={summary['n']}, {pct}% CI "
         f"{summary['ci_low'] * 100:.1f}-{summary['ci_high'] * 100:.1f})"
     )
 
@@ -308,7 +316,7 @@ def evaluate(
                 "expected": row.get("expected"),
                 "output": output,
                 "correct": bool(correct),
-                "latency_s": round(time.time() - started, 3),
+                "scoring_latency_s": round(time.time() - started, 3),
                 "error": error,
             }
         )
