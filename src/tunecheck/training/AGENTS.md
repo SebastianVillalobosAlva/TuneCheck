@@ -81,7 +81,7 @@ on the GPU and evaluating a real dataset remain pending.
 - [x] Merged-adapter checkpoints for the probe. The smoke adapter is merged into Qwen3-8B in bf16 at `~/merged/tunecheck-qlora-smoke-merge2` on the GPU worker, built with `training-merge-2` (#83) on November 19, 2026; its weights match the November 18 merge in #76, which has the manifest. The merge's bf16 rounding is about the size of the smoke adapter's own effect on the logits, so Audit should read #76 before comparing activations
 
 **Weeks 6–8 (Nov 17–Dec 7)**
-- [ ] Reproducibility: a stranger can run training and serving from the docs
+- [ ] Reproducibility: a stranger can run training and serving from the docs. The ordered steps are in `REPRODUCE.md`; tick once someone outside Training has followed them on the GPU and reported back
 - [ ] **(you)** Training section of the paper (final submission Dec 5)
 
 ## Done when

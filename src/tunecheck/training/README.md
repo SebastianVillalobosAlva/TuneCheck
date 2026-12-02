@@ -1,5 +1,8 @@
 # Training GPU pilot
 
+To train, serve and check an adapter from a fresh clone, follow
+[REPRODUCE.md](REPRODUCE.md), which gives the steps below in order.
+
 This is a development check, not the frozen evaluation suite. It runs two
 cases from the workflow's own dev suite (`--workflow`, default
 `customer_support_v1`): one allowed change and one case that needs a human
