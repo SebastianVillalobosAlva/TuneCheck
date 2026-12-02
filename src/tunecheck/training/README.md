@@ -1,5 +1,8 @@
 # Training GPU pilot
 
+To train, serve and check an adapter from a fresh clone, follow
+[REPRODUCE.md](REPRODUCE.md), which gives the steps below in order.
+
 This is a development check, not the frozen evaluation suite. It runs two
 cases from the workflow's own dev suite (`--workflow`, default
 `customer_support_v1`): one allowed change and one case that needs a human
@@ -704,3 +707,72 @@ an existing adapter anyway, it ends the run in `FAILED` and does no work.
 orchestrator's retry: `{1: RuntimeError("node lost")}` fails the first attempt,
 and the retry continues from the checkpoint. Every output dict carries
 `"fake": True`, so no run on these reads as a result.
+
+### Run QLoRA on a checked local dataset
+
+On the GPU worker, run from the repository root with the GPU training dependencies
+installed. Supply the approved JSONL, its license, and the task-held-out suite and
+template mapping for its workflow.
+
+```sh
+uv run python -m tunecheck.training.checked_qlora \
+  --dataset /path/to/training.jsonl --license cc-by-4.0 \
+  --heldout-suite /path/to/task-heldout.json \
+  --heldout-templates /path/to/heldout-templates.json \
+  --job-dir /path/to/job --checkpoint-every 20 --max-attempts 3
+```
+
+The command checks every saved suite for that workflow and refuses to train if the
+Data Agent fails the dataset or flags it for human review.
+
+What the model learns from (recipe `qlora_checked_v2`):
+
+- **Tool schemas.** Every record is rendered with the workflow's tools, built by
+  Sandbox's `to_openai_tools` from the workflow config, the same list vLLM gives the
+  model at audit time. A record may leave `tools` out; if it sets `tools`, they must
+  equal the workflow's, or the command exits with code 2 before any job starts. The
+  job's recipe name carries a hash of the schemas, so a job cannot resume under
+  different tools.
+- **Every assistant turn.** The loss covers every assistant message, tool calls
+  included, not only the final reply. Qwen3 renders an earlier assistant turn
+  without the empty thinking block that comes before a turn it generates, so each
+  turn is trained as its own sequence, ending at that turn, after exactly the
+  prompt the model sees at audit time. The turns of one record share one optimizer
+  step, weighted by their target tokens. A record with k assistant turns costs about
+  k forward and backward passes.
+- **Token limit 2,048.** Workflow 1 conversations with their tool schemas run about
+  730 to 880 tokens. Nothing is silently truncated.
+- **Thinking off.** Every turn is rendered with `enable_thinking=False`, and
+  `training-result.json` records `"thinking_mode": false`. Audit the adapter with
+  thinking off too.
+
+Before any job folder is touched, the command refuses (exit 2, naming each record)
+any record whose shape the audit could not produce: an assistant message that does
+not follow a user or tool message; assistant content that is not text, holds a
+thinking block or `reasoning_content`, or writes a `<tool_call>` into the text
+instead of `tool_calls`; a tool call to a tool the workflow does not define; or
+arguments that are not a JSON object, miss a required argument, add one the tool
+does not take, or use a value outside the tool's `enum`. It also loads the
+tokenizer on CPU and renders and masks every turn of every record exactly as
+training will, so a record over the token limit, or one the chat template cannot
+render, stops here too. One run names every record that needs fixing.
+
+Record shape: assistant tool calls go in `tool_calls` as
+`[{"id": ..., "type": "function", "function": {"name": ..., "arguments": {...}}}]`,
+the shape `serving.py` sends vLLM. `arguments` may be an object or a JSON string
+of one; a string is parsed before rendering, as vLLM's chat preprocessing does,
+so the chat template prints it with the same spacing in training and in the audit.
+This has not yet been compared against a live vLLM render. Each result is a
+`{"role": "tool", "tool_call_id": ..., "content": "..."}` message.
+
+Retry with the same arguments to resume from the last checkpoint. A job folder
+belongs to one job: rerunning with other data or other tools in the same folder
+exits 2. Every run that exits 2 (a refused record, a bad limit, another job's
+folder, or an unreadable state file) moves the folder's `training-result.json`
+to `training-result.previous.json`, so an earlier success never reads as this
+run's result. Rerunning the folder's own job writes it again. The checkpoint
+stores the adapter, optimizer, and random number generator states. Use a separate
+job directory per dataset or workflow. The job writes `training-result.json`
+with its dataset digest, base revision, elapsed attempt time, and adapter hash
+on success. Pass `--gpu-hourly-usd` to estimate training cost from the elapsed
+attempt time. Keep the job directory private.

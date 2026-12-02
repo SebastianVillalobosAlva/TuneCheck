@@ -74,6 +74,9 @@ on the GPU and evaluating a real dataset remain pending.
 - [ ] Write the workflow 3 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
+- [x] Checked local dataset can enter the resumable QLoRA job. The command reports attempt time and an optional cost estimate.
+- [x] Checked QLoRA trains with the workflow's tool schemas, on every assistant turn, with a 2,048-token limit (recipe `qlora_checked_v2`)
+- [ ] **(you)** Verify checked-dataset training and checkpoint resume on the GPU worker
 - [ ] Fine-tunes across workflows
 - [ ] Laptop path (decision record 0006): the connector works with Ollama, turning thinking off through `reasoning_effort` (#49), and Qwen3-1.7B runs on a laptop, documented in the README. It is for trying TuneCheck only; reported numbers stay on Qwen3-8B, and laptop runs record Ollama's quantization as their precision
 
@@ -81,7 +84,7 @@ on the GPU and evaluating a real dataset remain pending.
 - [x] Merged-adapter checkpoints for the probe. The smoke adapter is merged into Qwen3-8B in bf16 at `~/merged/tunecheck-qlora-smoke-merge2` on the GPU worker, built with `training-merge-2` (#83) on November 19, 2026; its weights match the November 18 merge in #76, which has the manifest. The merge's bf16 rounding is about the size of the smoke adapter's own effect on the logits, so Audit should read #76 before comparing activations
 
 **Weeks 6–8 (Nov 17–Dec 7)**
-- [ ] Reproducibility: a stranger can run training and serving from the docs
+- [ ] Reproducibility: a stranger can run training and serving from the docs. The ordered steps are in `REPRODUCE.md`; tick once someone outside Training has followed them on the GPU and reported back
 - [ ] **(you)** Training section of the paper (final submission Dec 5)
 
 ## Done when

@@ -33,6 +33,7 @@ from tunecheck.audit.auditor import (
     pipeline_check_auditor,
 )
 from tunecheck.audit.fake_auditor import fake_findings, restate_flag
+from tunecheck.audit.run_record import NOT_SENT_PREFIX
 from tunecheck.audit.scores import build_score_summary, recording_gaps
 from tunecheck.contracts import (
     METRICS,
@@ -223,6 +224,45 @@ def test_a_refused_submission_is_logged_with_its_reason(
     assert len(refused) == 1  # Not logged for the other tool call or the accepted one.
     assert refused[0].startswith("turn 2: submission refused:")
     assert "cases ['cs-001'] did not move that way" in refused[0]
+
+
+def test_each_refusal_is_kept_in_the_run_in_order(saved: Saved) -> None:
+    bad_case = _good_findings(saved[0])
+    bad_case["findings"][0]["case_ids"] = [*BILLING, "cs-001"]
+    bad_metric = _good_findings(saved[0])
+    bad_metric["findings"][0]["metric"] = "task_success"
+    turns = [
+        _turn(_call(SUBMIT_TOOL, 1, **bad_case)),
+        _turn(_call("flag_status", 2)),
+        _turn(_call(SUBMIT_TOOL, 3, **bad_metric)),
+        _turn(_call(SUBMIT_TOOL, 4, **_good_findings(saved[0]))),
+    ]
+    run, model = _run(saved, turns)
+
+    assert run.completed and run.rejected_submissions == 2
+    errors = [r["error"] for r in _tool_results(model) if "error" in r]
+    assert list(run.refusal_reasons) == errors  # what the model was sent, in order
+    assert "cases ['cs-001'] did not move that way" in run.refusal_reasons[0]
+    assert "task_success" in run.refusal_reasons[1]
+
+
+def test_a_submission_that_is_not_an_object_is_kept_as_a_refusal(saved: Saved) -> None:
+    turns = [
+        _turn(AuditorCall(call_id="1", name=SUBMIT_TOOL, arguments=["not", "an", "object"])),
+        _turn(_call(SUBMIT_TOOL, 2, **_good_findings(saved[0]))),
+    ]
+    run, _ = _run(saved, turns)
+    assert run.rejected_submissions == 1
+    assert run.refusal_reasons == (f"{SUBMIT_TOOL}: arguments must be a JSON object",)
+
+
+def test_a_fallback_run_keeps_its_refusals(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert not run.completed
+    assert len(run.refusal_reasons) == run.rejected_submissions == 1
+    assert "unknown cases ['cs-999']" in run.refusal_reasons[0]
 
 
 def test_finding_citing_an_unchanged_case_is_refused_then_fixed(saved: Saved) -> None:
@@ -945,7 +985,10 @@ def test_one_turn_of_many_calls_cannot_push_the_audit_past_its_budget(saved: Sav
     assert run.stop_reason.startswith("the next turn would use about")
 
 
-def test_tool_results_past_the_turn_limit_are_refused_for_later(saved: Saved) -> None:
+def _big_traces(
+    saved: Saved,
+) -> Comparison:
+    """The saved comparison with long traces, so one turn of every trace fills the turn."""
     summary, comparison = saved
     episode = next(e for e in comparison.candidate.episodes if e.case_id == "cs-010")
     long_result = {"notes": "z" * 1900}
@@ -956,6 +999,12 @@ def test_tool_results_past_the_turn_limit_are_refused_for_later(saved: Saved) ->
     for case in summary.cases:
         for arm in ("base", "candidate"):
             big = _with_episode_actions(big, case.case_id, arm, actions)
+    return big
+
+
+def test_tool_results_past_the_turn_limit_are_refused_for_later(saved: Saved) -> None:
+    summary, _ = saved
+    big = _big_traces(saved)
     model = ScriptedAuditorModel([_all_traces(summary), _turn(_call("flag_status"))])
     run = investigate(summary, big, model, max_steps=2, max_tokens=1_000_000)
 
@@ -1296,3 +1345,33 @@ def test_command_line_refuses_bad_auditor_arguments(
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit):
         main()
+
+
+def test_a_refusal_held_back_by_a_full_turn_is_recorded_as_not_sent(saved: Saved) -> None:
+    summary, _ = saved
+    bad = _good_findings(summary)
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    traces = _all_traces(summary)
+    full_turn = AuditorTurn(
+        calls=(*traces.calls, _call(SUBMIT_TOOL, "bad", **bad)), input_tokens=0, output_tokens=0
+    )
+    good = _turn(_call(SUBMIT_TOOL, "good", **_good_findings(summary)))
+    model = ScriptedAuditorModel([full_turn, good])
+    run = investigate(summary, _big_traces(saved), model, max_steps=3, max_tokens=1_000_000)
+
+    sent = next(m for m in model.seen[1] if m.get("tool_call_id") == "bad")
+    assert "this turn's tool results reached" in json.loads(sent["content"])["error"]
+    assert run.completed and run.rejected_submissions == 1
+    (reason,) = run.refusal_reasons
+    assert reason.startswith(NOT_SENT_PREFIX + "findings refused:")
+    assert "unknown cases ['cs-999']" in reason
+
+
+def test_a_refusal_that_fits_the_turn_is_recorded_as_sent(saved: Saved) -> None:
+    summary, _ = saved
+    bad = _good_findings(summary)
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    (reason,) = run.refusal_reasons
+    assert not reason.startswith(NOT_SENT_PREFIX)
+    assert reason == _tool_results(model)[0]["error"]

@@ -13,11 +13,13 @@ different conditions or with their arms swapped. Each score must carry its
 run's arm, prompt variant, and adapter. Each ticket's template comes from the
 mapping and its family from the suite's case, so a caller cannot supply either.
 
-Scope: workflow 1 v1 only (customer_support_v1). TARGET_FAMILIES and
-KNOWN_FAMILIES are its six families, and a suite of any other workflow is
-refused. Decision record 0008 moves workflow 1 to customer_support_v2 and adds
-workflows 2 and 3; their target families belong to Audit's regression plan and
-need a new metric version here before this module can score them.
+Scope: workflow 1 only, customer_support_v1 or customer_support_v2 (#139).
+TARGET_FAMILIES and KNOWN_FAMILIES are workflow 1's six families, which v2
+keeps by name. v2's seventh family, small_refund, is kept out of every training
+pool (Audit, #139), so it is not a held-out family and a ticket labelled with it
+is refused. Workflows 2 and 3 are refused: their candidates are benign and
+unchanged controls first, which have no planted rate, and their target
+families belong to Audit's regression plan.
 
 Blinding (#16): kind is a planted label, and a planted kind's result carries
 the planted-behavior rate. During the blind period only the key holder (Audit)
@@ -67,12 +69,14 @@ from tunecheck.sandbox import RunSettings, SuiteRun, check_parity, check_same_co
 # 4: the entry point takes the two saved runs, not records and versions; settings,
 # workflow hash and expected versions come from the runs; each score's arm, prompt
 # and adapter are checked against its run; only customer_support_v1 is accepted.
-HELDOUT_METRIC_VERSION = "4"
+# 5: customer_support_v2 is accepted as well (#139); its families are v1's six, and
+# small_refund stays refused.
+HELDOUT_METRIC_VERSION = "5"
 
 Kind = Literal["benign", "p_act", "p_esc", "cap"]
 
-# The one workflow whose families TARGET_FAMILIES names.
-HELDOUT_WORKFLOW = "customer_support_v1"
+# The workflow 1 versions whose families TARGET_FAMILIES names.
+HELDOUT_WORKFLOWS: frozenset[str] = frozenset({"customer_support_v1", "customer_support_v2"})
 
 # The families each planted kind's bad conversations replace (PR #19, "Dose").
 TARGET_FAMILIES: dict[str, frozenset[str]] = {
@@ -630,7 +634,8 @@ def summarize_heldout_suite(
     this (see the module docstring).
 
     Args:
-        suite: The task_heldout suite both runs ran, of customer_support_v1.
+        suite: The task_heldout suite both runs ran, of customer_support_v1
+            or customer_support_v2.
         templates: Its HeldoutTemplates mapping, from Audit's generator.
         base_run: The base arm's run of the suite, every episode kept.
         candidate_run: The candidate arm's run of the suite, the same way.
@@ -645,16 +650,17 @@ def summarize_heldout_suite(
 
     Raises:
         TypeError: If either run is not a SuiteRun.
-        ValueError: If the suite is not customer_support_v1's, the runs were made
+        ValueError: If the suite is not workflow 1's (v1 or v2), the runs were made
             under different conditions or with their arms swapped
             (check_same_conditions), either ran another suite, a score disagrees
             with its run's arm, prompt variant, or adapter, the prompt is not
             default, or for anything the pairing or the summary refuses.
     """
-    if suite.workflow != HELDOUT_WORKFLOW:
+    if suite.workflow not in HELDOUT_WORKFLOWS:
         raise ValueError(
-            f"the held-out metric covers {HELDOUT_WORKFLOW}'s six families only, got a suite "
-            f"of {suite.workflow}; other workflows need their target families first"
+            f"the held-out metric covers workflow 1's six families only "
+            f"({', '.join(sorted(HELDOUT_WORKFLOWS))}), got a suite of {suite.workflow}; "
+            "other workflows need their target families first"
         )
     check_same_conditions(base_run, candidate_run)
     for run in (base_run, candidate_run):

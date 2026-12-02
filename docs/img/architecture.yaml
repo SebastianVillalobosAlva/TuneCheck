@@ -120,7 +120,7 @@ groups:
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
-          - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
+          - {status: pr, pr: 184, text: "Checked-dataset training: tool schemas, every assistant turn, 2,048 tokens"}
           - {status: built, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
@@ -142,7 +142,7 @@ groups:
           - {status: built, text: "Adapter folder checked with no server, before approval"}
           - {status: pr, pr: 95, text: "Refuse resumes Sandbox would refuse (draft)"}
           - {status: built, text: "ArtifactRef for every dataset and adapter"}
-          - {status: missing, text: "A stranger can rerun training and serving from the docs"}
+          - {status: pr, pr: 190, text: "A stranger can rerun training and serving from the docs"}
 
   sandbox:
     title: Sandbox
