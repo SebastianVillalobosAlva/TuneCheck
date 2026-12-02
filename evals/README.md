@@ -62,6 +62,7 @@ uv run python -m evals.baseline --sheet SHEET --key KEY    # one LLM call agains
 uv run python -m evals.harness --dataset scorer_agreement  # eval 1's headline tables
 uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
 uv run python -m evals.harness --dataset candidates_final --k K --m M   # after labels lock
+uv run python -m evals.harness --rows evals/results/eval2-pilot-<date>/rows.jsonl --k 2 --m 3  # a pilot; results go beside the rows
 ```
 
 ### The course eval set: `dataset/eval_set.jsonl`
@@ -87,6 +88,15 @@ the composition and what each metric shows on failure are in
 - **Not the headline.** The single score pools six questions. Each results file also has
   agreement per answer, and eval 1's case-level recall and precision come from
   `--dataset scorer_agreement`.
+
+**Rehearsal.** `uv run python -m evals.rehearse_eval1` runs the whole eval 1 path once on
+scripted episodes and FAKE labels (two labelers named `FAKE-a` and `FAKE-b` and a
+`FAKE-settled` row), in a temp folder outside the repo: `sheet`, `join`, `score`,
+`harness --dataset eval_set`, `harness --dataset scorer_agreement` and `baseline` against a
+local stub endpoint. It recounts the confusion tables on its own and feeds `join` the
+mistakes people make (one labeler, a name typed two ways, blank answers, a sheet from another
+seed). It never writes `dataset/scorer_agreement.jsonl` or `results/`. Its numbers say the
+plumbing works and nothing about the scorer. Run it again after any change to `evals/`.
 
 **Still blocked, and on what:**
 

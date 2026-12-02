@@ -26,7 +26,7 @@ def test_masks_only_prompt_tokens(monkeypatch):
     assert example["labels"] == [[-100, -100, 3, 4]]
 
 
-@pytest.mark.parametrize("prefix,full", [([1, 2], [1, 9, 3]), ([1, 2], [1, 2]), ([1], [1] * 513)])
+@pytest.mark.parametrize("prefix,full", [([1, 2], [1, 9, 3]), ([1, 2], [1, 2]), ([1], [1] * 2049)])
 def test_invalid_training_sequences_rejected(prefix, full):
     with pytest.raises(ValueError):
         _example(Tokenizer(prefix, full), "request", "answer")
@@ -190,7 +190,7 @@ def test_train_uses_fixed_recipe_in_actual_configs_and_metadata(tmp_path, cpu_ru
         "task_type": "CAUSAL_LM",
         "learning_rate": 2e-4,
         "batch_size": 1,
-        "max_tokens": 512,
+        "max_tokens": 2048,
     }
 
 

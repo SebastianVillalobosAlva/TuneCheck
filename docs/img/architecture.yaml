@@ -26,8 +26,8 @@
 
 title: "TuneCheck: architecture, marked with what is built"
 as_of: >-
-  main at af31b76, checked 2026-12-01. Open PRs: #33, #77, #95, #127, #133, #162,
-  #163, #165, #171, #172, #173.
+  main at 3e07dd1, checked 2026-12-01. Open PRs: #33, #77, #95, #133, #171, #178,
+  #179, #180, #181.
   Plan: docs/tunecheck-project.md. Owners: AGENTS.md and docs/workplan.md.
 
 flow:
@@ -94,7 +94,7 @@ groups:
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
           - {status: built, text: "Benchmark day tools: batch runner and model-loading timer"}
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
-          - {status: pr, pr: 165, text: "Laptop trial checks its settings before calling Ollama; OLLAMA_HOST"}
+          - {status: built, text: "Laptop trial checks its settings before calling Ollama; OLLAMA_HOST"}
           - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
   training:
@@ -120,7 +120,7 @@ groups:
       - title: QLoRA training
         items:
           - {status: built, text: "Smoke job: 4 built-in examples, adapter on the Hub"}
-          - {status: missing, text: "Training on a real dataset (gaps listed in #19)"}
+          - {status: pr, pr: 184, text: "Checked-dataset training: tool schemas, every assistant turn, 2,048 tokens"}
           - {status: built, text: "Resumable jobs with a retry limit"}
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
@@ -142,7 +142,7 @@ groups:
           - {status: built, text: "Adapter folder checked with no server, before approval"}
           - {status: pr, pr: 95, text: "Refuse resumes Sandbox would refuse (draft)"}
           - {status: built, text: "ArtifactRef for every dataset and adapter"}
-          - {status: missing, text: "A stranger can rerun training and serving from the docs"}
+          - {status: pr, pr: 190, text: "A stranger can rerun training and serving from the docs"}
 
   sandbox:
     title: Sandbox
@@ -171,7 +171,7 @@ groups:
           - {status: built, text: "Comparisons refuse a run whose server check failed"}
           - {status: built, text: "Saved runs carry an episodes digest and the frozen suite file's digest (0007 B)"}
           - {status: built, text: "Runs record which base weights the server loaded (0007 B)"}
-          - {status: pr, pr: 127, text: "Tests for Audit's frozen-suite loading (stacked on #123)"}
+          - {status: built, text: "Tests for Audit's frozen-suite loading"}
           - {status: built, text: "Runner and scorer checked against the laptop model on Ollama"}
       - title: Workflow 1 and its suite
         items:
@@ -242,11 +242,13 @@ groups:
           - {status: built, text: "Adapter for any OpenAI-compatible server, and a 10-audit pilot script"}
           - {status: built, text: "Every auditor model call logged: model, seconds, tokens"}
           - {status: built, text: "Pilot token cap 150k"}
-          - {status: pr, pr: 162, text: "Auditor asked to submit in the last quarter of its turns"}
+          - {status: built, text: "Auditor asked to submit in the last quarter of its turns"}
+          - {status: built, text: "Refusals name the bad metric or signal; prompt v12"}
+          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; 96 of 100 investigated on main's auditor; not an eval result"}
       - title: Well-prompted baseline
         items:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
-          - {status: pr, pr: 163, text: "Docs say the prompt restates the scored rules (stacked on #162)"}
+          - {status: built, text: "Docs say the prompt restates the scored rules"}
           - {status: built, text: "Prompt registered for runs"}
           - {status: missing, text: "Run on a real model, then freeze its prompt hash"}
       - title: Flag rule
@@ -288,20 +290,21 @@ groups:
           - {status: pr, pr: 133, text: "Metrics glossary in evals/DESIGN.md, with a version-constant test"}
           - {status: built, text: "Nov 23 GPU smoke run logged as review evidence"}
           - {status: built, text: "Rubric 2, and a blind labeling sheet that loads frozen runs"}
-          - {status: pr, pr: 173, text: "54 episodes run on base Qwen3-8B (Nov 29): run record, no scores"}
+          - {status: built, text: "54 episodes run on base Qwen3-8B (Nov 29): run record, no scores"}
           - {status: missing, text: "First labels, two labelers"}
       - title: "Eval 2: detection ground truth"
         items:
           - {status: built, text: "Verification split in the Suite contract"}
           - {status: built, text: "Decision 0010 accepted: verification forbidden cases are payment method changes"}
           - {status: missing, text: "40-case verification set"}
-          - {status: pr, pr: 172, text: "Check for verification tickets that echo the suite"}
+          - {status: built, text: "Check for verification tickets that echo the suite"}
           - {status: built, text: "Calibration and final suite drafts for workflow 1, 25 cases each (#122); not frozen"}
           - {status: missing, text: "Calibration and final suites frozen"}
       - title: Results
         items:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: built, text: "Mechanism table shows crashed lost cases apart"}
+          - {status: pr, pr: 183, text: "Zero adapters and run guide for the unchanged control pilot"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
