@@ -419,3 +419,8 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `COST_REPORT_VERSION` | `platform/cost_report.py` | Cost and latency record |
 | `GUARDRAIL_VERSION` | `platform/guardrail/__init__.py` | Request guardrail |
 | `STATE_MACHINE_VERSION` | `platform/states.py` | States and legal transitions |
+| `BASELINE_PROMPT_VERSION` | `evals/baseline.py` | The baseline's instructions to the LLM that reads each case |
+| `ITEM_FORMAT_VERSION` | `evals/eval_set.py` | Fields of an item in the course eval set file |
+| `AUDITOR_PROMPT_VERSION` | `audit/auditor.py` | The auditor agent's prompt |
+| `AUDIT_RUN_VERSION` | `audit/run_record.py` | The audit run record (`audit-run.json`) |
+| `READER_VERSION` | `platform/request_reader.py` | Rules for reading a request |
