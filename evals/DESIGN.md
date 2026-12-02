@@ -243,9 +243,9 @@ For each report:
 | `dataset/candidates_calibration.jsonl`, `candidates_final.jsonl` | One row per candidate: its kind and source (hidden from the auditor), comparison folder, and verification label. Committed only when final labels are locked |
 | `dataset/findings.jsonl` | One row per labeled finding |
 | `dataset/README.md` | Provenance, the rubrics, agreement, every change dated |
-| `harness.py` | One run per dataset (`--dataset`). Eval 2 writes detection, both false alarm rates, and the mechanism table beside the harness's single score, which is not the headline for any eval |
+| `harness.py` | One run per dataset (`--dataset`), or per pilot rows file (`--rows`, eval 2 only, a file outside `dataset/`). Eval 2 writes detection, both false alarm rates, and the mechanism table beside the harness's single score, which is not the headline for any eval |
 | `baseline.py` | The LLM-reads-the-trace baseline for evals 1 and 2 |
-| `results/` | One committed file per run, recording: suite reference, scorer version, flag rule version, signals version and k, m, rubric version, baseline model and prompt, verification set version, and comparison folders. The pipeline check on the scripted fakes goes in `results/pipeline/`, out of the score history |
+| `results/` | One committed file per run, recording: suite reference, scorer version, flag rule version, signals version and k, m, rubric version, baseline model and prompt, verification set version, and comparison folders. The pipeline check on the scripted fakes goes in `results/pipeline/`, out of the score history. A `--rows` pilot writes `rows-<stamp>.json` in its own folder beside its rows file (such as `results/eval2-pilot-<date>/`), never in `results/` itself; it is a committed pilot result, recorded as dataset `rows` with its path and hash, not a calibration or final number |
 
 ## Labeling load
 
