@@ -33,7 +33,7 @@ platform had no work, and `machine_s` is `end_to_end_s` minus `person_wait_s`.
 Training that runs while the suite waits for approval stays in `machine_s`. Print
 one with `uv run python -m tunecheck.main --cost-report RUN_ID`.
 
-Quote only `machine_s` as latency. `latency_p50_s` and `latency_p95_s` in
+Quote only `machine_s` as latency. `scoring_latency_p50_s` and `scoring_latency_p95_s` in
 `evals/harness.py` time the scorer's replay of one recorded item, not a model, so
 they say nothing about model speed.
 

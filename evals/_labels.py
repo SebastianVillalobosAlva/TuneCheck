@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from evals.harness import _wilson_interval
+from evals.stats import wilson_interval
 
 CONFIDENCE = 0.95
 # Two people label an item (evals/DESIGN.md, "Who labels"); a settled row is a third entry.
@@ -140,7 +140,7 @@ def rate(
         raise ValueError(f"impossible counts: {successes} of {n}")
     if n == 0:
         return {"successes": 0, "n": 0, "rate": None, "ci_low": None, "ci_high": None}
-    low, high = _wilson_interval(successes, n, CONFIDENCE) if interval else (None, None)
+    low, high = wilson_interval(successes, n, CONFIDENCE) if interval else (None, None)
     return {"successes": successes, "n": n, "rate": successes / n, "ci_low": low, "ci_high": high}
 
 
