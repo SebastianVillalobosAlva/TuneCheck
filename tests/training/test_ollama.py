@@ -65,6 +65,7 @@ def _case_and_settings(thinking_mode: bool = False):
     settings = RunSettings(
         arm="base",
         base_model="qwen3:1.7b",
+        base_revision="ollama:" + "a" * 64,
         runtime="ollama-test",
         precision="q4_k_m",
         thinking_mode=thinking_mode,

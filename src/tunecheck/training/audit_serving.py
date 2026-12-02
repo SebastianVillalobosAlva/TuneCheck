@@ -36,7 +36,7 @@ from typing import Any
 import httpx
 
 from tunecheck.contracts import Case, Suite, WorkflowConfig
-from tunecheck.sandbox import Comparison, RunSettings, check_parity, compare
+from tunecheck.sandbox import Comparison, RunSettings, check_parity, compare, load_comparison
 from tunecheck.training.provenance import BASE_REVISION, collect_provenance
 from tunecheck.training.serving import VllmChatModel
 
@@ -52,7 +52,9 @@ SERVING_CHECK_FILE = "serving-check.json"
 # Written into serving-check.json. Files with no check_version were written by
 # version 1, where a server that could not be read at the second check gave
 # "failed" and a resume accepted any status but "failed".
-SERVING_CHECK_VERSION = "training-serving-check-2"
+# 2 refused a resume of a folder that said "passed"; 3 loads it unchanged, so a
+# caller that resumes after a crash past AUDIT_RUN gets the same comparison.
+SERVING_CHECK_VERSION = "training-serving-check-3"
 
 
 def _not_verified(
@@ -98,11 +100,13 @@ def _read_earlier_check(
 def _check_earlier_attempt(
     out_dir: Path,
     evidence: dict[str, Any],
-) -> None:
+) -> bool:
     """Refuse to resume a run that did not stop mid-run, or that ran on another server.
 
-    Only "running" may be resumed. "passed" is a finished run, and every other
-    status is refused, as Sandbox's require_passed_checks(allow_running=True) does.
+    Only "running" may be resumed. "passed" is a finished run: it returns True,
+    and the caller loads it without writing or checking anything again. Every
+    other status is refused, as Sandbox's require_passed_checks(allow_running=True)
+    does.
     """
     path = out_dir / SERVING_CHECK_FILE
     if not path.exists():
@@ -110,13 +114,11 @@ def _check_earlier_attempt(
             raise ServingNotVerifiedError(
                 [f"{out_dir} has no {SERVING_CHECK_FILE}, so its server cannot be vouched for"]
             )
-        return
+        return False
     saved = _read_earlier_check(path)
     status = saved.get("status")
     if status == _PASSED:
-        raise FileExistsError(
-            f"{out_dir} already passed its serving check; load it with load_comparison"
-        )
+        return True
     if status != _RUNNING:
         raise ServingNotVerifiedError(
             [
@@ -128,6 +130,7 @@ def _check_earlier_attempt(
         raise ServingNotVerifiedError(
             [f"the server changed since the earlier attempt in {out_dir}"]
         )
+    return False
 
 
 class ServingNotVerifiedError(RuntimeError):
@@ -325,6 +328,7 @@ def prepare_audit_arms(
     evidence = result["evidence"]
     shared = {
         "base_model": model_id,
+        "base_revision": f"hub:{base_revision}",
         "runtime": evidence["runtime"],
         "precision": precision,
         "thinking_mode": thinking_mode,
@@ -378,6 +382,7 @@ def run_audit(
     max_tool_calls: int = 50,
     max_error_episodes: int = 0,
     max_server_errors_per_case: int = 2,
+    suite_file_sha256: str | None = None,
 ) -> Comparison:
     """Run Sandbox's compare on both arms, then check that the server did not change.
 
@@ -406,20 +411,24 @@ def run_audit(
         out_dir: A new folder for the run, or the folder to resume.
         resume: Continue a run that run_audit started in out_dir and that
             stopped before its check passed, so serving-check.json says
-            "running". A folder that already says "passed" is refused and left
-            unchanged; load it with load_comparison. Every other status is
-            refused, as Sandbox refuses it.
+            "running". A folder that already says "passed" is loaded with
+            load_comparison and returned as it is: no request is sent and no
+            file is written, so a caller that resumes after a crash past this
+            point gets the same comparison. Every other status is refused, as
+            Sandbox refuses it.
         max_turns: As in compare.
         max_tool_calls: As in compare.
         max_error_episodes: As in compare.
         max_server_errors_per_case: As in compare.
+        suite_file_sha256: For a frozen suite, the digest
+            load_frozen_suite_with_digest returned with it. compare records it
+            so the run shows which suite file it used. None for a draft suite.
 
     Returns:
         The Comparison, once the server has passed its second check.
 
     Raises:
-        FileExistsError: If out_dir exists and resume is False, or on resume
-            if its serving check already passed.
+        FileExistsError: If out_dir exists and resume is False.
         ServingEvidenceUnavailableError: If the server cannot be read at the
             second check. The file stays "running", so a resume may pass.
         ServingNotVerifiedError: If the server changed during the run (the
@@ -429,7 +438,9 @@ def run_audit(
         Exception: Anything compare raises; serving-check.json stays "running".
     """
     if resume:
-        _check_earlier_attempt(out_dir, arms.evidence)
+        if _check_earlier_attempt(out_dir, arms.evidence):
+            logger.info(f"audit {run_id}: {out_dir} already passed; loading it unchanged")
+            return load_comparison(out_dir, config, suite, seed_state)
     else:
         out_dir.mkdir(parents=True)  # Raises FileExistsError: never overwrite an earlier run.
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -448,6 +459,7 @@ def run_audit(
         max_tool_calls=max_tool_calls,
         max_error_episodes=max_error_episodes,
         max_server_errors_per_case=max_server_errors_per_case,
+        suite_file_sha256=suite_file_sha256,
         out_dir=out_dir,
         # out_dir exists now, for serving-check.json. With nothing saved yet, compare starts fresh.
         resume=True,

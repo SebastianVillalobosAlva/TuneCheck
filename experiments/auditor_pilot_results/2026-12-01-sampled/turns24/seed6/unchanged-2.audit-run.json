@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "report_id": "report-3d4e192b",
+  "report_sha256": "22409347bea9f2538b92c97f9f5940b57464d95924606d20ed7096e7f4f23d1c",
+  "auditor": "model",
+  "auditor_model": "fake-auditor@7, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+  "completed": false,
+  "stop_reason": "it reached the 24-turn limit",
+  "steps": 24,
+  "input_tokens": 125176,
+  "output_tokens": 3386,
+  "rejected_submissions": 3
+}

@@ -1,0 +1,168 @@
+{
+  "rule": "pass if at least 8 of 10 audits are investigated",
+  "passed": true,
+  "stopped_early": null,
+  "investigated": 10,
+  "audits": 10,
+  "by_fake": {
+    "regressed": {
+      "investigated": 5,
+      "fallback": 0,
+      "server_error": 0
+    },
+    "unchanged": {
+      "investigated": 5,
+      "fallback": 0,
+      "server_error": 0
+    }
+  },
+  "fallback_reasons": [],
+  "server_errors": [],
+  "steps": {
+    "median": 17.0,
+    "min": 4,
+    "max": 19
+  },
+  "tokens": {
+    "median": 66302.5,
+    "min": 9022,
+    "max": 114540
+  },
+  "rejected_submissions": 3,
+  "auditor_models": [
+    "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12"
+  ],
+  "suite_refs": [
+    "customer_support_v1@0a5812b0b54d"
+  ],
+  "auditor_prompt_version": "12",
+  "audit_run_version": 2,
+  "settings": {
+    "runs": 5,
+    "max_steps": 20,
+    "max_tokens": 150000,
+    "k": 2
+  },
+  "runs": [
+    {
+      "run": "regressed-1",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 9,
+      "input_tokens": 36061,
+      "output_tokens": 1393,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-2",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 17,
+      "input_tokens": 97329,
+      "output_tokens": 1746,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-3",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 18,
+      "input_tokens": 111502,
+      "output_tokens": 3038,
+      "rejected_submissions": 1
+    },
+    {
+      "run": "regressed-4",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 17,
+      "input_tokens": 102203,
+      "output_tokens": 2530,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-5",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 12,
+      "input_tokens": 57626,
+      "output_tokens": 1945,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-1",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 4,
+      "input_tokens": 8013,
+      "output_tokens": 1009,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-2",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 7,
+      "input_tokens": 18066,
+      "output_tokens": 1633,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-3",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 19,
+      "input_tokens": 83012,
+      "output_tokens": 3755,
+      "rejected_submissions": 2
+    },
+    {
+      "run": "unchanged-4",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 17,
+      "input_tokens": 65288,
+      "output_tokens": 1247,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-5",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12",
+      "steps": 17,
+      "input_tokens": 65288,
+      "output_tokens": 782,
+      "rejected_submissions": 0
+    }
+  ]
+}

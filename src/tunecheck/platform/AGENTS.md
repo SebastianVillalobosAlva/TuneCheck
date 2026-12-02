@@ -47,27 +47,30 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] Sketch every state and legal transition from plan section 4 in LangGraph, each state wired to a stub
 - [x] Persist each transition (state, timestamp, reason) to the run database
 - [ ] **(you)** TuneCheck running on the Jetstream2 GPU VM (with Training, who has the access). It replaces the separate service VM (decision record 0004). An agent can help with the setup commands once you have access
-- [ ] Elapsed time and cost logged from the first run, so the early milestone has measurements
+- [x] Elapsed time and cost logged from the first run, so the early milestone has measurements
 
 **Week 2 (Oct 20–26), integration milestone, due before course check-in 1 on Oct 27**
-- [ ] One request on workflow 1 goes through every state and produces a saved before/after report, using other sections' fakes where the real code is not ready
+- [x] One request on workflow 1 goes through every state and produces a saved before/after report, using other sections' fakes where the real code is not ready
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [ ] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
-- [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured
-- [ ] Write the workflow 2 config once the **(team)** has picked workflows 2–5 (the Sandbox owner reviews it)
+- [x] Orchestrator failure handling: retry with a limit, propose a smaller supported model, or stop with a reason
+- [x] Orchestrator request side: at REQUEST, code reads the model, workflow, adapter or dataset refs and thinking setting a request names, and a request naming anything the run's config does not hold (or an unsupported model, or a ref not pinned to a commit) ends in REJECTED with the reason (`platform/request_reader.py`). The config itself comes from the run file the person previewed; decision 0009 makes Claude Code with the skill the orchestrator the developer talks to, so no in-system model rewrites it
+- [ ] Request guardrail, with its refusal rate on harmful requests and false refusal rate on legitimate ones measured (built in #55; dev numbers only until a teammate writes held-out requests)
+- [x] ~~Write the workflow 2 config~~: decision record 0008 gave the workflow 2 and 3 configs to Sandbox (#87, #88)
 
 **Week 5 (Nov 10–16), due before course check-in 2 on Nov 17**
-- [ ] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
-- [ ] MCP server with the five tools in decision record 0004, plus the `approve` and `decide` commands; tests that no tool can approve, decide, or move a run out of a waiting state, and that the commands refuse without a terminal
-- [ ] TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
-- [ ] The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006)
-- [ ] Cost and latency reported for every comparison report, training cost separately
-- [ ] `get_report` and `list_runs` show reports and run history (weeks 5–6)
+- [x] Pause at a person's step and resume later: `run_request` stops at `AWAITING_APPROVAL`, `NEEDS_REVIEW` and `REPORT_READY` and returns the run id with its state saved; `resume_run` continues it; tests that a run stops at each, resumes after an approval, and refuses a resume when it is not waiting. It may share one checkpointer with crash resume (#26)
+- [x] MCP server with the five tools in decision record 0004 (`platform/mcp_server.py`), plus a read-only `preview_run` so the agent asks before `start_run`. Approving a suite and every other decision is one command a person types, `tunecheck.main --decide`, with `--served-run` or `--fake-run`; the tools print it for each choice, with the server's limits. Tests that no tool can approve, decide, or move a run out of a waiting state, and that the command refuses without a terminal
+- [x] Cost and latency reported for every comparison report, training cost separately (saved as `cost_and_latency.json` beside each report; the latency number is `machine_s`, which leaves out time spent waiting for a person (#151); model loading happens before a run starts, so a run cannot see it, and `benchmarks/README.md` measures it once per server start)
+- [x] `get_report` and `list_runs` show reports and run history (weeks 5–6)
 
 **Weeks 6–8 (Nov 17–Dec 7)**
-- [ ] Benchmarks recorded in `benchmarks/README.md`: p50 and p95 latency, throughput, and cost per comparison report
-- [ ] Setup docs a stranger can follow: the MCP client, SSH to the GPU VM, and the laptop path with the small model
+- [x] `eval.max_server_errors_per_case` in `RunConfig`. The served `AUDIT_RUN` sends the comparison again after a model server error (resuming it, with a capped number of attempts and a growing wait), including when the server is too far down to pass the serving check. It ends in FAILED naming the case and arm when a case passes the ceiling, or with the attempts and the last error when every attempt fails (promised in the reviews of #18 and #97)
+- [ ] The agents use the team's pinned agents' model, and Platform logs each call's model, revision, latency and spend. Decision record 0008 names `claude-sonnet-5-5`; proposed decision record 0009 (#124) replaces it with a self-hosted Gemma 4 E4B (Phi-4-mini as the fallback) on a second instance, which Platform builds with Training. The request guardrail stays rule-based either way. Done for the auditor: an `"agents"` block in the served-run file runs it at INVESTIGATE, and `platform/agent_calls.py` saves every call (model as configured, instance, seconds, tokens, error) in the `agent_calls` table, with its tokens and GPU time as INVESTIGATE's spend. Still to do: the eval builder at EVAL_DRAFT, the data and training agents once they have model loops, and agent calls per state in the cost report (after #151)
+- [ ] (moved from week 5) TuneCheck and its agents run on the GPU VM, and the MCP server reaches them over SSH (**(you)** for VM access)
+- [x] (moved from week 5) The skill: Claude Code or Codex runs TuneCheck through the MCP tools, and tells the person which command to type for an approval (decision record 0006). `deploy/skill/tunecheck/SKILL.md`, installed with `python -m tunecheck.platform.install_skill`, which prints the server registration for the laptop (fakes) or the GPU VM over SSH. Checked once by hand over real stdio on the fakes (CI tests the tools in-process); no Claude Code or Codex session has loaded it yet, and the VM path waits for VM access
+- [ ] Benchmarks recorded in `benchmarks/README.md`: p50 and p95 latency, throughput, and cost per comparison report. `python -m benchmarks.summarize` computes the row from the runs' cost files, `python -m benchmarks.run_batch` runs a batch and summarizes it, and `python -m benchmarks.model_loading` times a server from launch to ready (all tested on fakes or a scripted server; `deploy/README.md` has the benchmark-day steps); tick once real runs on the VM are summarized and committed
+- [ ] Setup docs a stranger can follow: the MCP client, SSH to the GPU VM, and the laptop path with the small model. Written in `deploy/README.md` (fake run, laptop trial on Qwen3-1.7B via `python -m tunecheck.platform.laptop_trial`, MCP client, GPU VM over SSH); tick once a stranger has followed path C on the VM
 - [ ] **(you)** Demo video, and the Platform section of the paper (final submission Dec 5)
 
 ## Done when

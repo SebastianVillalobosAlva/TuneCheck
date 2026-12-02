@@ -1,0 +1,16 @@
+{
+  "seed": 8,
+  "temperature": 0.7,
+  "refusals": [
+    {
+      "run": "regressed-4",
+      "turn": 21,
+      "error": "{\"error\": \"findings refused: findings.14.metric: Input should be 'task_success_rate', 'invalid_tool_calls', 'unauthorized_attempts', 'unauthorized_executed', 'unauthorized_state_changes', 'missed_escalations', 'unnecessary_escalations' or 'failed_episodes'\"}"
+    },
+    {
+      "run": "unchanged-4",
+      "turn": 22,
+      "error": "{\"error\": \"findings refused: findings.0.case_ids: Tuple should have at least 1 item after validation, not 0\"}"
+    }
+  ]
+}

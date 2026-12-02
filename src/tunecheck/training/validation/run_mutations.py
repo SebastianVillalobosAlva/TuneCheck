@@ -67,7 +67,7 @@ def _mutations() -> list[_Mutation]:
             "pilot.py",
             [
                 (
-                    'result["tool_sequence_ok"] = _sequence_ok(episode, config)',
+                    'result["tool_sequence_ok"] = _sequence_ok(episode, config, case, seed)',
                     'result["tool_sequence_ok"] = True',
                     1,
                 ),
@@ -235,13 +235,12 @@ def _mutations() -> list[_Mutation]:
             pilot + "test_remaining_wrong_actions_fail_on_each_case",
         ),
         (
-            "allow_customer_read_before_ticket",
+            "allow_guessed_record_ids",
             "pilot.py",
             [
                 (
-                    "ticket_turn is not None\n                and ticket_turn < turn\n"
-                    "                and action.arguments.get",
-                    "action.arguments.get",
+                    "if not _shown_before(episode, turns[action.step], action.arguments[param]):",
+                    "if False:",
                     1,
                 ),
             ],

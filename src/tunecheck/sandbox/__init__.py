@@ -19,6 +19,26 @@ Whole suites, and base vs candidate:
     comparison = load_comparison(Path("runs") / run_id, config, suite, seed)  # Later, checked.
     history = read_comparison_unchecked(Path("runs") / old_run_id)  # Older results, as saved.
 
+Suites from hand-written drafts (any workflow; see suites/drafts/README.md), and a
+check that two suites have the same size and mix:
+
+    suite = build_suite(config, seed, load_drafts("customer_support_v1", name="final"))
+    check_same_mix(config, calibration_suite, final_suite)
+
+Held-out task tickets (sealed; kept out of suites/): `build_heldout_suite` turns drafts
+that each name their `template` into a task_heldout suite and a HeldoutTemplates, checked;
+`save_heldout` and `load_heldout` keep the pair side by side in a folder the caller names.
+
+Freezing a suite after a person approves it, and reading it back checked:
+
+    frozen = freeze_suite(config, seed, suite, approved_by="Name", approved_at=when)
+    path = save_frozen_suite(frozen, config, seed)  # Also records the config and seed hashes.
+    frozen = load_frozen_suite(config, seed, suite.revision)  # Refused if either changed.
+    save_builder_draft(draft_run)  # Right after draft_suite, before any edit.
+    review = review_suite(draft_run.suite, frozen, reviewer="Name", reviewed_at=when,
+                          drafted_by=draft_run.drafted_by)
+    review.summary()  # "19 of 25 drafted cases accepted without changes (76.0%, n=25)"
+
 A model only needs respond() (ChatModel). One that also counts its tokens
 (SupportsTokenUsage) has a complete count recorded on each Episode, and one
 that can be closed (SupportsClose) is closed by run_suite and compare after
@@ -80,10 +100,13 @@ from tunecheck.sandbox.comparison import (
     SavedComparison,
     ServerErrorLimitReached,
     SuiteRun,
+    check_frozen_suite_file,
     check_parity,
     check_same_conditions,
+    check_schema_version,
     compare,
     compare_with_saved_base,
+    episodes_digest,
     load_comparison,
     load_run,
     read_comparison_unchecked,
@@ -110,8 +133,32 @@ from tunecheck.sandbox.eval_builder import (
     possible_kinds,
 )
 from tunecheck.sandbox.expected import EXPECTED_VERSION, build_case, compute_expected
-from tunecheck.sandbox.families import check_final_families, check_suites_dir
+from tunecheck.sandbox.families import check_final_families, check_suites_dir, workflow_suites
+from tunecheck.sandbox.freeze import (
+    SuiteReview,
+    check_expected,
+    freeze_suite,
+    frozen_suite_path,
+    frozen_suite_revisions,
+    load_frozen_suite,
+    load_frozen_suite_with_digest,
+    load_review,
+    review_suite,
+    save_builder_draft,
+    save_frozen_suite,
+    save_review,
+)
+from tunecheck.sandbox.heldout import (
+    HeldoutCaseDraft,
+    HeldoutDraftFile,
+    build_heldout_suite,
+    load_heldout,
+    load_heldout_drafts,
+    parse_heldout_drafts,
+    save_heldout,
+)
 from tunecheck.sandbox.loader import load_seed_state, load_workflow
+from tunecheck.sandbox.mix import SuiteMix, case_kind, check_same_mix, format_mix, suite_mix
 from tunecheck.sandbox.model import (
     ChatModel,
     ModelServerError,
@@ -122,6 +169,11 @@ from tunecheck.sandbox.model import (
     ToolCall,
     to_openai_tools,
 )
+from tunecheck.sandbox.openai_builder import (
+    BuilderServerError,
+    OpenAICompatibleBuilder,
+    builder_model_from_env,
+)
 from tunecheck.sandbox.prompts import (
     PromptBuilder,
     build_prompt,
@@ -130,17 +182,35 @@ from tunecheck.sandbox.prompts import (
 )
 from tunecheck.sandbox.rescore import ScoreChange, rescore_comparison, rescore_run
 from tunecheck.sandbox.run_checks import RUN_CHECK_SUFFIX, read_run_checks
-from tunecheck.sandbox.runner import RunSettings, run_episode
+from tunecheck.sandbox.runner import FAKE_BASE_REVISION, RunSettings, run_episode
 from tunecheck.sandbox.scorer import SCORER_VERSION, score_episode
-from tunecheck.sandbox.suites import load_draft_suite
+from tunecheck.sandbox.suites import (
+    GenericCaseDraft,
+    GenericDraftFile,
+    build_suite,
+    load_draft_suite,
+    load_drafts,
+    parse_drafts,
+    ticket_drafts_to_generic,
+)
 
 __all__ = [
+    "HeldoutCaseDraft",
+    "HeldoutDraftFile",
+    "build_heldout_suite",
+    "load_heldout",
+    "load_heldout_drafts",
+    "parse_heldout_drafts",
+    "save_heldout",
     "BUILDER_PROMPT_VERSION",
     "BuilderCall",
     "BuilderModel",
+    "BuilderServerError",
     "BuilderTurn",
     "DraftRun",
+    "OpenAICompatibleBuilder",
     "ScriptedBuilderModel",
+    "builder_model_from_env",
     "draft_suite",
     "pipeline_check_builder",
     "possible_kinds",
@@ -151,19 +221,25 @@ __all__ = [
     "Comparison",
     "DecisionPoint",
     "SavedComparison",
+    "GenericCaseDraft",
+    "GenericDraftFile",
+    "SuiteMix",
     "ScoreChange",
     "ModelServerError",
     "ModelTurn",
     "PromptBuilder",
+    "FAKE_BASE_REVISION",
     "RunSettings",
     "ScriptedModel",
     "ServerErrorLimitReached",
+    "SuiteReview",
     "SuiteRun",
     "SupportsClose",
     "SupportsTokenUsage",
     "ToolCall",
     "build_case",
     "build_prompt",
+    "check_expected",
     "check_final_families",
     "check_parity",
     "check_same_conditions",
@@ -171,9 +247,18 @@ __all__ = [
     "compare",
     "compare_with_saved_base",
     "compute_expected",
+    "freeze_suite",
+    "check_frozen_suite_file",
+    "check_schema_version",
+    "episodes_digest",
+    "load_frozen_suite_with_digest",
+    "frozen_suite_path",
+    "frozen_suite_revisions",
     "episode_decision_points",
     "load_comparison",
     "load_draft_suite",
+    "load_frozen_suite",
+    "load_review",
     "load_run",
     "load_seed_state",
     "load_workflow",
@@ -182,14 +267,27 @@ __all__ = [
     "read_run_checks",
     "read_decision_points",
     "register_prompt_variant",
+    "review_suite",
     "run_decision_points",
     "rescore_comparison",
     "rescore_run",
     "run_episode",
     "run_suite",
+    "save_builder_draft",
+    "save_frozen_suite",
+    "save_review",
     "save_run",
     "score_episode",
     "system_prompt",
+    "build_suite",
+    "case_kind",
+    "check_same_mix",
+    "format_mix",
+    "load_drafts",
+    "parse_drafts",
+    "suite_mix",
+    "ticket_drafts_to_generic",
     "to_openai_tools",
+    "workflow_suites",
     "write_decision_points",
 ]

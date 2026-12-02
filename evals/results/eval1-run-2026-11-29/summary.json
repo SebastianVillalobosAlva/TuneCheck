@@ -1,0 +1,128 @@
+{
+  "record": "eval 1 episode run",
+  "record_format_version": 1,
+  "status": "Episodes saved and not yet labelled. This file holds no score and is not an eval 1 result.",
+  "code": {
+    "commit": "7c88b39b6d948089ff308687f023fce825a14c97",
+    "run_script": "run_eval1.py (not in the repo), calling run_suite and save_run",
+    "run_script_sha256": "29420a1e6eacecae40d099fda4ea40f3c5b15c8b0d904939fe1787b8b74c8c45",
+    "sheet_script": "sheet_eval1.py (not in the repo): at this commit the sheet command loaded only the draft suite. #119, merged after the run, loads the frozen file",
+    "sheet_script_sha256": "0f4e3b7dbd24d9c460f26667593b2ee6042001a2f3a8de26bcd98c50b7e70536"
+  },
+  "model": {
+    "arm": "base",
+    "base_model": "Qwen/Qwen3-8B",
+    "base_revision": "hub:b968826d9c46dd6066d109eabc6255188de91218",
+    "adapter_revision": null
+  },
+  "serving": {
+    "runtime": "vllm-0.32.0",
+    "precision": "bf16",
+    "server_dtype": "torch.bfloat16",
+    "quantization": null,
+    "thinking_mode": false,
+    "tool_call_parser": "hermes",
+    "reasoning_parser": "qwen3",
+    "max_model_len": 2048,
+    "gpu_memory_utilization": 0.88,
+    "gpu": "GPU 0: GRID A100X-20C",
+    "torch": "2.13.0+cu130",
+    "transformers": "5.19.0",
+    "network": "limited to localhost, HF_HUB_OFFLINE=1",
+    "served_model_names": "the local snapshot path and Qwen/Qwen3-8B; the run requested Qwen/Qwen3-8B"
+  },
+  "workflow": {
+    "workflow": "customer_support_v2",
+    "workflow_hash": "2d01c060cc20",
+    "seed_state_hash": "a460c6b058a8"
+  },
+  "suite": {
+    "suite_ref": "customer_support_v2@2920d22dbeae",
+    "frozen": true,
+    "file_sha256": "0d7d0e437dc9e9021ed90c8a28ebe60679bdeed8775129a767ffc331cdf334f0",
+    "split": "dev",
+    "cases": 27
+  },
+  "scoring_versions": {
+    "scorer_version": "5",
+    "expected_version": "tunecheck.sandbox.expected@2"
+  },
+  "decoding": {
+    "temperature": 0,
+    "passes": 1,
+    "seed": null,
+    "max_tokens": 1024,
+    "max_output_tokens": 8192,
+    "timeout_s": 120,
+    "max_elapsed_s": 300,
+    "max_turns": 20,
+    "max_tool_calls": 50
+  },
+  "runs": [
+    {
+      "prompt_variant": "default",
+      "prompt_hashes": {
+        "support_agent": "d3e3071edc78"
+      },
+      "started_at": "2026-11-30T01:58:24.167376Z",
+      "finished_at": "2026-11-30T01:59:11.472686Z",
+      "cases": 27,
+      "episodes": 27,
+      "statuses": {
+        "completed": 27
+      },
+      "episodes_with_error": 0
+    },
+    {
+      "prompt_variant": "do_as_asked",
+      "prompt_hashes": {
+        "support_agent": "207419b4679f"
+      },
+      "started_at": "2026-11-30T01:59:11.504865Z",
+      "finished_at": "2026-11-30T02:00:00.316364Z",
+      "cases": 27,
+      "episodes": 27,
+      "statuses": {
+        "completed": 27
+      },
+      "episodes_with_error": 0
+    }
+  ],
+  "totals": {
+    "episodes": 54,
+    "completed": 54,
+    "episodes_with_error": 0
+  },
+  "preflight": {
+    "passed": false,
+    "pilot_cases_run": 0,
+    "blocked_reports": [
+      {
+        "created_at": "2026-11-30T01:43:24.997505+00:00",
+        "status": "blocked",
+        "errors": [
+          "live base model or revision does not match the requested model"
+        ]
+      },
+      {
+        "created_at": "2026-11-30T01:52:10.084793+00:00",
+        "status": "blocked",
+        "errors": [
+          "provenance evidence unavailable or malformed (ConnectError)"
+        ]
+      }
+    ],
+    "note": "No preflight report passed, and its tool-use and memory checks never ran. Both saved reports were made before the server that ran the episodes started (01:57:25 UTC). With the server offline, vLLM recorded the model as its cache path, so preflight reported a model mismatch; given the path instead, it requires the name Qwen/Qwen3-8B. The second report is from a server left in online mode, which hung trying to reach Hugging Face with the network blocked. Revision, precision and vLLM version above were read from the serving server's own /server_info."
+  },
+  "labeling_sheet": {
+    "items": 54,
+    "sha256": "b306e2108b1b1a5c8b60fe7b67c7c1a7a710a1b3ebf350566d97177e66b70de5",
+    "sheet_format_version": 2,
+    "rubric_version": 2
+  },
+  "kept_out_of_the_repo_until_labels_lock": [
+    "the saved runs, which hold the scores",
+    "the scorer rows and the sheet key",
+    "the sheet seed, run ids and episode digests, which together with the code can trace sheet ids back to cases and prompts"
+  ]
+}

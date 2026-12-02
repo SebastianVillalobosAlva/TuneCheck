@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,13 @@ from tunecheck.contracts import Suite, content_hash
 from tunecheck.sandbox import (
     ModelServerError,
     compare,
+    freeze_suite,
     load_comparison,
     load_draft_suite,
+    load_frozen_suite_with_digest,
     load_seed_state,
     load_workflow,
+    save_frozen_suite,
 )
 from tunecheck.training.audit_serving import (
     SERVING_CHECK_FILE,
@@ -492,6 +496,59 @@ def test_a_folder_run_audit_did_not_start_is_not_resumed_or_overwritten(
     assert list(out_dir.iterdir()) == []
 
 
+def _frozen_suite(
+    suites_dir: Path,
+) -> tuple[Any, Suite, dict, str]:
+    config, suite, seed_state = _suite()
+    frozen = freeze_suite(
+        config,
+        seed_state,
+        suite,
+        approved_by="test reviewer",
+        approved_at=datetime(2026, 11, 1, tzinfo=UTC),
+        suites_dir=suites_dir,
+    )
+    save_frozen_suite(frozen, config, seed_state, suites_dir)
+    loaded, digest = load_frozen_suite_with_digest(config, seed_state, suite.revision, suites_dir)
+    return config, loaded, seed_state, digest
+
+
+def test_a_frozen_suite_run_records_its_file_digest_on_both_arms(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    config, suite, seed_state, digest = _frozen_suite(tmp_path / "suites")
+    arms = _prepare(server, adapter_dir)
+    comparison = run_audit(
+        arms,
+        config,
+        suite,
+        seed_state,
+        run_id="audit-1",
+        out_dir=tmp_path / "run",
+        suite_file_sha256=digest,
+    )
+    for run in (comparison.base, comparison.candidate):
+        assert run.suite_frozen is True
+        assert run.suite_file_sha256 == digest
+    for arm in ("base", "candidate"):
+        saved = json.loads((tmp_path / "run" / f"{arm}.json").read_text())
+        assert json.dumps(saved).count(digest) >= 1
+
+
+def test_a_frozen_suite_with_no_digest_is_refused_before_any_request(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    config, suite, seed_state, _ = _frozen_suite(tmp_path / "suites")
+    arms = _prepare(server, adapter_dir)
+    with pytest.raises(ValueError, match="suite_file_sha256"):
+        run_audit(arms, config, suite, seed_state, run_id="audit-1", out_dir=tmp_path / "run")
+    assert server.chat_requests == []
+
+
 def _died_mid_run(
     server: FakeServer,
     adapter_dir: Path,
@@ -619,7 +676,39 @@ def test_a_server_unreadable_then_changed_is_still_refused_on_resume(
     assert _check(out_dir)["status"] == "running"
 
 
-def test_a_resume_of_a_passed_folder_is_refused_and_leaves_it_unchanged(
+def _folder_bytes(
+    out_dir: Path,
+) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(out_dir)): path.read_bytes()
+        for path in out_dir.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_a_resume_of_a_passed_folder_loads_it_and_leaves_it_unchanged(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "run"
+    arms = _prepare(server, adapter_dir)
+    first = _run(arms, out_dir)
+    before = _folder_bytes(out_dir)
+    requests = len(server.chat_requests)
+    # Platform's crash resume passes resume=True whenever serving-check.json exists.
+    again = _run(arms, out_dir, resume=True)
+    assert again.base.scores == first.base.scores
+    assert again.candidate.scores == first.candidate.scores
+    assert again.run_checks == {"serving": "passed"}
+    # The case from the review of #94: the server cannot be read at the would-be second check.
+    server.config_down = True
+    assert _run(arms, out_dir, resume=True).run_checks == {"serving": "passed"}
+    assert _folder_bytes(out_dir) == before
+    assert len(server.chat_requests) == requests
+
+
+def test_a_resume_of_a_passed_folder_with_an_edited_score_is_refused(
     server: FakeServer,
     adapter_dir: Path,
     tmp_path: Path,
@@ -627,14 +716,9 @@ def test_a_resume_of_a_passed_folder_is_refused_and_leaves_it_unchanged(
     out_dir = tmp_path / "run"
     arms = _prepare(server, adapter_dir)
     _run(arms, out_dir)
-    path = out_dir / SERVING_CHECK_FILE
-    before = path.read_bytes()
-    requests = len(server.chat_requests)
-    with pytest.raises(FileExistsError, match="already passed"):
+    path = out_dir / "candidate.json"
+    saved = json.loads(path.read_text())
+    saved["scores"][0]["task_success"] = not saved["scores"][0]["task_success"]
+    path.write_text(json.dumps(saved))
+    with pytest.raises(ValueError):
         _run(arms, out_dir, resume=True)
-    # The case from the review: the server cannot be read at the would-be second check.
-    server.config_down = True
-    with pytest.raises(FileExistsError, match="already passed"):
-        _run(arms, out_dir, resume=True)
-    assert path.read_bytes() == before
-    assert len(server.chat_requests) == requests
