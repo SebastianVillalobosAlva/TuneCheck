@@ -18,6 +18,7 @@ import json
 import sqlite3
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ import httpx
 import pytest
 
 from tunecheck import main as cli
+from tunecheck.agent_model.config import REQUIRED as _AGENT_REQUIRED
+from tunecheck.agent_model.config import env_name
 from tunecheck.audit import (
     AUDIT_RUN_FILE,
     AuditorServerError,
@@ -49,13 +52,22 @@ from tunecheck.platform.served_run import (
     AUDITOR_MAX_TOKENS,
     AgentsTarget,
     ServingTarget,
+    frozen_suite_reasons,
     load_agents_target,
     load_served_run,
     served_run_handlers,
     unsupported_config_reasons,
 )
 from tunecheck.platform.states import State
-from tunecheck.sandbox import load_comparison, load_draft_suite, load_seed_state, load_workflow
+from tunecheck.sandbox import (
+    freeze_suite,
+    load_comparison,
+    load_draft_suite,
+    load_frozen_suite_with_digest,
+    load_seed_state,
+    load_workflow,
+    save_frozen_suite,
+)
 from tunecheck.sandbox.fakes import case_customer, case_ticket, ideal_calls, naive_calls
 from tunecheck.training import pilot, provenance
 from tunecheck.training.audit_serving import SERVING_CHECK_FILE
@@ -247,6 +259,24 @@ def _config(
     )
 
 
+def _target(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    flag_k: int | None = None,
+    **serving: Any,
+) -> ServingTarget:
+    return ServingTarget(
+        base_url=BASE_URL,
+        runtime="vllm-0.32.0",
+        candidate_model_id=CANDIDATE_ID,
+        adapter_path=adapter_dir,
+        gpu_usd_per_hour=2.0,
+        flag_k=flag_k,
+        client=server.client,
+        **serving,
+    )
+
+
 def _handlers(
     server: ScriptedVllmServer,
     adapter_dir: Path,
@@ -254,20 +284,17 @@ def _handlers(
     config: RunConfig | None = None,
     sleeps: list[float] | None = None,
     sleep: Callable[[float], None] | None = None,
+    *,
+    flag_k: int | None = None,
+    suites_dir: Path | None = None,
     **serving: Any,
 ) -> dict:
-    target = ServingTarget(
-        base_url=BASE_URL,
-        runtime="vllm-0.32.0",
-        candidate_model_id=CANDIDATE_ID,
-        adapter_path=adapter_dir,
-        gpu_usd_per_hour=2.0,
-        client=server.client,
-        **serving,
-    )
+    target = _target(server, adapter_dir, flag_k, **serving)
     waits = [] if sleeps is None else sleeps
     wait = sleep or waits.append
-    return served_run_handlers(config or _config(), target, runs_dir, sleep=wait)
+    return served_run_handlers(
+        config or _config(), target, runs_dir, suites_dir=suites_dir, sleep=wait
+    )
 
 
 def _with_ceiling(
@@ -624,7 +651,7 @@ def _unsupported_configs() -> dict[str, tuple[RunConfig, str]]:
     return {
         "train": (trained, "training inside a run is not wired"),
         "sealed": (sealed, "sealed candidate"),
-        "named suite": (named_suite, "audits the draft suite"),
+        "named suite": (named_suite, "no frozen suite"),
         "seeded": (seeded, "seeded decoding is not supported"),
     }
 
@@ -651,9 +678,17 @@ def test_a_config_the_served_run_cannot_honour_is_rejected_before_any_gpu_work(
     assert server.chat_models == []  # Not even preflight ran.
 
 
-def test_only_a_supported_config_has_no_reasons() -> None:
+def test_only_a_supported_config_has_no_reasons(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+) -> None:
+    target = _target(server, adapter_dir)
     assert unsupported_config_reasons(_config()) == []
-    assert all(unsupported_config_reasons(c) for c, _ in _unsupported_configs().values())
+    assert frozen_suite_reasons(_config(), target) == []
+    assert all(
+        unsupported_config_reasons(c) + frozen_suite_reasons(c, target)
+        for c, _ in _unsupported_configs().values()
+    )
 
 
 def test_a_draft_suite_that_changed_after_approval_is_refused(
@@ -826,6 +861,9 @@ def test_a_served_run_file_with_an_invalid_config_is_refused(
         {"max_error_episodes": -1},
         {"gpu_usd_per_hour": -2.0},
         {"gpu_usd_per_hour": "2"},
+        {"flag_k": 0},
+        {"flag_k": "3"},
+        {"flag_k": True},
         {"max_audit_attempts": 0},
         {"max_audit_attempts": 2.0},
         {"audit_retry_wait_s": -1},
@@ -1179,7 +1217,7 @@ def test_the_cli_runs_the_auditor_agent_from_the_run_files_agents_block(
 # A bad .env stops the run before any GPU work, not at INVESTIGATE
 
 
-def _target(adapter_dir: Path) -> ServingTarget:
+def _bare_target(adapter_dir: Path) -> ServingTarget:
     return ServingTarget(
         base_url=BASE_URL,
         runtime="vllm-0.32.0",
@@ -1188,11 +1226,14 @@ def _target(adapter_dir: Path) -> ServingTarget:
     )
 
 
+_AUDITOR_REQUIRED_ENV = tuple(env_name("AUDITOR", key) for key in _AGENT_REQUIRED)
+
+
 @pytest.fixture
 def no_auditor_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """No auditor settings in the environment, and no .env file read."""
     monkeypatch.setattr(openai_auditor, "load_dotenv", lambda: None)
-    for name in openai_auditor._REQUIRED_ENV:
+    for name in _AUDITOR_REQUIRED_ENV:
         monkeypatch.delenv(name, raising=False)
 
 
@@ -1200,8 +1241,10 @@ def test_a_missing_auditor_setting_is_refused_when_the_handlers_are_built(
     adapter_dir: Path, tmp_path: Path, no_auditor_env: None
 ) -> None:
     with pytest.raises(ValueError, match="not set up") as raised:
-        served_run_handlers(_config(), _target(adapter_dir), tmp_path, agents=AgentsTarget("vm"))
-    assert openai_auditor._REQUIRED_ENV[0] in str(raised.value)
+        served_run_handlers(
+            _config(), _bare_target(adapter_dir), tmp_path, agents=AgentsTarget("vm")
+        )
+    assert _AUDITOR_REQUIRED_ENV[0] in str(raised.value)
 
 
 def test_complete_auditor_settings_build_the_handlers(
@@ -1211,10 +1254,10 @@ def test_complete_auditor_settings_build_the_handlers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     values = ["http://localhost:8001/v1", "google/gemma-4-e4b-it", "abc123", "bf16"]
-    for name, value in zip(openai_auditor._REQUIRED_ENV, values, strict=True):
+    for name, value in zip(_AUDITOR_REQUIRED_ENV, values, strict=True):
         monkeypatch.setenv(name, value)
     handlers = served_run_handlers(
-        _config(), _target(adapter_dir), tmp_path, agents=AgentsTarget("vm")
+        _config(), _bare_target(adapter_dir), tmp_path, agents=AgentsTarget("vm")
     )
     assert State.INVESTIGATE in handlers
 
@@ -1230,7 +1273,7 @@ def test_an_auditor_model_with_no_name_to_log_is_refused(
     model.name = name  # type: ignore[attr-defined]
     agents = AgentsTarget("vm", auditor_model=lambda: model)
     with pytest.raises(ValueError, match="no name"):
-        served_run_handlers(_config(), _target(adapter_dir), tmp_path, agents=agents)
+        served_run_handlers(_config(), _bare_target(adapter_dir), tmp_path, agents=agents)
 
 
 def test_the_cli_refuses_a_bad_env_before_creating_any_run(
@@ -1487,3 +1530,253 @@ def test_the_gpu_cost_is_labelled_as_episode_seconds_only(
     report = build_cost_report(db, move.run_id)
     assert report["comparison"]["gpu_cost_basis"] == "episode_seconds_only"
     assert "EPISODE SECONDS ONLY" in format_cost_report(report)
+
+
+def _frozen_suites_dir(
+    tmp_path: Path,
+) -> tuple[Path, str]:
+    """A suites folder holding today's draft of the workflow, frozen by a person."""
+    suites_dir = tmp_path / "suites"
+    config = load_workflow(WORKFLOW)
+    seed = load_seed_state(config)
+    when = datetime(2026, 11, 23, tzinfo=UTC)
+    frozen = freeze_suite(
+        config,
+        seed,
+        load_draft_suite(WORKFLOW),
+        approved_by=PERSON,
+        approved_at=when,
+        suites_dir=suites_dir,
+    )
+    save_frozen_suite(frozen, config, seed, suites_dir)
+    return suites_dir, frozen.revision
+
+
+def _frozen_config(
+    revision: str,
+    workflow: str = WORKFLOW,
+) -> RunConfig:
+    return _config().model_copy(update={"eval": EvalConfig(suite=f"{workflow}@{revision}")})
+
+
+def test_a_frozen_suite_runs_without_a_second_approval_and_records_its_file(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _frozen_config(revision), flag_k=3, suites_dir=suites_dir
+    )
+
+    # A person approved the suite when it was frozen, so nobody is asked again.
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert move.to_state == State.REPORT_READY
+    states = [m.to_state for m in db.transitions(move.run_id)]
+    assert State.EVAL_DRAFT not in states and State.AWAITING_APPROVAL not in states
+
+    # The run used the frozen file and says which bytes it read.
+    config = load_workflow(WORKFLOW)
+    suite, digest = load_frozen_suite_with_digest(
+        config, load_seed_state(config), revision, suites_dir
+    )
+    recorded = _outputs(db, move.run_id, State.SUITE_FROZEN)
+    assert (recorded["suite_frozen"], recorded["suite_file_sha256"]) == (True, digest)
+    audit_dir = runs_dir / move.run_id / AUDIT_DIR
+    comparison = load_comparison(audit_dir, config, suite, load_seed_state(config))
+    for arm in (comparison.base, comparison.candidate):
+        assert arm.suite_frozen is True and arm.suite_file_sha256 == digest
+
+    # Audit's report carries the flag rule's result, which a frozen suite requires.
+    report = json.loads(
+        Path(_outputs(db, move.run_id, State.INVESTIGATE)["report_path"]).read_text()
+    )
+    assert report["scores"]["versions"]["suite_frozen"] is True
+    assert report["scores"]["flag"]["k"] == 3
+
+
+def test_flag_k_is_saved_at_request_and_a_resume_with_another_k_cannot_change_it(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    runs_dir = tmp_path / "runs"
+    config = _frozen_config(revision)
+
+    started = _handlers(server, adapter_dir, runs_dir, config, flag_k=3, suites_dir=suites_dir)
+    saved = started[State.REQUEST](RunContext(run_id="r1", request=REQUEST)).outputs
+    assert saved["flag_k"] == 3
+
+    # The run file was edited to k=5 before the run resumed. The serving check
+    # (which covers flag_k) fails the run before INVESTIGATE can use the new k.
+    seen: list[int | None] = []
+
+    def spy(audit_dir: Path, auditor: Any, k: int | None) -> tuple[Path, bool]:
+        seen.append(k)
+        return audit_dir / "report.json", False
+
+    target = _target(server, adapter_dir, flag_k=5)
+    resumed = served_run_handlers(config, target, runs_dir, write_report=spy, suites_dir=suites_dir)
+    context = RunContext(
+        run_id="r1",
+        request=REQUEST,
+        outputs={
+            State.REQUEST: saved,
+            State.SUITE_FROZEN: {"suite_frozen": True},
+            State.AUDIT_RUN: {"run_dir": str(tmp_path / "audit")},
+        },
+    )
+    step = resumed[State.INVESTIGATE](context)
+    assert step.next_state == State.FAILED and "flag_k" in step.reason
+    assert seen == []
+
+    # With the same k, INVESTIGATE uses the saved 3.
+    same = served_run_handlers(
+        config,
+        _target(server, adapter_dir, flag_k=3),
+        runs_dir,
+        write_report=spy,
+        suites_dir=suites_dir,
+    )
+    same[State.INVESTIGATE](context)
+    assert seen == [3]
+
+
+def test_a_draft_run_saves_no_flag_k_and_reports_none(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    handlers = _handlers(server, adapter_dir, tmp_path / "runs", flag_k=4)
+    saved = handlers[State.REQUEST](RunContext(run_id="r1", request=REQUEST)).outputs
+    assert saved["flag_k"] == 4  # Saved as given; a draft suite ignores it.
+
+    seen: list[int | None] = []
+    target = _target(server, adapter_dir, flag_k=4)
+    handlers = served_run_handlers(
+        _config(),
+        target,
+        tmp_path / "runs",
+        write_report=lambda d, a, k: (seen.append(k), (d, False))[1],
+    )
+    handlers[State.INVESTIGATE](
+        RunContext(
+            run_id="r1",
+            request=REQUEST,
+            outputs={
+                State.REQUEST: saved,
+                State.SUITE_FROZEN: {"suite_frozen": False},
+                State.AUDIT_RUN: {"run_dir": str(tmp_path)},
+            },
+        )
+    )
+    assert seen == [None]
+
+
+@pytest.mark.parametrize(
+    "kind, reason",
+    [
+        ("no k", "needs the flag rule's k"),
+        ("unknown revision", "no frozen suite"),
+        ("other workflow", "is not for workflow"),
+        ("k above the case count", "more than the 25 cases"),
+        ("k of the case count", None),
+    ],
+)
+def test_a_frozen_suite_the_run_cannot_use_is_rejected_before_any_gpu_work(
+    kind: str,
+    reason: str | None,
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    config, flag_k = {
+        "no k": (_frozen_config(revision), None),
+        "unknown revision": (_frozen_config("0" * 12), 3),
+        "other workflow": (_frozen_config(revision, "customer_support_v2"), 3),
+        "k above the case count": (_frozen_config(revision), 26),
+        "k of the case count": (_frozen_config(revision), 25),
+    }[kind]
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, config, flag_k=flag_k, suites_dir=suites_dir
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    if reason is None:  # A k equal to the case count is allowed, so the run goes on.
+        assert move.to_state != State.REJECTED
+        return
+    assert db.terminal_state(move.run_id).to_state == State.REJECTED
+    assert reason in move.reason
+    assert server.chat_models == []
+
+
+def test_a_frozen_suite_file_that_changes_before_the_audit_fails_the_run(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    real = served_run.load_frozen_suite_with_digest
+    calls = []
+
+    def changed_after_first_read(*args: Any) -> tuple[Suite, str]:
+        suite, digest = real(*args)
+        calls.append(digest)
+        # Calls 1 and 2 are REQUEST counting the cases and SUITE_CHECK; the audit is the third.
+        return suite, digest if len(calls) <= 2 else "f" * 64
+
+    monkeypatch.setattr(served_run, "load_frozen_suite_with_digest", changed_after_first_read)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _frozen_config(revision), flag_k=3, suites_dir=suites_dir
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.FAILED
+    assert "changed since SUITE_CHECK" in move.reason
+    assert not (runs_dir / move.run_id / AUDIT_DIR / "base.json").exists()
+
+
+def test_audit_refuses_a_frozen_run_whose_suite_file_was_rewritten_after_it(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    from tunecheck.audit import build_report
+    from tunecheck.sandbox import frozen_suite_path
+
+    suites_dir, revision = _frozen_suites_dir(tmp_path)
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(
+        server, adapter_dir, runs_dir, _frozen_config(revision), flag_k=3, suites_dir=suites_dir
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    audit_dir = runs_dir / move.run_id / AUDIT_DIR
+
+    # Same cases, other bytes: the suite still loads, but it is not the file the run read.
+    path = frozen_suite_path(WORKFLOW, revision, suites_dir)
+    path.write_text(path.read_text() + "\n")
+    with pytest.raises(ValueError, match="not the one the run read"):
+        build_report(
+            audit_dir,
+            candidate_source="imported",
+            dataset_revision=None,
+            sealed_mapping_sha256=None,
+            k=3,
+            suites_dir=suites_dir,
+        )

@@ -29,6 +29,7 @@ import math
 import operator
 import time
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
@@ -270,11 +271,12 @@ def _advance(
     if skipped is not None:
         # No handler ran, so there is no handler_runs row and nothing was spent.
         return _save(db, run.run_id, state, skipped)
+    started_at = datetime.now(UTC)  # The wall clock moves are stamped on, for person_wait_s.
     started = time.perf_counter()
     step = _run_handler(state, handler, run)
     elapsed_s = time.perf_counter() - started
     # Saved before the move: the time and money were spent even if it is refused.
-    db.record_handler_run(run.run_id, state, elapsed_s, step.usage)
+    db.record_handler_run(run.run_id, state, elapsed_s, step.usage, started_at=started_at)
     return _save(db, run.run_id, state, _follow_decision(state, step, run.decision))
 
 

@@ -4,13 +4,16 @@ Run it:
     uv run python -m evals.harness                       # the pipeline check (default)
     uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
     uv run python -m evals.harness --dataset pipeline --limit 2 --out /tmp/pipeline.json
+    uv run python -m evals.harness --dataset eval_set    # the code scorer against people
 
 Eval 2 (detection and false alarms, the headline) lives in evals/detection.py and
 runs here, one run per `--dataset` (evals/DESIGN.md, "How it lands in the course
 harness"). `scorer_agreement` (eval 1, evals/scorer_agreement.py) and `findings`
 (eval 3, evals/findings.py) run here too, from their locked dataset files. The
-template's `load_dataset`, `run_one` and `evaluate` stay for
-evals/baseline.py and the course's eval-set shape.
+course's eval-set shape (`load_dataset`, `run_one`, `evaluate`) is eval 1 item by
+item: dataset/eval_set.jsonl holds one frozen case per prompt variant
+(evals/eval_set.py), `run_one` says whether the code scorer agreed with two
+people on it, and evals/baseline.py asks the same of one LLM call.
 
 The default run is the pipeline check on scripted fakes. It never reads
 `candidates_final.jsonl`, whose labels stay locked until the final numbers are
@@ -56,6 +59,9 @@ DATASET_DIR: Path = Path("evals/dataset")
 PIPELINE_DIR_NAME = "pipeline"
 CANDIDATE_DATASETS: tuple[str, ...] = ("candidates_calibration", "candidates_final")
 LABEL_DATASETS: tuple[str, ...] = ("scorer_agreement", "findings")
+EVAL_SET_DATASET = "eval_set"
+# Eval 1's joined labels, which the course eval set (dataset/eval_set.jsonl) attaches to.
+LABELS_PATH: Path = DATASET_DIR / "scorer_agreement.jsonl"
 
 
 def _wilson_interval(
@@ -186,69 +192,74 @@ def _report(
 def load_dataset(
     path: Path = DATASET_PATH,
     limit: int | None = None,
+    labels_path: Path = LABELS_PATH,
+    allow_unsettled: bool = False,
 ) -> list[dict]:
-    """Load the eval set.
+    """Load the eval set's labelled items: eval 1, one per (case, prompt variant).
 
-    TODO: this is yours. One JSON object per line. The only keys this harness
-    needs are an input and whatever your scorer compares against, so a minimal
-    row looks like:
-
-        {"id": "001", "input": "...", "expected": "..."}
-
-    Add whatever else your project needs. Document the provenance of every
-    field in evals/dataset/README.md, because "who made these labels" is a
-    graded question.
+    Each item of dataset/eval_set.jsonl is a frozen workflow 1 case under one prompt
+    variant (evals/eval_set.py). It counts only once dataset/scorer_agreement.jsonl
+    holds one labelled episode for it: then the row carries the scorer's six answers
+    and, as `expected`, the people's settled six answers. Items still awaiting labels
+    are logged and left out, never scored. Provenance is in evals/dataset/README.md.
 
     Args:
         path: Path to the JSONL eval set.
-        limit: Stop after this many rows, for a fast loop while developing.
+        limit: Stop after this many labelled rows, for a fast loop while developing.
+        labels_path: Eval 1's joined labels. A missing file means no labels yet.
+        allow_unsettled: Leave out episodes two labelers split on, instead of raising.
 
     Returns:
-        The rows, in file order.
+        The labelled rows, in item order. Empty until people have labelled episodes.
 
     Raises:
         FileNotFoundError: If the eval set does not exist yet.
+        ValueError: If the eval set or the labels are malformed, or labels are unsettled.
     """
+    # Imported here: evals._labels imports this module, so a top-level import would loop.
+    from evals.eval_set import load_labelled
+
     if not path.exists():
         raise FileNotFoundError(
-            f"No eval set at {path}. Create it before you build the system, not after. "
-            f"See EVALUATION.md."
+            f"No eval set at {path}. Build it with `uv run python -m evals.eval_set build`."
         )
-
-    rows: list[dict] = []
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
-            if limit and len(rows) >= limit:
-                break
-
-    logger.info(f"loaded {len(rows)} eval examples from {path}")
-    return rows
+    rows, status = load_labelled(path, labels_path, allow_unsettled=allow_unsettled)
+    logger.info(
+        f"eval set {path}: {status['items']} items, {status['labelled']} labelled, "
+        f"{len(status['awaiting_labels'])} awaiting labels"
+    )
+    return rows[:limit] if limit is not None else rows
 
 
 def run_one(
     row: dict,
 ) -> tuple[Any, bool]:
-    """Run your system on one example and say whether it was right.
+    """The system's answer on one labelled item: what the code scorer said, beside the people.
 
-    TODO: this is yours, and it is the only place your system is called.
-
-    Return the output and a boolean. How you decide the boolean is a design
-    decision you have to defend: exact match, a rubric, a judge from
-    evals/judge.py. Whatever you choose, EVALUATION.md asks you to be able to
-    say what the metric shows when your system fails.
+    The system under test in eval 1 is the code scorer (hard rule 2). Its answers were
+    recorded from the episode's ScoreRecord when the labeling sheet was built
+    (evals.scorer_agreement.scorer_rows), under the scorer version the row records, so
+    no model is called here. The item is correct only if the scorer agrees with the
+    people on all six answers, counts read as yes above zero (evals.eval_set.compare_answers).
+    When the scorer misreads a trace, the item counts as wrong and `agrees` names
+    the question it got wrong. The per-question recall and precision, eval 1's headline,
+    come from `--dataset scorer_agreement`.
 
     Args:
-        row: One row from load_dataset.
+        row: One labelled row from load_dataset.
 
     Returns:
-        A tuple of (output, correct).
+        A tuple of ({"answers": the scorer's six answers, "agrees": per answer}, correct).
+
+    Raises:
+        ValueError: If the row has no labels (it is still awaiting people).
     """
-    raise NotImplementedError(
-        "Implement run_one: call your system on row['input'] and score the result"
-    )
+    if "scorer_answers" not in row or "expected" not in row:
+        raise ValueError(f"item {row.get('id')} has no labels yet; only labelled items are run")
+    from evals.eval_set import compare_answers
+
+    agrees = compare_answers(row["scorer_answers"], row["expected"])
+    return {"answers": row["scorer_answers"], "agrees": agrees}, all(agrees.values())
 
 
 def evaluate(
@@ -256,6 +267,7 @@ def evaluate(
     runner: Callable[[dict], tuple[Any, bool]] = run_one,
     label: str = "system",
     confidence: float = DEFAULT_CONFIDENCE,
+    stop_on: tuple[type[Exception], ...] = (),
 ) -> tuple[dict, list[dict]]:
     """Run every example through a runner and collect per-example records.
 
@@ -267,9 +279,14 @@ def evaluate(
         runner: Callable taking a row and returning (output, correct).
         label: What is being evaluated, for logging.
         confidence: Confidence level for the interval.
+        stop_on: Exceptions that stop the run instead of failing one example, for
+            failures that say nothing about the system, such as a model server down.
 
     Returns:
         A tuple of (summary, records).
+
+    Raises:
+        Exception: Any exception of a type in stop_on, as the runner raised it.
     """
     records: list[dict] = []
 
@@ -278,6 +295,8 @@ def evaluate(
         try:
             output, correct = runner(row)
             error = None
+        except stop_on:
+            raise
         except Exception as exc:  # noqa: BLE001 - a crash is a failed example
             logger.exception(f"{label}: example {row.get('id', index)} raised")
             output, correct, error = None, False, str(exc)
@@ -431,6 +450,112 @@ def run_dataset(
     return payload, path
 
 
+def _agreement_by_answer(
+    records: list[dict],
+    confidence: float,
+) -> dict[str, str]:
+    """Per answer, the share of items where the runner agreed with the people.
+
+    An item whose runner raised counts as a disagreement on every answer, so a
+    failure is never dropped. Items are not independent (one case appears under
+    both prompt variants), so these intervals are narrower than they should be;
+    eval 1's case-level rates (`--dataset scorer_agreement`) are the ones to quote.
+    """
+    from evals.eval_set import ANSWER_KEYS
+
+    texts = {}
+    for key in ANSWER_KEYS:
+        agreed = sum(1 for r in records if r["output"] and r["output"]["agrees"].get(key))
+        texts[key] = format_rate(agreed, len(records), confidence)
+    return texts
+
+
+def score_eval_set(
+    rows: list[dict],
+    status: dict[str, Any],
+    runner: Callable[[dict], tuple[Any, bool]],
+    label: str,
+    confidence: float,
+    out_path: Path | None,
+    header: dict[str, Any] | None = None,
+    stop_on: tuple[type[Exception], ...] = (),
+) -> tuple[dict[str, Any], Path]:
+    """Run a runner over the eval set's labelled items and write one results file.
+
+    The scorer (run_one) and the LLM baseline (evals.baseline) both come through here,
+    so they are scored on the same items by the same comparison.
+
+    Args:
+        rows: Labelled rows from load_dataset (with sheet views, for the baseline).
+        status: The eval set's status from evals.eval_set.load_labelled.
+        runner: Returns (output with "answers" and "agrees", correct) for one row.
+        label: What produced the numbers: "scorer" or "baseline".
+        confidence: Interval confidence level.
+        out_path: Where to write, or None for evals/results/eval_set-<label>-<stamp>.json.
+        header: Extra fields to record, such as the baseline's model and prompt.
+        stop_on: Exceptions that stop the run instead of failing one item.
+
+    Returns:
+        The results payload and the path written.
+
+    Raises:
+        ValueError: If there are no labelled rows: a rate with n=0 is not written.
+    """
+    if not rows:
+        raise ValueError("no labelled items: nothing to score (no rate, n=0)")
+    summary, records = evaluate(rows, runner, label, confidence, stop_on)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    path = out_path or RESULTS_DIR / f"eval_set-{label}-{stamp}.json"
+    labels = Path(status["labels_file"]) if status.get("labels_file") else None
+    payload = {
+        "label": f"eval_set_{label}",
+        "timestamp_utc": stamp,
+        "git_commit": _git_commit(),
+        "not_the_headline": "share of items where every answer matches the people; eval 1's "
+        "headline is per-question recall and precision (--dataset scorer_agreement)",
+        "dataset": {"path": str(DATASET_PATH), "sha256": _sha256_file(DATASET_PATH)},
+        "labels": {"path": str(labels), "sha256": _sha256_file(labels)} if labels else None,
+        "status": status,
+        "suite_revisions": sorted({r["suite_revision"] for r in rows}),
+        "scorer_versions": sorted({r["scorer_version"] for r in rows}),
+        "rubric_versions": sorted({r["rubric_version"] for r in rows}),
+        "models": sorted({r["base_model"] for r in rows}),
+        "runtimes": sorted({r["runtime"] for r in rows}),
+        "errors": sum(1 for r in records if r["error"]),
+        **(header or {}),
+        "summary": summary,
+        "agreement_by_answer": _agreement_by_answer(records, confidence),
+        "records": records,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    return payload, path
+
+
+def report_eval_set(
+    payload: dict[str, Any],
+    label: str,
+) -> None:
+    """Print an eval set run: the single score, then agreement per answer."""
+    _report(payload["summary"], f"{label} on the eval set (not the headline)")
+    print("\n  agreement with the people, per answer (items are not independent):")
+    for key, text in payload["agreement_by_answer"].items():
+        print(f"    {key:32s} {text}")
+    if payload["errors"]:
+        print(f"\n  {payload['errors']} item(s) raised and count as wrong; see `records`")
+
+
+def nothing_labelled_message(
+    status: dict[str, Any],
+) -> str:
+    """Say why an eval set run has nothing to score."""
+    return (
+        f"no rate (n=0): {status['labelled']} of {status['items']} eval set items are "
+        f"labelled ({len(status['awaiting_labels'])} await an episode and two people's "
+        "labels; see evals/dataset/README.md). No results file is written."
+    )
+
+
 def run_label_dataset(
     dataset: str,
     seed: int | None,
@@ -486,6 +611,9 @@ Example usage:
     # eval 2 on the calibration candidates; k and m are always stated
     uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
 
+    # the course eval set: the code scorer against people, one item per case and variant
+    uv run python -m evals.harness --dataset eval_set
+
     # eval 1 (scorer agreement) and eval 3 (auditor correctness, seeded bootstrap)
     uv run python -m evals.harness --dataset scorer_agreement
     uv run python -m evals.harness --dataset findings --seed 1
@@ -494,7 +622,7 @@ Example usage:
     parser.add_argument(
         "--dataset",
         default="pipeline",
-        choices=["pipeline", *CANDIDATE_DATASETS, *LABEL_DATASETS],
+        choices=["pipeline", EVAL_SET_DATASET, *CANDIDATE_DATASETS, *LABEL_DATASETS],
         help="Which dataset to run (default: pipeline)",
     )
     parser.add_argument("--k", type=int, help="Lost cases that flag a candidate (required)")
@@ -506,7 +634,7 @@ Example usage:
     parser.add_argument(
         "--allow-unsettled",
         action="store_true",
-        help="Eval 1 and 3: leave out items two labelers split on, and list them",
+        help="Eval set, eval 1 and 3: leave out items two labelers split on, and list them",
     )
     parser.add_argument(
         "--confidence",
@@ -545,6 +673,31 @@ def _main_label_dataset(
     return 0
 
 
+def _main_eval_set(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+) -> int:
+    """Run the code scorer over the eval set's labelled items and print the result."""
+    from evals.eval_set import load_labelled
+
+    if args.k is not None or args.m is not None or args.seed is not None:
+        parser.error("--k, --m and --seed do not apply to --dataset eval_set")
+    try:
+        rows, status = load_labelled(
+            DATASET_PATH, LABELS_PATH, allow_unsettled=args.allow_unsettled
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        parser.exit(1, f"error: {exc}\n")
+    rows = rows[: args.limit] if args.limit is not None else rows
+    if not rows:
+        print(nothing_labelled_message(status), file=sys.stderr)
+        return 1
+    payload, path = score_eval_set(rows, status, run_one, "scorer", args.confidence, args.out)
+    report_eval_set(payload, "scorer")
+    logger.info(f"wrote {path}")
+    return 0
+
+
 def main(
     argv: list[str] | None = None,
 ) -> int:
@@ -562,6 +715,8 @@ def main(
         logging.getLogger().setLevel(logging.DEBUG)
     if args.dataset in LABEL_DATASETS:
         return _main_label_dataset(parser, args)
+    if args.dataset == EVAL_SET_DATASET:
+        return _main_eval_set(parser, args)
     if args.dataset == "pipeline" and (args.k is not None or args.m is not None):
         parser.error(
             f"the pipeline check fixes k={PIPELINE_K} and m={PIPELINE_M}; do not pass --k or --m"

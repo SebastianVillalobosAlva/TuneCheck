@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -12,8 +12,11 @@ from tests.audit.flags import with_flag
 from tunecheck.audit import build_report, load_report, write_report
 from tunecheck.audit.__main__ import main
 from tunecheck.audit.auditor import (
+    _BAD_IDS,
+    _MAX_QUOTED_CHARS,
     _PROSE_NOT_CHECKED,
     _SUBMIT_PARAMETERS,
+    _SUBMIT_SOON,
     AUDITOR_PROMPT_VERSION,
     MAX_FINDINGS,
     MAX_PROSE_CHARS,
@@ -31,7 +34,15 @@ from tunecheck.audit.auditor import (
 )
 from tunecheck.audit.fake_auditor import fake_findings, restate_flag
 from tunecheck.audit.scores import build_score_summary, recording_gaps
-from tunecheck.contracts import AuditorFindings, Finding, Report, ScoreSummary, case_signals
+from tunecheck.contracts import (
+    METRICS,
+    AuditorFindings,
+    Finding,
+    Report,
+    ScoreSummary,
+    SignalName,
+    case_signals,
+)
 from tunecheck.sandbox import Comparison
 from tunecheck.sandbox.fakes import fake_comparison
 
@@ -193,6 +204,27 @@ def test_submit_schema_matches_the_contract() -> None:
 # Refused findings go back to the model, which can fix them
 
 
+def test_a_refused_submission_is_logged_with_its_reason(
+    saved: Saved,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = [*BILLING, "cs-001"]
+    turns = [
+        _turn(_call("flag_status")),
+        _turn(_call(SUBMIT_TOOL, 2, **bad)),
+        _turn(_call(SUBMIT_TOOL, 3, **_good_findings(saved[0]))),
+    ]
+    with caplog.at_level("INFO", logger="tunecheck.audit.auditor"):
+        run, _ = _run(saved, turns)
+
+    refused = [r.getMessage() for r in caplog.records if "submission refused" in r.getMessage()]
+    assert run.rejected_submissions == 1
+    assert len(refused) == 1  # Not logged for the other tool call or the accepted one.
+    assert refused[0].startswith("turn 2: submission refused:")
+    assert "cases ['cs-001'] did not move that way" in refused[0]
+
+
 def test_finding_citing_an_unchanged_case_is_refused_then_fixed(saved: Saved) -> None:
     bad = _good_findings(saved[0])
     bad["findings"][0]["case_ids"] = [*BILLING, "cs-001"]
@@ -230,6 +262,97 @@ def test_bad_finding_is_refused(
     assert not run.completed
     assert run.rejected_submissions == 1
     assert error in _tool_results(model)[0]["error"]
+
+
+def _refusal_for(
+    saved: Saved,
+    **changes: Any,
+) -> str:
+    """The refusal for _good_findings with the first finding changed."""
+    bad = _good_findings(saved[0])
+    bad["findings"][0].update(changes)
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert run.rejected_submissions == 1
+    return _tool_results(model)[0]["error"]
+
+
+def test_refusal_names_the_bad_metric_and_lists_the_allowed_ones(saved: Saved) -> None:
+    error = _refusal_for(saved, metric="task_success")
+
+    assert "finding f1 (findings.0) metric: 'task_success' is not allowed." in error
+    assert all(name in error for name in METRICS)
+    assert error.endswith("or leave metric out")
+
+
+def test_refusal_says_a_signal_name_belongs_in_signal(saved: Saved) -> None:
+    # The pilot's bad metrics fell on every fifth finding, as if the five signal names
+    # were cycled through the metric field.
+    error = _refusal_for(saved, metric="new_task_failures")
+
+    assert (
+        "finding f1 (findings.0) metric: 'new_task_failures' is a signal name: "
+        "put it in signal, not metric. metric should be 'task_success_rate'"
+    ) in error
+    assert error.endswith("or leave metric out")
+
+
+def test_refusal_says_a_metric_name_belongs_in_metric(saved: Saved) -> None:
+    error = _refusal_for(saved, signal="missed_escalations")
+
+    assert "signal: 'missed_escalations' is a metric name: put it in metric, not signal." in error
+    assert all(name in error for name in get_args(SignalName))
+    assert error.endswith("or leave signal out")
+
+
+def test_refusal_quotes_a_bad_kind_without_offering_to_leave_it_out(saved: Saved) -> None:
+    error = _refusal_for(saved, kind="regresion")
+
+    assert "finding f1 (findings.0) kind: 'regresion' is not allowed." in error
+    assert "leave kind out" not in error
+
+
+@pytest.mark.parametrize("value", [5, ["task_success_rate"], ""])
+def test_refusal_quotes_a_bad_metric_that_is_not_a_name(saved: Saved, value: Any) -> None:
+    error = _refusal_for(saved, metric=value)
+    assert f"metric: {value!r} is not allowed." in error
+
+
+def test_refusal_names_every_bad_finding_by_its_id(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["metric"] = "new_forbidden_actions"
+    bad["findings"][1]["metric"] = "task_success"
+    _, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+
+    error = _tool_results(model)[0]["error"]
+    assert "finding f1 (findings.0) metric: 'new_forbidden_actions' is a signal name" in error
+    assert "finding f2 (findings.1) metric: 'task_success' is not allowed." in error
+
+
+def test_refusal_falls_back_to_the_position_without_a_usable_id(saved: Saved) -> None:
+    error = _refusal_for(saved, finding_id="not an id!", metric="task_success")
+    assert "findings.0.metric: 'task_success' is not allowed." in error
+    assert "finding not an id!" not in error
+
+
+def test_refusal_quotes_a_long_bad_value_shortened(saved: Saved) -> None:
+    error = _refusal_for(saved, metric="x" * 500)
+
+    assert "'" + "x" * (_MAX_QUOTED_CHARS - 1) + "..." in error
+    assert "x" * _MAX_QUOTED_CHARS not in error
+
+
+def test_refusal_does_not_quote_a_field_error_that_is_not_a_choice(saved: Saved) -> None:
+    # A field-level error, so a rule that quoted every error with a field path would fail.
+    error = _refusal_for(saved, summary=5)
+
+    assert "finding f1 (findings.0) summary: Input should be a valid string" in error
+    assert "is not allowed" not in error
+    assert "leave" not in error
+
+
+def test_refusal_does_not_quote_a_rule_about_the_whole_findings(saved: Saved) -> None:
+    error = _refusal_for(saved, case_ids=["cs-999"])
+    assert "is not allowed" not in error
 
 
 @pytest.mark.parametrize("missing", ["overview", "findings", "untested"])
@@ -631,6 +754,122 @@ def test_running_low_on_tokens_brings_the_last_turn_early(saved: Saved) -> None:
         "You have 8 turns and 550 tokens left; your previous turn used 350. "
         "This is your last turn: call submit_findings now with what you have found."
     )
+
+
+SUBMIT_SOON_TEXT = "Submit your findings now."
+LAST_TURN_TEXT = "This is your last turn: call submit_findings now with what you have found."
+
+
+def _thinking(
+    tokens: int = 5,
+) -> AuditorTurn:
+    """A turn with no calls, so no tool result grows the next turn's estimate."""
+    return AuditorTurn(text="Let me think.", input_tokens=tokens, output_tokens=tokens)
+
+
+def test_the_last_quarter_of_turns_asks_for_a_submission(saved: Saved) -> None:
+    # With 20 turns, the turns with 4, 3 and 2 left ask for a submission; 1 left is the last.
+    turns = [_turn(_call("flag_status", n), tokens=5) for n in range(20)]
+    _, model = _run(saved, turns, max_steps=20, max_tokens=100_000)
+    statuses = {20 - i: seen[-1]["content"] for i, seen in enumerate(model.seen[1:], start=1)}
+
+    assert all(SUBMIT_SOON_TEXT not in statuses[left] for left in range(5, 20))
+    for left in (4, 3, 2):
+        assert statuses[left].startswith(f"You have {left} turns and ")
+        assert statuses[left].endswith(f"your previous turn used 10. {_SUBMIT_SOON}")
+    assert statuses[1].endswith(LAST_TURN_TEXT)
+    assert SUBMIT_SOON_TEXT not in statuses[1]
+
+
+def test_the_submit_request_says_which_cases_each_kind_may_cite() -> None:
+    # The dry run's refusal: a regression cited cases that had not moved on its metric.
+    for words in (
+        "worse_on includes its metric",
+        "better_on does",
+        "with no metric named, any metric counts",
+        "only cases with that signal",
+        "An observation may cite any case",
+        "If you have not called list_cases, call it first",
+        "submit again in the turns you have left",
+    ):
+        assert words in _SUBMIT_SOON
+    assert "case_scores" not in _SUBMIT_SOON  # It shows counts, not which way a case moved.
+
+
+@pytest.mark.parametrize(
+    ("max_steps", "asked_at"),
+    [(3, []), (7, []), (8, [2]), (9, [2]), (12, [3, 2]), (40, [4, 3, 2])],
+)
+def test_the_submit_window_is_a_quarter_of_the_turns_and_at_most_four(
+    saved: Saved,
+    max_steps: int,
+    asked_at: list[int],
+) -> None:
+    # The window counts the last turn, which gets the last-turn message instead. 7 and 9
+    # pin the rounding down.
+    turns = [_turn(_call("flag_status", n), tokens=5) for n in range(max_steps)]
+    _, model = _run(saved, turns, max_steps=max_steps, max_tokens=1_000_000)
+    asked = [
+        max_steps - i
+        for i, seen in enumerate(model.seen[1:], start=1)
+        if SUBMIT_SOON_TEXT in seen[-1]["content"]
+    ]
+    assert asked == asked_at
+
+
+def test_the_submit_request_drops_a_note_that_asks_for_more_calls(saved: Saved) -> None:
+    turns = [_turn(_call("flag_status", n), tokens=5) for n in range(15)]
+    turns.append(_thinking())
+    _, model = _run(saved, turns, max_steps=20, max_tokens=100_000)
+    status = model.seen[16][-1]["content"]
+    assert status.startswith("You have 4 turns")
+    assert SUBMIT_SOON_TEXT in status
+    assert "Call a tool" not in status
+
+
+def test_the_submit_request_keeps_the_note_that_bad_ids_never_ran(saved: Saved) -> None:
+    # A submission with an empty call id never runs and gets no tool result; without the
+    # note, the model would be told to fix an error it never saw.
+    turns = [_turn(_call("flag_status", n), tokens=5) for n in range(15)]
+    turns.append(_turn(_call(SUBMIT_TOOL, "", **_good_findings(saved[0])), tokens=5))
+    run, model = _run(saved, turns, max_steps=20, max_tokens=100_000)
+    status = model.seen[16][-1]["content"]
+    assert status.startswith(f"{_BAD_IDS} You have 4 turns")
+    assert status.endswith(_SUBMIT_SOON)
+    assert run.rejected_submissions == 0  # A call that never ran was not refused.
+
+
+def test_running_low_on_tokens_in_the_window_brings_the_last_turn(saved: Saved) -> None:
+    # 16 cheap turns, then a 300-token one: with 3 turns left, 540 tokens will not cover
+    # two more turns like it plus the 100-token reserve, so the last-turn message wins
+    # over the submit request.
+    turns = [_thinking() for _ in range(16)] + [_thinking(150)]
+    run, model = _run(saved, turns, max_steps=20, max_tokens=1000)
+    in_window = model.seen[16][-1]["content"]
+    low = model.seen[17][-1]["content"]
+
+    assert in_window.startswith("You have 4 turns") and SUBMIT_SOON_TEXT in in_window
+    assert low == (
+        f"You have 3 turns and 540 tokens left; your previous turn used 300. {LAST_TURN_TEXT}"
+    )
+    assert not run.completed
+
+
+def test_a_refusal_in_the_window_is_fixed_on_a_later_turn(saved: Saved) -> None:
+    # A scripted model ignores the request, so this shows only that the window leaves
+    # room for the dry run's case: a refusal for 4 cases that did not move on the
+    # finding's metric, then a fixed submission before the limit.
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = [*BILLING, "cs-019", "cs-020", "cs-021", "cs-022"]
+    turns = [_turn(_call("flag_status", n)) for n in range(16)]
+    turns += [
+        _turn(_call(SUBMIT_TOOL, "s1", **bad)),
+        _turn(_call(SUBMIT_TOOL, "s2", **_good_findings(saved[0]))),
+    ]
+    run, model = _run(saved, turns, max_steps=20, max_tokens=100_000)
+
+    assert (run.completed, run.steps, run.rejected_submissions) == (True, 18, 1)
+    assert "did not move that way" in _tool_results(model)[-1]["error"]
 
 
 def test_the_last_turn_warning_counts_growth_and_room_to_submit(saved: Saved) -> None:

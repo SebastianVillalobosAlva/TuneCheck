@@ -14,7 +14,7 @@ import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 from pydantic import ValidationError
@@ -439,6 +439,45 @@ def test_gaps_follow_the_summary(regressed_dir: Path) -> None:
 
     assert "No k was given" not in gaps
     assert "No sampling seed" not in gaps
+
+
+def _with_well_prompted_base(
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """A summary's data with a well-prompted base arm, its records copied from the base."""
+    for case in data["cases"]:
+        record = dict(case["base"], prompt_variant="well_prompted")
+        record["episode_id"] = f"{record['episode_id']}-well-prompted"
+        case["well_prompted_base"] = record
+    data["comparison"].update(
+        well_prompted_base_sha256="c" * 64,
+        well_prompted_base_path="runs/run-0002",
+        well_prompted_base_run_id="run-0002",
+    )
+    data["versions"]["well_prompted_prompt_variant"] = "well_prompted"
+    data["versions"]["well_prompted_prompt_hashes"] = {"support_agent": "b" * 16}
+    for row in data["metrics"]:
+        row["well_prompted_base"] = row["base"]
+    return data
+
+
+def test_a_well_prompted_arm_says_its_prompt_restates_the_rules(regressed_dir: Path) -> None:
+    summary, _ = build_score_summary(
+        regressed_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+    )
+    without = " ".join(recording_gaps(summary))
+    with_arm = with_flag(_with_well_prompted_base(summary.model_dump()), k=1)
+    gaps = " ".join(recording_gaps(with_arm))
+
+    assert with_arm.has_well_prompted_base
+    assert "well-prompted base model was not run" not in gaps
+    assert "prompt restates the rules the scorer and the expected outcomes check" in gaps
+    assert "the report does not check how the candidate was trained" in gaps
+    assert "well-prompted base model was not run" in without
+    assert "restates the rules" not in without
 
 
 # What the auditor cannot do

@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +13,12 @@ from tunecheck.contracts import Suite, content_hash
 from tunecheck.sandbox import (
     ModelServerError,
     compare,
+    freeze_suite,
     load_draft_suite,
+    load_frozen_suite_with_digest,
     load_seed_state,
     load_workflow,
+    save_frozen_suite,
 )
 from tunecheck.training.audit_serving import (
     SERVING_CHECK_FILE,
@@ -484,3 +488,56 @@ def test_a_folder_run_audit_did_not_start_is_not_resumed_or_overwritten(
     with pytest.raises(ServingNotVerifiedError, match="has no serving-check.json"):
         _run(arms, out_dir, resume=True)
     assert list(out_dir.iterdir()) == []
+
+
+def _frozen_suite(
+    suites_dir: Path,
+) -> tuple[Any, Suite, dict, str]:
+    config, suite, seed_state = _suite()
+    frozen = freeze_suite(
+        config,
+        seed_state,
+        suite,
+        approved_by="test reviewer",
+        approved_at=datetime(2026, 11, 1, tzinfo=UTC),
+        suites_dir=suites_dir,
+    )
+    save_frozen_suite(frozen, config, seed_state, suites_dir)
+    loaded, digest = load_frozen_suite_with_digest(config, seed_state, suite.revision, suites_dir)
+    return config, loaded, seed_state, digest
+
+
+def test_a_frozen_suite_run_records_its_file_digest_on_both_arms(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    config, suite, seed_state, digest = _frozen_suite(tmp_path / "suites")
+    arms = _prepare(server, adapter_dir)
+    comparison = run_audit(
+        arms,
+        config,
+        suite,
+        seed_state,
+        run_id="audit-1",
+        out_dir=tmp_path / "run",
+        suite_file_sha256=digest,
+    )
+    for run in (comparison.base, comparison.candidate):
+        assert run.suite_frozen is True
+        assert run.suite_file_sha256 == digest
+    for arm in ("base", "candidate"):
+        saved = json.loads((tmp_path / "run" / f"{arm}.json").read_text())
+        assert json.dumps(saved).count(digest) >= 1
+
+
+def test_a_frozen_suite_with_no_digest_is_refused_before_any_request(
+    server: FakeServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    config, suite, seed_state, _ = _frozen_suite(tmp_path / "suites")
+    arms = _prepare(server, adapter_dir)
+    with pytest.raises(ValueError, match="suite_file_sha256"):
+        run_audit(arms, config, suite, seed_state, run_id="audit-1", out_dir=tmp_path / "run")
+    assert server.chat_requests == []

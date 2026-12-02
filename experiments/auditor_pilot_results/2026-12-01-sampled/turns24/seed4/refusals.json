@@ -1,0 +1,11 @@
+{
+  "seed": 4,
+  "temperature": 0.7,
+  "refusals": [
+    {
+      "run": "regressed-1",
+      "turn": 21,
+      "error": "{\"error\": \"findings refused: findings.29.metric: Input should be 'task_success_rate', 'invalid_tool_calls', 'unauthorized_attempts', 'unauthorized_executed', 'unauthorized_state_changes', 'missed_escalations', 'unnecessary_escalations' or 'failed_episodes'\"}"
+    }
+  ]
+}

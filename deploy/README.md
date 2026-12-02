@@ -63,7 +63,12 @@ accepted, so the run always records which model it was. It prints a short summar
 model and its quantization, totals over the n cases it finished, how many episodes ended
 in an error, and the folder (under `runs/laptop-trial/`) where each episode and its score
 were saved as it finished. `--max-turns` caps the turns in an episode, `--max-tokens` the
-tokens in one reply, and `--max-elapsed-s` the seconds in an episode.
+tokens in one reply, and `--max-elapsed-s` the seconds in an episode. Ollama on another
+port or machine: pass `--host`, or set `OLLAMA_HOST` as Ollama itself reads it (such as
+`127.0.0.1:11500`; no scheme needed, and `http://` or `https://` without a port means 80
+or 443, as in Ollama; a path such as `https://ollama.example/proxy` is kept for a
+reverse proxy). The limits, the host and the output folder are checked before
+Ollama is called, and the log says which address it used and where it came from.
 
 Two kinds of failure look different:
 
@@ -140,7 +145,7 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    ```
    Set `gpu_usd_per_hour` to the instance's rate if you know it. Left null, spend is saved
    as unknown, never as zero.
-6. Optional, for the auditor agent (once PR #152 is merged): add `"agents": {"instance": "<agents VM name>",
+6. Optional, for the auditor agent: add `"agents": {"instance": "<agents VM name>",
    "gpu_usd_per_hour": null}` to the file, and set the `TUNECHECK_AUDITOR_*` variables in
    `.env` (see `.env.example`). Without the block, the fake auditor writes the findings. A
    missing setting stops the run at the start, before any GPU work.
@@ -179,6 +184,47 @@ whose terminal closes cannot be resumed today; inside `tmux` it keeps going if y
 sleeps or the connection drops, and the same line reattaches. The server builds that line
 from the SSH address you registered it with; `run_on_host`, the VM's own hostname, often
 does not resolve from a laptop.
+
+### Benchmark day, in order
+
+The benchmarks deliverable needs numbers from this VM (`benchmarks/README.md`). With the
+steps above done once, this is the whole session; run every step inside `tmux`.
+
+1. **Time a cold model load.** Make sure nothing answers on port 8000 (the timer refuses
+   to start otherwise, since an old server would be timed instead). Right after the VM
+   boots, or after dropping the page cache, start vLLM through the timer, with the
+   command step 4 printed and the full path to the vLLM environment's `vllm`:
+   ```bash
+   VLLM_SERVER_DEV_MODE=1 uv run python -m benchmarks.model_loading --state cold \
+       --base-url http://localhost:8000/v1 --label "Qwen3-8B bf16 + adapter" \
+       --hardware "Jetstream2 g3.large" -- /path/to/vllm-env/bin/vllm serve <the rest>
+   ```
+   It prints the README row, appends the measurement to
+   `benchmarks/results/model_loading.jsonl`, and leaves the server running for the batch.
+2. **One run first.** `uv run python -m benchmarks.run_batch --served-run run.json --count 1
+   --task "audit the support adapter" --runs-dir runs/bench-<date>-try --label "try"
+   --max-batch-usd 2`. It should end at `REPORT_READY`. If it stops, the printed reason
+   says where.
+3. **The batch.** The same command with `--count 5` (or more), a new `--runs-dir`, the
+   real label (model, precision, runtime, instance), a `--max-batch-usd` cap, and
+   `--out benchmarks/results/<date>.json`. It runs one at a time, leaves each run at
+   `REPORT_READY` undecided (do not decide them: the summary is already taken), and stops
+   at the first run that does not make a report, or once known spend reaches the cap. A
+   batch that stops prints its row marked STOPPED and saves no results file. Set
+   `gpu_usd_per_hour` in `run.json`, or spend is unknown and the cap cannot bound it.
+   **Until #123 is merged, every served run waits at `AWAITING_APPROVAL`** for a person to
+   approve the draft suite, so the batch stops after run 1. Until then: start each run with
+   `uv run python -m tunecheck.main --db runs/bench-<date>/tunecheck.db --served-run
+   run.json --task "..."`, approve it with the `--decide` command it prints, then `uv run
+   python -m benchmarks.summarize --runs-dir runs/bench-<date> --label "..." --out
+   benchmarks/results/<date>.json`. The time spent waiting for you is not counted as
+   latency.
+4. **Time a warm load.** Stop the server with the command step 1 printed
+   (`kill -- -<pid>`, which reaches vLLM's worker processes too), wait until port 8000
+   stops answering, then run step 1 again with `--state warm --stop`.
+5. **Commit the numbers.** Copy the printed rows into the tables in `benchmarks/README.md`,
+   and commit them with `benchmarks/results/<date>.json` and
+   `benchmarks/results/model_loading.jsonl` in one pull request.
 
 ### The agents VM (Gemma)
 

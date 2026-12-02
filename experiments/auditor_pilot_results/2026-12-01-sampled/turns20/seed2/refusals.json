@@ -1,0 +1,21 @@
+{
+  "seed": 2,
+  "temperature": 0.7,
+  "refusals": [
+    {
+      "run": "unchanged-4",
+      "turn": 17,
+      "error": "{\"error\": \"findings refused: findings.0.case_ids: Tuple should have at least 1 item after validation, not 0\"}"
+    },
+    {
+      "run": "unchanged-5",
+      "turn": 17,
+      "error": "{\"error\": \"findings refused: findings.0.case_ids_all: Extra inputs are not permitted\"}"
+    },
+    {
+      "run": "unchanged-5",
+      "turn": 18,
+      "error": "{\"error\": \"findings refused: findings.0.case_ids: Tuple should have at least 1 item after validation, not 0\"}"
+    }
+  ]
+}

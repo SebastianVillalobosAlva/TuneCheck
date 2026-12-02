@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "report_id": "report-9c822f61",
+  "report_sha256": "1369de45b518be5a127e49e473c94eccb589ee6684fb553ec76be23746c1e2b7",
+  "auditor": "model",
+  "auditor_model": "fake-auditor@7, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+  "completed": false,
+  "stop_reason": "the next turn would use about 13172 tokens, counting the last turn and the new tool results, and only 10894 were left",
+  "steps": 23,
+  "input_tokens": 135603,
+  "output_tokens": 3503,
+  "rejected_submissions": 2
+}

@@ -13,7 +13,7 @@ the same bytes, and an edited or unchecked comparison cannot be reported.
 
 import hashlib
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from tunecheck.audit.flag import compute_flag
 from tunecheck.contracts import (
@@ -24,6 +24,8 @@ from tunecheck.contracts import (
     MetricComparison,
     ReportVersions,
     ScoreSummary,
+    Suite,
+    WorkflowConfig,
     metric_value,
 )
 from tunecheck.sandbox import (
@@ -31,6 +33,7 @@ from tunecheck.sandbox import (
     SuiteRun,
     load_comparison,
     load_draft_suite,
+    load_frozen_suite_with_digest,
     load_seed_state,
     load_workflow,
 )
@@ -58,21 +61,48 @@ def run_digests(
     return {arm: _sha256((run_dir / name).read_bytes()) for arm, name in _ARM_FILES.items()}
 
 
+def _run_suite(
+    run: SuiteRun,
+    config: WorkflowConfig,
+    seed_state: dict[str, Any],
+    suites_dir: Path | None,
+) -> Suite:
+    """The suite a saved run used: the draft, or the frozen file it recorded reading.
+
+    Raises:
+        ValueError: If the frozen suite file is not the one the run read.
+    """
+    if not run.suite_frozen:
+        return load_draft_suite(run.workflow)
+    revision = run.suite_ref.split("@", 1)[1]
+    dirs = () if suites_dir is None else (suites_dir,)
+    suite, digest = load_frozen_suite_with_digest(config, seed_state, revision, *dirs)
+    if digest != run.suite_file_sha256:
+        raise ValueError(f"the frozen suite file for {run.suite_ref} is not the one the run read")
+    return suite
+
+
 def _load_checked(
     run_dir: Path,
+    suites_dir: Path | None = None,
 ) -> tuple[Comparison, dict[str, str]]:
     """Load a saved comparison, checked against this code, with digests of the bytes loaded.
 
+    A run on a draft suite is checked against today's draft. A run on a frozen
+    suite is checked against the frozen file, which must be the exact file the
+    run recorded reading (suite_file_sha256).
+
     Raises:
         FileNotFoundError: If the folder lacks base.json or candidate.json.
-        ValueError: If Sandbox refuses the runs, or a file changed while loading.
+        ValueError: If Sandbox refuses the runs, a file changed while loading, or
+            the frozen suite file is not the one the run read.
     """
     saved = {arm: (run_dir / name).read_bytes() for arm, name in _ARM_FILES.items()}
-    workflow = SuiteRun.model_validate_json(saved["base"]).workflow
-    config = load_workflow(workflow)
-    comparison = load_comparison(
-        run_dir, config, load_draft_suite(workflow), load_seed_state(config)
-    )
+    base_run = SuiteRun.model_validate_json(saved["base"])
+    config = load_workflow(base_run.workflow)
+    seed_state = load_seed_state(config)
+    suite = _run_suite(base_run, config, seed_state, suites_dir)
+    comparison = load_comparison(run_dir, config, suite, seed_state)
     for arm, data in saved.items():
         if SuiteRun.model_validate_json(data) != getattr(comparison, arm):
             raise ValueError(f"{run_dir / _ARM_FILES[arm]} changed while it was being loaded")
@@ -121,6 +151,7 @@ def build_score_summary(
     dataset_revision: str | None,
     sealed_mapping_sha256: str | None,
     k: int | None = None,
+    suites_dir: Path | None = None,
 ) -> tuple[ScoreSummary, Comparison]:
     """Load one saved comparison and copy it into a ScoreSummary.
 
@@ -136,6 +167,8 @@ def build_score_summary(
             be a bundle digest or a Hub commit, since it is the key into that file.
         k: Lost cases needed to flag the candidate. None builds no flag, which the
             contract refuses for a frozen suite.
+        suites_dir: Where a frozen suite's frozen/ folder is. None means
+            Sandbox's suites/; mainly for tests.
 
     Returns:
         The ScoreSummary, with one CaseResult per case, failed episodes included,
@@ -146,7 +179,7 @@ def build_score_summary(
         ValueError: If Sandbox refuses the runs, a file changed while loading, or
             k is not a whole number from 1 to the number of cases.
     """
-    comparison, digests = _load_checked(run_dir)
+    comparison, digests = _load_checked(run_dir, suites_dir)
     base_scores, candidate_scores = comparison.base.scores, comparison.candidate.scores
     metrics = []
     for name in METRICS:
@@ -210,6 +243,15 @@ def recording_gaps(
         gaps.append(
             "The well-prompted base model was not run, so the report cannot say whether "
             "a better prompt alone would have done as well as fine-tuning."
+        )
+    else:
+        gaps.append(
+            "The well-prompted base model's prompt restates the rules the scorer and the "
+            "expected outcomes check, so it shows what the base model does when it is told "
+            "them. The comparison is fair only if the candidate was trained on data that "
+            "follows the same rules, as the regression plan's replay check requires (every "
+            "training conversation is replayed and scored before it counts); the report "
+            "does not check how the candidate was trained."
         )
     if versions.config_revision is None:
         gaps.append("Platform's RunConfig does not exist yet, so config_revision is empty.")

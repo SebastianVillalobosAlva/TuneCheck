@@ -50,14 +50,52 @@ tells us when you started evaluating.
 ## TuneCheck's evals: what runs now
 
 The design is in [DESIGN.md](DESIGN.md). Eval 2 (detection and false alarms, the
-headline), eval 1 (scorer agreement) and eval 3 (auditor correctness) are built. None has a real number yet: that needs runs on the GPU and human labels.
+headline), eval 1 (scorer agreement) and eval 3 (auditor correctness) are built. None
+has a real number yet: that needs more runs on the GPU and human labels. Eval 1's 54
+episodes have run and await labels
+([run record](results/eval1-run-2026-11-29/summary.json), which holds no score).
 
 ```bash
 uv run python -m evals.harness                 # the pipeline check on scripted fakes
+uv run python -m evals.harness --dataset eval_set          # the code scorer against people
+uv run python -m evals.baseline --sheet SHEET --key KEY    # one LLM call against people
+uv run python -m evals.harness --dataset scorer_agreement  # eval 1's headline tables
 uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
 uv run python -m evals.harness --dataset candidates_final --k K --m M   # after labels lock
-uv run python -m evals.baseline                # says what the baseline will do, then stops
 ```
+
+### The course eval set: `dataset/eval_set.jsonl`
+
+The course template's shape (one row, one `run_one`, one `run_one_baseline`, same
+scoring) is eval 1 item by item. Its 54 items are the 27 frozen workflow 1 cases
+(`customer_support_v2@2920d22dbeae`) under two prompt variants. Provenance, the rubric,
+the composition and what each metric shows on failure are in
+[dataset/README.md](dataset/README.md).
+
+- **The system** is the code scorer. `run_one` takes the scorer's six answers on an
+  item's episode and says whether they all match the two people's settled answers.
+- **The baseline** (`baseline.py`) is one LLM call that reads the same sheet the people
+  read and gives the same six answers. Same items, same comparison
+  (`eval_set.compare_answers`), same results file shape. It runs against any
+  OpenAI-compatible endpoint set in `.env` (`TUNECHECK_BASELINE_BASE_URL`,
+  `TUNECHECK_BASELINE_MODEL`, optional `TUNECHECK_BASELINE_API_KEY`). A reply that is not
+  six valid answers counts as wrong and is kept; a server failure stops the run and
+  writes nothing.
+- **Labels.** An item counts only once `dataset/scorer_agreement.jsonl` holds one
+  labelled episode for it. Until then both commands print `no rate (n=0)`, say how many
+  items await labels, and write no results file.
+- **Not the headline.** The single score pools six questions. Each results file also has
+  agreement per answer, and eval 1's case-level recall and precision come from
+  `--dataset scorer_agreement`.
+
+**Still blocked, and on what:**
+
+| Missing | Waits on |
+|---|---|
+| Labels | Two people reading each episode's sheet (DESIGN, "Schedule", step 2) |
+| A baseline number | The team's hosted model (decision record 0008) and a key in `.env` |
+| Eval 2's LLM baseline (reads base and candidate traces per case) | The same model, plus trained candidates; not built yet |
+| `judge.py` | Not used: no LLM scores any output. Eval 3 may add a judge later, checked against `findings.jsonl` |
 
 - **The pipeline check** (the default run) builds comparisons from the scripted
   fakes, labels them from the fake's own count of lost cases, and runs eval 2

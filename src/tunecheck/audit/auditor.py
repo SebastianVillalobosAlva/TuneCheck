@@ -58,13 +58,27 @@ logger = logging.getLogger(__name__)
 # auditor_model, including a fallback's.
 # 9: case_scores and list_cases show protected_field_changes and wrong_target_escalations;
 # restate_flag names every signal; flag_status says what a null flag rule means.
-AUDITOR_PROMPT_VERSION = "9"
+# 10: near the turn limit (SUBMIT_SOON_TURNS), the status asks the model to submit, says
+# which cases each kind of finding may cite, and leaves turns to fix a refused submission.
+# 11: with a well-prompted base arm, recording_gaps says its prompt restates the scored rules.
+# 12: a refused value that must be one of a fixed list (a kind, metric or signal) is quoted
+# back; a metric or signal refusal says the field can be left out, and names the other field
+# when the value belongs there; an error inside a finding names it by its id, such as
+# "finding f5 (findings.4)", not only by its list position.
+AUDITOR_PROMPT_VERSION = "12"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000
+# The longest rejected value quoted back in a refusal.
+_MAX_QUOTED_CHARS = 60
 MAX_FINDINGS = 50
 MAX_UNTESTED_LINES = 20
 _FINDING_ID = "[A-Za-z0-9_-]{1,32}"
+# For a metric or signal refusal: the other field, and its names.
+_OTHER_LIST: Mapping[str, tuple[str, frozenset[str]]] = {
+    "metric": ("signal", frozenset(get_args(SignalName))),
+    "signal": ("metric", frozenset(METRICS)),
+}
 # The most tool-result text one turn adds to the conversation. Two full results fit.
 MAX_TURN_RESULT_CHARS = 32_000
 # A rough size for text the model has not been charged for yet. Only the provider's
@@ -115,6 +129,22 @@ sentences. If the call is refused, read the error, fix the findings, and call it
 
 _NUDGE = "Call a tool to investigate, or call submit_findings to finish."
 _LAST_TURN = "This is your last turn: call submit_findings now with what you have found."
+# The submit window: with this many turns left or fewer, counting the last turn, the
+# model is asked to submit. It is a quarter of max_steps, at most 4, so 20 turns give 3
+# submit requests and then the last-turn message, and runs under 8 turns have no window.
+# It counts turns only: an audit that runs short of tokens first gets the last-turn
+# message alone. Why: a local Gemma 4 E4B dry run read lost cases one by one, submitted
+# on its 20th and last turn, and was refused because one finding cited 4 cases that had
+# not moved on its metric, with no turn left to fix it.
+SUBMIT_SOON_TURNS = 4
+_SUBMIT_SOON = (
+    "Submit your findings now. In list_cases, a regression may cite only cases whose "
+    "worse_on includes its metric, and an improvement only cases whose better_on does; "
+    "with no metric named, any metric counts. A regression that names a signal may cite "
+    "only cases with that signal. An observation may cite any case. If you have not called "
+    "list_cases, call it first. If the submission is refused, fix what the error names "
+    "and submit again in the turns you have left."
+)
 _BAD_IDS = (
     "None of your tool calls ran: each call needs its own non-empty id. "
     "Make the calls again with unique ids."
@@ -296,19 +326,23 @@ def _start(
 
 
 def _status(
+    *,
     turns_left: int,
     tokens_left: int,
     last_cost: int,
     next_cost: int,
     reserve: int,
     note: str,
+    submit_soon: bool,
 ) -> str:
-    """The message before each turn after the first: any note, then what is left.
+    """The message before each turn after the first: any note, what is left, any request.
 
     It is the last turn when one turn is left, or when the tokens left would not
     cover the next turn, one after it that grows by as much, and the reserve for a
     submission. The last-turn message drops the note, which could ask for more tool
-    calls.
+    calls. In the submit window (submit_soon), the model is asked to submit; the
+    "call a tool" nudge is dropped, but the bad-ids note is kept, since it is the only
+    sign that a submission with bad ids never ran.
     """
     text = (
         f"You have {_turns(turns_left)} and {tokens_left} tokens left; "
@@ -317,17 +351,85 @@ def _status(
     turn_after = next_cost + (next_cost - last_cost)
     if turns_left == 1 or tokens_left < next_cost + turn_after + reserve:
         return f"{text} {_LAST_TURN}"
+    if submit_soon:
+        kept = f"{note} " if note == _BAD_IDS else ""
+        return f"{kept}{text} {_SUBMIT_SOON}"
     return f"{note} {text}" if note else text
+
+
+def _quote(
+    value: Any,
+) -> str:
+    """A short, printable form of a rejected value."""
+    text = repr(value)
+    return text if len(text) <= _MAX_QUOTED_CHARS else f"{text[:_MAX_QUOTED_CHARS]}..."
+
+
+def _where(
+    loc: tuple[Any, ...],
+    arguments: Mapping[str, Any],
+) -> str:
+    """Where an error is, naming a finding by its id as well as its list position.
+
+    The prompt asks for ids such as f1, and the other refusals name findings by id, so
+    "findings.4" alone reads as f4 to a model whose fifth finding is f5.
+    """
+    path = ".".join(str(part) for part in loc)
+    if len(loc) < 2 or loc[0] != "findings" or not isinstance(loc[1], int):
+        return path
+    submitted = arguments.get("findings")
+    index = loc[1]
+    finding_id = None
+    if isinstance(submitted, list) and 0 <= index < len(submitted):
+        entry = submitted[index]
+        finding_id = entry.get("finding_id") if isinstance(entry, Mapping) else None
+    rest = ".".join(str(part) for part in loc[2:])
+    if not isinstance(finding_id, str) or not re.fullmatch(_FINDING_ID, finding_id):
+        return path
+    head = f"finding {finding_id} (findings.{index})"
+    return f"{head} {rest}" if rest else head
+
+
+def _not_a_choice(
+    item: Mapping[str, Any],
+) -> str:
+    """A refused fixed-list value: what was sent, and what to do instead.
+
+    metric and signal are both optional, and their names are easy to swap, so the
+    refusal says the field can be left out, and names the other field when the value
+    is one of its names.
+    """
+    value = item["input"]
+    field_name = item["loc"][-1] if item["loc"] else ""
+    text = f"{_quote(value)} is not allowed. {item['msg']}"
+    other = _OTHER_LIST.get(field_name)
+    if other is None:
+        return text
+    other_field, other_names = other
+    if isinstance(value, str) and value in other_names:
+        allowed = item["msg"].removeprefix("Input should be ")
+        text = (
+            f"{_quote(value)} is a {other_field} name: put it in {other_field}, "
+            f"not {field_name}. {field_name} should be {allowed}"
+        )
+    return f"{text}, or leave {field_name} out"
 
 
 def _errors(
     error: ValidationError,
+    arguments: Mapping[str, Any],
 ) -> str:
-    """A ValidationError as short lines the model can act on."""
+    """A ValidationError as short lines the model can act on.
+
+    A value that must be one of a fixed list is quoted back, so the model can see which
+    one was wrong (see _not_a_choice), and an error inside a finding names the finding
+    by its id (see _where).
+    """
     lines = []
     for item in error.errors(include_url=False):
-        where = ".".join(str(part) for part in item["loc"])
-        lines.append(f"{where}: {item['msg']}" if where else item["msg"])
+        where = _where(tuple(item["loc"]), arguments)
+        msg = _not_a_choice(item) if item["type"] == "literal_error" else item["msg"]
+        lines.append(f"{where}: {msg}" if where else msg)
     return "; ".join(lines)
 
 
@@ -414,7 +516,7 @@ def _submit(
             audit=findings,
         )
     except ValidationError as error:
-        return _errors(error)
+        return _errors(error, arguments)
     return findings
 
 
@@ -532,7 +634,10 @@ def _answer_turn(
         findings, result = _answer(summary, comparison, view, model_name, call)
         if findings is not None:
             return findings, added
-        tally.rejected += call.name == SUBMIT_TOOL
+        if call.name == SUBMIT_TOOL:
+            tally.rejected += 1
+            # The model sees this error; the log keeps it, so a fallback can be diagnosed.
+            logger.info(f"turn {tally.steps}: submission refused: {result}")
         if added + len(result) > MAX_TURN_RESULT_CHARS:
             result = _TURN_FULL
         added += len(result)
@@ -564,7 +669,16 @@ def _before_turn(
         return "", reason
     reserve = min(_SUBMISSION_RESERVE_TOKENS, max_tokens // 10)
     turns_left = max_steps - tally.steps
-    return _status(turns_left, tokens_left, last_cost, next_cost, reserve, note), ""
+    status = _status(
+        turns_left=turns_left,
+        tokens_left=tokens_left,
+        last_cost=last_cost,
+        next_cost=next_cost,
+        reserve=reserve,
+        note=note,
+        submit_soon=turns_left <= min(SUBMIT_SOON_TURNS, max_steps // 4),
+    )
+    return status, ""
 
 
 @dataclass
