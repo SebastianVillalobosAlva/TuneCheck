@@ -52,6 +52,10 @@ class NotRetryableError(Exception):
     """
 
 
+class JobFolderError(ValueError):
+    """The job folder holds another job, or a state file from another version."""
+
+
 class Trainer(Protocol):
     """The model code a job drives. The real one needs a GPU; FakeTrainer does not."""
 
@@ -160,14 +164,19 @@ def _read_state(
     path = job_dir / STATE_FILE
     if not path.exists():
         return _State(spec=asdict(spec))
-    saved = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise JobFolderError(f"{path} cannot be read, so the folder's job is unknown") from error
+    if not isinstance(saved, dict):
+        raise JobFolderError(f"{path} is not a job state, so the folder's job is unknown")
     if saved.get("state_version") != JOB_STATE_VERSION:
-        raise ValueError(
+        raise JobFolderError(
             f"{path} was written under state version {saved.get('state_version')!r}, "
             f"not {JOB_STATE_VERSION}"
         )
     if saved.get("spec") != asdict(spec):
-        raise ValueError(f"{job_dir} holds another job; give this job its own folder")
+        raise JobFolderError(f"{job_dir} holds another job; give this job its own folder")
     return _State(**saved)
 
 
@@ -300,8 +309,9 @@ def run_training_job(
         caller can report failure_kind to the orchestrator.
 
     Raises:
-        ValueError: If a limit is not a whole number of 1 or more, or job_dir
-            holds another job or a state file from another version.
+        ValueError: If a limit is not a whole number of 1 or more.
+        JobFolderError: If job_dir holds another job or a state file from
+            another version. It is a ValueError.
     """
     _check_arguments(spec, checkpoint_every, max_attempts)
     job_dir.mkdir(parents=True, exist_ok=True)
