@@ -29,6 +29,13 @@ Who does each step is in brackets. **(you)** steps need an account or a person.
 
 ### 1. Build three zero adapters [anyone, on the VM or a laptop]
 
+**These three are for this pilot only.** Their seeds (1, 2, 3) are written here, so anyone
+can rebuild them and match their hashes. Calibration and final unchanged controls get new
+adapters, built from seeds only the key holder knows (for example `python -c "import
+secrets; print(secrets.randbits(63))"`), with their build records kept out of the repo.
+The pilot needs no hiding: its auditor is the fake one, and nobody reads an unchanged
+control's traces (plan, "Unchanged controls compute what the base does").
+
 The builder needs only the base model's `config.json`, not its weights. On the VM it is in
 the local Qwen3-8B snapshot.
 
@@ -47,9 +54,9 @@ repo. Seeds differ so the three folders have different hashes.
 ### 2. Put them on the Hub **(you)**
 
 A served run names its candidate as `<repo>@<40-hex commit>` and checks the files against
-that commit. Create three private repos with neutral names (for example `<owner>/tc-u1`,
-`tc-u2`, `tc-u3`; nothing that says "zero" or "control"), upload each folder, and write
-down each commit hash. The VM needs `HF_TOKEN` with read access to the three repos (step 4).
+that commit. Create three private repos (for example `<owner>/tc-u1`, `tc-u2`, `tc-u3`;
+these names are fine for a pilot-only set, while hidden sets use random names such as
+`cand-7f3a`), upload each folder, and write down each commit hash. The VM needs `HF_TOKEN` with read access to the three repos (step 4).
 
 ### 3. Step A2: does vLLM load a zero adapter? [Sebastian, GPU]
 
@@ -72,7 +79,13 @@ Serve the base with all three (deploy/README.md, path C, step 4; pass all three 
 
 **A2 fails, and the pilot stops, only if vLLM will not load an adapter** (the server will not
 start, or `/v1/models` does not list u1 to u3 with the base as parent). Then use the plan's
-fallback: base against base, which needs a Sandbox change.
+fallback: base against base, which needs a Sandbox change. To check:
+
+```bash
+curl -s http://localhost:8000/v1/models | uv run python -c "
+import json, sys
+for m in json.load(sys.stdin)['data']: print(m['id'], m.get('parent'), m.get('root'))"
+```
 
 If it loads, record a quick look before the runs. This is a smoke check on raw prompts, not
 the suite's path (no chat template, no tools), so a difference here is written down and
@@ -87,8 +100,10 @@ for p in prompts:
     out = {}
     for model in ["Qwen/Qwen3-8B", "u1", "u2", "u3"]:
         r = httpx.post(url, json={"model": model, "prompt": p, "max_tokens": 64,
-                                  "temperature": 0, "logprobs": 1}, timeout=120).json()
-        out[model] = r["choices"][0]
+                                  "temperature": 0, "logprobs": 1}, timeout=120)
+        if r.status_code != 200:
+            raise SystemExit(f"{model}: HTTP {r.status_code}: {r.text}")
+        out[model] = r.json()["choices"][0]
     texts = {m: c["text"] for m, c in out.items()}
     print(p[:30], "same text:", len(set(texts.values())) == 1)
     lp = {m: c["logprobs"]["token_logprobs"][:5] for m, c in out.items()}

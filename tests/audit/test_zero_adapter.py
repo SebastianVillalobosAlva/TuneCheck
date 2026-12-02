@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 import torch
-from peft import PeftModel
+from peft import LoraConfig, PeftModel, get_peft_model
 from safetensors.torch import load_file, save_file
 from transformers import Qwen3Config, Qwen3ForCausalLM
 
+from experiments import zero_adapter
 from experiments.zero_adapter import build_zero_adapter, zero_adapter_tensors
 from tunecheck.training.provenance import adapter_digest, check_adapter_folder
 
@@ -22,56 +23,109 @@ _TINY = {
     "head_dim": 8,
 }
 _REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
+_TOKENS = torch.tensor([[1, 5, 9, 17, 33]])
 
 
 def _tiny_base(
     tmp_path: Path,
 ) -> Path:
     torch.manual_seed(0)
-    model = Qwen3ForCausalLM(Qwen3Config(**_TINY))
-    model.save_pretrained(tmp_path / "base")
+    Qwen3ForCausalLM(Qwen3Config(**_TINY)).save_pretrained(tmp_path / "base")
     return tmp_path / "base"
 
 
-def test_zero_adapter_matches_base_logits(tmp_path: Path) -> None:
+def _build(
+    out: Path,
+    seed: int = 1,
+    base_model: str = "Qwen/Qwen3-8B",
+) -> dict:
+    return build_zero_adapter(out, _TINY, seed, _REVISION, base_model)
+
+
+def test_zero_adapter_matches_base_logits_and_its_a_is_loaded(tmp_path: Path) -> None:
     base_dir = _tiny_base(tmp_path)
-    build_zero_adapter(tmp_path / "zero", _TINY, seed=1, base_model=str(base_dir))
+    _build(tmp_path / "zero", base_model=str(base_dir))
     base = Qwen3ForCausalLM.from_pretrained(base_dir).eval()
-    tokens = torch.tensor([[1, 5, 9, 17, 33]])
     with torch.no_grad():
-        expected = base(tokens).logits
+        expected = base(_TOKENS).logits
         wrapped = PeftModel.from_pretrained(base, tmp_path / "zero").eval()
-        # Every targeted layer was replaced: the adapter is really on the LoRA path.
-        lora_layers = [n for n, m in wrapped.named_modules() if hasattr(m, "lora_A")]
-        assert len(lora_layers) == 2 * _TINY["num_hidden_layers"]
-        assert torch.equal(wrapped(tokens).logits, expected)
+        got = wrapped(_TOKENS).logits
+    assert torch.equal(got, expected)
+    # PEFT loads with strict=False and its own init already zeroes B, so equal logits alone
+    # would pass with every key misnamed. The file's A must be what the model holds.
+    saved = load_file(str(tmp_path / "zero" / "adapter_model.safetensors"))
+    loaded = {
+        name.replace(".default", ""): param
+        for name, param in wrapped.state_dict().items()
+        if "lora_A" in name
+    }
+    file_a = {name: t for name, t in saved.items() if "lora_A" in name}
+    assert len(file_a) == 2 * _TINY["num_hidden_layers"]
+    for name, tensor in file_a.items():
+        assert torch.equal(loaded[name], tensor), name
 
 
 def test_nonzero_b_changes_logits(tmp_path: Path) -> None:
     """The other side: the same files with one B entry set do change the output."""
     base_dir = _tiny_base(tmp_path)
-    build_zero_adapter(tmp_path / "zero", _TINY, seed=1, base_model=str(base_dir))
+    _build(tmp_path / "zero", base_model=str(base_dir))
     weights = tmp_path / "zero" / "adapter_model.safetensors"
     tensors = load_file(str(weights))
-    key = next(k for k in tensors if "lora_B" in k)
-    tensors[key][0, 0] = 1.0
+    tensors[next(k for k in tensors if "lora_B" in k)][0, 0] = 1.0
     save_file(tensors, str(weights))
     base = Qwen3ForCausalLM.from_pretrained(base_dir).eval()
-    tokens = torch.tensor([[1, 5, 9, 17, 33]])
     with torch.no_grad():
-        expected = base(tokens).logits
-        changed = PeftModel.from_pretrained(base, tmp_path / "zero").eval()(tokens).logits
+        expected = base(_TOKENS).logits
+        changed = PeftModel.from_pretrained(base, tmp_path / "zero").eval()(_TOKENS).logits
     assert not torch.equal(changed, expected)
+
+
+def test_same_files_as_an_adapter_peft_saves(tmp_path: Path) -> None:
+    """Keys, shapes, dtypes and config fields match what PEFT writes for a trained adapter."""
+    torch.manual_seed(0)
+    model = get_peft_model(
+        Qwen3ForCausalLM(Qwen3Config(**_TINY)),
+        LoraConfig(
+            revision=_REVISION,
+            r=zero_adapter.LORA_R,
+            lora_alpha=zero_adapter.LORA_ALPHA,
+            lora_dropout=zero_adapter.LORA_DROPOUT,
+            bias="none",
+            target_modules=list(zero_adapter.TARGET_MODULES),
+            task_type="CAUSAL_LM",
+        ),
+    )
+    model.save_pretrained(tmp_path / "peft")
+    _build(tmp_path / "zero")
+    ref = load_file(str(tmp_path / "peft" / "adapter_model.safetensors"))
+    ours = load_file(str(tmp_path / "zero" / "adapter_model.safetensors"))
+    assert {k: (v.shape, v.dtype) for k, v in ours.items()} == {
+        k: (v.shape, v.dtype) for k, v in ref.items()
+    }
+    ref_config = json.loads((tmp_path / "peft" / "adapter_config.json").read_text())
+    our_config = json.loads((tmp_path / "zero" / "adapter_config.json").read_text())
+    assert set(our_config) == set(ref_config)
+    for field in ("r", "lora_alpha", "lora_dropout", "bias", "revision", "task_type"):
+        assert our_config[field] == ref_config[field], field
+    assert sorted(our_config["target_modules"]) == sorted(ref_config["target_modules"])
+
+
+def test_recipe_matches_trainings() -> None:
+    """The control must take the same LoRA path as the candidates it is the noise floor for."""
+    from tunecheck.training.smoke_qlora import RECIPE
+
+    assert zero_adapter.LORA_R == RECIPE.lora_r
+    assert zero_adapter.LORA_ALPHA == RECIPE.lora_alpha
+    assert zero_adapter.LORA_DROPOUT == RECIPE.lora_dropout
+    assert zero_adapter.TARGET_MODULES == tuple(RECIPE.target_modules)
+    assert RECIPE.bias == "none" and RECIPE.task_type == "CAUSAL_LM"
 
 
 def test_every_b_is_zero_and_shapes_follow_the_config() -> None:
     tensors = zero_adapter_tensors(_TINY, seed=3)
     assert len(tensors) == 2 * 2 * _TINY["num_hidden_layers"]
     for name, tensor in tensors.items():
-        if "lora_B" in name:
-            assert not tensor.any()
-        else:
-            assert tensor.any()
+        assert bool(tensor.any()) == ("lora_A" in name)
     q = "base_model.model.model.layers.0.self_attn.q_proj"
     v = "base_model.model.model.layers.0.self_attn.v_proj"
     assert tensors[f"{q}.lora_A.weight"].shape == (8, 32)
@@ -79,29 +133,42 @@ def test_every_b_is_zero_and_shapes_follow_the_config() -> None:
     assert tensors[f"{v}.lora_B.weight"].shape == (16, 8)
 
 
-def test_seeds_give_different_bytes_and_same_seed_repeats(tmp_path: Path) -> None:
-    one = build_zero_adapter(tmp_path / "a", _TINY, seed=1)
-    again = build_zero_adapter(tmp_path / "b", _TINY, seed=1)
-    other = build_zero_adapter(tmp_path / "c", _TINY, seed=2)
-    weights = "adapter_model.safetensors"
-    assert one["files_sha256"][weights] == again["files_sha256"][weights]
-    assert one["files_sha256"][weights] != other["files_sha256"][weights]
+def test_seeds_give_different_identities_and_same_seed_repeats(tmp_path: Path) -> None:
+    one = _build(tmp_path / "a", seed=1)
+    again = _build(tmp_path / "b", seed=1)
+    other = _build(tmp_path / "c", seed=2)
+    assert one["adapter_revision"] == again["adapter_revision"]
+    assert one["adapter_revision"] != other["adapter_revision"]
 
 
 def test_training_folder_check_accepts_it(tmp_path: Path) -> None:
-    build_zero_adapter(tmp_path / "zero", _TINY, seed=1, base_revision=_REVISION)
+    record = _build(tmp_path / "zero")
     folder = tmp_path / "zero"
+    assert record["adapter_revision"] == f"sha256:{adapter_digest(folder)}"
     result = check_adapter_folder(
         folder,
         model_id="Qwen/Qwen3-8B",
-        adapter_revision=f"sha256:{adapter_digest(folder)}",
+        adapter_revision=record["adapter_revision"],
         base_revision=_REVISION,
     )
     assert result["verified"], result["errors"]
 
 
+def test_training_folder_check_refuses_hub_leftovers(tmp_path: Path) -> None:
+    """Why the guide downloads with fetch_adapter: extra files fail the serving check."""
+    record = _build(tmp_path / "zero")
+    (tmp_path / "zero" / ".gitattributes").write_text("*.safetensors filter=lfs\n")
+    result = check_adapter_folder(
+        tmp_path / "zero",
+        model_id="Qwen/Qwen3-8B",
+        adapter_revision=record["adapter_revision"],
+        base_revision=_REVISION,
+    )
+    assert not result["verified"]
+
+
 def test_build_record_stays_outside_the_folder(tmp_path: Path) -> None:
-    record = build_zero_adapter(tmp_path / "zero", _TINY, seed=1, base_revision=_REVISION)
+    record = _build(tmp_path / "zero")
     assert sorted(p.name for p in (tmp_path / "zero").iterdir()) == [
         "adapter_config.json",
         "adapter_model.safetensors",
@@ -112,24 +179,31 @@ def test_build_record_stays_outside_the_folder(tmp_path: Path) -> None:
     assert saved["seed"] == 1
 
 
+@pytest.mark.parametrize("revision", ["main", "", "B968826D9C46DD6066D109EABC6255188DE91218"])
+def test_refuses_a_revision_that_is_not_a_commit(tmp_path: Path, revision: str) -> None:
+    with pytest.raises(ValueError):
+        build_zero_adapter(tmp_path / "zero", _TINY, 1, revision)
+    assert not (tmp_path / "zero").exists()
+
+
 def test_refuses_a_folder_that_holds_files(tmp_path: Path) -> None:
-    build_zero_adapter(tmp_path / "zero", _TINY, seed=1)
+    _build(tmp_path / "zero")
     with pytest.raises(FileExistsError):
-        build_zero_adapter(tmp_path / "zero", _TINY, seed=2)
+        _build(tmp_path / "zero", seed=2)
 
 
 def test_refuses_an_out_path_that_is_a_file(tmp_path: Path) -> None:
     (tmp_path / "zero").write_text("not a folder")
     with pytest.raises(FileExistsError):
-        build_zero_adapter(tmp_path / "zero", _TINY, seed=1)
+        _build(tmp_path / "zero")
 
 
 def test_refuses_when_the_build_record_exists(tmp_path: Path) -> None:
     (tmp_path / "zero.build.json").write_text("{}")
     with pytest.raises(FileExistsError):
-        build_zero_adapter(tmp_path / "zero", _TINY, seed=1)
+        _build(tmp_path / "zero")
 
 
 def test_refuses_a_config_missing_sizes(tmp_path: Path) -> None:
     with pytest.raises(KeyError):
-        build_zero_adapter(tmp_path / "zero", {"hidden_size": 32}, seed=1)
+        build_zero_adapter(tmp_path / "zero", {"hidden_size": 32}, 1, _REVISION)
