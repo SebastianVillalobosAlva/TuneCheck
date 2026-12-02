@@ -101,6 +101,11 @@ Check: exit status 0 means pass, 1 means blocked; the reasons are in the JSON
 file either way. Keep `--gpu-memory-utilization` (0.88) under preflight's
 `--max-used-fraction` (0.95). See "Preflight check" in [README.md](README.md).
 
+Every attempt needs a new `--output` path. Preflight and the pilot never
+overwrite a report, so running a step again with the same path stops with
+`FileExistsError` before any check runs. Number them instead, such as
+`~/preflight-qwen3-8b-2.json`.
+
 ## Step 4. Serve base and adapter together
 
 Stop the base-only server first. Serve the adapter from a folder that holds only
@@ -158,14 +163,33 @@ uv run python -m tunecheck.training.pilot --workflow customer_support_v2 \
 
 Check: both reports say `"status"` and `"pilot_pass"`, and record the same
 runtime, precision, and thinking mode. A Hub adapter uses `--adapter-repo
-<owner>/<repo> --adapter-revision <40-hex commit>` instead of the digest.
+<owner>/<repo> --adapter-revision <40-hex commit>` instead of the digest. As
+in step 3, use a new `--output` path for every attempt.
 
 ## Step 6. A full audit run
 
 A full base-versus-candidate audit runs through Platform's state machine, which
-calls Training's `prepare_audit_arms` and `run_audit`. Follow "Path C: real
-runs on the GPU VM" in [deploy/README.md](../../../deploy/README.md); it uses
-the server from step 4.
+calls Training's `prepare_audit_arms` and `run_audit`. Its run config names the
+adapter as `<owner>/<repo>@<40-hex commit>` and refuses a `sha256:` digest, so
+first push the serving folder to a private Hugging Face repo (needs `HF_TOKEN`
+with write access) and note the commit it prints:
+
+```bash
+uv run python -c 'import sys; from pathlib import Path; from huggingface_hub import HfApi
+api = HfApi(); api.create_repo(sys.argv[1], private=True, exist_ok=True)
+print(api.upload_folder(repo_id=sys.argv[1], folder_path=Path.home() / "tunecheck-smoke-serve").oid)' \
+  <your-hf-user>/tunecheck-smoke
+```
+
+Then follow "Path C: real runs on the GPU VM" in
+[deploy/README.md](../../../deploy/README.md), with
+`"adapter": "<your-hf-user>/tunecheck-smoke@<commit>"` in the run file. Its
+step 3 downloads that commit into a new folder. `hf download --local-dir` also
+writes a `.cache` folder there, which the adapter check refuses, so copy the
+downloaded adapter files into a fresh serving folder as in step 4, check it
+with `check_adapter_folder(..., adapter_revision="<commit>",
+adapter_repo="<your-hf-user>/tunecheck-smoke")`, and use that folder as the
+run file's `adapter_path` and in `--lora-modules`.
 
 ## What to keep, and what never to commit
 
