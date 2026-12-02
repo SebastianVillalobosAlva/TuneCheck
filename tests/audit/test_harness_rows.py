@@ -105,24 +105,45 @@ def test_refuses_a_rows_file_inside_evals_dataset(
 
 
 @pytest.mark.parametrize(
-    "extra",
+    ("extra", "message"),
     [
-        ["--dataset", "candidates_calibration", "--k", "2", "--m", "3"],
-        ["--dataset", "pipeline"],
-        ["--k", "2"],
-        ["--m", "3"],
-        [],
+        (["--dataset", "candidates_calibration", "--k", "2", "--m", "3"], "not allowed with"),
+        (["--dataset", "pipeline", "--k", "2", "--m", "3"], "not allowed with"),
+        (["--k", "2"], "--k and --m are required"),
+        (["--m", "3"], "--k and --m are required"),
+        ([], "--k and --m are required"),
+        (["--k", "2", "--m", "3", "--seed", "1"], "apply to eval 1 and 3"),
+        (["--k", "2", "--m", "3", "--allow-unsettled"], "apply to eval 1 and 3"),
     ],
 )
-def test_refuses_rows_with_a_dataset_or_without_k_and_m(
+def test_refuses_rows_with_a_dataset_a_label_option_or_without_k_and_m(
     dirs: tuple[Path, Path],
     extra: list[str],
+    message: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _, results_dir = dirs
     rows = _pilot(results_dir / "eval2-pilot-test")
     with pytest.raises(SystemExit) as exc:
         harness.main(["--rows", str(rows), *extra])
     assert exc.value.code == 2
+    assert message in capsys.readouterr().err
+    assert not list(rows.parent.glob("rows-*.json"))
+
+
+def test_a_different_letter_case_of_evals_dataset_is_still_refused(
+    dirs: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset_dir, _ = dirs
+    rows = _pilot(dataset_dir / "pilot")
+    if not Path(str(tmp_path / "EVALS")).exists():
+        pytest.skip("this disk tells letter cases apart")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        harness.main(["--rows", "EVALS/DATASET/pilot/rows.jsonl", "--k", "2", "--m", "3"])
+    assert exc.value.code == 1
     assert not list(rows.parent.glob("rows-*.json"))
 
 

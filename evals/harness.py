@@ -413,6 +413,20 @@ def _results_path(
     return path
 
 
+def _inside_dataset_dir(
+    rows_path: Path,
+) -> bool:
+    """Whether the given or the resolved path has evals/dataset among its parents.
+
+    Compared with samefile, not by name, so a different spelling or letter case (macOS
+    disks ignore case), a relative path from another folder, or a link inside
+    evals/dataset that points elsewhere all still count as inside it.
+    """
+    folders = [f for f in (DATASET_DIR, REPO_ROOT / "evals" / "dataset") if f.is_dir()]
+    parents = {*rows_path.absolute().parents, *rows_path.resolve().parents}
+    return any(p.is_dir() and p.samefile(f) for p in parents for f in folders)
+
+
 def check_rows_file(
     rows_path: Path,
 ) -> Path:
@@ -432,13 +446,11 @@ def check_rows_file(
     resolved = rows_path.resolve()
     if not resolved.is_relative_to(REPO_ROOT):
         raise ValueError(f"{rows_path} is outside the repo; keep it under evals/results")
-    dataset_dirs = {DATASET_DIR.resolve(), (REPO_ROOT / "evals" / "dataset").resolve()}
-    for seen in (resolved, rows_path.absolute()):
-        if any(seen.is_relative_to(folder) for folder in dataset_dirs):
-            raise ValueError(
-                f"{rows_path} is in {DATASET_DIR}; run those files with --dataset, and keep a "
-                "pilot's rows file beside its results instead"
-            )
+    if _inside_dataset_dir(rows_path):
+        raise ValueError(
+            f"{rows_path} is in {DATASET_DIR}; run those files with --dataset, and keep a "
+            "pilot's rows file beside its results instead"
+        )
     return resolved
 
 
@@ -794,6 +806,8 @@ def main(
         return _main_label_dataset(parser, args)
     if args.dataset == EVAL_SET_DATASET:
         return _main_eval_set(parser, args)
+    if args.seed is not None or args.allow_unsettled:
+        parser.error("--seed and --allow-unsettled apply to eval 1 and 3, not to an eval 2 run")
     if args.dataset == "pipeline" and (args.k is not None or args.m is not None):
         parser.error(
             f"the pipeline check fixes k={PIPELINE_K} and m={PIPELINE_M}; do not pass --k or --m"
