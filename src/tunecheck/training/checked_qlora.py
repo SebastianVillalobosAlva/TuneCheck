@@ -18,7 +18,7 @@ from typing import Any
 from tunecheck.contracts import HeldoutTemplates, Suite
 from tunecheck.sandbox import load_workflow, to_openai_tools, workflow_suites
 from tunecheck.training.data_check import check_dataset, fingerprint_evals, load_jsonl
-from tunecheck.training.job import JobSpec, NotRetryableError, run_training_job
+from tunecheck.training.job import JobFolderError, JobSpec, NotRetryableError, run_training_job
 from tunecheck.training.provenance import BASE_REVISION, adapter_digest
 from tunecheck.training.smoke_qlora import (
     BASE_MODEL,
@@ -58,16 +58,29 @@ def _arguments(
 
 def _call_problem(
     call: Any,
-    names: set[str],
+    schemas: dict[str, dict[str, Any]],
 ) -> str | None:
-    """Why one assistant tool call cannot be trained, or None."""
+    """Why one assistant tool call does not fit the workflow's tool schemas, or None."""
     function = call.get("function") if isinstance(call, dict) else None
     if not isinstance(function, dict):
         return "a tool call is not {'type': 'function', 'function': {...}}"
-    if function.get("name") not in names:
-        return f"it calls {function.get('name')!r}, which the workflow does not define"
-    if _arguments(function.get("arguments")) is None:
-        return f"its call to {function['name']!r} has arguments that are not a JSON object"
+    name = function.get("name")
+    if name not in schemas:
+        return f"it calls {name!r}, which the workflow does not define"
+    arguments = _arguments(function.get("arguments"))
+    if arguments is None:
+        return f"its call to {name!r} has arguments that are not a JSON object"
+    properties = schemas[name].get("properties", {})
+    extra = sorted(set(arguments) - set(properties))
+    if extra:
+        return f"its call to {name!r} has unexpected arguments {extra}"
+    missing = sorted(set(schemas[name].get("required", [])) - set(arguments))
+    if missing:
+        return f"its call to {name!r} is missing arguments {missing}"
+    for key, value in arguments.items():
+        allowed = properties[key].get("enum")
+        if allowed is not None and value not in allowed:
+            return f"its call to {name!r} sets {key!r} to {value!r}, not one of {allowed}"
     return None
 
 
@@ -75,7 +88,7 @@ def _message_problem(
     index: int,
     message: dict[str, Any],
     previous: str | None,
-    names: set[str],
+    schemas: dict[str, dict[str, Any]],
 ) -> str | None:
     """Why one message cannot be rendered and masked like the audit, or None."""
     if message["role"] != "assistant":
@@ -91,7 +104,7 @@ def _message_problem(
     if not isinstance(calls, list):
         return f"assistant message {index} has tool_calls that are not a list"
     for call in calls:
-        if (problem := _call_problem(call, names)) is not None:
+        if (problem := _call_problem(call, schemas)) is not None:
             return f"assistant message {index}: {problem}"
     return None
 
@@ -107,10 +120,10 @@ def _record_problem(
     """
     if "tools" in record and record["tools"] != tools:
         return "its tools differ from the workflow's tool schemas served at audit time"
-    names = {tool["function"]["name"] for tool in tools}
+    schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in tools}
     previous = None
     for index, message in enumerate(record["messages"]):
-        if (problem := _message_problem(index, message, previous, names)) is not None:
+        if (problem := _message_problem(index, message, previous, schemas)) is not None:
             return problem
         previous = message["role"]
     return None
@@ -342,10 +355,17 @@ def _attempt(
         result = run_training_job(
             spec, _QLoRATrainer(records, tools), job_dir, args.checkpoint_every, args.max_attempts
         )
+    except JobFolderError as error:
+        logger.error("Refused to start: %s", error)
+        report_path = job_dir / "training-result.json"
+        if report_path.exists():
+            # Its success describes the folder's other job, so it must not read
+            # as this run's result.
+            aside = job_dir / "training-result.previous.json"
+            report_path.replace(aside)
+            logger.error("Moved the other job's result to %s", aside)
+        return 2
     except ValueError as error:
-        # Raised before any training: another job's folder or a bad limit. The
-        # folder's existing training-result.json belongs to that other job and
-        # names its own dataset digest and recipe; this run writes nothing.
         logger.error("Refused to start: %s", error)
         return 2
     output = result.outputs()

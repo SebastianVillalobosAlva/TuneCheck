@@ -747,7 +747,8 @@ Before any job folder is touched, the command refuses (exit 2, naming each recor
 any record whose shape the audit could not produce: an assistant message that does
 not follow a user or tool message, assistant content that is not text or holds a
 thinking block, a tool call to a tool the workflow does not define, or arguments
-that are not a JSON object. It then loads the tokenizer on CPU and renders and
+that are not a JSON object, miss a required argument, add one the tool does not
+take, or use a value outside the tool's `enum`. It then loads the tokenizer on CPU and renders and
 masks every turn of every record exactly as training will, so a record over the
 token limit, or one the chat template cannot render, also stops here.
 
@@ -761,8 +762,9 @@ This has not yet been compared against a live vLLM render. Each result is a
 
 Retry with the same arguments to resume from the last checkpoint. A job folder
 belongs to one job: rerunning with other data or other tools in the same folder
-exits 2 and writes nothing, and that folder's `training-result.json` still
-describes its own job (its dataset digest and recipe). The checkpoint
+exits 2 and moves that folder's `training-result.json` to
+`training-result.previous.json`, so the other job's success never reads as this
+run's result. The checkpoint
 stores the adapter, optimizer, and random number generator states. Use a separate
 job directory per dataset or workflow. The job writes `training-result.json`
 with its dataset digest, base revision, elapsed attempt time, and adapter hash

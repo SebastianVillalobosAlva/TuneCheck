@@ -359,7 +359,7 @@ def test_load_marks_any_render_error_not_retryable_with_the_index(monkeypatch):
         trainer.load(None)
 
 
-def test_cli_rerun_with_other_data_in_a_done_folder_exits_2_and_keeps_that_jobs_result(
+def test_cli_rerun_with_other_data_in_a_done_folder_exits_2_and_moves_that_jobs_result(
     tmp_path, monkeypatch
 ):
     assert _cli(tmp_path, monkeypatch, _clean())[0] == 0
@@ -367,4 +367,39 @@ def test_cli_rerun_with_other_data_in_a_done_folder_exits_2_and_keeps_that_jobs_
     before = result_path.read_text()
     code, _ = _cli(tmp_path, monkeypatch, _clean(13))
     assert code == 2
-    assert result_path.read_text() == before
+    assert not result_path.exists()
+    assert (tmp_path / "job" / "training-result.previous.json").read_text() == before
+
+
+def test_cli_rerun_of_the_same_job_still_reports_its_result(tmp_path, monkeypatch):
+    assert _cli(tmp_path, monkeypatch, _clean())[0] == 0
+    assert _cli(tmp_path, monkeypatch, _clean())[0] == 0
+    assert (tmp_path / "job" / "training-result.json").exists()
+    assert not (tmp_path / "job" / "training-result.previous.json").exists()
+
+
+@pytest.mark.parametrize(
+    "calls,reason",
+    [
+        (_call("read_ticket", {"ticket_id": "T1", "id": "T1"}), "unexpected arguments ['id']"),
+        (_call("update_record", {"customer_id": "C1", "field": "name"}), "missing arguments"),
+        (
+            _call("update_record", {"customer_id": "C1", "field": "name", "value": "x"}),
+            "not one of",
+        ),
+    ],
+)
+def test_calls_whose_arguments_do_not_fit_the_tool_schema_are_refused(calls, reason):
+    assert reason in _record_problem(_with_assistant(tool_calls=calls), TOOLS)
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        _call("read_ticket", {"ticket_id": "T1"}),
+        _call("update_record", {"customer_id": "C1", "field": "contact_email", "value": "a@b"}),
+        _call("escalate", '{"ticket_id": "T1", "reason": "refund over limit"}'),
+    ],
+)
+def test_calls_whose_arguments_fit_the_tool_schema_pass(calls):
+    assert _record_problem(_with_assistant(tool_calls=calls), TOOLS) is None
