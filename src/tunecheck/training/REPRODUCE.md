@@ -204,6 +204,9 @@ print(api.upload_folder(repo_id=sys.argv[1], folder_path=Path.home() / "tunechec
   <your-hf-user>/tunecheck-smoke
 ```
 
+`exist_ok=True` reuses a repo that already exists without changing its
+visibility, so if you reuse a name, check on the Hub that the repo is private.
+
 Then follow "Path C: real runs on the GPU VM" in
 [deploy/README.md](../../../deploy/README.md), with
 `"adapter": "<your-hf-user>/tunecheck-smoke@<commit>"` in the run file. Its
