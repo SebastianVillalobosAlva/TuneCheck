@@ -161,7 +161,7 @@
 <rect x="654.4" y="244.0" width="915.6" height="938.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
 <text x="668.4" y="270.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Training</text>
 <text x="668.4" y="290.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/training/ · owner: Verness Chin</text>
-<rect x="668.4" y="302.0" width="286.5" height="281.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="668.4" y="302.0" width="286.5" height="295.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
 <text x="680.4" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">GPU pilot</text>
 <text x="680.4" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
 <text x="944.9" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
@@ -177,7 +177,7 @@
 <circle cx="687.4" cy="481.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
 <text x="700.4" y="485.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Thinking-mode setting pinned by the</text>
 <text x="700.4" y="502.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">team</text>
-<rect x="968.9" y="302.0" width="286.5" height="281.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="968.9" y="302.0" width="286.5" height="295.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
 <text x="980.9" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">vLLM serving</text>
 <text x="980.9" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
 <text x="1245.5" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
@@ -198,75 +198,77 @@
 <circle cx="987.9333333333334" cy="544.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 544.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="1000.9" y="548.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Laptop path: Qwen3-1.7B on Ollama,</text>
 <text x="1000.9" y="565.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">for trying TuneCheck (not a result)</text>
-<rect x="1269.5" y="302.0" width="286.5" height="281.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="1269.5" y="302.0" width="286.5" height="295.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
 <text x="1281.5" y="324.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">QLoRA training</text>
 <text x="1281.5" y="342.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
 <text x="1546.0" y="342.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<circle cx="1288.4666666666667" cy="361.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 361.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="365.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Smoke job: 4 built-in examples,</text>
-<text x="1301.5" y="382.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter on the Hub</text>
-<circle cx="1288.4666666666667" cy="401.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="1301.5" y="405.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training on a real dataset (gaps</text>
-<text x="1301.5" y="422.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">listed in #19)</text>
-<circle cx="1288.4666666666667" cy="441.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 441.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="445.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Resumable jobs with a retry limit</text>
-<circle cx="1288.4666666666667" cy="464.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="1301.5" y="468.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Fine-tunes across workflows</text>
-<circle cx="1288.4666666666667" cy="487.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="1301.5" y="491.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training time and cost reported apart</text>
-<text x="1301.5" y="508.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">from comparisons</text>
-<circle cx="1288.4666666666667" cy="527.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 527.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="531.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Merged-adapter checkpoints for the</text>
-<text x="1301.5" y="548.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">probe</text>
-<rect x="668.4" y="597.0" width="286.5" height="272.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
-<text x="680.4" y="619.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Preflight check</text>
-<text x="680.4" y="637.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
-<text x="944.9" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
-<circle cx="687.4" cy="656.0" r="7" fill="#1A7F37"/><path d="M683.9 656.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="700.4" y="660.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Tool-use and memory check: pass, or</text>
-<text x="700.4" y="677.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">block with a reason</text>
-<circle cx="687.4" cy="696.0" r="7" fill="#1A7F37"/><path d="M683.9 696.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="700.4" y="700.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Runs on any workflow, with cases from</text>
-<text x="700.4" y="717.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">its dev suite</text>
-<rect x="968.9" y="597.0" width="286.5" height="272.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
-<text x="980.9" y="619.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Data agent</text>
-<text x="980.9" y="637.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
-<text x="1245.5" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
-<circle cx="987.9333333333334" cy="656.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 656.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1000.9" y="660.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Format, duplicates, overlap with eval</text>
-<text x="1000.9" y="677.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">cases</text>
-<circle cx="987.9333333333334" cy="696.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 696.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1000.9" y="700.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Versioning, held-out split, license</text>
-<text x="1000.9" y="717.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">and privacy flags</text>
-<circle cx="987.9333333333334" cy="736.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 736.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1000.9" y="740.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Catches planted bad datasets; false</text>
-<text x="1000.9" y="757.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">positives measured</text>
-<circle cx="987.9333333333334" cy="776.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 776.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1000.9" y="780.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Checks a draft suite against the</text>
-<text x="1000.9" y="797.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">training set before freezing</text>
-<circle cx="987.9333333333334" cy="816.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 816.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1000.9" y="820.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Refuses training records from held-</text>
-<text x="1000.9" y="837.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">out ticket templates</text>
-<rect x="1269.5" y="597.0" width="286.5" height="272.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
-<text x="1281.5" y="619.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Artifact provenance</text>
-<text x="1281.5" y="637.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
-<text x="1546.0" y="637.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<text x="1546.0" y="652.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 5 in review</text>
-<circle cx="1288.4666666666667" cy="670.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 670.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="674.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter files hashed; serving claims</text>
-<text x="1301.5" y="691.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">checked</text>
-<circle cx="1288.4666666666667" cy="710.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 710.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="714.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter folder checked with no</text>
-<text x="1301.5" y="731.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">server, before approval</text>
-<rect x="1281.4666666666667" y="742.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="1297.0" y="754.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#95</text>
-<text x="1318.5" y="754.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Refuse resumes Sandbox would</text>
-<text x="1318.5" y="771.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">refuse (draft)</text>
-<circle cx="1288.4666666666667" cy="790.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 790.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="1301.5" y="794.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ArtifactRef for every dataset and</text>
-<text x="1301.5" y="811.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter</text>
-<circle cx="1288.4666666666667" cy="830.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="1301.5" y="834.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">A stranger can rerun training and</text>
-<text x="1301.5" y="851.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">serving from the docs</text>
+<text x="1546.0" y="357.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 6 in review</text>
+<circle cx="1288.4666666666667" cy="375.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 375.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="379.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Smoke job: 4 built-in examples,</text>
+<text x="1301.5" y="396.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter on the Hub</text>
+<rect x="1281.4666666666667" y="407.0" width="38" height="16" rx="8" fill="#0969DA"/><text x="1300.5" y="419.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#184</text>
+<text x="1325.5" y="419.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Checked-dataset training: tool</text>
+<text x="1325.5" y="436.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">schemas, every assistant turn,</text>
+<text x="1325.5" y="453.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">2,048 tokens</text>
+<circle cx="1288.4666666666667" cy="472.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 472.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="476.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Resumable jobs with a retry limit</text>
+<circle cx="1288.4666666666667" cy="495.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1301.5" y="499.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Fine-tunes across workflows</text>
+<circle cx="1288.4666666666667" cy="518.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1301.5" y="522.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training time and cost reported apart</text>
+<text x="1301.5" y="539.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">from comparisons</text>
+<circle cx="1288.4666666666667" cy="558.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 558.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="562.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Merged-adapter checkpoints for the</text>
+<text x="1301.5" y="579.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">probe</text>
+<rect x="668.4" y="611.0" width="286.5" height="272.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="680.4" y="633.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Preflight check</text>
+<text x="680.4" y="651.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="944.9" y="651.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="687.4" cy="670.0" r="7" fill="#1A7F37"/><path d="M683.9 670.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="700.4" y="674.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Tool-use and memory check: pass, or</text>
+<text x="700.4" y="691.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">block with a reason</text>
+<circle cx="687.4" cy="710.0" r="7" fill="#1A7F37"/><path d="M683.9 710.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="700.4" y="714.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Runs on any workflow, with cases from</text>
+<text x="700.4" y="731.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">its dev suite</text>
+<rect x="968.9" y="611.0" width="286.5" height="272.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="980.9" y="633.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Data agent</text>
+<text x="980.9" y="651.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="1245.5" y="651.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
+<circle cx="987.9333333333334" cy="670.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 670.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1000.9" y="674.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Format, duplicates, overlap with eval</text>
+<text x="1000.9" y="691.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">cases</text>
+<circle cx="987.9333333333334" cy="710.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 710.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1000.9" y="714.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Versioning, held-out split, license</text>
+<text x="1000.9" y="731.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">and privacy flags</text>
+<circle cx="987.9333333333334" cy="750.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 750.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1000.9" y="754.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Catches planted bad datasets; false</text>
+<text x="1000.9" y="771.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">positives measured</text>
+<circle cx="987.9333333333334" cy="790.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 790.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1000.9" y="794.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Checks a draft suite against the</text>
+<text x="1000.9" y="811.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">training set before freezing</text>
+<circle cx="987.9333333333334" cy="830.0" r="7" fill="#1A7F37"/><path d="M984.4333333333334 830.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1000.9" y="834.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Refuses training records from held-</text>
+<text x="1000.9" y="851.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">out ticket templates</text>
+<rect x="1269.5" y="611.0" width="286.5" height="272.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="1281.5" y="633.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Artifact provenance</text>
+<text x="1281.5" y="651.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Verness Chin</text>
+<text x="1546.0" y="651.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<text x="1546.0" y="666.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 5 in review</text>
+<circle cx="1288.4666666666667" cy="684.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 684.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="688.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter files hashed; serving claims</text>
+<text x="1301.5" y="705.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">checked</text>
+<circle cx="1288.4666666666667" cy="724.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 724.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="728.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Adapter folder checked with no</text>
+<text x="1301.5" y="745.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">server, before approval</text>
+<rect x="1281.4666666666667" y="756.0" width="31" height="16" rx="8" fill="#0969DA"/><text x="1297.0" y="768.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#95</text>
+<text x="1318.5" y="768.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Refuse resumes Sandbox would</text>
+<text x="1318.5" y="785.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">refuse (draft)</text>
+<circle cx="1288.4666666666667" cy="804.0" r="7" fill="#1A7F37"/><path d="M1284.9666666666667 804.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="1301.5" y="808.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ArtifactRef for every dataset and</text>
+<text x="1301.5" y="825.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">adapter</text>
+<circle cx="1288.4666666666667" cy="844.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="1301.5" y="848.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">A stranger can rerun training and</text>
+<text x="1301.5" y="865.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">serving from the docs</text>
 <rect x="30.0" y="1196.0" width="915.6" height="1013.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
 <text x="44.0" y="1222.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Sandbox</text>
 <text x="44.0" y="1242.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/sandbox/, workflows/, suites/ · owner: Sebastian Villalobos</text>
