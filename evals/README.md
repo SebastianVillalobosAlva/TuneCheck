@@ -62,6 +62,7 @@ uv run python -m evals.baseline --sheet SHEET --key KEY    # one LLM call agains
 uv run python -m evals.harness --dataset scorer_agreement  # eval 1's headline tables
 uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
 uv run python -m evals.harness --dataset candidates_final --k K --m M   # after labels lock
+uv run python -m evals.harness --rows evals/results/eval2-pilot-<date>/rows.jsonl --k 2 --m 3  # a pilot; results go beside the rows
 ```
 
 ### The course eval set: `dataset/eval_set.jsonl`
