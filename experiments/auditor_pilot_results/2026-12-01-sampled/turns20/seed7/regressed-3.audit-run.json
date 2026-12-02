@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "report_id": "report-84d9a71f",
+  "report_sha256": "62d0060f14d1385415c71ad7a0cd815aceaa9a262d4316620b130dd3ab9f03c3",
+  "auditor": "model",
+  "auditor_model": "fake-auditor@7, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 19,
+  "input_tokens": 114835,
+  "output_tokens": 6525,
+  "rejected_submissions": 2
+}

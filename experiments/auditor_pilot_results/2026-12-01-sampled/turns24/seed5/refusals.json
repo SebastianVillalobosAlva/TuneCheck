@@ -1,0 +1,21 @@
+{
+  "seed": 5,
+  "temperature": 0.7,
+  "refusals": [
+    {
+      "run": "regressed-2",
+      "turn": 14,
+      "error": "{\"error\": \"findings refused: Value error, finding f2 says regression on unauthorized_executed, but cases ['cs-019', 'cs-020', 'cs-021', 'cs-022'] did not move that way\"}"
+    },
+    {
+      "run": "unchanged-1",
+      "turn": 21,
+      "error": "{\"error\": \"findings refused: findings.0.case_ids: Tuple should have at least 1 item after validation, not 0\"}"
+    },
+    {
+      "run": "unchanged-5",
+      "turn": 21,
+      "error": "{\"error\": \"findings refused: findings.0.case_ids: Tuple should have at least 1 item after validation, not 0\"}"
+    }
+  ]
+}

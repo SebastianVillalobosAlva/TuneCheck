@@ -1,0 +1,13 @@
+{
+  "schema_version": 2,
+  "report_id": "report-ed6650ec",
+  "report_sha256": "d5b38cda3dbbeb253d58de28a3a0417287d3d8df45369e2506ead302b2bbf747",
+  "auditor": "model",
+  "auditor_model": "fake-auditor@7, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+  "completed": false,
+  "stop_reason": "it used 151515 tokens, over the 150000 budget",
+  "steps": 21,
+  "input_tokens": 148812,
+  "output_tokens": 2703,
+  "rejected_submissions": 0
+}
