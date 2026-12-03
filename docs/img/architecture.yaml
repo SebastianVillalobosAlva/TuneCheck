@@ -256,7 +256,7 @@ groups:
         items:
           - {status: built, text: "Signals defined once, in the Report contract"}
           - {status: built, text: "Rule applied in reports, for a stated k"}
-          - {status: missing, text: "Reports on frozen suites"}
+          - {status: built, text: "Reports on frozen suites"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:
@@ -288,7 +288,7 @@ groups:
       - title: "Eval 1: scorer agreement"
         items:
           - {status: built, text: "Evals 1 and 3 code: blind labeling sheet, per-case tables, finding rates"}
-          - {status: pr, pr: 133, text: "Metrics glossary in evals/DESIGN.md, with a version-constant test"}
+          - {status: built, text: "Metrics glossary in evals/DESIGN.md, with a version-constant test"}
           - {status: built, text: "Nov 23 GPU smoke run logged as review evidence"}
           - {status: built, text: "Rubric 2, and a blind labeling sheet that loads frozen runs"}
           - {status: built, text: "54 episodes run on base Qwen3-8B (Nov 29): run record, no scores"}
@@ -305,7 +305,7 @@ groups:
         items:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: built, text: "Mechanism table shows crashed lost cases apart"}
-          - {status: pr, pr: 183, text: "Zero adapters and run guide for the unchanged control pilot"}
+          - {status: built, text: "Zero adapters and run guide for the unchanged control pilot"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
