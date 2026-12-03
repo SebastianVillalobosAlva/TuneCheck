@@ -91,7 +91,7 @@ groups:
           - {status: built, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: pr, pr: 171, text: "Agent calls by state in every cost report, unpriced ones flagged"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
-          - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
+          - {status: pr, pr: 178, text: "Benchmarks: p50 and p95 latency, cost per comparison (smoke adapter)"}
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
           - {status: built, text: "Benchmark day tools: batch runner and model-loading timer"}
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
@@ -307,6 +307,7 @@ groups:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: built, text: "Mechanism table shows crashed lost cases apart"}
           - {status: pr, pr: 183, text: "Zero adapters and run guide for the unchanged control pilot"}
+          - {status: pr, pr: 197, text: "Unchanged control pilot results from the GPU VM"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:
