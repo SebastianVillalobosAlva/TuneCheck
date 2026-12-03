@@ -45,8 +45,10 @@ with an `agents` block, the auditor agent's call seconds at INVESTIGATE at the a
 instance's rate. It is a lower bound, and unknown if a rate is not set. `hosted_api_usd`
 is always 0. Comparison tokens include the auditor agent's tokens.
 
-No latency, throughput or cost numbers are recorded here yet: none have been
-measured on real models.
+The numbers recorded here were measured on December 1, 2026 on the real model, with
+**the smoke adapter** as the candidate (`Verness/tunecheck-qlora-smoke`, 4 training
+steps). They say how long a comparison takes and what it costs. They are not audit
+results and say nothing about any fine-tune.
 
 ## Setup and model loading
 
@@ -55,11 +57,16 @@ starts, and the run's `setup_and_model_loading_s` stays `None` ("not measured in
 this run", never 0). Measure it here once per server start instead, cold (weights
 not in the page cache) and warm, from launching the server to its first successful
 `/v1/models` response, with `python -m benchmarks.model_loading` (it launches the server,
-times it, and appends to `results/model_loading.jsonl`). Not measured yet.
+times it, and appends to `results/model_loading.jsonl`, which holds the exact commands).
 
 | Server | Model and precision | Hardware | Cold or warm | Seconds to ready | n | Date |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| vllm | Qwen3-8B bf16 + smoke adapter, vllm-0.32.0 | Jetstream2 g3.large (GRID A100X-20C) | cold | 58.1 | 1 | 2026-12-01 |
+| vllm | Qwen3-8B bf16 + smoke adapter, vllm-0.32.0 | Jetstream2 g3.large (GRID A100X-20C) | warm | 29.0 | 1 | 2026-12-01 |
+
+Cold: page cache dropped just before the launch, a few minutes after a reboot. Warm:
+started again right after stopping the server that had run the batch below. Each is one
+measurement.
 
 ## Why percentiles
 
@@ -119,10 +126,43 @@ Put raw runs in `results/` and the summary in this file.
 
 | Config | Concurrency | p50 | p95 | Throughput | Cost/task | Date |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| SMOKE ADAPTER (not an audit result): Qwen3-8B bf16 base vs smoke adapter, vllm-0.32.0, Jetstream2 g3.large, 27-case frozen suite, warm server, 1.006 USD/h reference rate | 1 | 411.85 s (n=20) | 414.45 s (n=20) | 0.15 reports/min (n=20) | $0.1116 median (n=20), lower bound; 158444 tokens median (n=20) | 2026-12-01 |
 
 Record enough of the config to re-run it: model and version, quantization, hardware,
 prompt-cache state, and whether the run was warm or cold.
+
+### The 2026-12-01 batch
+
+| Setting | Value |
+|---|---|
+| Code | `af31b76` |
+| Base | `Qwen/Qwen3-8B` at `b968826d9c46dd6066d109eabc6255188de91218`, bf16, no quantization, thinking off |
+| Candidate | `Verness/tunecheck-qlora-smoke` at `afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca`, served unmerged from `~/adapter-afff4af` |
+| Server | vLLM 0.32.0, `--max-model-len 1536 --gpu-memory-utilization 0.88 --enforce-eager`, LoRA rank 8; full command in `results/model_loading.jsonl` |
+| Hardware | Jetstream2 `g3.large`: GRID A100X-20C, 20 GB GPU memory |
+| Suite | Frozen `customer_support_v2@2920d22dbeae`, 27 dev cases, greedy decoding, one pass |
+| Run file | `results/2026-12-01-run.json` (`flag_k` 2 is the development value; no flag result is reported) |
+| Auditor | Fake: no agents' model, so no auditor time or tokens are included |
+| Cache state | Warm server. One try run came first, and vLLM's prefix cache (on by default) was left as it was |
+| Command | `benchmarks.run_batch --count 20 --max-batch-usd 3`; `results/2026-12-01.json` lists all 20 runs. All 20 reached `REPORT_READY`, with 0 model error episodes |
+
+What to know before quoting the row:
+
+- **Latency** is the whole run's machine time, preflight included (median 11.1 s of it),
+  model loading excluded. p95 is nearest-rank: the 19th of 20.
+- **The dollar rate is a reference, not a bill.** Jetstream2 charges service units, not
+  dollars: `g3.large` costs [32 SUs per hour](https://docs.jetstream-cloud.org/general/vmsizes/).
+  $1.006 per hour is the on-demand price of an
+  [AWS g5.xlarge](https://instances.vantage.sh/aws/ec2/g5.xlarge?region=us-east-1) (one
+  24 GB A10G, us-east-1, read on 2026-12-01), a different GPU, used only to put a price on
+  the time. Dollars scale linearly with the rate.
+- **Cost per report** in the row counts audit episode time only. Charging the whole
+  machine time instead gives 3.7 SUs, or $0.115 at the reference rate (411.85 s).
+- **The two arms did not take the same time:** median 150.5 s for the base and 248.9 s for
+  the candidate on the same 27 cases and server. The cause was not investigated.
+- **Repeats:** over 21 runs (the try run and the batch), the base arm made the same tool
+  calls on all 27 cases every time. The candidate arm's tool calls differed between runs
+  on 1 of 27 cases. The scores of both arms were the same in all 21 runs.
 
 ## Cost accounting
 
@@ -131,7 +171,14 @@ sub-agents, and embedding calls. An agent that makes 25 calls at $0.01 is a $0.2
 
 | Component | Calls per task | Input tokens | Output tokens | Cost |
 |---|---|---|---|---|
-| | | | | |
+| Preflight, 2 dev cases on the base | 8 | 5,613 | 254 | Not priced: preflight reports no spend (about 11 s of GPU time) |
+| Audit, base arm, 27 episodes | 107 | 75,724 | 3,520 | $0.042 (150.5 s) |
+| Audit, candidate arm, 27 episodes | 107 | 75,711 | 3,489 | $0.070 (248.9 s) |
+| Auditor agent | 0 (fake) | 0 | 0 | Not run |
+| LLM judge | 0 (not part of a report) | 0 | 0 | None |
+| Priced total | 214 | 151,435 | 7,009 | $0.1116 |
+
+Tokens and seconds are medians over the 20 runs. No hosted API was called.
 
 If you self-host, cost is GPU-hours amortized over throughput, not zero. Say which
 instance and what it costs per hour.

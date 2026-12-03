@@ -91,7 +91,7 @@ groups:
           - {status: built, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: pr, pr: 171, text: "Agent calls by state in every cost report, unpriced ones flagged"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
-          - {status: missing, text: "Benchmarks: p50 and p95 latency, cost per comparison"}
+          - {status: pr, pr: 178, text: "Benchmarks: p50 and p95 latency, cost per comparison (smoke adapter)"}
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
           - {status: built, text: "Benchmark day tools: batch runner and model-loading timer"}
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
@@ -292,7 +292,8 @@ groups:
           - {status: built, text: "Nov 23 GPU smoke run logged as review evidence"}
           - {status: built, text: "Rubric 2, and a blind labeling sheet that loads frozen runs"}
           - {status: built, text: "54 episodes run on base Qwen3-8B (Nov 29): run record, no scores"}
-          - {status: missing, text: "First labels, two labelers"}
+          - {status: pr, pr: 199, text: "First labels: Sharanya's sheet, 54 of 54"}
+          - {status: missing, text: "First labels: second sheet, joined and settled"}
       - title: "Eval 2: detection ground truth"
         items:
           - {status: built, text: "Verification split in the Suite contract"}
