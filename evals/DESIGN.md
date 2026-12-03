@@ -415,6 +415,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `PILOT_VERSION` | `training/pilot.py` | Tool-use pilot |
 | `PREFLIGHT_VERSION` | `training/preflight.py` | Preflight check |
 | `MERGE_VERSION` | `training/merge_adapter.py` | Adapter merge |
+| `SERVING_CHECK_VERSION` | `training/audit_serving.py` | The `serving-check.json` record and when a resume accepts it |
 | `JOB_STATE_VERSION` | `training/job.py` | GPU job state file |
 | `COST_REPORT_VERSION` | `platform/cost_report.py` | Cost and latency record |
 | `GUARDRAIL_VERSION` | `platform/guardrail/__init__.py` | Request guardrail |
