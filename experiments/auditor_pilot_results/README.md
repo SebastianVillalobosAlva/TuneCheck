@@ -33,6 +33,30 @@ two fakes `regressed` and `unchanged`.
 Pilots on laptops (Ollama) that pull request descriptions quote were not saved in the
 repository and are not listed.
 
+## Records today's code cannot load
+
+22 of the 400 saved `*.audit-run.json` records do not load with today's
+`tunecheck.audit.AuditRunRecord`: every fallback in runs 3 and 4.
+
+| Run | Folder | Records that do not load |
+|---|---|---|
+| 3 | `2026-12-01-sampled/turns20/` | 6 (its 6 audits that were not investigated) |
+| 4 | `2026-12-01-sampled/turns24/` | 16 (its 16 audits that were not investigated) |
+
+**Why.** A fallback record names the fake auditor that wrote its findings. These 22 were
+written by `fake-auditor@7`, and the fake auditor is now `fake-auditor@8`. The loader checks
+a fallback's `auditor_model` against today's version and refuses an older one. Those runs
+were made with older code, so this is expected.
+
+**What we do about it.** The records stay as they were saved, and runs 3 and 4 keep their
+rows in the table above. The loader is not widened to accept older fallbacks (decision on
+#188). Any load or analysis with today's code leaves these 22 out, and must say so. To
+read them as they were, check out the run's own commit (`fff1fa3`).
+
+Runs 5 and 6, the current one included, load in full: their fallbacks were written by
+`fake-auditor@8`. Checked on 2026-12-02 by loading every record with `AuditRunRecord`;
+`tests/audit/test_run_record.py` checks that nothing else fails.
+
 ## Adding a run
 
 - Never delete or overwrite an earlier run. Give each run a new folder.
