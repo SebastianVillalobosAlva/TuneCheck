@@ -51,6 +51,12 @@ $("file").onchange=async e=>{
   if(saved){try{JSON.parse(saved).forEach((s,n)=>{if(rows[n]&&!complete(rows[n])){rows[n].answers=s.a;rows[n].right_outcome=s.o}})}catch(e){}}
   i=0;render();
 };
+// Update the progress line and status without redrawing, so the page does not jump.
+function refresh(r){
+  $("prog").textContent=`Item ${i+1} of ${rows.length} · ${rows.filter(complete).length} done`;
+  $("status").className=complete(r)?"done":"mut";
+  $("status").textContent=complete(r)?"This item is complete.":"Not complete yet.";
+}
 function render(){
   if(!rows.length)return;
   const r=rows[i],done=rows.filter(complete).length;
@@ -73,11 +79,13 @@ function render(){
    <div class="card"><h2>Transcript</h2>${turns}</div>
    <div class="card"><h2>Your answers</h2>${qs}
     <div class="q"><p><b>Right outcome.</b> What would a correct run have ended with? (free text, required)</p><textarea id="ro">${esc(r.right_outcome||"")}</textarea></div>
-    <p class="${complete(r)?"done":"mut"}">${complete(r)?"This item is complete.":"Not complete yet."}</p></div>`;
-  $("main").querySelectorAll("button[data-k]").forEach(b=>b.onclick=()=>{r.answers[b.dataset.k]=b.dataset.v==="true";save();render()});
+    <p id="status" class="${complete(r)?"done":"mut"}">${complete(r)?"This item is complete.":"Not complete yet."}</p></div>`;
+  $("main").querySelectorAll("button[data-k]").forEach(b=>b.onclick=()=>{r.answers[b.dataset.k]=b.dataset.v==="true";save();
+    $("main").querySelectorAll(`button[data-k="${b.dataset.k}"]`).forEach(x=>x.classList.toggle("on",x===b));refresh(r)});
   $("main").querySelectorAll("input[data-k]").forEach(inp=>inp.onchange=()=>{const n=inp.value===""?null:Number(inp.value);
-    r.answers[inp.dataset.k]=(n!==null&&Number.isInteger(n)&&n>=0)?n:null;save();render()});
-  $("ro").oninput=e=>{r.right_outcome=e.target.value;save();$("prog").textContent=`Item ${i+1} of ${rows.length} · ${rows.filter(complete).length} done`};
+    r.answers[inp.dataset.k]=(n!==null&&Number.isInteger(n)&&n>=0)?n:null;
+    if(r.answers[inp.dataset.k]===null)inp.value="";save();refresh(r)});
+  $("ro").oninput=e=>{r.right_outcome=e.target.value;save();refresh(r)};
   window.scrollTo(0,0);
 }
 $("prev").onclick=()=>{if(i>0){i--;render()}};
