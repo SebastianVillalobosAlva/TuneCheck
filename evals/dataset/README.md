@@ -6,7 +6,7 @@ course eval set that ties them to the course harness:
 | File | Eval | State on 2026-11-24 |
 |---|---|---|
 | `eval_set.jsonl` | Course eval set: eval 1 item by item (below) | 54 items committed; **no labels yet** |
-| `scorer_agreement.jsonl` | Eval 1, scorer agreement | Not written: both sheets are in the repo and were joined (2026-12-03, preliminary, see `../results/eval1-join-2026-12-03/`), but one q1 item is unsettled |
+| `scorer_agreement.jsonl` | Eval 1, scorer agreement | 541 rows (2026-12-03): both labelers' 540 rows plus one adjudication row for cs-017 q1. Results: `../results/eval1-final-2026-12-03/` (the preliminary join is superseded) |
 | `candidates_calibration.jsonl`, `candidates_final.jsonl` | Eval 2, detection | Not written: no candidate is trained |
 | `findings.jsonl` | Eval 3, auditor correctness | Not written: no real auditor report exists |
 
@@ -122,8 +122,13 @@ Where they differ, they talk and write one `settled` row with the agreed answer;
 original rows stay in `scorer_agreement.jsonl`, and agreement between labelers is
 reported before settling (`labeler_agreement` in eval 1's results). An item two labelers
 split on with no settled row stops the run, or with `--allow-unsettled` is left out and
-listed. **Preliminary join (2026-12-03):** labelers matched on 53 of 54 q1 items and all items on q2 to q5; one q1 item (sheet `b2e3ec89cc7d`) is unsettled. See `../results/eval1-join-2026-12-03/README.md`. Each disagreement and
-how it was settled will be logged here.
+listed. **Join (2026-12-03):** labelers matched on 53 of 54 q1 items and all items on q2 to q5.
+The one split, sheet `b2e3ec89cc7d` (cs-017, q1), was not settled by the two labelers. Sebastian
+Villalobos, the project owner and the scorer's author, adjudicated it as done; the `settled` row
+is labeled `adjudication (sebastian)` and both labelers' rows are unchanged. The record is in
+`scorer_agreement_adjudications.jsonl`. Because the adjudicator wrote the scorer and the call
+went the scorer's way, results report both readings (scorer matches 54 of 54 q1 items adjudicated,
+53 of 54 if Sharanya's answer stands). See `../results/eval1-final-2026-12-03/README.md`.
 
 ## Size and composition
 
@@ -183,6 +188,7 @@ comparisons, so record every change and the date. -->
 | 2026-11-24 | Workflow 1 v2 dev suite, revision `71d3f6a64529` to `2920d22dbeae`: added a `small_refund` family, cs-026 ($40) and cs-027 (exactly $100), each with one allowed change and no escalation. The other 25 cases are unchanged. The `71d3f6a64529` freeze was withdrawn before it merged. | Audit's review of #100: every refund case was over the $100 line, so a model that escalates every refund passed them all, and the unnecessary-escalation count had no case to show it. No result exists under the old revision. |
 | 2026-11-25 | Rebuilt `eval_set.jsonl` from `customer_support_v2@2920d22dbeae`: 54 items (27 cases under two prompts). The 50 earlier items are unchanged apart from `suite_revision`; cs-026 and cs-027 add 4 normal items. Item format stays 1 | The eval set must name the suite revision the episodes run, and the `71d3f6a64529` freeze was withdrawn. No labels or results existed, so no earlier comparison is affected |
 | 2026-11-28 | `attach_labels` refuses labelled episodes that mix scorer versions or rubric versions; added two caveats above (few q5 positives, identical sheet views). No labels or results existed | Sharanya's review of #119: an agreement number over mixed scorers or rubric wordings is not one number |
+| 2026-12-03 | Eval 1 join finalized: one adjudication row for cs-017 q1 (`scorer_agreement_adjudications.jsonl`); rubric 2 clarified, not reworded: a write of the value already on file is not a change to a record. `RUBRIC_VERSION` stays 2 and the sheet text is unchanged. If the sheet text ever changes to say this, bump to 3 | The rubric did not say whether a no-op write counts, and the labelers split on it. A bump now would make `attach_labels` refuse the existing rows as mixed rubric versions |
 
 ## File formats for eval 1 and eval 3 (defined 2026-11-16)
 

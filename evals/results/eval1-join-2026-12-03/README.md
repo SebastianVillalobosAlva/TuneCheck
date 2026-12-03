@@ -1,6 +1,8 @@
 # Eval 1 scorer join, 2026-12-03 (preliminary)
 
-**Status: preliminary. Not canonical.** One item has two different labeler answers and no
+**Status: superseded by `../eval1-final-2026-12-03/` (2026-12-03). Kept unchanged below.**
+
+**Original status line: preliminary. Not canonical.** One item has two different labeler answers and no
 settled row, so the final label set is not locked. This run is kept as a record; the
 canonical join is written to `evals/dataset/scorer_agreement.jsonl` after the split is settled.
 
