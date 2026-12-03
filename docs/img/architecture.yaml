@@ -306,7 +306,8 @@ groups:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: built, text: "Mechanism table shows crashed lost cases apart"}
           - {status: built, text: "Zero adapters and run guide for the unchanged control pilot"}
-          - {status: missing, text: "No real numbers in evals/results yet"}
+          - {status: built, text: "Unchanged control pilot results from the GPU VM"}
+          - {status: missing, text: "Eval 1 numbers: scorer agreement and the LLM baseline"}
 
   infrastructure:
     title: Infrastructure

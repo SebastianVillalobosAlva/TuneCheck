@@ -1,0 +1,3 @@
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../../runs/eval2-pilot/96eed75fae40457a9ad4ff696c7ec6a4/audit", "verification_lost_cases": null, "rerun": 1}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../../runs/eval2-pilot/2b5a5f3ec5fc4f9fa231e20e84d5810f/audit", "verification_lost_cases": null, "rerun": 2}
+{"candidate_id": "unchanged", "kind": "unchanged_control", "source": "none", "workflow": "customer_support_v2", "comparison_dir": "../../../runs/eval2-pilot/20c91bfd434b4953acc1a59366e330aa/audit", "verification_lost_cases": null, "rerun": 3}
