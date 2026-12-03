@@ -78,6 +78,11 @@ Before labeling, Sharanya had Claude Code explain the sheet's questions, with th
 examples that are not from the sheet. It suggested no answer for any item. After the export
 it checked the file for blanks and changed content, and changed nothing.
 
+The eval 2 pilot ran the same base model on the same suite, and its results were posted on
+#140 and in #197 before this sheet was exported. Sharanya, asked after the export, said they
+had not read them. Claude Code had told them only the pilot's headline (0 of 3 unchanged
+reruns flagged), which gives no score for any episode.
+
 No LLM writes labels. The LLM baseline answers the same
 questions, but its answers are scored, never used as labels.
 
