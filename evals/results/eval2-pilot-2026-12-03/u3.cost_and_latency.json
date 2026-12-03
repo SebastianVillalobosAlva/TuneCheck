@@ -1,0 +1,131 @@
+{
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "by_state": {
+    "AUDIT_RUN": {
+      "elapsed_s": 413.872619387,
+      "gpu_usd": 0.11501708423534127,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 151448,
+      "output_tokens": 7040,
+      "spend_is_complete": true,
+      "total_usd": 0.11501708423534127,
+      "unreported_handler_runs": 0
+    },
+    "INVESTIGATE": {
+      "elapsed_s": 0.10932878999983586,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    },
+    "PREFLIGHT": {
+      "elapsed_s": 11.32136481700013,
+      "gpu_usd": null,
+      "handler_runs": 1,
+      "hosted_api_usd": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "spend_is_complete": false,
+      "total_usd": null,
+      "unreported_handler_runs": 1
+    },
+    "REQUEST": {
+      "elapsed_s": 0.010896397999886176,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    },
+    "SUITE_CHECK": {
+      "elapsed_s": 0.0166391760001261,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    },
+    "SUITE_FROZEN": {
+      "elapsed_s": 8.047200003602484e-05,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    }
+  },
+  "candidate_source": "existing_adapter",
+  "comparability": "Imports an existing adapter, so no training cost. Never compare with a run that includes training.",
+  "comparison": {
+    "elapsed_s": 425.33092904,
+    "gpu_cost_basis": "episode_seconds_only",
+    "gpu_usd": 0.11501708423534127,
+    "hosted_api_usd": 0.0,
+    "input_tokens": 151448,
+    "output_tokens": 7040,
+    "spend_is_complete": false,
+    "total_usd": 0.11501708423534127,
+    "unreported_handler_runs": 1
+  },
+  "config_revision": "sha256:176b2bd6a741a516ed1f4d0037ef352e4638c4a72afca321299207d9f17ccc17",
+  "cost_report_version": 5,
+  "end_reason": null,
+  "end_to_end_s": 425.504405,
+  "ended_in": null,
+  "failed_cases_and_retries": {
+    "model_error_episodes": {
+      "base": 0,
+      "candidate": 0
+    },
+    "training_retries": 0
+  },
+  "final_model": "Qwen/Qwen3-8B",
+  "handler_runs": 6,
+  "includes_training": false,
+  "machine_s": 425.504405,
+  "person_wait_s": 0.0,
+  "report_path": "runs/eval2-pilot/20c91bfd434b4953acc1a59366e330aa/audit/report.json",
+  "requested_model": "Qwen/Qwen3-8B",
+  "run_id": "20c91bfd434b4953acc1a59366e330aa",
+  "setup_and_model_loading_note": "Not measured in a run: the model servers start before the run, so it cannot see their loading time. benchmarks/README.md records it once per server start, cold and warm.",
+  "setup_and_model_loading_s": null,
+  "spend_is_complete": false,
+  "spend_meaning": {
+    "gpu_usd": "GPU time a handler reported, at the instance's hourly rate. Only AUDIT_RUN reports it yet: the summed episode seconds of both audit arms (model requests and the tool calls inside each episode) times serving.gpu_usd_per_hour. Model loading, scoring, idle time and requests a server failure threw away are not included, so it is a lower bound. With no hourly rate set, AUDIT_RUN's spend is saved as unknown (unreported_usage), not as 0. Training does not report GPU cost yet.",
+    "hosted_api_usd": "Hosted model API charges a handler reported. No handler calls a hosted API yet: the agents are meant to run on a self-hosted model (decision 0009, proposed), so this is 0 unless an agent is pointed at a hosted model. The coding agent the person drives (Claude Code or Codex) runs on their own subscription and is not tracked here."
+  },
+  "state_machine_version": "2",
+  "suite_frozen": true,
+  "suite_ref": "customer_support_v2@2920d22dbeae",
+  "training": {
+    "elapsed_s": 0.0,
+    "gpu_usd": 0.0,
+    "hosted_api_usd": 0.0,
+    "input_tokens": 0,
+    "model_switches": 0,
+    "output_tokens": 0,
+    "spend_is_complete": true,
+    "total_usd": 0.0,
+    "training_attempts": 0,
+    "training_retries": 0,
+    "unreported_handler_runs": 0
+  },
+  "unit_of_work": "one comparison report",
+  "unreported_usage": [
+    "PREFLIGHT"
+  ]
+}
