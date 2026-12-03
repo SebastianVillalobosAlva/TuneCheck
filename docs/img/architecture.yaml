@@ -308,6 +308,7 @@ groups:
           - {status: built, text: "Zero adapters and run guide for the unchanged control pilot"}
           - {status: built, text: "Unchanged control pilot results from the GPU VM"}
           - {status: missing, text: "Eval 1 numbers: scorer agreement and the LLM baseline"}
+          - {status: missing, text: "Eval 2 detection and false alarm rates on real candidates"}
 
   infrastructure:
     title: Infrastructure

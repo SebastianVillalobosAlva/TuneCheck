@@ -84,7 +84,7 @@ The original build records (`u1.build.json` to `u3.build.json`) hold the same
 
 **Fixed after the pilot.** PEFT saves `target_modules` from a set, so its order could change
 from one Python process to the next. Zero adapter version 3 sorts it. On 2026-12-03 a
-version 3 rebuild from seeds 1 to 3 gave the served `adapter_revision` for all three. The
+version 3 rebuild from seeds 1 to 3, with PEFT 0.21.2, gave the served `adapter_revision` for all three. The
 rebuild records here are from version 2 and are kept as they were saved.
 
 ## Limits

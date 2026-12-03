@@ -45,7 +45,8 @@ from tunecheck.training.provenance import adapter_digest
 
 logger = logging.getLogger(__name__)
 
-# 3: target_modules is saved in sorted order, so a rebuild from the same seed matches.
+# 3: target_modules is saved in sorted order, so a rebuild from the same seed
+# matches, given the same PEFT version (PEFT writes its version into the hashed config).
 ZERO_ADAPTER_VERSION: int = 3
 BASE_MODEL: str = "Qwen/Qwen3-8B"
 # Training's recipe (tunecheck.training.smoke_qlora.RECIPE). Copied, not imported, because
@@ -76,23 +77,6 @@ def _all_b_zero(
     """Read the written file back: True if it has B matrices and every one is zero."""
     lora_b = [t for name, t in load_file(str(weights)).items() if "lora_B" in name]
     return bool(lora_b) and all(not t.any() for t in lora_b)
-
-
-def _save_config(
-    config: LoraConfig,
-    out_dir: Path,
-) -> None:
-    """Save the config with PEFT, then sort target_modules.
-
-    PEFT keeps target_modules as a set, so its saved order can differ from one Python
-    process to the next, which would change the adapter's hash.
-    """
-    config.save_pretrained(str(out_dir))
-    path = out_dir / "adapter_config.json"
-    saved = json.loads(path.read_text())
-    saved["target_modules"] = sorted(saved["target_modules"])
-    # The same format PEFT writes, so only the order can change.
-    path.write_text(json.dumps(saved, indent=2, sort_keys=True))
 
 
 def zero_adapter_tensors(
@@ -132,7 +116,7 @@ def adapter_config(
     base_revision: str,
 ) -> LoraConfig:
     """The LoRA config, built by PEFT so its saved file has the fields a trained adapter's has."""
-    return LoraConfig(
+    config = LoraConfig(
         base_model_name_or_path=base_model,
         revision=base_revision,
         r=LORA_R,
@@ -143,6 +127,10 @@ def adapter_config(
         task_type="CAUSAL_LM",
         inference_mode=True,
     )
+    # PEFT turns target_modules into a set, whose saved order can differ from one Python
+    # process to the next, which would change the adapter's hash. A list is saved as it is.
+    config.target_modules = sorted(TARGET_MODULES)
+    return config
 
 
 def build_zero_adapter(
@@ -177,7 +165,7 @@ def build_zero_adapter(
     out_dir.mkdir(parents=True, exist_ok=True)
     tensors = zero_adapter_tensors(model_config, seed)
     save_file(tensors, str(out_dir / "adapter_model.safetensors"))
-    _save_config(adapter_config(base_model, base_revision), out_dir)
+    adapter_config(base_model, base_revision).save_pretrained(str(out_dir))
     weights = out_dir / "adapter_model.safetensors"
     record = {
         "record": "zero adapter build (eval 2 unchanged control)",
