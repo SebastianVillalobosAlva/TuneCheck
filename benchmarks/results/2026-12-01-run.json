@@ -1,0 +1,9 @@
+{"config": {"base_model": "Qwen/Qwen3-8B", "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+            "thinking_mode": false, "workflow": "customer_support_v2", "precision": "bf16",
+            "eval": {"suite": "customer_support_v2@2920d22dbeae"},
+            "candidate": {"source": "existing_adapter",
+                          "adapter": "Verness/tunecheck-qlora-smoke@afff4af9c29ee20a1ff99cd959fcfd25e3b4c5ca"}},
+ "serving": {"base_url": "http://127.0.0.1:8000/v1", "runtime": "vllm-0.32.0",
+             "candidate_model_id": "candidate",
+             "adapter_path": "/home/exouser/adapter-afff4af",
+             "gpu_usd_per_hour": 1.006, "flag_k": 2}}
