@@ -42,6 +42,9 @@ The rules, so every figure means what the row says:
   agent call went unpriced) has unknown dollars and tokens: left out of those figures
   and counted, never read as a cost.
   GPU dollars leave out model loading and idle time, so they are always a lower bound.
+  From cost report version 7 they also count PREFLIGHT's episodes, and unknown
+  preflight spend makes the cost unknown; a batch whose dollars mix 7 with an older
+  version is refused (PREFLIGHT_PRICED_FROM).
 """
 
 import argparse
@@ -61,10 +64,13 @@ logger = logging.getLogger(__name__)
 # How each version measures machine_s, the one table to change for a new version.
 # 6 added agent_calls but kept 5's rule, so 5 and 6 pool; 4 counted a person's-step
 # handler as waiting, so it does not. Version 3 has no machine_s at all.
-MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5"}
+MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5", 7: "v5"}
 KNOWN_VERSIONS = (3, *MACHINE_S_RULE)
 # The states whose spend is the comparison's GPU cost: unknown there means unknown cost.
 COST_STATES = ("AUDIT_RUN", "INVESTIGATE")
+# What the comparison's dollars and tokens count, by cost report version. From 7
+# PREFLIGHT reports its spend, so 7's dollars are not pooled with 6's or older.
+PREFLIGHT_PRICED_FROM = 7
 # Fields that must be the same for every run in one batch (hard rule 8).
 SETUP_FIELDS = (
     "final_model",
@@ -96,18 +102,28 @@ def _kind(
     return f"not comparable (candidate_source {source!r}, includes_training {trained!r})"
 
 
+def _prices_preflight(
+    record: dict[str, Any],
+) -> bool:
+    """Whether the record's comparison dollars include PREFLIGHT (version 7 on)."""
+    version = record.get("cost_report_version")
+    return _is_number(version) and version >= PREFLIGHT_PRICED_FROM
+
+
 def _spend(
     record: dict[str, Any],
 ) -> tuple[float | None, int | None]:
     """The comparison's dollars and tokens, each None when a priced part is unknown.
 
     Unknown when AUDIT_RUN has no spend, a state that carries GPU cost
-    (COST_STATES: AUDIT_RUN, and INVESTIGATE's agents from version 6) reported
-    none, or an agent call went unpriced. Other states' unpriced work (such as
-    preflight's few requests) only makes every figure a lower bound, as noted.
+    (COST_STATES: AUDIT_RUN, and INVESTIGATE's agents from version 6, plus
+    PREFLIGHT from version 7) reported none, or an agent call went unpriced.
+    Before version 7 preflight never reported, so its few requests only make
+    every figure a lower bound, as noted.
     """
     audit = (record.get("by_state") or {}).get("AUDIT_RUN") or {}
-    unreported = [s for s in record.get("unreported_usage") or [] if s in COST_STATES]
+    states = COST_STATES + (("PREFLIGHT",) if _prices_preflight(record) else ())
+    unreported = [s for s in record.get("unreported_usage") or [] if s in states]
     unpriced = ((record.get("agent_calls") or {}).get("total") or {}).get("unpriced") or 0
     comparison = record.get("comparison") or {}
     usd = comparison.get("total_usd")
@@ -312,8 +328,9 @@ def summarize(
 
     Raises:
         ValueError: If concurrency is below 1, no run counts, the runs are not one
-            setup, no counted run has machine_s, or machine_s comes from cost
-            report version 4 beside 5 or 6, or from a version with no rule.
+            setup, no counted run has machine_s, machine_s comes from cost
+            report version 4 beside 5, 6 or 7, or from a version with no rule, or
+            the known dollars mix version 7 (preflight priced) with an older one.
     """
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError(f"concurrency must be a whole number of at least 1, got {concurrency!r}")
@@ -336,7 +353,15 @@ def summarize(
     if len(rules) > 1:
         raise ValueError(
             f"machine_s was measured two ways (cost report versions {measured_by}); "
-            "version 4 cannot be pooled with 5 or 6"
+            "version 4 cannot be pooled with 5, 6 or 7"
+        )
+    costed = [unit for unit in chosen if unit.usd is not None]
+    priced = {_prices_preflight({"cost_report_version": unit.version}) for unit in costed}
+    if len(priced) > 1:
+        versions = sorted({unit.version for unit in costed})
+        raise ValueError(
+            f"dollars were counted two ways (cost report versions {versions}); "
+            f"version {PREFLIGHT_PRICED_FROM} counts preflight, older versions do not"
         )
     sequential = concurrency == 1
     costs = [unit.usd for unit in chosen if unit.usd is not None] if sequential else []

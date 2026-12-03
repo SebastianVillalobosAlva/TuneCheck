@@ -40,8 +40,8 @@ they say nothing about model speed.
 What the dollar fields cover is saved with each report, in its `spend_meaning`
 field (`SPEND_MEANING` in `src/tunecheck/platform/cost_report.py`); read it there
 rather than here, since it changes when a handler starts reporting new spend. In
-short, today: `gpu_usd` is AUDIT_RUN's episode seconds at the GPU's hourly rate plus,
-with an `agents` block, the auditor agent's call seconds at INVESTIGATE at the agents
+short, today: `gpu_usd` is PREFLIGHT's and AUDIT_RUN's episode seconds at the GPU's
+hourly rate (PREFLIGHT from cost report version 7) plus, with an `agents` block, the auditor agent's call seconds at INVESTIGATE at the agents
 instance's rate. It is a lower bound, and unknown if a rate is not set. `hosted_api_usd`
 is always 0. Comparison tokens include the auditor agent's tokens.
 
@@ -100,15 +100,18 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
   it is left out of the time figures and named, never replaced by `end_to_end_s`.
   Version 5 (#166) counts a person's-step handler as machine time, where 4 counted it
   as waiting, so a batch with `machine_s` from both versions is refused. Version 6
-  added `agent_calls` and measures `machine_s` as 5 does, so 5 and 6 pool.
+  added `agent_calls` and measures `machine_s` as 5 does, so 5 and 6 pool. Version 7
+  also measures it as 5 does.
   p50 and p95 are nearest-rank, with the n behind them.
 - **Throughput** is reports per minute of machine time, for runs made one at a time.
   Above `--concurrency 1`, throughput and dollars are not computed: overlapping runs need
   wall-clock timing, and each run is billed the whole GPU for shared seconds.
 - **Cost** is the comparison's dollars and tokens. A report whose GPU cost is partly
   unknown is left out of both and counted, never read as a cost: AUDIT_RUN or INVESTIGATE
-  reported no usage (set `gpu_usd_per_hour` in `serving` and, with an `agents` block, in
+  (and from version 7 PREFLIGHT) reported no usage (set `gpu_usd_per_hour` in `serving` and, with an `agents` block, in
   `agents`), or an agent call went unpriced. GPU dollars are always a lower bound: model loading and idle time are left out.
+  Version 7 dollars include preflight's episodes and older ones do not, so a batch whose
+  dollars mix 7 with an older version is refused.
 
 The row has one cell per column, date included. Commit the JSON from `--out` in
 `results/` with the row: it lists every run that counted, with its values.

@@ -30,6 +30,13 @@ It also added auditor: which auditor INVESTIGATE was set up with, model and caps
 so benchmarks never pool a fake-auditor run with a model-backed one (#171 review).
 machine_s is measured as in 5, so benchmarks pool 5 and 6.
 
+Version 7 counts PREFLIGHT's spend: its episodes' tokens, and their seconds at
+serving.gpu_usd_per_hour, as AUDIT_RUN counts both arms' (#178 review). Before,
+PREFLIGHT reported none, so every served run listed it in unreported_usage and
+its dollars were in no figure. The fields are unchanged, but comparison dollars
+now include preflight, so benchmarks do not pool 7's dollars with 6's or older.
+machine_s is measured as in 5.
+
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
 Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
@@ -125,7 +132,7 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 6
+COST_REPORT_VERSION: int = 7
 # A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
 # AUDIT_RUN outputs. Episode seconds leave out model loading, serving checks and
 # idle server time, so the figure is a lower bound, not the GPU's full cost.
@@ -148,13 +155,15 @@ SPEND_MEANING: dict[str, str] = {
         "drives (Claude Code or Codex) runs on their own subscription and is not tracked here."
     ),
     "gpu_usd": (
-        "GPU time a handler reported, at the instance's hourly rate. AUDIT_RUN reports the "
-        "summed episode seconds of both audit arms (model requests and the tool calls inside "
-        "each episode) times serving.gpu_usd_per_hour. INVESTIGATE, when the run file has an "
+        "GPU time a handler reported, at the instance's hourly rate. PREFLIGHT reports the "
+        "summed seconds of its pilot episodes on the base model, and AUDIT_RUN the summed "
+        "episode seconds of both audit arms (model requests and the tool calls inside each "
+        "episode), each times serving.gpu_usd_per_hour. INVESTIGATE, when the run file has an "
         "agents block, reports the auditor agent's call seconds (agent_calls) times "
         "agents.gpu_usd_per_hour. Model loading, scoring, idle time and requests a server "
         "failure threw away are not included, so it is a lower bound. With no hourly rate set, "
-        "a call with no token counts (one failed agent call is enough), or a report reused "
+        "a preflight case with no token counts or seconds (a server error is enough), a call "
+        "with no token counts (one failed agent call is enough), or a report reused "
         "from an earlier attempt, that state's spend is saved as unknown (unreported_usage), "
         "not as 0; agent calls from an attempt that saved nothing are counted as unpriced in "
         "agent_calls. Training does not report GPU cost yet."

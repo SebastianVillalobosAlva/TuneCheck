@@ -6,6 +6,8 @@ answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
 
 - PREFLIGHT runs Training's run_preflight against the base model's server. A
   blocked preflight ends the run in BLOCKED with every reason (hard rule 1).
+  Its episodes' tokens and seconds, priced like AUDIT_RUN's, are its spend,
+  passed or blocked; unknown (never 0) if any case's count is missing.
 - AUDIT_RUN checks the live server with Training's prepare_audit_arms, then
   runs Sandbox's compare through Training's run_audit, which checks the server
   again afterwards. Base and candidate share one server, one runtime, one
@@ -573,6 +575,60 @@ def _audit_usage(
     )
 
 
+def _count(
+    value: Any,
+) -> bool:
+    """A whole number of at least 0, not a bool."""
+    return type(value) is int and value >= 0
+
+
+def _preflight_case_usage(
+    case: Any,
+) -> tuple[float, int, int] | None:
+    """One preflight case's episode seconds and tokens, or None when any is unknown."""
+    if not isinstance(case, dict):
+        return None
+    seconds, usage = case.get("elapsed_s"), case.get("token_usage")
+    # A server error saves no elapsed_s, and incomplete usage is not a count.
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float):
+        return None
+    if not math.isfinite(seconds) or seconds < 0 or not isinstance(usage, dict):
+        return None
+    tokens = (usage.get("input_tokens"), usage.get("output_tokens"))
+    if usage.get("usage_complete") is not True or not all(_count(t) for t in tokens):
+        return None
+    return float(seconds), tokens[0], tokens[1]
+
+
+def _preflight_usage(
+    report: Any,
+    gpu_usd_per_hour: float | None,
+) -> Usage | None:
+    """Tokens and GPU cost of preflight's episodes, or None when any part is unknown.
+
+    Counted like AUDIT_RUN: episode seconds times the hourly rate, so the serving
+    and provenance checks before the first case are left out (a lower bound). A
+    pilot that raised ("pilot failed: ...") may have lost the case it was in, so
+    its spend is unknown. A preflight blocked before any case ran spent no
+    episode time, so it reports 0.
+    """
+    if gpu_usd_per_hour is None or not isinstance(report, dict):
+        return None
+    cases, errors = report.get("cases"), report.get("errors")
+    if not isinstance(cases, list) or not isinstance(errors, list):
+        return None
+    if any(isinstance(e, str) and e.startswith("pilot failed:") for e in errors):
+        return None
+    counted = [_preflight_case_usage(case) for case in cases]
+    if any(c is None for c in counted):
+        return None
+    return Usage(
+        gpu_usd=sum(c[0] for c in counted) / 3600 * gpu_usd_per_hour,
+        input_tokens=sum(c[1] for c in counted),
+        output_tokens=sum(c[2] for c in counted),
+    )
+
+
 def _next_preflight_path(
     run_dir: Path,
 ) -> Path:
@@ -659,12 +715,17 @@ def served_run_handlers(
 
     def preflight_step(run: RunContext) -> Step:
         result = preflight(run.config, target, _next_preflight_path(runs_dir / run.run_id))
-        outputs = {"preflight_version": result.preflight_version, "checks": result.checks}
+        outputs = {
+            "preflight_version": result.preflight_version,
+            "checks": result.checks,
+            GPU_BASIS_KEY: GPU_BASIS_EPISODE_SECONDS,
+        }
+        usage = _preflight_usage(result.report, target.gpu_usd_per_hour)
         if not result.passed:
             return Step(
-                State.BLOCKED, result.summary, None, outputs | {"retryable": result.retryable}
+                State.BLOCKED, result.summary, usage, outputs | {"retryable": result.retryable}
             )
-        return Step(State.DATA, result.summary, None, outputs)
+        return Step(State.DATA, result.summary, usage, outputs)
 
     def data(run: RunContext) -> Step:
         return Step(State.TRAINING, "existing adapter: no dataset to check", Usage())

@@ -70,7 +70,7 @@ from tunecheck.sandbox import (
     save_frozen_suite,
 )
 from tunecheck.sandbox.fakes import case_customer, case_ticket, ideal_calls, naive_calls
-from tunecheck.training import pilot, provenance
+from tunecheck.training import PreflightResult, pilot, provenance
 from tunecheck.training.audit_serving import SERVING_CHECK_FILE
 
 MODEL = "Qwen/Qwen3-8B"
@@ -399,12 +399,15 @@ def test_one_request_runs_end_to_end_on_a_served_model(
     assert PERSON in reasons
 
     # Spend: 100 input and 20 output tokens per model request, GPU time at 2 USD an hour.
-    # Preflight's spend is not read yet, so it is saved as unknown, not as zero.
+    # Preflight's requests count too (cost report version 7), so nothing is unknown.
     measured = db.measurements(move.run_id)
-    assert measured.comparison.input_tokens == 100 * len(audit_models)
-    assert measured.comparison.output_tokens == 20 * len(audit_models)
-    assert measured.comparison.gpu_usd > 0
-    assert measured.unreported_usage == [State.PREFLIGHT]
+    assert measured.comparison.input_tokens == 100 * len(server.chat_models)
+    assert measured.comparison.output_tokens == 20 * len(server.chat_models)
+    preflight = measured.by_state[State.PREFLIGHT].totals
+    assert preflight.input_tokens == 100 * preflight_requests
+    assert preflight.output_tokens == 20 * preflight_requests
+    assert preflight.gpu_usd > 0 and measured.comparison.gpu_usd > preflight.gpu_usd
+    assert measured.unreported_usage == []
 
 
 def test_a_server_at_the_wrong_precision_blocks_at_preflight(
@@ -1816,3 +1819,118 @@ def test_audit_refuses_a_frozen_run_whose_suite_file_was_rewritten_after_it(
             k=3,
             suites_dir=suites_dir,
         )
+
+
+# Preflight's spend (cost report version 7, promised in the #178 review)
+
+
+def _pilot_case(
+    seconds: Any = 36.0,
+    input_tokens: Any = 700,
+    output_tokens: Any = 30,
+    complete: Any = True,
+) -> dict[str, Any]:
+    """One case as Training's pilot report saves it, with its seconds and token usage."""
+    usage = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "usage_complete": complete,
+    }
+    return {"case_id": "c", "status": "completed", "elapsed_s": seconds, "token_usage": usage}
+
+
+def test_preflight_spend_is_its_episodes_tokens_and_seconds_at_the_hourly_rate() -> None:
+    report = {"cases": [_pilot_case(), _pilot_case(seconds=36, input_tokens=300)], "errors": []}
+    usage = served_run._preflight_usage(report, 2.0)
+    assert usage == Usage(gpu_usd=72 / 3600 * 2.0, input_tokens=1000, output_tokens=60)
+
+
+def test_a_preflight_blocked_before_any_case_reports_no_episode_time() -> None:
+    report = {"cases": [], "errors": ["provenance: server not verified"], "status": "blocked"}
+    assert served_run._preflight_usage(report, 2.0) == Usage(gpu_usd=0.0)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        # A server error saves no seconds.
+        {"case_id": "c", "status": "server_error", "token_usage": _pilot_case()["token_usage"]},
+        # A settings mismatch saves no token usage.
+        {"case_id": "c", "status": "error", "elapsed_s": 1.0},
+        _pilot_case(complete=False),
+        _pilot_case(complete=1),
+        _pilot_case(seconds=None),
+        _pilot_case(seconds=True),
+        _pilot_case(seconds=-1.0),
+        _pilot_case(seconds=float("inf")),
+        _pilot_case(seconds=float("nan")),
+        _pilot_case(input_tokens=None),
+        _pilot_case(output_tokens=-5),
+        _pilot_case(output_tokens=2.5),
+        _pilot_case(input_tokens=True),
+        "not a case",
+    ],
+)
+def test_one_preflight_case_with_an_unknown_count_makes_the_spend_unknown(case: Any) -> None:
+    report = {"cases": [_pilot_case(), case], "errors": []}
+    assert served_run._preflight_usage(report, 2.0) is None
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        # The pilot raised mid-case, so the case it was in may be missing.
+        {"cases": [_pilot_case()], "errors": ["pilot failed: RuntimeError: boom"]},
+        {"errors": []},
+        {"cases": [], "errors": None},
+        {"cases": "x", "errors": []},
+        None,
+        [],
+    ],
+)
+def test_a_preflight_report_that_may_be_missing_work_has_unknown_spend(report: Any) -> None:
+    assert served_run._preflight_usage(report, 2.0) is None
+
+
+def test_with_no_hourly_rate_preflight_spend_is_unknown_not_zero() -> None:
+    assert served_run._preflight_usage({"cases": [_pilot_case()], "errors": []}, None) is None
+
+
+def test_a_blocked_preflight_still_saves_its_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    server.dtype = "torch.float16"  # Blocked by the server check, before any episode.
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    move = run_request(REQUEST, db, _handlers(server, adapter_dir, runs_dir), runs_dir=runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.BLOCKED
+    measured = db.measurements(move.run_id)
+    assert measured.unreported_usage == []
+    assert measured.by_state[State.PREFLIGHT].totals.gpu_usd == 0.0
+    blocked = _outputs(db, move.run_id, State.PREFLIGHT)
+    assert blocked["gpu_cost_basis"] == "episode_seconds_only"
+
+
+def test_a_preflight_cut_short_by_a_server_error_saves_unknown_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    report = {"cases": [_pilot_case(), {"status": "server_error"}], "errors": ["down"]}
+
+    def preflight(config: RunConfig, target: ServingTarget, path: Path) -> PreflightResult:
+        return PreflightResult(False, ("down",), {}, WORKFLOW, report, retryable=True)
+
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    target = _target(server, adapter_dir)
+    handlers = served_run_handlers(_config(), target, runs_dir, preflight=preflight)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    assert db.terminal_state(move.run_id).to_state == State.BLOCKED
+    assert db.measurements(move.run_id).unreported_usage == [State.PREFLIGHT]

@@ -335,7 +335,8 @@ def test_machine_s_from_a_version_with_no_rule_is_refused() -> None:
 
 def test_the_known_versions_come_from_the_machine_s_rules() -> None:
     assert bench.KNOWN_VERSIONS == (3, *bench.MACHINE_S_RULE)
-    assert bench.MACHINE_S_RULE[5] == bench.MACHINE_S_RULE[6] != bench.MACHINE_S_RULE[4]
+    rules = bench.MACHINE_S_RULE
+    assert rules[5] == rules[6] == rules[7] != rules[4]
 
 
 # The auditor is part of the setup (#171 review)
@@ -383,3 +384,31 @@ def test_a_batch_of_only_records_without_an_auditor_is_refused() -> None:
     del old["auditor"]
     with pytest.raises(ValueError, match="no run counts"):
         _summary(old)
+
+
+# Version 7 prices PREFLIGHT (#178 review)
+
+
+def test_version_7_measures_machine_s_like_5_and_6_and_pools_time() -> None:
+    old = _record("a", cost_report_version=6, unreported_usage=["INVESTIGATE"])
+    summary = _summary(old, _record("b", cost_report_version=7, unreported_usage=[]))
+    assert summary.latency_n == 2 and summary.cost_n == 1  # The v6 dollars are unknown.
+
+
+def test_dollars_from_version_7_beside_version_6_are_refused() -> None:
+    with pytest.raises(ValueError, match=r"counted two ways .*\[6, 7\]"):
+        _summary(
+            _record("a", cost_report_version=6),
+            _record("b", cost_report_version=7, unreported_usage=[]),
+        )
+
+
+def test_dollars_from_version_7_alone_pool() -> None:
+    runs = [_record(name, cost_report_version=7, unreported_usage=[]) for name in "ab"]
+    assert _summary(*runs).cost_n == 2
+
+
+def test_from_version_7_unknown_preflight_spend_makes_the_cost_unknown() -> None:
+    unknown = _record("x", cost_report_version=7, unreported_usage=["PREFLIGHT"])
+    summary = _summary(_record("a", cost_report_version=7, unreported_usage=[]), unknown)
+    assert summary.cost_n == 1 and summary.unknown_cost == ["x"]
