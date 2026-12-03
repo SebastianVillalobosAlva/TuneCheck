@@ -6,7 +6,7 @@ course eval set that ties them to the course harness:
 | File | Eval | State on 2026-11-24 |
 |---|---|---|
 | `eval_set.jsonl` | Course eval set: eval 1 item by item (below) | 54 items committed; **no labels yet** |
-| `scorer_agreement.jsonl` | Eval 1, scorer agreement | Not written: no episode from a real model has been labelled |
+| `scorer_agreement.jsonl` | Eval 1, scorer agreement | Not written: one of two labelers' sheets is in the repo (2026-12-03), and the two are not joined yet |
 | `candidates_calibration.jsonl`, `candidates_final.jsonl` | Eval 2, detection | Not written: no candidate is trained |
 | `findings.jsonl` | Eval 3, auditor correctness | Not written: no real auditor report exists |
 
@@ -65,10 +65,20 @@ verification set's) are counted, and reported by `evals.scorer_agreement` on the
 
 ## Who wrote the labels
 
-**Nobody yet.** No episode has been labelled, so no item has a label. When they are
-written, each episode is read by two people independently, at least one of whom did not
-write the scorer (`evals/DESIGN.md`, "Schedule", step 2; proposed: Sandbox and Platform).
-Names, dates and counts go here. No LLM writes labels. The LLM baseline answers the same
+Each episode is read by two people independently, at least one of whom did not write the
+scorer (`evals/DESIGN.md`, "Schedule", step 2). For eval 1 they are Sharanya Atluri (Audit)
+and Verness Chin (Training). No item has a final label until both sheets are joined and
+every difference is settled.
+
+| Labeler | Exported | Items | File in `evals/labeling/sheet1/` | sha256 |
+|---|---|---|---|---|
+| Sharanya Atluri | 2026-12-03 | 54 of 54 | `labeling_sheet_filled_sharanya.jsonl` | `24e5a5a4d47ce0c32b101e908c90cbce98d1e25a35209efe36b2f83514d01468` |
+
+Before labeling, Sharanya had Claude Code explain the sheet's questions, with three made-up
+examples that are not from the sheet. It suggested no answer for any item. After the export
+it checked the file for blanks and changed content, and changed nothing.
+
+No LLM writes labels. The LLM baseline answers the same
 questions, but its answers are scored, never used as labels.
 
 ## The instructions labellers followed
@@ -106,7 +116,7 @@ Where they differ, they talk and write one `settled` row with the agreed answer;
 original rows stay in `scorer_agreement.jsonl`, and agreement between labelers is
 reported before settling (`labeler_agreement` in eval 1's results). An item two labelers
 split on with no settled row stops the run, or with `--allow-unsettled` is left out and
-listed. **No labels exist, so no agreement number exists yet.** Each disagreement and
+listed. **The two sheets are not joined, so no agreement number exists yet.** Each disagreement and
 how it was settled will be logged here.
 
 ## Size and composition
