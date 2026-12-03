@@ -1,0 +1,10 @@
+{
+  "record": "zero adapter build (eval 2 unchanged control)",
+  "zero_adapter_version": 2,
+  "seed": 2,
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "lora_b_all_zero": true,
+  "tensors": 144,
+  "adapter_revision": "sha256:11e2a5aefdcf155fc488c7e95e84e3af3223e746abada6f06330acd3a607af96"
+}
