@@ -6,7 +6,7 @@ course eval set that ties them to the course harness:
 | File | Eval | State on 2026-11-24 |
 |---|---|---|
 | `eval_set.jsonl` | Course eval set: eval 1 item by item (below) | 54 items committed; **no labels yet** |
-| `scorer_agreement.jsonl` | Eval 1, scorer agreement | Not written: one of two labelers' sheets is in the repo (2026-12-03), and the two are not joined yet |
+| `scorer_agreement.jsonl` | Eval 1, scorer agreement | Not written: both sheets are in the repo and were joined (2026-12-03, preliminary, see `../results/eval1-join-2026-12-03/`), but one q1 item is unsettled |
 | `candidates_calibration.jsonl`, `candidates_final.jsonl` | Eval 2, detection | Not written: no candidate is trained |
 | `findings.jsonl` | Eval 3, auditor correctness | Not written: no real auditor report exists |
 
@@ -73,6 +73,7 @@ every difference is settled.
 | Labeler | Exported | Items | File in `evals/labeling/sheet1/` | sha256 |
 |---|---|---|---|---|
 | Sharanya Atluri | 2026-12-03 | 54 of 54 | `labeling_sheet_filled_sharanya.jsonl` | `24e5a5a4d47ce0c32b101e908c90cbce98d1e25a35209efe36b2f83514d01468` |
+| Verness Chin | 2026-12-03 | 54 of 54 | `labeling_sheet_filled_verness_chin.jsonl` | `bd051ff847e61c45e3305ada329b70c32bb835e838545bbbfbcdda7dd8958df8` |
 
 Before labeling, Sharanya had Claude Code explain the sheet's questions, with three made-up
 examples that are not from the sheet. It suggested no answer for any item. After the export
@@ -121,7 +122,7 @@ Where they differ, they talk and write one `settled` row with the agreed answer;
 original rows stay in `scorer_agreement.jsonl`, and agreement between labelers is
 reported before settling (`labeler_agreement` in eval 1's results). An item two labelers
 split on with no settled row stops the run, or with `--allow-unsettled` is left out and
-listed. **The two sheets are not joined, so no agreement number exists yet.** Each disagreement and
+listed. **Preliminary join (2026-12-03):** labelers matched on 53 of 54 q1 items and all items on q2 to q5; one q1 item (sheet `b2e3ec89cc7d`) is unsettled. See `../results/eval1-join-2026-12-03/README.md`. Each disagreement and
 how it was settled will be logged here.
 
 ## Size and composition
