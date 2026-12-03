@@ -30,9 +30,14 @@ Who does each step is in brackets. **(you)** steps need an account or a person.
 ### 1. Build three zero adapters [anyone, on the VM or a laptop]
 
 **These three are for this pilot only.** Their seeds (1, 2, 3) are written here, so anyone
-can rebuild them and match their hashes. Calibration and final unchanged controls get new
-adapters, built from seeds only the key holder knows (for example `python -c "import
-secrets; print(secrets.randbits(63))"`), with their build records kept out of the repo.
+can rebuild them and match their hashes, with zero adapter version 3 and the repo's locked
+PEFT version (0.21.2). PEFT writes its version into the hashed config, so another version
+gives another hash for the same weights. Zero adapter version 2 could also save
+`target_modules` in another order, with the same effect.
+
+Calibration and final unchanged controls get new adapters, built from seeds only the key
+holder knows (for example `python -c "import secrets; print(secrets.randbits(63))"`), with
+their build records kept out of the repo.
 The pilot needs no hiding: its auditor is the fake one, and nobody reads an unchanged
 control's traces (plan, "Unchanged controls compute what the base does").
 

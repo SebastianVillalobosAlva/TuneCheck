@@ -1,6 +1,9 @@
 """Tests for the eval 2 unchanged control's zero adapter (experiments/zero_adapter.py)."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,6 +26,17 @@ _TINY = {
     "head_dim": 8,
 }
 _REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
+# Enough seeds that the set order of q_proj and v_proj differs between at least two.
+_HASH_SEEDS = ("0", "1", "2", "3")
+# The sizes in Qwen3-8B's config.json at _REVISION.
+_QWEN3_8B = {
+    "hidden_size": 4096,
+    "num_hidden_layers": 36,
+    "num_attention_heads": 32,
+    "num_key_value_heads": 8,
+    "head_dim": 128,
+}
+_PILOT_RESULTS = Path(__file__).parents[2] / "evals" / "results" / "eval2-pilot-2026-12-03"
 _TOKENS = torch.tensor([[1, 5, 9, 17, 33]])
 
 
@@ -139,6 +153,37 @@ def test_seeds_give_different_identities_and_same_seed_repeats(tmp_path: Path) -
     other = _build(tmp_path / "c", seed=2)
     assert one["adapter_revision"] == again["adapter_revision"]
     assert one["adapter_revision"] != other["adapter_revision"]
+
+
+def test_rebuild_in_another_process_gives_the_same_identity(tmp_path: Path) -> None:
+    """PEFT saves target_modules from a set, whose order changes with Python's hash seed."""
+    model_config = tmp_path / "config.json"
+    model_config.write_text(json.dumps(_TINY))
+    revisions = []
+    for hash_seed in _HASH_SEEDS:
+        out = tmp_path / f"hash{hash_seed}"
+        command = [sys.executable, "-m", "experiments.zero_adapter", "--seed", "1"]
+        command += ["--out", str(out), "--model-config", str(model_config)]
+        command += ["--base-revision", _REVISION]
+        env = {**os.environ, "PYTHONHASHSEED": hash_seed}
+        subprocess.run(command, check=True, env=env, cwd=Path(__file__).parents[2])
+        saved = json.loads((out / "adapter_config.json").read_text())
+        assert saved["target_modules"] == ["q_proj", "v_proj"]
+        revisions.append(f"sha256:{adapter_digest(out)}")
+    assert len(set(revisions)) == 1
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_pilot_adapters_rebuild_to_the_served_hashes(tmp_path: Path, seed: int) -> None:
+    """The promise in experiments/eval2-pilot.md.
+
+    If a PEFT upgrade fails this, the weights may be the same: PEFT's version is in the
+    hashed config. Update the version the guide names; never edit the build records.
+    """
+    record = build_zero_adapter(tmp_path / "zero", _QWEN3_8B, seed, _REVISION)
+    served = json.loads((_PILOT_RESULTS / f"u{seed}.build.json").read_text())
+    assert served["seed"] == seed
+    assert record["adapter_revision"] == served["adapter_revision"]
 
 
 def test_training_folder_check_accepts_it(tmp_path: Path) -> None:
