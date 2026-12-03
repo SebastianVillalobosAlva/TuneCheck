@@ -493,6 +493,11 @@ def _audit_report(
     return path, False
 
 
+# INVESTIGATE's auditor_mode: which auditor the run was configured to use.
+FAKE_AUDITOR_MODE = "fake"
+AGENTS_AUDITOR_MODE = "agents' model"
+
+
 def _agents_outputs(
     agents: "AgentsTarget",
 ) -> dict[str, Any]:
@@ -519,19 +524,22 @@ def auditor_plan(
     """
     if agents is None:
         return {
-            "auditor": "fake",
+            "auditor": FAKE_AUDITOR_MODE,
             "meaning": "the report restates the metrics and investigates nothing",
         }
-    return {"auditor": "agents' model", **_agents_outputs(agents)}
+    return {"auditor": AGENTS_AUDITOR_MODE, **_agents_outputs(agents)}
 
 
 def _check_agents_model(
     agents: "AgentsTarget",
-) -> None:
+) -> str:
     """Build the auditor's model once, so a missing or wrong setting stops the run now.
 
     Without this, a bad .env would surface only at INVESTIGATE, after the
     comparison was paid for and a person approved the suite.
+
+    Returns:
+        The configured model's name, saved at INVESTIGATE as auditor_configured_model.
 
     Raises:
         ValueError: If the model cannot be built from its settings.
@@ -543,6 +551,7 @@ def _check_agents_model(
     name = getattr(model, "name", None)
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"the agents' model has no name to log, got {name!r}")
+    return name
 
 
 def _audit_usage(
@@ -612,8 +621,17 @@ def served_run_handlers(
         One handler per state, for run_request and resume_run. The waiting
         states keep their stubs, which go where the person's decision leads.
     """
-    if agents is not None:
-        _check_agents_model(agents)
+    # Which auditor INVESTIGATE runs, as configured, saved with its outputs so the cost
+    # report and benchmarks can tell runs apart. The audit record's auditor_model is not
+    # used for this: it names the fallback when the agent stops early.
+    if agents is None:
+        auditor_setup: dict[str, Any] = {"auditor_mode": FAKE_AUDITOR_MODE}
+    else:
+        auditor_setup = {
+            "auditor_mode": AGENTS_AUDITOR_MODE,
+            "auditor_configured_model": _check_agents_model(agents),
+            **_agents_outputs(agents),
+        }
     saved_config = config.model_dump(mode="json")
     if write_report is None:
 
@@ -772,7 +790,7 @@ def served_run_handlers(
         if agents is None:
             path, reused = write_report(audit_dir, None, k)
             reason = "report reused from an earlier attempt" if reused else "report saved"
-            outputs = {"report_path": str(path), "report_reused": reused}
+            outputs = {"report_path": str(path), "report_reused": reused, **auditor_setup}
             return Step(State.REPORT_READY, reason, Usage(), outputs)  # The fake spends nothing.
         return _agent_audit(run, audit_dir, agents, k)
 
@@ -815,7 +833,7 @@ def served_run_handlers(
             # Failed here, not in the graph, so the calls' known spend is kept: the
             # graph would save a crash's spend as unknown even when every call reported.
             logger.exception(f"run {run.run_id}: INVESTIGATE failed after {len(calls)} calls")
-            outputs = {"agent_calls": len(calls), **_agents_outputs(agents)}
+            outputs = {"agent_calls": len(calls), **auditor_setup}
             reason = (
                 f"INVESTIGATE failed after {len(calls)} agent calls: {type(exc).__name__}: {exc}"
             )
@@ -828,7 +846,7 @@ def served_run_handlers(
             "auditor_completed": record.completed,
             "auditor_stop_reason": record.stop_reason,
             "agent_calls": len(calls),
-            **_agents_outputs(agents),
+            **auditor_setup,
         }
         reason = "report saved; auditor agent " + (
             "finished" if record.completed else f"stopped: {record.stop_reason}"
@@ -849,7 +867,7 @@ def served_run_handlers(
             "report_path": str(path),
             "report_reused": True,
             "agent_calls": calls,
-            **_agents_outputs(agents),
+            **auditor_setup,
         }
         try:
             record = load_audit_run(audit_dir)
