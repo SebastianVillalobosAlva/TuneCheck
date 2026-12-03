@@ -110,8 +110,9 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
   unknown is left out of both and counted, never read as a cost: AUDIT_RUN or INVESTIGATE
   (and from version 7 PREFLIGHT) reported no usage (set `gpu_usd_per_hour` in `serving` and, with an `agents` block, in
   `agents`), or an agent call went unpriced. GPU dollars are always a lower bound: model loading and idle time are left out.
-  Version 7 dollars include preflight's episodes and older ones do not, so a batch whose
-  dollars mix 7 with an older version is refused.
+  Version 7 dollars include preflight's episodes and older ones do not, so they are never
+  pooled: in a batch that mixes them, only version 7 runs give dollars and tokens, and the
+  older runs are named in `older_cost_rule`. All of them still count for time.
 
 The row has one cell per column, date included. Commit the JSON from `--out` in
 `results/` with the row: it lists every run that counted, with its values.

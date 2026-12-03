@@ -29,9 +29,9 @@ The rules, so every figure means what the row says:
   summarizes fake runs only. Their numbers time Python, not a model.
 - Latency is machine_s (cost report version 4 or later): the run's time without the
   stretches it waited for a person. A record without it is left out of every time
-  figure and named; end_to_end_s is never pooled with machine_s. Versions 5 and 6
+  figure and named; end_to_end_s is never pooled with machine_s. Versions 5 to 7
   count a person's-step handler as machine time, where 4 counted it as waiting, so
-  a batch whose machine_s mixes 4 with 5 or 6 is refused (MACHINE_S_RULE).
+  a batch whose machine_s mixes 4 with a later version is refused (MACHINE_S_RULE).
 - Percentiles use the nearest-rank method; each figure prints the n behind it.
 - Throughput is 60 * n / sum(machine_s), reports per minute when runs go one at a time.
   At a concurrency above 1 runs overlap, so that figure, and the GPU cost (each run is
@@ -43,8 +43,9 @@ The rules, so every figure means what the row says:
   and counted, never read as a cost.
   GPU dollars leave out model loading and idle time, so they are always a lower bound.
   From cost report version 7 they also count PREFLIGHT's episodes, and unknown
-  preflight spend makes the cost unknown; a batch whose dollars mix 7 with an older
-  version is refused (PREFLIGHT_PRICED_FROM).
+  preflight spend makes the cost unknown. In a batch that mixes 7 with an older
+  version, only the runs counted the newest way give dollars and tokens; the others
+  are named in older_cost_rule (PREFLIGHT_PRICED_FROM). Time still pools.
 """
 
 import argparse
@@ -61,7 +62,8 @@ from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
 
-# How each version measures machine_s, the one table to change for a new version.
+# How each version measures machine_s. A new version also needs PREFLIGHT_PRICED_FROM
+# checked, which says what its dollars count.
 # 6 added agent_calls but kept 5's rule, so 5 and 6 pool; 4 counted a person's-step
 # handler as waiting, so it does not. Version 3 has no machine_s at all.
 MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5", 7: "v5"}
@@ -103,10 +105,9 @@ def _kind(
 
 
 def _prices_preflight(
-    record: dict[str, Any],
+    version: Any,
 ) -> bool:
-    """Whether the record's comparison dollars include PREFLIGHT (version 7 on)."""
-    version = record.get("cost_report_version")
+    """Whether a cost report version's comparison dollars include PREFLIGHT (7 on)."""
     return _is_number(version) and version >= PREFLIGHT_PRICED_FROM
 
 
@@ -122,7 +123,9 @@ def _spend(
     every figure a lower bound, as noted.
     """
     audit = (record.get("by_state") or {}).get("AUDIT_RUN") or {}
-    states = COST_STATES + (("PREFLIGHT",) if _prices_preflight(record) else ())
+    states = COST_STATES + (
+        ("PREFLIGHT",) if _prices_preflight(record.get("cost_report_version")) else ()
+    )
     unreported = [s for s in record.get("unreported_usage") or [] if s in states]
     unpriced = ((record.get("agent_calls") or {}).get("total") or {}).get("unpriced") or 0
     comparison = record.get("comparison") or {}
@@ -290,6 +293,22 @@ def _one_setup(
     return dict(units[0].setup or {})
 
 
+def _one_cost_rule(
+    units: list[Unit],
+) -> tuple[list[Unit], list[str]]:
+    """The runs whose known dollars count the newest way, and the older ones' ids.
+
+    Version 7 dollars include preflight and older ones do not, so they are never
+    pooled. The older runs still count for time; only their dollars and tokens
+    are left out, and named.
+    """
+    known = [unit for unit in units if unit.usd is not None]
+    newest = any(_prices_preflight(unit.version) for unit in known)
+    priced = [unit for unit in known if _prices_preflight(unit.version) == newest]
+    older = [unit.run_id for unit in known if _prices_preflight(unit.version) != newest]
+    return priced, older
+
+
 @dataclass(frozen=True)
 class Summary:
     """One benchmark row, the n behind every figure, and the runs it was built from."""
@@ -311,6 +330,7 @@ class Summary:
     tokens_p50: float | None
     no_machine_s: list[str]
     unknown_cost: list[str]
+    older_cost_rule: list[str]
     left_out: dict[str, int]
     unreadable: list[str]
     runs: list[dict[str, Any]]
@@ -329,8 +349,7 @@ def summarize(
     Raises:
         ValueError: If concurrency is below 1, no run counts, the runs are not one
             setup, no counted run has machine_s, machine_s comes from cost
-            report version 4 beside 5, 6 or 7, or from a version with no rule, or
-            the known dollars mix version 7 (preflight priced) with an older one.
+            report version 4 beside 5, 6 or 7, or from a version with no rule.
     """
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError(f"concurrency must be a whole number of at least 1, got {concurrency!r}")
@@ -355,17 +374,10 @@ def summarize(
             f"machine_s was measured two ways (cost report versions {measured_by}); "
             "version 4 cannot be pooled with 5, 6 or 7"
         )
-    costed = [unit for unit in chosen if unit.usd is not None]
-    priced = {_prices_preflight({"cost_report_version": unit.version}) for unit in costed}
-    if len(priced) > 1:
-        versions = sorted({unit.version for unit in costed})
-        raise ValueError(
-            f"dollars were counted two ways (cost report versions {versions}); "
-            f"version {PREFLIGHT_PRICED_FROM} counts preflight, older versions do not"
-        )
+    priced, older = _one_cost_rule(chosen)
     sequential = concurrency == 1
-    costs = [unit.usd for unit in chosen if unit.usd is not None] if sequential else []
-    tokens = [float(unit.tokens) for unit in chosen if unit.tokens is not None]
+    costs = [unit.usd for unit in priced] if sequential else []
+    tokens = [float(unit.tokens) for unit in priced if unit.tokens is not None]
     return Summary(
         label=label,
         date=date,
@@ -384,6 +396,7 @@ def summarize(
         tokens_p50=_percentile(tokens, 50),
         no_machine_s=[unit.run_id for unit in chosen if unit.machine_s is None],
         unknown_cost=[unit.run_id for unit in chosen if unit.usd is None],
+        older_cost_rule=older,
         left_out=dict(left_out),
         unreadable=list(batch.unreadable),
         runs=[asdict(unit) for unit in chosen],
@@ -436,9 +449,16 @@ def notes(
         )
     if summary.unknown_cost:
         lines.append(
-            "unknown spend (AUDIT_RUN reported none, often no GPU rate set), left out of "
+            "unknown spend (a priced state reported none: often no GPU rate set, or from "
+            "version 7 a preflight server error), left out of "
             f"dollars and tokens: {len(summary.unknown_cost)} of {summary.reports}: "
             f"{', '.join(summary.unknown_cost)}"
+        )
+    if summary.older_cost_rule:
+        lines.append(
+            "dollars and tokens counted without preflight (cost report before version 7), "
+            f"left out of dollars and tokens: {len(summary.older_cost_rule)} of "
+            f"{summary.reports}: {', '.join(summary.older_cost_rule)}"
         )
     lines.append("GPU dollars leave out model loading and idle time, so they are a lower bound")
     if summary.concurrency > 1:

@@ -68,7 +68,8 @@ tokens are ints):
 - comparison: every state except TRAINING. For a served run it also has
   gpu_cost_basis, "episode_seconds_only": its GPU dollars count episode seconds
   and leave out model loading, serving checks and idle server time, so they
-  understate the GPU's cost. None when the run saved no basis
+  understate the GPU's cost. Read from AUDIT_RUN, or from PREFLIGHT for a run
+  that never reached AUDIT_RUN (version 7). None when the run saved no basis
 - training: TRAINING only, kept apart, with training_attempts, training_retries
   and model_switches
 - by_state: each state that had a handler run, alphabetical by state name, with
@@ -134,8 +135,9 @@ logger = logging.getLogger(__name__)
 
 COST_REPORT_VERSION: int = 7
 # A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
-# AUDIT_RUN outputs. Episode seconds leave out model loading, serving checks and
-# idle server time, so the figure is a lower bound, not the GPU's full cost.
+# PREFLIGHT and AUDIT_RUN outputs (_gpu_basis reads them). Episode seconds leave out
+# model loading, serving checks and idle server time, so the figure is a lower
+# bound, not the GPU's full cost.
 GPU_BASIS_KEY: str = "gpu_cost_basis"
 GPU_BASIS_EPISODE_SECONDS: str = "episode_seconds_only"
 COST_REPORT_FILE: str = "cost_and_latency.json"
@@ -162,7 +164,8 @@ SPEND_MEANING: dict[str, str] = {
         "agents block, reports the auditor agent's call seconds (agent_calls) times "
         "agents.gpu_usd_per_hour. Model loading, scoring, idle time and requests a server "
         "failure threw away are not included, so it is a lower bound. With no hourly rate set, "
-        "a preflight case with no token counts or seconds (a server error is enough), a call "
+        "a preflight that lost a case's counts (a server error, or the pilot raising mid-case), "
+        "a call "
         "with no token counts (one failed agent call is enough), or a report reused "
         "from an earlier attempt, that state's spend is saved as unknown (unreported_usage), "
         "not as 0; agent calls from an attempt that saved nothing are counted as unpriced in "
@@ -190,6 +193,21 @@ _TRAINED_NO_CONFIG = (
     "Compare only with other runs that include training."
 )
 _UNKNOWN = "The run saved no config and no training ran, so its candidate source is unknown."
+
+
+def _gpu_basis(
+    transitions: list[Transition],
+) -> Any:
+    """How the comparison's GPU dollars were counted: AUDIT_RUN's basis, else PREFLIGHT's.
+
+    A run blocked at preflight still has preflight's GPU dollars, so it keeps the
+    lower-bound label too (#198 review).
+    """
+    for state in (State.AUDIT_RUN, State.PREFLIGHT):
+        basis = _last_outputs(transitions, state).get(GPU_BASIS_KEY)
+        if basis is not None:
+            return basis
+    return None
 
 
 def _comparability(
@@ -413,7 +431,7 @@ def build_cost_report(
         "handler_runs": measured.handler_runs,
         "comparison": {
             **_bucket(measured, training=False),
-            GPU_BASIS_KEY: _last_outputs(transitions, State.AUDIT_RUN).get(GPU_BASIS_KEY),
+            GPU_BASIS_KEY: _gpu_basis(transitions),
         },
         "training": {
             **_bucket(measured, training=True),

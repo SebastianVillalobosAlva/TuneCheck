@@ -389,26 +389,33 @@ def test_a_batch_of_only_records_without_an_auditor_is_refused() -> None:
 # Version 7 prices PREFLIGHT (#178 review)
 
 
-def test_version_7_measures_machine_s_like_5_and_6_and_pools_time() -> None:
-    old = _record("a", cost_report_version=6, unreported_usage=["INVESTIGATE"])
-    summary = _summary(old, _record("b", cost_report_version=7, unreported_usage=[]))
-    assert summary.latency_n == 2 and summary.cost_n == 1  # The v6 dollars are unknown.
+def _v7(run_id: str, **changes: Any) -> dict[str, Any]:
+    return _record(run_id, **({"cost_report_version": 7, "unreported_usage": []} | changes))
 
 
-def test_dollars_from_version_7_beside_version_6_are_refused() -> None:
-    with pytest.raises(ValueError, match=r"counted two ways .*\[6, 7\]"):
-        _summary(
-            _record("a", cost_report_version=6),
-            _record("b", cost_report_version=7, unreported_usage=[]),
-        )
+def test_a_priced_version_6_run_beside_version_7_counts_for_time_not_dollars() -> None:
+    # A real version 6 served run with a rate set: PREFLIGHT unknown, dollars known.
+    old = _record("old", cost_report_version=6, machine_s=120.0)
+    summary = _summary(_v7("a"), _v7("b"), old)
+    assert summary.reports == 3 and summary.latency_n == 3
+    assert summary.latency_p95_s == 120.0
+    assert summary.cost_n == 2 and summary.tokens_n == 2
+    assert summary.older_cost_rule == ["old"] and summary.unknown_cost == []
+    assert any("counted without preflight" in line and "old" in line for line in notes(summary))
+
+
+def test_with_no_version_7_dollars_the_older_runs_dollars_count() -> None:
+    unknown = _v7("x", unreported_usage=["PREFLIGHT"])
+    summary = _summary(_record("a", cost_report_version=6), unknown)
+    assert summary.cost_n == 1 and summary.older_cost_rule == []
+    assert summary.unknown_cost == ["x"]
 
 
 def test_dollars_from_version_7_alone_pool() -> None:
-    runs = [_record(name, cost_report_version=7, unreported_usage=[]) for name in "ab"]
-    assert _summary(*runs).cost_n == 2
+    summary = _summary(_v7("a"), _v7("b"))
+    assert summary.cost_n == 2 and summary.older_cost_rule == []
 
 
 def test_from_version_7_unknown_preflight_spend_makes_the_cost_unknown() -> None:
-    unknown = _record("x", cost_report_version=7, unreported_usage=["PREFLIGHT"])
-    summary = _summary(_record("a", cost_report_version=7, unreported_usage=[]), unknown)
+    summary = _summary(_v7("a"), _v7("x", unreported_usage=["PREFLIGHT"]))
     assert summary.cost_n == 1 and summary.unknown_cost == ["x"]

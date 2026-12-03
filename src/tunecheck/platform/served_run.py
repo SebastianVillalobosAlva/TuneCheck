@@ -575,7 +575,13 @@ def _audit_usage(
     )
 
 
-def _count(
+# Training's pilot writes this before an exception's message in report["errors"]
+# (training/pilot.py, run_pilot). test_served_run drives a real crash, so a
+# rewording fails a test rather than turning a lost case into known spend.
+PILOT_CRASH_PREFIX: str = "pilot failed:"
+
+
+def _is_token_count(
     value: Any,
 ) -> bool:
     """A whole number of at least 0, not a bool."""
@@ -585,19 +591,30 @@ def _count(
 def _preflight_case_usage(
     case: Any,
 ) -> tuple[float, int, int] | None:
-    """One preflight case's episode seconds and tokens, or None when any is unknown."""
+    """One pilot case's episode seconds and tokens, or None when any is unknown.
+
+    Reads the counts the pilot saved on the case, which are None when the server's
+    usage was incomplete. A server error or a refused case saves none.
+    """
     if not isinstance(case, dict):
         return None
-    seconds, usage = case.get("elapsed_s"), case.get("token_usage")
-    # A server error saves no elapsed_s, and incomplete usage is not a count.
+    seconds, tokens = case.get("elapsed_s"), (case.get("input_tokens"), case.get("output_tokens"))
     if isinstance(seconds, bool) or not isinstance(seconds, int | float):
         return None
-    if not math.isfinite(seconds) or seconds < 0 or not isinstance(usage, dict):
-        return None
-    tokens = (usage.get("input_tokens"), usage.get("output_tokens"))
-    if usage.get("usage_complete") is not True or not all(_count(t) for t in tokens):
+    if not math.isfinite(seconds) or seconds < 0 or not all(_is_token_count(t) for t in tokens):
         return None
     return float(seconds), tokens[0], tokens[1]
+
+
+def _no_case_started(
+    report: dict[str, Any],
+) -> bool:
+    """Whether the pilot stopped before its case loop, so no episode ran.
+
+    Preflight refuses an unsupported workflow with a report that has no cases at
+    all, and the pilot takes its gpu_before reading just before the first case.
+    """
+    return "cases" not in report or "gpu_before" not in report
 
 
 def _preflight_usage(
@@ -608,16 +625,20 @@ def _preflight_usage(
 
     Counted like AUDIT_RUN: episode seconds times the hourly rate, so the serving
     and provenance checks before the first case are left out (a lower bound). A
-    pilot that raised ("pilot failed: ...") may have lost the case it was in, so
-    its spend is unknown. A preflight blocked before any case ran spent no
-    episode time, so it reports 0.
+    preflight that stopped before any case ran reports 0. A pilot that raised
+    once its cases had started may have lost the case it was in, so its spend is
+    unknown, as is one with any case whose counts are missing.
     """
     if gpu_usd_per_hour is None or not isinstance(report, dict):
         return None
-    cases, errors = report.get("cases"), report.get("errors")
-    if not isinstance(cases, list) or not isinstance(errors, list):
+    errors = report.get("errors")
+    if not isinstance(errors, list):
         return None
-    if any(isinstance(e, str) and e.startswith("pilot failed:") for e in errors):
+    if _no_case_started(report):
+        return Usage(gpu_usd=0.0) if not report.get("cases") else None
+    crashed = any(isinstance(e, str) and e.startswith(PILOT_CRASH_PREFIX) for e in errors)
+    cases = report["cases"]
+    if crashed or not isinstance(cases, list):
         return None
     counted = [_preflight_case_usage(case) for case in cases]
     if any(c is None for c in counted):
