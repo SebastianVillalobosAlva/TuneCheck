@@ -425,3 +425,4 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `AUDITOR_PROMPT_VERSION` | `audit/auditor.py` | The auditor's prompt and tool rules |
 | `AUDIT_RUN_VERSION` | `audit/run_record.py` | The `audit-run.json` record eval 3 uses to leave out fallback and fake reports |
 | `READER_VERSION` | `platform/request_reader.py` | Rules for reading a request |
+| `STANDIN_VERSION` | `training/standin.py` | Stand-in dataset for timing one QLoRA job |
