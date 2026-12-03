@@ -1,0 +1,389 @@
+{
+  "label": "SMOKE ADAPTER (not an audit result): Qwen3-8B bf16 base vs smoke adapter, vllm-0.32.0, Jetstream2 g3.large, 27-case frozen suite, warm server, 1.006 USD/h reference rate",
+  "date": "2026-12-01",
+  "concurrency": 1,
+  "kind": "imported",
+  "fake": false,
+  "setup": {
+    "final_model": "Qwen/Qwen3-8B",
+    "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+    "suite_ref": "customer_support_v2@2920d22dbeae",
+    "state_machine_version": "2"
+  },
+  "reports": 20,
+  "latency_n": 20,
+  "latency_p50_s": 411.847334,
+  "latency_p95_s": 414.446707,
+  "throughput_per_min": 0.1455775551536008,
+  "cost_n": 20,
+  "cost_p50_usd": 0.1115717684014036,
+  "tokens_n": 20,
+  "tokens_p50": 158444.0,
+  "no_machine_s": [],
+  "unknown_cost": [],
+  "left_out": {},
+  "unreadable": [],
+  "runs": [
+    {
+      "run_id": "11a7adf7ddd1455c852dac084624a966",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.792992,
+      "usd": 0.11149340140408312,
+      "tokens": 158394
+    },
+    {
+      "run_id": "183821af95f34988bc76bb93caea6fa7",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.069939,
+      "usd": 0.11137194712943142,
+      "tokens": 158397
+    },
+    {
+      "run_id": "1fe08ee2df4e4c769c894d99a054f0eb",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 408.937067,
+      "usd": 0.11076462060335113,
+      "tokens": 158394
+    },
+    {
+      "run_id": "612677d620cd485cb1261616e3451938",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 414.082186,
+      "usd": 0.11216508167750512,
+      "tokens": 158444
+    },
+    {
+      "run_id": "663b71149c674d0498e8d7edda99267d",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 414.494932,
+      "usd": 0.11228918635388656,
+      "tokens": 158444
+    },
+    {
+      "run_id": "825d856dde0542898119c8449355e517",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 409.98796,
+      "usd": 0.11107030119218401,
+      "tokens": 158419
+    },
+    {
+      "run_id": "9ad3addde5bc460e8a1f96bed7ddfdb3",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.561405,
+      "usd": 0.1115002491628065,
+      "tokens": 158444
+    },
+    {
+      "run_id": "a0e837748b684f26bd600816fd18ac45",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 413.389749,
+      "usd": 0.11196334152033728,
+      "tokens": 158444
+    },
+    {
+      "run_id": "a28db0deb4504167b882b72fc75474a6",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.396714,
+      "usd": 0.11140631481317803,
+      "tokens": 158444
+    },
+    {
+      "run_id": "aa1036ffc45f4a5fa775351ba330a557",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 414.446707,
+      "usd": 0.11225653109535795,
+      "tokens": 158447
+    },
+    {
+      "run_id": "ad8d900e9a814e009b7fb7393faf6d50",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 412.261742,
+      "usd": 0.11169207889624673,
+      "tokens": 158444
+    },
+    {
+      "run_id": "aef84afb9ec94d68b7ce5c3e2be24281",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.847334,
+      "usd": 0.1115717684014036,
+      "tokens": 158394
+    },
+    {
+      "run_id": "b301dbc26a4a4fe3b6b3ed080cd0af73",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 413.995802,
+      "usd": 0.1119083225503866,
+      "tokens": 158397
+    },
+    {
+      "run_id": "bdd81dc6de7f4a13abf0507e503547e2",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.082513,
+      "usd": 0.11132236413469487,
+      "tokens": 158447
+    },
+    {
+      "run_id": "c986eb8277e747dfb963a47cca9b727c",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.119629,
+      "usd": 0.11139215055058381,
+      "tokens": 158444
+    },
+    {
+      "run_id": "ccf2630b216f4516b4557830454f7a90",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 413.01012,
+      "usd": 0.1117910553338056,
+      "tokens": 158444
+    },
+    {
+      "run_id": "d7327681d9d848bc96b5d242d322e9c4",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 410.633086,
+      "usd": 0.11125842136098531,
+      "tokens": 158447
+    },
+    {
+      "run_id": "d8b52faab50c4c4a8e154e843218ed31",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 413.039376,
+      "usd": 0.11189405637580162,
+      "tokens": 158444
+    },
+    {
+      "run_id": "f3b3a4c3f9fe4e3db3b741ac9bbf05d9",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 412.93958,
+      "usd": 0.11186766248614495,
+      "tokens": 158444
+    },
+    {
+      "run_id": "f56f4fa0b292483c908234382e4b4ba0",
+      "version": 5,
+      "ended_in": null,
+      "kind": "imported",
+      "fake": false,
+      "has_report": true,
+      "setup": {
+        "final_model": "Qwen/Qwen3-8B",
+        "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "config_revision": "sha256:016a8f89ce40343dd4aea77c0de68cf8772af8dc3bbd3ff2b873929480b654a5",
+        "suite_ref": "customer_support_v2@2920d22dbeae",
+        "state_machine_version": "2"
+      },
+      "machine_s": 411.940106,
+      "usd": 0.11158488363094758,
+      "tokens": 158447
+    }
+  ]
+}
