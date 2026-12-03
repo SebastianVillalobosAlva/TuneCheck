@@ -45,7 +45,8 @@ from tunecheck.training.provenance import adapter_digest
 
 logger = logging.getLogger(__name__)
 
-ZERO_ADAPTER_VERSION: int = 2
+# 3: target_modules is saved in sorted order, so a rebuild from the same seed matches.
+ZERO_ADAPTER_VERSION: int = 3
 BASE_MODEL: str = "Qwen/Qwen3-8B"
 # Training's recipe (tunecheck.training.smoke_qlora.RECIPE). Copied, not imported, because
 # RECIPE is not in Training's public interface; tests/audit/test_zero_adapter.py fails if
@@ -75,6 +76,23 @@ def _all_b_zero(
     """Read the written file back: True if it has B matrices and every one is zero."""
     lora_b = [t for name, t in load_file(str(weights)).items() if "lora_B" in name]
     return bool(lora_b) and all(not t.any() for t in lora_b)
+
+
+def _save_config(
+    config: LoraConfig,
+    out_dir: Path,
+) -> None:
+    """Save the config with PEFT, then sort target_modules.
+
+    PEFT keeps target_modules as a set, so its saved order can differ from one Python
+    process to the next, which would change the adapter's hash.
+    """
+    config.save_pretrained(str(out_dir))
+    path = out_dir / "adapter_config.json"
+    saved = json.loads(path.read_text())
+    saved["target_modules"] = sorted(saved["target_modules"])
+    # The same format PEFT writes, so only the order can change.
+    path.write_text(json.dumps(saved, indent=2, sort_keys=True))
 
 
 def zero_adapter_tensors(
@@ -159,7 +177,7 @@ def build_zero_adapter(
     out_dir.mkdir(parents=True, exist_ok=True)
     tensors = zero_adapter_tensors(model_config, seed)
     save_file(tensors, str(out_dir / "adapter_model.safetensors"))
-    adapter_config(base_model, base_revision).save_pretrained(str(out_dir))
+    _save_config(adapter_config(base_model, base_revision), out_dir)
     weights = out_dir / "adapter_model.safetensors"
     record = {
         "record": "zero adapter build (eval 2 unchanged control)",

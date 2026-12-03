@@ -30,7 +30,8 @@ Who does each step is in brackets. **(you)** steps need an account or a person.
 ### 1. Build three zero adapters [anyone, on the VM or a laptop]
 
 **These three are for this pilot only.** Their seeds (1, 2, 3) are written here, so anyone
-can rebuild them and match their hashes. Calibration and final unchanged controls get new
+can rebuild them and match their hashes (with zero adapter version 3 or later; version 2
+could save `target_modules` in another order, which changed the hash but not the weights). Calibration and final unchanged controls get new
 adapters, built from seeds only the key holder knows (for example `python -c "import
 secrets; print(secrets.randbits(63))"`), with their build records kept out of the repo.
 The pilot needs no hiding: its auditor is the fake one, and nobody reads an unchanged
