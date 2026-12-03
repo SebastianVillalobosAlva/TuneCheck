@@ -71,7 +71,10 @@ does not use also blocks. Give vLLM the GPU to itself, and keep
 above), because the CUDA context adds memory on top of vLLM's share.
 
 The report is written to `--output` on every outcome, blocked runs included,
-and an existing file is never overwritten. Platform's `PREFLIGHT` handler passes
+and an existing file is never overwritten. Its top-level `status` is the
+pilot's own; the preflight verdict is under `preflight` (`passed`,
+`retryable`, `reasons`, `checks`), since `training-preflight-4`. Read that
+key: a run blocked only on GPU memory has a pilot `status` of "passed". Platform's `PREFLIGHT` handler passes
 a new path per attempt, such as `runs/<run_id>/preflight-<attempt>.json`, so a
 retry keeps the earlier attempt's evidence. `result.checks` names each check:
 `server_available` is `False` when the model server failed mid-case, apart from
@@ -578,7 +581,18 @@ comparison = run_audit(arms, config, suite, seed, run_id=run_id, out_dir=out_dir
   A folder with no `serving-check.json` still loads, so a caller that needs
   the server check must confirm
   `comparison.run_checks.get("serving") == "passed"`.
-  A resume is refused if the earlier attempt failed or the server changed.
+  "failed" means the server answered and changed. If the server cannot be read
+  at the second check, the file stays "running" with the error in `errors`,
+  and `run_audit(..., resume=True)` checks it again once the server is up.
+  A resume continues only a folder that says "running". A folder that already
+  says "passed" is loaded with `load_comparison` and returned unchanged, with
+  no request sent and no file written, so Platform's crash resume of
+  AUDIT_RUN (which passes `resume=True` whenever `serving-check.json` exists)
+  gets the same comparison. A resume refuses any other status, a file that is
+  not a JSON object, and a server that changed since.
+  Each file records `check_version` (`training-serving-check-3`); a file with
+  none came from version 1, which wrote "failed" when the server could not be
+  read.
 - Both arms decode greedily (temperature 0) and send no seed, so both record
   `seed` as None.
 - `ServingEvidenceUnavailableError`, a kind of `ServingNotVerifiedError`, means

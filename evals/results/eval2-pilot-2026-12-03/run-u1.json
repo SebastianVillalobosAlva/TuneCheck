@@ -1,0 +1,24 @@
+{
+ "config": {
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "thinking_mode": false,
+  "workflow": "customer_support_v2",
+  "precision": "bf16",
+  "eval": {
+   "suite": "customer_support_v2@2920d22dbeae"
+  },
+  "candidate": {
+   "source": "existing_adapter",
+   "adapter": "atleza/tc-u1@546f76c21d4b96e81acef91b0370ced71c7708b0"
+  }
+ },
+ "serving": {
+  "base_url": "http://127.0.0.1:8000/v1",
+  "runtime": "vllm-0.32.0",
+  "candidate_model_id": "u1",
+  "adapter_path": "/home/exouser/adapters/u1",
+  "gpu_usd_per_hour": 1.006,
+  "flag_k": 2
+ }
+}

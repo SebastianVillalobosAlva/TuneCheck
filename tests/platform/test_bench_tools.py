@@ -111,7 +111,7 @@ def _to_report_ready(spend: float | None = 0.0) -> dict:
     handlers = stub_handlers()
     config = {CONFIG_KEY: SERVED_CONFIG.model_dump(mode="json")}
     handlers[State.REQUEST] = lambda run: Step(State.CONFIGURED, "config", Usage(), config)
-    report = {"report_path": "audit/report.json"}
+    report = {"report_path": "audit/report.json", "auditor_mode": "fake"}  # As served runs save.
     handlers[State.INVESTIGATE] = lambda run: Step(State.REPORT_READY, "report", Usage(), report)
     handlers[State.SUITE_CHECK] = lambda run: Step(State.SUITE_FROZEN, "frozen suite", Usage())
     usage = None if spend is None else Usage(gpu_usd=spend)

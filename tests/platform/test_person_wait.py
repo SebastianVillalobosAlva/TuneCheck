@@ -250,7 +250,7 @@ def test_training_while_the_suite_waits_stays_machine_time_through_the_real_grap
     assert end.to_state is State.DONE
 
     report = build_cost_report(db, end.run_id)
-    assert report["cost_report_version"] == COST_REPORT_VERSION == 5
+    assert report["cost_report_version"] == COST_REPORT_VERSION == 6
     assert 0.1 <= report["person_wait_s"] < 0.45
     assert report["machine_s"] >= 0.5
     assert report["machine_s"] == pytest.approx(report["end_to_end_s"] - report["person_wait_s"])
@@ -354,9 +354,11 @@ def test_the_report_says_what_each_dollar_field_covers(db: RunDatabase) -> None:
     assert report["spend_meaning"] == SPEND_MEANING
     assert set(SPEND_MEANING) == {"hosted_api_usd", "gpu_usd"}
     hosted, gpu = SPEND_MEANING["hosted_api_usd"], SPEND_MEANING["gpu_usd"]
-    # Only what the code does today: 0009 is proposed, and gpu_usd is episode seconds.
-    assert "not tracked" in hosted and "0009, proposed" in hosted
+    # Only what the code does today: 0009 is accepted, and gpu_usd is episode seconds
+    # plus the auditor agent's call seconds when the run file has an agents block (#152).
+    assert "not tracked" in hosted and "decision 0009)" in hosted and "proposed" not in hosted
     assert "episode seconds" in gpu and "tool calls" in gpu and "lower bound" in gpu
+    assert "INVESTIGATE" in gpu and "agents.gpu_usd_per_hour" in gpu
     assert "unknown" in gpu and "not as 0" in gpu
     assert report["setup_and_model_loading_s"] is None
     assert "benchmarks/README.md" in report["setup_and_model_loading_note"]

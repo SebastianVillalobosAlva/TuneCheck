@@ -415,6 +415,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `PILOT_VERSION` | `training/pilot.py` | Tool-use pilot |
 | `PREFLIGHT_VERSION` | `training/preflight.py` | Preflight check |
 | `MERGE_VERSION` | `training/merge_adapter.py` | Adapter merge |
+| `SERVING_CHECK_VERSION` | `training/audit_serving.py` | Serving check written to `serving-check.json` |
 | `JOB_STATE_VERSION` | `training/job.py` | GPU job state file |
 | `COST_REPORT_VERSION` | `platform/cost_report.py` | Cost and latency record |
 | `GUARDRAIL_VERSION` | `platform/guardrail/__init__.py` | Request guardrail |
@@ -424,3 +425,4 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `AUDITOR_PROMPT_VERSION` | `audit/auditor.py` | The auditor's prompt and tool rules |
 | `AUDIT_RUN_VERSION` | `audit/run_record.py` | The `audit-run.json` record eval 3 uses to leave out fallback and fake reports |
 | `READER_VERSION` | `platform/request_reader.py` | Rules for reading a request |
+| `STANDIN_VERSION` | `training/standin.py` | Stand-in dataset for timing one QLoRA job |

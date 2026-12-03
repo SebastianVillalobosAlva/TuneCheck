@@ -67,7 +67,7 @@ groups:
         items:
           - {status: built, text: "18 states and their legal moves in code (LangGraph)"}
           - {status: built, text: "Every move saved to SQLite; illegal moves refused"}
-          - {status: simulated, text: "CLI runs a request end to end, through stubs only"}
+          - {status: built, text: "CLI runs a request end to end: stubs, fakes (--fake-run) or served (--served-run)"}
           - {status: built, text: "Error paths, versions and schema hardened"}
           - {status: built, text: "Workflow 1 request runs every state on other sections' fakes"}
           - {status: built, text: "Run pauses at a person's step; decision saved with who and when; resume"}
@@ -75,7 +75,7 @@ groups:
           - {status: built, text: "A served run audits a frozen suite, file digest checked end to end"}
       - title: Orchestrator agent and guardrail
         items:
-          - {status: built, text: "Request checked in code against the run's config; the preview shows a mismatch"}
+          - {status: built, text: "Turns a request into a run config: checked against the previewed config"}
           - {status: built, text: "On failure: retry, propose a smaller model, or stop"}
           - {status: built, text: "Request guardrail, with refusal rates measured"}
       - title: MCP server and skill
@@ -89,6 +89,7 @@ groups:
           - {status: built, text: "Cost and latency saved with every report; training apart"}
           - {status: built, text: "Latency is machine time: waiting for a person kept out"}
           - {status: built, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
+          - {status: pr, pr: 171, text: "Agent calls by state in every cost report, unpriced ones flagged"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
           - {status: pr, pr: 178, text: "Benchmarks: p50 and p95 latency, cost per comparison (smoke adapter)"}
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
@@ -305,6 +306,7 @@ groups:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: built, text: "Mechanism table shows crashed lost cases apart"}
           - {status: pr, pr: 183, text: "Zero adapters and run guide for the unchanged control pilot"}
+          - {status: pr, pr: 197, text: "Unchanged control pilot results from the GPU VM"}
           - {status: missing, text: "No real numbers in evals/results yet"}
 
   infrastructure:

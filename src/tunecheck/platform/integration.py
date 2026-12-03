@@ -234,7 +234,8 @@ def fake_run_handlers(
         run: RunContext,
     ) -> Step:
         path = write_report(Path(run.outputs[State.AUDIT_RUN]["run_dir"]))
-        return Step(State.REPORT_READY, "report saved", Usage(), {"report_path": str(path)})
+        outputs = {"report_path": str(path), "auditor_mode": "fake"}  # Audit's fake auditor.
+        return Step(State.REPORT_READY, "report saved", Usage(), outputs)
 
     handlers = stub_handlers()
     handlers[State.REQUEST] = request
