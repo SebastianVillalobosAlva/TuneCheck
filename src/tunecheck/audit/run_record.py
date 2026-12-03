@@ -10,6 +10,8 @@ not have to parse `auditor_model`:
   and its findings were accepted). A fallback, a pipeline check, or a fake report is
   left out and counted.
 - Platform can log the auditor's tokens next to the run's other costs.
+- Each refused submission's error is kept, in order, so a fallback can be explained
+  from the record alone, not only from the log.
 
 Every FindingsBuilder returns an AuditRun that names its auditor, and write_report
 copies it into this record. The record must agree with the report it describes: the
@@ -41,7 +43,15 @@ REPORT_FILE = "report.json"
 AUDIT_RUN_FILE = "audit-run.json"
 # 2: auditor is "model", "pipeline_check" or "fake" (1 had "agent" for both of the
 # first two), and the kind and outcome are checked against the report's auditor_model.
-AUDIT_RUN_VERSION = 2
+# 3: refusal_reasons keeps each refused submission's error, one per refusal, in order.
+# Version 2 records (saved before, such as experiments/auditor_pilot_results/) still load.
+AUDIT_RUN_VERSION = 3
+# The longest refusal kept; a longer one is cut and ends in REFUSAL_CUT.
+MAX_REFUSAL_CHARS = 1000
+REFUSAL_CUT = " [cut]"
+# How a refusal starts when its error was not sent: the turn's tool results were full,
+# so the model was told only to make the call again later.
+NOT_SENT_PREFIX = "not sent, the turn's tool results were full: "
 
 # The fake auditor's auditor_model. Bump it when the findings the fake writes change
 # (see tunecheck.audit.fake_auditor).
@@ -75,7 +85,23 @@ class AuditRun:
     steps: int
     input_tokens: int
     output_tokens: int
-    rejected_submissions: int
+    # The error for each refused submission, in order, as refusal_text keeps it: the
+    # error the model was sent, or NOT_SENT_PREFIX + the error when it was held back.
+    refusal_reasons: tuple[str, ...]
+
+    @property
+    def rejected_submissions(self) -> int:
+        """How many submissions were refused: one per reason, so the two cannot differ."""
+        return len(self.refusal_reasons)
+
+
+def refusal_text(
+    error: str,
+) -> str:
+    """A refusal as the record keeps it: the error, cut to MAX_REFUSAL_CHARS."""
+    if len(error) <= MAX_REFUSAL_CHARS:
+        return error
+    return error[: MAX_REFUSAL_CHARS - len(REFUSAL_CUT)] + REFUSAL_CUT
 
 
 def fake_run(
@@ -90,7 +116,7 @@ def fake_run(
         steps=0,
         input_tokens=0,
         output_tokens=0,
-        rejected_submissions=0,
+        refusal_reasons=(),
     )
 
 
@@ -118,7 +144,7 @@ class AuditRunRecord(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[2] = AUDIT_RUN_VERSION
+    schema_version: Literal[2, 3] = AUDIT_RUN_VERSION
     report_id: str = Field(min_length=1)
     report_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     auditor: AuditorKind = Field(
@@ -136,9 +162,32 @@ class AuditRunRecord(BaseModel):
     input_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
     rejected_submissions: int = Field(ge=0)
+    refusal_reasons: list[str] | None = Field(
+        default=None,
+        description="Version 3: the error for each refused submission, in order, each at "
+        f"most {MAX_REFUSAL_CHARS} characters. It is the error the model was sent, or starts "
+        f"with {NOT_SENT_PREFIX!r} when the turn was full and the model was told only to "
+        "call again. None in a version 2 record, which did not keep them.",
+    )
+
+    def _check_refusals(self) -> None:
+        reasons = self.refusal_reasons
+        if self.schema_version == 2:
+            if reasons is not None:
+                raise ValueError("a version 2 record has no refusal_reasons")
+            return
+        if reasons is None or len(reasons) != self.rejected_submissions:
+            raise ValueError(
+                f"refusal_reasons must hold one error per refused submission "
+                f"({self.rejected_submissions}), got "
+                f"{'none' if reasons is None else len(reasons)}"
+            )
+        if any(not reason or len(reason) > MAX_REFUSAL_CHARS for reason in reasons):
+            raise ValueError(f"each refusal reason is 1 to {MAX_REFUSAL_CHARS} characters")
 
     @model_validator(mode="after")
     def _check(self) -> "AuditRunRecord":
+        self._check_refusals()
         if self.auditor == "fake":
             used = (self.steps, self.input_tokens, self.output_tokens, self.rejected_submissions)
             if not self.completed or any(used) or self.stop_reason != FAKE_STOP_REASON:
@@ -195,6 +244,7 @@ def audit_run_record(
         input_tokens=run.input_tokens,
         output_tokens=run.output_tokens,
         rejected_submissions=run.rejected_submissions,
+        refusal_reasons=list(run.refusal_reasons),
     )
 
 

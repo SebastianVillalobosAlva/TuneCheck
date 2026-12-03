@@ -14,9 +14,9 @@ class TestWilson:
     def test_zero_trials_is_no_rate_not_a_crash(self) -> None:
         assert wilson_interval(0, 0) is None
 
-    def test_harness_name_still_works_and_keeps_its_zero_trial_answer(self) -> None:
+    def test_harness_name_agrees_with_stats_including_at_zero_trials(self) -> None:
         assert _wilson_interval(137, 200) == wilson_interval(137, 200)
-        assert _wilson_interval(0, 0) == (0.0, 0.0)
+        assert _wilson_interval(0, 0) is None
 
     @pytest.mark.parametrize("successes,n", [(-1, 5), (6, 5), (0, -1)])
     def test_impossible_counts_are_refused(

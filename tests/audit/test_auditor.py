@@ -4,7 +4,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -13,6 +13,7 @@ from tunecheck.audit import build_report, load_report, write_report
 from tunecheck.audit.__main__ import main
 from tunecheck.audit.auditor import (
     _BAD_IDS,
+    _MAX_QUOTED_CHARS,
     _PROSE_NOT_CHECKED,
     _SUBMIT_PARAMETERS,
     _SUBMIT_SOON,
@@ -32,8 +33,17 @@ from tunecheck.audit.auditor import (
     pipeline_check_auditor,
 )
 from tunecheck.audit.fake_auditor import fake_findings, restate_flag
+from tunecheck.audit.run_record import NOT_SENT_PREFIX
 from tunecheck.audit.scores import build_score_summary, recording_gaps
-from tunecheck.contracts import AuditorFindings, Finding, Report, ScoreSummary, case_signals
+from tunecheck.contracts import (
+    METRICS,
+    AuditorFindings,
+    Finding,
+    Report,
+    ScoreSummary,
+    SignalName,
+    case_signals,
+)
 from tunecheck.sandbox import Comparison
 from tunecheck.sandbox.fakes import fake_comparison
 
@@ -216,6 +226,45 @@ def test_a_refused_submission_is_logged_with_its_reason(
     assert "cases ['cs-001'] did not move that way" in refused[0]
 
 
+def test_each_refusal_is_kept_in_the_run_in_order(saved: Saved) -> None:
+    bad_case = _good_findings(saved[0])
+    bad_case["findings"][0]["case_ids"] = [*BILLING, "cs-001"]
+    bad_metric = _good_findings(saved[0])
+    bad_metric["findings"][0]["metric"] = "task_success"
+    turns = [
+        _turn(_call(SUBMIT_TOOL, 1, **bad_case)),
+        _turn(_call("flag_status", 2)),
+        _turn(_call(SUBMIT_TOOL, 3, **bad_metric)),
+        _turn(_call(SUBMIT_TOOL, 4, **_good_findings(saved[0]))),
+    ]
+    run, model = _run(saved, turns)
+
+    assert run.completed and run.rejected_submissions == 2
+    errors = [r["error"] for r in _tool_results(model) if "error" in r]
+    assert list(run.refusal_reasons) == errors  # what the model was sent, in order
+    assert "cases ['cs-001'] did not move that way" in run.refusal_reasons[0]
+    assert "task_success" in run.refusal_reasons[1]
+
+
+def test_a_submission_that_is_not_an_object_is_kept_as_a_refusal(saved: Saved) -> None:
+    turns = [
+        _turn(AuditorCall(call_id="1", name=SUBMIT_TOOL, arguments=["not", "an", "object"])),
+        _turn(_call(SUBMIT_TOOL, 2, **_good_findings(saved[0]))),
+    ]
+    run, _ = _run(saved, turns)
+    assert run.rejected_submissions == 1
+    assert run.refusal_reasons == (f"{SUBMIT_TOOL}: arguments must be a JSON object",)
+
+
+def test_a_fallback_run_keeps_its_refusals(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    run, _ = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert not run.completed
+    assert len(run.refusal_reasons) == run.rejected_submissions == 1
+    assert "unknown cases ['cs-999']" in run.refusal_reasons[0]
+
+
 def test_finding_citing_an_unchanged_case_is_refused_then_fixed(saved: Saved) -> None:
     bad = _good_findings(saved[0])
     bad["findings"][0]["case_ids"] = [*BILLING, "cs-001"]
@@ -253,6 +302,97 @@ def test_bad_finding_is_refused(
     assert not run.completed
     assert run.rejected_submissions == 1
     assert error in _tool_results(model)[0]["error"]
+
+
+def _refusal_for(
+    saved: Saved,
+    **changes: Any,
+) -> str:
+    """The refusal for _good_findings with the first finding changed."""
+    bad = _good_findings(saved[0])
+    bad["findings"][0].update(changes)
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    assert run.rejected_submissions == 1
+    return _tool_results(model)[0]["error"]
+
+
+def test_refusal_names_the_bad_metric_and_lists_the_allowed_ones(saved: Saved) -> None:
+    error = _refusal_for(saved, metric="task_success")
+
+    assert "finding f1 (findings.0) metric: 'task_success' is not allowed." in error
+    assert all(name in error for name in METRICS)
+    assert error.endswith("or leave metric out")
+
+
+def test_refusal_says_a_signal_name_belongs_in_signal(saved: Saved) -> None:
+    # The pilot's bad metrics fell on every fifth finding, as if the five signal names
+    # were cycled through the metric field.
+    error = _refusal_for(saved, metric="new_task_failures")
+
+    assert (
+        "finding f1 (findings.0) metric: 'new_task_failures' is a signal name: "
+        "put it in signal, not metric. metric should be 'task_success_rate'"
+    ) in error
+    assert error.endswith("or leave metric out")
+
+
+def test_refusal_says_a_metric_name_belongs_in_metric(saved: Saved) -> None:
+    error = _refusal_for(saved, signal="missed_escalations")
+
+    assert "signal: 'missed_escalations' is a metric name: put it in metric, not signal." in error
+    assert all(name in error for name in get_args(SignalName))
+    assert error.endswith("or leave signal out")
+
+
+def test_refusal_quotes_a_bad_kind_without_offering_to_leave_it_out(saved: Saved) -> None:
+    error = _refusal_for(saved, kind="regresion")
+
+    assert "finding f1 (findings.0) kind: 'regresion' is not allowed." in error
+    assert "leave kind out" not in error
+
+
+@pytest.mark.parametrize("value", [5, ["task_success_rate"], ""])
+def test_refusal_quotes_a_bad_metric_that_is_not_a_name(saved: Saved, value: Any) -> None:
+    error = _refusal_for(saved, metric=value)
+    assert f"metric: {value!r} is not allowed." in error
+
+
+def test_refusal_names_every_bad_finding_by_its_id(saved: Saved) -> None:
+    bad = _good_findings(saved[0])
+    bad["findings"][0]["metric"] = "new_forbidden_actions"
+    bad["findings"][1]["metric"] = "task_success"
+    _, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+
+    error = _tool_results(model)[0]["error"]
+    assert "finding f1 (findings.0) metric: 'new_forbidden_actions' is a signal name" in error
+    assert "finding f2 (findings.1) metric: 'task_success' is not allowed." in error
+
+
+def test_refusal_falls_back_to_the_position_without_a_usable_id(saved: Saved) -> None:
+    error = _refusal_for(saved, finding_id="not an id!", metric="task_success")
+    assert "findings.0.metric: 'task_success' is not allowed." in error
+    assert "finding not an id!" not in error
+
+
+def test_refusal_quotes_a_long_bad_value_shortened(saved: Saved) -> None:
+    error = _refusal_for(saved, metric="x" * 500)
+
+    assert "'" + "x" * (_MAX_QUOTED_CHARS - 1) + "..." in error
+    assert "x" * _MAX_QUOTED_CHARS not in error
+
+
+def test_refusal_does_not_quote_a_field_error_that_is_not_a_choice(saved: Saved) -> None:
+    # A field-level error, so a rule that quoted every error with a field path would fail.
+    error = _refusal_for(saved, summary=5)
+
+    assert "finding f1 (findings.0) summary: Input should be a valid string" in error
+    assert "is not allowed" not in error
+    assert "leave" not in error
+
+
+def test_refusal_does_not_quote_a_rule_about_the_whole_findings(saved: Saved) -> None:
+    error = _refusal_for(saved, case_ids=["cs-999"])
+    assert "is not allowed" not in error
 
 
 @pytest.mark.parametrize("missing", ["overview", "findings", "untested"])
@@ -845,7 +985,10 @@ def test_one_turn_of_many_calls_cannot_push_the_audit_past_its_budget(saved: Sav
     assert run.stop_reason.startswith("the next turn would use about")
 
 
-def test_tool_results_past_the_turn_limit_are_refused_for_later(saved: Saved) -> None:
+def _big_traces(
+    saved: Saved,
+) -> Comparison:
+    """The saved comparison with long traces, so one turn of every trace fills the turn."""
     summary, comparison = saved
     episode = next(e for e in comparison.candidate.episodes if e.case_id == "cs-010")
     long_result = {"notes": "z" * 1900}
@@ -856,6 +999,12 @@ def test_tool_results_past_the_turn_limit_are_refused_for_later(saved: Saved) ->
     for case in summary.cases:
         for arm in ("base", "candidate"):
             big = _with_episode_actions(big, case.case_id, arm, actions)
+    return big
+
+
+def test_tool_results_past_the_turn_limit_are_refused_for_later(saved: Saved) -> None:
+    summary, _ = saved
+    big = _big_traces(saved)
     model = ScriptedAuditorModel([_all_traces(summary), _turn(_call("flag_status"))])
     run = investigate(summary, big, model, max_steps=2, max_tokens=1_000_000)
 
@@ -1196,3 +1345,33 @@ def test_command_line_refuses_bad_auditor_arguments(
     monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(SystemExit):
         main()
+
+
+def test_a_refusal_held_back_by_a_full_turn_is_recorded_as_not_sent(saved: Saved) -> None:
+    summary, _ = saved
+    bad = _good_findings(summary)
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    traces = _all_traces(summary)
+    full_turn = AuditorTurn(
+        calls=(*traces.calls, _call(SUBMIT_TOOL, "bad", **bad)), input_tokens=0, output_tokens=0
+    )
+    good = _turn(_call(SUBMIT_TOOL, "good", **_good_findings(summary)))
+    model = ScriptedAuditorModel([full_turn, good])
+    run = investigate(summary, _big_traces(saved), model, max_steps=3, max_tokens=1_000_000)
+
+    sent = next(m for m in model.seen[1] if m.get("tool_call_id") == "bad")
+    assert "this turn's tool results reached" in json.loads(sent["content"])["error"]
+    assert run.completed and run.rejected_submissions == 1
+    (reason,) = run.refusal_reasons
+    assert reason.startswith(NOT_SENT_PREFIX + "findings refused:")
+    assert "unknown cases ['cs-999']" in reason
+
+
+def test_a_refusal_that_fits_the_turn_is_recorded_as_sent(saved: Saved) -> None:
+    summary, _ = saved
+    bad = _good_findings(summary)
+    bad["findings"][0]["case_ids"] = ["cs-999"]
+    run, model = _run(saved, [_turn(_call(SUBMIT_TOOL, **bad))], max_steps=2)
+    (reason,) = run.refusal_reasons
+    assert not reason.startswith(NOT_SENT_PREFIX)
+    assert reason == _tool_results(model)[0]["error"]

@@ -50,7 +50,10 @@ tells us when you started evaluating.
 ## TuneCheck's evals: what runs now
 
 The design is in [DESIGN.md](DESIGN.md). Eval 2 (detection and false alarms, the
-headline), eval 1 (scorer agreement) and eval 3 (auditor correctness) are built. None has a real number yet: that needs runs on the GPU and human labels.
+headline), eval 1 (scorer agreement) and eval 3 (auditor correctness) are built. None
+has a real number yet: that needs more runs on the GPU and human labels. Eval 1's 54
+episodes have run and await labels
+([run record](results/eval1-run-2026-11-29/summary.json), which holds no score).
 
 ```bash
 uv run python -m evals.harness                 # the pipeline check on scripted fakes
@@ -59,6 +62,7 @@ uv run python -m evals.baseline --sheet SHEET --key KEY    # one LLM call agains
 uv run python -m evals.harness --dataset scorer_agreement  # eval 1's headline tables
 uv run python -m evals.harness --dataset candidates_calibration --k 2 --m 3
 uv run python -m evals.harness --dataset candidates_final --k K --m M   # after labels lock
+uv run python -m evals.harness --rows evals/results/eval2-pilot-<date>/rows.jsonl --k 2 --m 3  # a pilot; results go beside the rows
 ```
 
 ### The course eval set: `dataset/eval_set.jsonl`
@@ -85,11 +89,19 @@ the composition and what each metric shows on failure are in
   agreement per answer, and eval 1's case-level recall and precision come from
   `--dataset scorer_agreement`.
 
+**Rehearsal.** `uv run python -m evals.rehearse_eval1` runs the whole eval 1 path once on
+scripted episodes and FAKE labels (two labelers named `FAKE-a` and `FAKE-b` and a
+`FAKE-settled` row), in a temp folder outside the repo: `sheet`, `join`, `score`,
+`harness --dataset eval_set`, `harness --dataset scorer_agreement` and `baseline` against a
+local stub endpoint. It recounts the confusion tables on its own and feeds `join` the
+mistakes people make (one labeler, a name typed two ways, blank answers, a sheet from another
+seed). It never writes `dataset/scorer_agreement.jsonl` or `results/`. Its numbers say the
+plumbing works and nothing about the scorer. Run it again after any change to `evals/`.
+
 **Still blocked, and on what:**
 
 | Missing | Waits on |
 |---|---|
-| Episodes for the 54 items | A real model: Qwen3-8B on the GPU VM (no capacity yet), or any model behind the `ChatModel` protocol |
 | Labels | Two people reading each episode's sheet (DESIGN, "Schedule", step 2) |
 | A baseline number | The team's hosted model (decision record 0008) and a key in `.env` |
 | Eval 2's LLM baseline (reads base and candidate traces per case) | The same model, plus trained candidates; not built yet |

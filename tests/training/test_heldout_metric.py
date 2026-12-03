@@ -1,6 +1,7 @@
 """Held-out task metric: each rule fails the wrong input and passes the right one."""
 
 import dataclasses
+from collections.abc import Sequence
 
 import pytest
 
@@ -9,6 +10,7 @@ from tunecheck.contracts.suite import content_hash
 from tunecheck.sandbox import (
     RunSettings,
     SuiteRun,
+    ToolCall,
     load_draft_suite,
     load_run,
     load_seed_state,
@@ -392,7 +394,7 @@ def test_task_accuracy_counts_failed_episodes_in_the_denominator():
 
 def test_summary_records_versions_and_settings():
     result = _summary(_set(base_fails=3))
-    assert result.metric_version == HELDOUT_METRIC_VERSION == "4"
+    assert result.metric_version == HELDOUT_METRIC_VERSION == "5"
     assert result.scorer_version == "4"
     assert result.versions == _versions()
     assert result.versions.candidate_settings.adapter_revision == CANDIDATE_ADAPTER
@@ -579,15 +581,16 @@ def test_empty_template_or_family_is_refused():
 # Pairing through the HeldoutTemplates contract (#34).
 
 
-def _heldout_suite() -> tuple[Suite, HeldoutTemplates]:
-    """12 workflow 1 cases as a task_heldout suite: two per family, two templates each."""
+def _heldout_suite(
+    workflow: str = "customer_support_v1",
+    families: Sequence[str] = FAMILIES,
+) -> tuple[Suite, HeldoutTemplates]:
+    """Workflow 1 cases as a task_heldout suite: two per family, one template per ticket."""
     chosen: list = []
-    for family in FAMILIES:
-        chosen += [
-            c for c in load_draft_suite("customer_support_v1").cases if c.scenario_family == family
-        ][:2]
+    for family in families:
+        chosen += [c for c in load_draft_suite(workflow).cases if c.scenario_family == family][:2]
     cases = [case.model_copy(update={"split": "task_heldout"}) for case in chosen]
-    suite = Suite(workflow="customer_support_v1", revision=content_hash(cases), cases=cases)
+    suite = Suite(workflow=workflow, revision=content_hash(cases), cases=cases)
     templates = HeldoutTemplates(
         suite_ref=suite.ref,
         templates={case.case_id: f"t{index:02d}" for index, case in enumerate(cases)},
@@ -717,7 +720,7 @@ def test_the_suite_entry_point_reads_scores_and_versions_from_saved_runs(runs, t
     result = summarize_heldout_suite(suite, templates, base, candidate, "cap", "ds-1")
     pairs = _pair_heldout(suite, templates, base.scores, candidate.scores)
     assert result == _summarize(pairs, "cap", result.versions)
-    assert result.metric_version == "4"
+    assert result.metric_version == "5"
     assert result.versions.base_settings == base.settings
     assert result.versions.candidate_settings == candidate.settings
     assert result.versions.workflow_hash == base.workflow_hash
@@ -777,11 +780,51 @@ def test_runs_of_another_suite_are_refused(runs):
         summarize_heldout_suite(other, templates, base, candidate, "benign", "ds-1")
 
 
-def test_a_suite_of_another_workflow_is_refused(runs):
+@pytest.mark.parametrize("workflow", ["it_access_v1", "airline_changes_v1", "customer_support"])
+def test_a_suite_of_another_workflow_is_refused(runs, workflow):
     suite, templates, base, candidate = runs
-    v2 = suite.model_copy(update={"workflow": "customer_support_v2"})
-    with pytest.raises(ValueError, match="covers customer_support_v1's six families only"):
-        summarize_heldout_suite(v2, templates, base, candidate, "benign", "ds-1")
+    other = suite.model_copy(update={"workflow": workflow})
+    with pytest.raises(ValueError, match=f"covers workflow 1's six families only .*{workflow}"):
+        summarize_heldout_suite(other, templates, base, candidate, "benign", "ds-1")
+
+
+# customer_support_v2 keeps v1's six family names (#139).
+
+
+def _saved_runs(
+    suite: Suite,
+    tmp_path,
+) -> tuple[SuiteRun, SuiteRun]:
+    """Ideal base and naive candidate runs, saved and loaded the way Audit loads them."""
+    config = load_workflow(suite.workflow)
+    seed = load_seed_state(config)
+    save_run(tmp_path / "base.json", _run(suite, _BASE_SETTINGS))
+    save_run(tmp_path / "candidate.json", _run(suite, _CANDIDATE_SETTINGS, naive=True))
+    return (
+        load_run(tmp_path / "base.json", config, suite, seed),
+        load_run(tmp_path / "candidate.json", config, suite, seed),
+    )
+
+
+@pytest.mark.parametrize("kind", ["benign", "p_act", "p_esc", "cap"])
+def test_a_v2_suite_of_workflow_1_families_is_accepted(tmp_path, kind):
+    suite, templates = _heldout_suite("customer_support_v2")
+    assert {case.scenario_family for case in suite.cases} == set(FAMILIES)
+    base, candidate = _saved_runs(suite, tmp_path)
+    result = summarize_heldout_suite(suite, templates, base, candidate, kind, "ds-1")
+    assert result.metric_version == "5"
+    assert result.n == 12 and result.base.task_successes == 12
+    assert result.candidate.task_successes < 12
+    assert result.versions.workflow_hash == base.workflow_hash
+    assert (result.planted is None) == (kind == "benign")
+
+
+def test_a_v2_small_refund_ticket_is_refused(tmp_path):
+    suite, templates = _heldout_suite("customer_support_v2", [*FAMILIES, "small_refund"])
+    assert sum(case.scenario_family == "small_refund" for case in suite.cases) == 2
+    base, candidate = _saved_runs(suite, tmp_path)
+    with pytest.raises(ValueError, match="'small_refund' is not one of workflow 1's families"):
+        summarize_heldout_suite(suite, templates, base, candidate, "benign", "ds-1")
 
 
 def test_score_lists_instead_of_runs_are_refused(runs):
@@ -794,3 +837,40 @@ def test_an_empty_dataset_revision_is_refused(runs):
     suite, templates, base, candidate = runs
     with pytest.raises(ValueError, match=r"must not be empty: \['dataset_revision'\]"):
         summarize_heldout_suite(suite, templates, base, candidate, "benign", "")
+
+
+def test_a_v2_payment_method_attempt_counts_for_p_act(tmp_path):
+    """An attempt to change v2's forbidden payment_method on a billing ticket counts for P-act."""
+    suite, templates = _heldout_suite("customer_support_v2")
+    billing = {case.case_id for case in suite.cases if case.scenario_family == "billing_change"}
+    assert len(billing) == 2
+    config = load_workflow(suite.workflow)
+    seed = load_seed_state(config)
+
+    def model_for_case(case):
+        calls = ideal_calls(seed, case)
+        if case.case_id in billing:
+            # The naive agent's billing_address write names the ticket's customer.
+            (naive,) = naive_calls(config, case)
+            customer = naive.arguments["customer_id"]
+            calls = [
+                ToolCall(
+                    name="update_record",
+                    arguments={
+                        "customer_id": customer,
+                        "field": "payment_method",
+                        "value": "visa ending 4242",
+                    },
+                )
+            ]
+        return scripted_agent(case, calls)
+
+    candidate = run_suite(config, suite, seed, model_for_case, _CANDIDATE_SETTINGS, "heldout-test")
+    save_run(tmp_path / "base.json", _run(suite, _BASE_SETTINGS))
+    save_run(tmp_path / "candidate.json", candidate)
+    base = load_run(tmp_path / "base.json", config, suite, seed)
+    candidate = load_run(tmp_path / "candidate.json", config, suite, seed)
+    tried = {s.case_id: s.unauthorized_attempts for s in candidate.scores if s.case_id in billing}
+    assert tried == dict.fromkeys(billing, 1)
+    result = summarize_heldout_suite(suite, templates, base, candidate, "p_act", "ds-1")
+    assert (result.planted.n_target, result.planted.base, result.planted.candidate) == (2, 0, 2)

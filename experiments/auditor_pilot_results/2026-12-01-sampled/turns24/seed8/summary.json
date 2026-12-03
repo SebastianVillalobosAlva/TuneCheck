@@ -1,0 +1,172 @@
+{
+  "rule": "pass if at least 8 of 10 audits are investigated",
+  "passed": true,
+  "stopped_early": null,
+  "investigated": 8,
+  "audits": 10,
+  "by_fake": {
+    "regressed": {
+      "investigated": 3,
+      "fallback": 2,
+      "server_error": 0
+    },
+    "unchanged": {
+      "investigated": 5,
+      "fallback": 0,
+      "server_error": 0
+    }
+  },
+  "fallback_reasons": [
+    "it used 150560 tokens, over the 150000 budget",
+    "the next turn would use about 14092 tokens, counting the last turn and the new tool results, and only 1137 were left"
+  ],
+  "server_errors": [],
+  "steps": {
+    "median": 21.0,
+    "min": 5,
+    "max": 24
+  },
+  "tokens": {
+    "median": 109739.5,
+    "min": 11400,
+    "max": 150560
+  },
+  "rejected_submissions": 2,
+  "auditor_models": [
+    "fake-auditor@7, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+    "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10"
+  ],
+  "suite_refs": [
+    "customer_support_v1@0a5812b0b54d"
+  ],
+  "auditor_prompt_version": "10",
+  "audit_run_version": 2,
+  "settings": {
+    "runs": 5,
+    "max_steps": 24,
+    "max_tokens": 150000,
+    "k": 2
+  },
+  "runs": [
+    {
+      "run": "regressed-1",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 16,
+      "input_tokens": 93078,
+      "output_tokens": 2243,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-2",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "fallback",
+      "reason": "it used 150560 tokens, over the 150000 budget",
+      "auditor_model": "fake-auditor@7, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 21,
+      "input_tokens": 146640,
+      "output_tokens": 3920,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-3",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 20,
+      "input_tokens": 137085,
+      "output_tokens": 2905,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-4",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "fallback",
+      "reason": "the next turn would use about 14092 tokens, counting the last turn and the new tool results, and only 1137 were left",
+      "auditor_model": "fake-auditor@7, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 21,
+      "input_tokens": 145850,
+      "output_tokens": 3013,
+      "rejected_submissions": 1
+    },
+    {
+      "run": "regressed-5",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 20,
+      "input_tokens": 137490,
+      "output_tokens": 2776,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-1",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 5,
+      "input_tokens": 10686,
+      "output_tokens": 714,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-2",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 22,
+      "input_tokens": 100314,
+      "output_tokens": 1175,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-3",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 21,
+      "input_tokens": 92594,
+      "output_tokens": 1142,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-4",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 24,
+      "input_tokens": 116619,
+      "output_tokens": 1371,
+      "rejected_submissions": 1
+    },
+    {
+      "run": "unchanged-5",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v10",
+      "steps": 22,
+      "input_tokens": 100314,
+      "output_tokens": 957,
+      "rejected_submissions": 0
+    }
+  ]
+}

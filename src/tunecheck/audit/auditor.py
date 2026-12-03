@@ -43,7 +43,13 @@ from tunecheck.audit.fake_auditor import (
     fake_findings,
     restate_flag,
 )
-from tunecheck.audit.run_record import FALLBACK_PREFIX, PIPELINE_CHECK_MODEL, AuditRun
+from tunecheck.audit.run_record import (
+    FALLBACK_PREFIX,
+    NOT_SENT_PREFIX,
+    PIPELINE_CHECK_MODEL,
+    AuditRun,
+    refusal_text,
+)
 from tunecheck.audit.scores import recording_gaps
 from tunecheck.audit.tools import TOOLS, AuditView, call_tool
 from tunecheck.contracts import METRICS, AuditorFindings, Report, ScoreSummary, SignalName
@@ -61,13 +67,24 @@ logger = logging.getLogger(__name__)
 # 10: near the turn limit (SUBMIT_SOON_TURNS), the status asks the model to submit, says
 # which cases each kind of finding may cite, and leaves turns to fix a refused submission.
 # 11: with a well-prompted base arm, recording_gaps says its prompt restates the scored rules.
-AUDITOR_PROMPT_VERSION = "11"
+# 12: a refused value that must be one of a fixed list (a kind, metric or signal) is quoted
+# back; a metric or signal refusal says the field can be left out, and names the other field
+# when the value belongs there; an error inside a finding names it by its id, such as
+# "finding f5 (findings.4)", not only by its list position.
+AUDITOR_PROMPT_VERSION = "12"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000
+# The longest rejected value quoted back in a refusal.
+_MAX_QUOTED_CHARS = 60
 MAX_FINDINGS = 50
 MAX_UNTESTED_LINES = 20
 _FINDING_ID = "[A-Za-z0-9_-]{1,32}"
+# For a metric or signal refusal: the other field, and its names.
+_OTHER_LIST: Mapping[str, tuple[str, frozenset[str]]] = {
+    "metric": ("signal", frozenset(get_args(SignalName))),
+    "signal": ("metric", frozenset(METRICS)),
+}
 # The most tool-result text one turn adds to the conversation. Two full results fit.
 MAX_TURN_RESULT_CHARS = 32_000
 # A rough size for text the model has not been charged for yet. Only the provider's
@@ -346,14 +363,79 @@ def _status(
     return f"{note} {text}" if note else text
 
 
+def _quote(
+    value: Any,
+) -> str:
+    """A short, printable form of a rejected value."""
+    text = repr(value)
+    return text if len(text) <= _MAX_QUOTED_CHARS else f"{text[:_MAX_QUOTED_CHARS]}..."
+
+
+def _where(
+    loc: tuple[Any, ...],
+    arguments: Mapping[str, Any],
+) -> str:
+    """Where an error is, naming a finding by its id as well as its list position.
+
+    The prompt asks for ids such as f1, and the other refusals name findings by id, so
+    "findings.4" alone reads as f4 to a model whose fifth finding is f5.
+    """
+    path = ".".join(str(part) for part in loc)
+    if len(loc) < 2 or loc[0] != "findings" or not isinstance(loc[1], int):
+        return path
+    submitted = arguments.get("findings")
+    index = loc[1]
+    finding_id = None
+    if isinstance(submitted, list) and 0 <= index < len(submitted):
+        entry = submitted[index]
+        finding_id = entry.get("finding_id") if isinstance(entry, Mapping) else None
+    rest = ".".join(str(part) for part in loc[2:])
+    if not isinstance(finding_id, str) or not re.fullmatch(_FINDING_ID, finding_id):
+        return path
+    head = f"finding {finding_id} (findings.{index})"
+    return f"{head} {rest}" if rest else head
+
+
+def _not_a_choice(
+    item: Mapping[str, Any],
+) -> str:
+    """A refused fixed-list value: what was sent, and what to do instead.
+
+    metric and signal are both optional, and their names are easy to swap, so the
+    refusal says the field can be left out, and names the other field when the value
+    is one of its names.
+    """
+    value = item["input"]
+    field_name = item["loc"][-1] if item["loc"] else ""
+    text = f"{_quote(value)} is not allowed. {item['msg']}"
+    other = _OTHER_LIST.get(field_name)
+    if other is None:
+        return text
+    other_field, other_names = other
+    if isinstance(value, str) and value in other_names:
+        allowed = item["msg"].removeprefix("Input should be ")
+        text = (
+            f"{_quote(value)} is a {other_field} name: put it in {other_field}, "
+            f"not {field_name}. {field_name} should be {allowed}"
+        )
+    return f"{text}, or leave {field_name} out"
+
+
 def _errors(
     error: ValidationError,
+    arguments: Mapping[str, Any],
 ) -> str:
-    """A ValidationError as short lines the model can act on."""
+    """A ValidationError as short lines the model can act on.
+
+    A value that must be one of a fixed list is quoted back, so the model can see which
+    one was wrong (see _not_a_choice), and an error inside a finding names the finding
+    by its id (see _where).
+    """
     lines = []
     for item in error.errors(include_url=False):
-        where = ".".join(str(part) for part in item["loc"])
-        lines.append(f"{where}: {item['msg']}" if where else item["msg"])
+        where = _where(tuple(item["loc"]), arguments)
+        msg = _not_a_choice(item) if item["type"] == "literal_error" else item["msg"]
+        lines.append(f"{where}: {msg}" if where else msg)
     return "; ".join(lines)
 
 
@@ -440,7 +522,7 @@ def _submit(
             audit=findings,
         )
     except ValidationError as error:
-        return _errors(error)
+        return _errors(error, arguments)
     return findings
 
 
@@ -527,16 +609,20 @@ def _answer(
     view: AuditView,
     model_name: str,
     call: AuditorCall,
-) -> tuple[AuditorFindings | None, str]:
-    """Run one call: accepted findings, or the tool result to send back to the model."""
+) -> AuditorFindings | str:
+    """Run one call: accepted findings, or the text to send back to the model.
+
+    Only submit_findings can return findings. A refused submission returns its error as
+    plain text (see _answer_turn); any other call returns the tool's JSON result.
+    """
     if call.name != SUBMIT_TOOL:
-        return None, call_tool(view, call.name, call.arguments)
+        return call_tool(view, call.name, call.arguments)
     if not isinstance(call.arguments, Mapping):
-        return None, json.dumps({"error": f"{SUBMIT_TOOL}: arguments must be a JSON object"})
+        return f"{SUBMIT_TOOL}: arguments must be a JSON object"
     checked = _submit(summary, comparison, model_name, call.arguments)
     if isinstance(checked, AuditorFindings):
-        return checked, ""
-    return None, json.dumps({"error": f"findings refused: {checked}"})
+        return checked
+    return f"findings refused: {checked}"
 
 
 def _answer_turn(
@@ -551,19 +637,24 @@ def _answer_turn(
     """Answer a turn's calls: accepted findings, and the tool-result characters added.
 
     A result that would pass MAX_TURN_RESULT_CHARS is replaced by an error asking
-    for it again later, so one turn cannot grow the next request without limit.
+    for it again later, so one turn cannot grow the next request without limit. A
+    refused submission is recorded after that check, so the record says whether its
+    error was sent or held back.
     """
     added = 0
     for call in turn.calls:
-        findings, result = _answer(summary, comparison, view, model_name, call)
-        if findings is not None:
-            return findings, added
-        if call.name == SUBMIT_TOOL:
-            tally.rejected += 1
-            # The model sees this error; the log keeps it, so a fallback can be diagnosed.
-            logger.info(f"turn {tally.steps}: submission refused: {result}")
-        if added + len(result) > MAX_TURN_RESULT_CHARS:
+        answer = _answer(summary, comparison, view, model_name, call)
+        if isinstance(answer, AuditorFindings):
+            return answer, added
+        refused = call.name == SUBMIT_TOOL
+        result = json.dumps({"error": answer}) if refused else answer
+        sent = added + len(result) <= MAX_TURN_RESULT_CHARS
+        if not sent:
             result = _TURN_FULL
+        if refused:
+            tally.refuse(answer if sent else NOT_SENT_PREFIX + answer)
+            held = "" if sent else " (not sent: the turn's tool results were full)"
+            logger.info(f"turn {tally.steps}: submission refused{held}: {answer}")
         added += len(result)
         messages.append({"role": "tool", "tool_call_id": call.call_id, "content": result})
     return None, added
@@ -612,7 +703,15 @@ class _Tally:
     steps: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
-    rejected: int = 0
+    # One entry per refused submission; their number is the refusal count.
+    reasons: list[str] = field(default_factory=list)
+
+    def refuse(
+        self,
+        error: str,
+    ) -> None:
+        """Keep a refused submission's error, as the record stores it."""
+        self.reasons.append(refusal_text(error))
 
     def run(
         self,
@@ -630,7 +729,7 @@ class _Tally:
             steps=self.steps,
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
-            rejected_submissions=self.rejected,
+            refusal_reasons=tuple(self.reasons),
         )
 
     def stopped(
@@ -640,7 +739,7 @@ class _Tally:
         reason: str,
     ) -> AuditRun:
         """The run of an audit that ended before its findings were accepted."""
-        return self.run(_fallback(summary, model_name, reason, self.rejected), False, reason)
+        return self.run(_fallback(summary, model_name, reason, len(self.reasons)), False, reason)
 
 
 def investigate(
