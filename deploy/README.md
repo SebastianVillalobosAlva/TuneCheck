@@ -212,6 +212,9 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
        User exouser
        IdentityFile ~/.ssh/<your key>
    ```
+   If you would rather not edit `~/.ssh/config`, add `-i /full/path/to/your/key` after
+   `ssh -T -o BatchMode=yes` in the command step 2 prints. The `open_terminal` line the
+   server prints later carries no key, so add `-i` there too when you type it.
    `uv: command not found`: add `export PATH="$HOME/.local/bin:$PATH"` to
    `~/.bash_profile` on the VM if it has one, or else to `~/.profile` (a login shell reads
    only the first of these it finds). On today's GPU VM uv is in `~/.venvs/uv/bin`, so link
@@ -302,12 +305,19 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   ssh -N -L 8000:127.0.0.1:8000 exouser@<agents-vm>
   ```
 
-  Keep that terminal open. Then the model is at `http://127.0.0.1:8000/v1`. If TuneCheck
-  runs on the Qwen VM, open the tunnel from there.
-- Settings today: the auditor reads the `TUNECHECK_AUDITOR_*` variables in `.env` (see
-  `.env.example`). Once PR #150 lands, all four agents share one set of `TUNECHECK_AGENT_*`
-  variables instead. That PR is still pending, so this guide changes then; until it merges,
-  follow `.env.example` on your branch.
+  Keep that terminal open. Then the model is at `http://127.0.0.1:8000/v1`.
+- If TuneCheck runs on the Qwen VM, that VM has no key for the agents VM (do not copy one
+  there). Relay through your laptop instead, with vLLM for the audit keeping port 8000:
+  ```bash
+  ssh -N -L 127.0.0.1:18001:127.0.0.1:8000 exouser@<agents-vm>
+  ```
+  ```bash
+  ssh -N -R 127.0.0.1:18000:127.0.0.1:18001 exouser@<gpu-vm>
+  ```
+  In the Qwen VM's `.env`, set the agents' base URL to `http://127.0.0.1:18000/v1`. Both
+  tunnels must stay up for the whole run, so keep the laptop awake.
+- Settings: set the `TUNECHECK_AGENT_*` variables in `.env` once for all agents, or the
+  `TUNECHECK_AUDITOR_*` ones to override them for the auditor (see `.env.example`).
 - Use `--max-tokens 150000` for audits on it. The 5 audits of the unchanged fake in the
   auditor pilot used about 86k tokens each and submitted on step 20 of 20, so a 60k cap
   would have ended them in a fallback. On prompt v10, 5 audits of a regressed candidate
@@ -341,9 +351,14 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
   `preview_run`, `start_run` (419 s, ending at `REPORT_READY`), `list_runs`, `get_run`,
   `get_report` and `list_pending_approvals`. Not checked there: installing vLLM from
   scratch (step 2), the agents' block (step 6), a draft suite's approval, and typing a
-  `--decide` command in the terminal the `open_terminal` line opens.
-- No Claude Code or Codex session has loaded the skill yet, and the printed `mcp add`
-  command has not been run.
+  `--decide` command in the terminal the `open_terminal` line opens. The agents' block
+  has since run (next item).
+- On 2026-12-04 a headless Claude Code session loaded the skill and called all six tools,
+  on the fake server and on one real served run (`evals/results/mcp-e2e-2026-12-04/`),
+  with the agents' block and the auditor on the agents VM. It added `-i` to the printed
+  `mcp add` command and relayed the agents' tunnel through the laptop. Still not checked:
+  Codex, a person typing `--decide` in the `open_terminal` terminal, and a stranger
+  following path C.
 - `laptop_trial` has run only against a scripted Ollama server, never a live one. The
   connector it uses ran one case live on 2026-11-11, before this command existed (Training's
   README).
