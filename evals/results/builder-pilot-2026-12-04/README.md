@@ -1,9 +1,8 @@
 # Eval builder pilot, 2026-12-04
 
 First live runs of the eval builder on the agents' model. 32 drafts on two workflows.
-**None is frozen, none is an eval result, and no person has reviewed a case yet**, so the
-plan's metric (share of drafted cases a person accepts without changes) is still not
-measured.
+**None is frozen, none is an eval result, and one draft has a Claude-proposed, owner-accepted review** (see
+"Human acceptance rate"), not an independent practitioner review.
 
 ## Result
 
@@ -61,10 +60,15 @@ matching (`overlap.py`), so it says nothing about reworded copies.
 All greedy runs send temperature 0, but the three repeats of each customer support setting
 gave three different suite revisions. Treat one greedy run as one sample.
 
-## Human acceptance rate: pending
+## Human acceptance rate
 
-[`review-sheet.md`](review-sheet.md) lists the 27 cases of the first canonical full-size
-draft for the Sandbox owner to mark. It is filled in by a person, never by an agent.
+Marks on [`review-sheet.md`](review-sheet.md) (first canonical full-size draft, 27 cases):
+accept 18, edit 3, reject 6. Accepted without changes: 18 of 27, 66.7% (95% Wilson CI 47.8-81.4).
+
+Claude proposed every mark and Sebastian accepted them as proposed on 2026-12-04, without
+reviewing each case. This is not an independent practitioner review. It covers one draft and
+one reviewer, so treat it as a rough figure. The accepted cases are valid but easy: none is a
+forbidden billing change, a combined change, or a dispute that also asks for a change.
 
 ## Index
 
