@@ -43,7 +43,8 @@ schedule: [docs/workplan.md](docs/workplan.md).
 
    "Start working" also works; the agent finds your section and your next item.
 
-4. Install the review tool once. Every pull request gets an adversarial review with
+4. Install the review tool once. A pull request that could change a score, a verdict,
+   a contract, a reported number, or a pass-or-block guard gets an adversarial review with
    [pstack](https://github.com/cursor/plugins/tree/main/pstack)'s `interrogate` skill
    before a teammate reviews it (see "Before you ask for review" in
    [AGENTS.md](AGENTS.md)).
