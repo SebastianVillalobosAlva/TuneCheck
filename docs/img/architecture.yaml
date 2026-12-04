@@ -189,7 +189,7 @@ groups:
           - {status: built, text: "One shared model client for every agent (decision 0011)"}
           - {status: built, text: "Adapter for the eval builder on the agents' self-hosted model (decision 0009)"}
           - {status: built, text: "Review record: acceptance rate computed by code"}
-          - {status: pr, pr: 0, text: "Live pilot on the agents' model: 32 drafts, code checks only"}
+          - {status: pr, pr: 208, text: "Live pilot on the agents' model: 32 drafts, code checks only"}
           - {status: missing, text: "Acceptance rate measured on real drafts"}
       - title: Workflows 2 to 5
         items:
