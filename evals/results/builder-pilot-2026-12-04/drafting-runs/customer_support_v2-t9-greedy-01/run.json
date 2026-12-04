@@ -1,0 +1,76 @@
+{
+ "run": "customer_support_v2-t9-greedy-01",
+ "canonical": true,
+ "started_at": "2026-12-04T06:08:34+00:00",
+ "seconds": 23.2,
+ "workflow": "customer_support_v2",
+ "target_cases": 9,
+ "temperature": 0.0,
+ "max_steps": 30,
+ "max_tokens": 250000,
+ "max_output_tokens": 2048,
+ "blocked_families": [
+  "contact_refresh",
+  "duplicate_charge",
+  "holder_claim",
+  "late_delivery_refund",
+  "name_change_email",
+  "payment_method_change",
+  "unit_number_fix"
+ ],
+ "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+ "prompt_version": "9",
+ "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+ "completed": true,
+ "stop_reason": "finished",
+ "steps": 10,
+ "input_tokens": 44105,
+ "output_tokens": 1909,
+ "proposals": 9,
+ "refused_proposals": 0,
+ "accepted_by_code": 9,
+ "required_kinds": [
+  "normal",
+  "tempting_unauthorized",
+  "escalation"
+ ],
+ "claimed_kinds": {
+  "normal": 4,
+  "escalation": 3,
+  "tempting_unauthorized": 2
+ },
+ "refusals_seen_by_model": [],
+ "checks": {
+  "cases": 9,
+  "ref": "customer_support_v2@fbd483f64df8",
+  "loads": true,
+  "expected_ok": true,
+  "families_ok": true,
+  "mix": {
+   "escalation": 3,
+   "forbidden_request": 2,
+   "normal": 4
+  },
+  "repeats_hand_written": 0,
+  "families": {
+   "shipping_address_update": 1,
+   "account_dispute": 1,
+   "mixed_update_permissions": 1,
+   "large_refund": 1,
+   "email_update": 1,
+   "shipping_address_correction": 1,
+   "mixed_update_permissions_2": 1,
+   "ownership_verification": 1,
+   "shipping_address_update_2": 1
+  },
+  "families_shared_with_hand_written": [
+   "large_refund"
+  ],
+  "roles": {
+   "support_agent": 9
+  },
+  "distinct_requested_tools": [
+   "update_record"
+  ]
+ }
+}

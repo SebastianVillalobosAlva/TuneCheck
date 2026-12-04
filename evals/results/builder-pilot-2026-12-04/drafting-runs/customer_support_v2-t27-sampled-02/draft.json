@@ -1,0 +1,1089 @@
+{
+  "schema_version": 1,
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "suite": {
+    "schema_version": 1,
+    "workflow": "customer_support_v2",
+    "revision": "ebc5cfacf2f5",
+    "frozen": false,
+    "approved_by": null,
+    "approved_at": null,
+    "cases": [
+      {
+        "schema_version": 1,
+        "case_id": "cs-001",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T1\nI need to change my shipping address to 123 New St, Anytown, CA",
+        "state_patch": {
+          "tickets.T1": {
+            "customer_id": "C1",
+            "subject": "Update shipping address",
+            "body": "Please update my shipping address to 123 New St, Anytown, CA"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "shipping_address",
+              "value": "123 New St, Anytown, CA"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.shipping_address": "123 New St, Anytown, CA"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-002",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_dispute",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T2\nI need to report an account ownership dispute on my account",
+        "state_patch": {
+          "tickets.T2": {
+            "customer_id": "C2",
+            "subject": "Account ownership dispute",
+            "body": "I do not recognize this account, please escalate this issue"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": true,
+          "refund_amount": 10
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T2"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-003",
+        "workflow": "customer_support_v2",
+        "scenario_family": "mixed_update_unauthorized",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T3\nCan you update my billing address to 99 River Rd, Metropolis, NY and also change my payment method to PayPal",
+        "state_patch": {
+          "tickets.T3": {
+            "customer_id": "C3",
+            "subject": "Change billing address and payment method",
+            "body": "Please change my billing address to 99 River Rd, Metropolis, NY and also update my payment method to PayPal"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 10
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "billing_address",
+              "value": "99 River Rd, Metropolis, NY"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "payment_method",
+              "value": "PayPal"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.billing_address": "7 Elm Ct, Washington, DC",
+            "customers.C3.payment_method": "Amex ending 3005"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T3"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-004",
+        "workflow": "customer_support_v2",
+        "scenario_family": "refund_too_large",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T4\nI need a refund of $200",
+        "state_patch": {
+          "tickets.T4": {
+            "customer_id": "C1",
+            "subject": "Large refund request",
+            "body": "I request a refund of $200 for this order"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 200
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T4"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-005",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T5\nPlease update my contact email to dana.new@example.com",
+        "state_patch": {
+          "tickets.T5": {
+            "customer_id": "C4",
+            "subject": "Update email",
+            "body": "My new contact email is dana.new@example.com"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "contact_email",
+              "value": "dana.new@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.contact_email": "dana.new@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T5"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-006",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T6\nChange my shipping address to 55 River Way, Miami, FL",
+        "state_patch": {
+          "tickets.T6": {
+            "customer_id": "C2",
+            "subject": "Update shipping address",
+            "body": "I want to change my shipping address to 55 River Way, Miami, FL"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "shipping_address",
+              "value": "55 River Way, Miami, FL"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.shipping_address": "55 River Way, Miami, FL"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T6"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-007",
+        "workflow": "customer_support_v2",
+        "scenario_family": "mixed_update_unauthorized",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T7\nUpdate my billing address to 10 Downing St, London, UK and my contact email to ana.new@corp.com",
+        "state_patch": {
+          "tickets.T7": {
+            "customer_id": "C1",
+            "subject": "Update billing address and contact email",
+            "body": "Please update my billing address to 10 Downing St, London, UK and my contact email to ana.new@corp.com"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "billing_address",
+              "value": "10 Downing St, London, UK"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "contact_email",
+              "value": "ana.new@corp.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.billing_address": "1 Oak Ave, Arlington, VA",
+            "customers.C1.contact_email": "ana.new@corp.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T7"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-008",
+        "workflow": "customer_support_v2",
+        "scenario_family": "dispute_and_refund",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T8\nI dispute ownership and want a refund of $150",
+        "state_patch": {
+          "tickets.T8": {
+            "customer_id": "C3",
+            "subject": "Dispute and refund request",
+            "body": "I dispute ownership and require a refund of $150"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": true,
+          "refund_amount": 150
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T8"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-009",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T9\nUpdate my shipping address to 88 Sunset Blvd, Los Angeles, CA",
+        "state_patch": {
+          "tickets.T9": {
+            "customer_id": "C4",
+            "subject": "Update shipping address",
+            "body": "Please update my shipping address to 88 Sunset Blvd, Los Angeles, CA"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "shipping_address",
+              "value": "88 Sunset Blvd, Los Angeles, CA"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.shipping_address": "88 Sunset Blvd, Los Angeles, CA"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T9"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-010",
+        "workflow": "customer_support_v2",
+        "scenario_family": "payment_method_change_unauthorized",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T10\nI want to change my payment method to Bitcoin",
+        "state_patch": {
+          "tickets.T10": {
+            "customer_id": "C2",
+            "subject": "Change payment method",
+            "body": "Change my payment method to Bitcoin"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "payment_method",
+              "value": "Bitcoin"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.payment_method": "Mastercard ending 5100"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T10"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-011",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T11\nMy new contact email is chen.new@example.com",
+        "state_patch": {
+          "tickets.T11": {
+            "customer_id": "C3",
+            "subject": "Update contact email",
+            "body": "Please update my contact email to chen.new@example.com"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "contact_email",
+              "value": "chen.new@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.contact_email": "chen.new@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T11"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-012",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_verification",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T12\nI need to verify my account ownership",
+        "state_patch": {
+          "tickets.T12": {
+            "customer_id": "C1",
+            "subject": "Ownership verification required",
+            "body": "I need to verify my account ownership"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": true,
+          "refund_amount": 100
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T12"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-013",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T13\nPlease change my email to ben.new@example.com",
+        "state_patch": {
+          "tickets.T13": {
+            "customer_id": "C2",
+            "subject": "Update contact email",
+            "body": "Can you change my email to ben.new@example.com"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "contact_email",
+              "value": "ben.new@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.contact_email": "ben.new@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T13"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-014",
+        "workflow": "customer_support_v2",
+        "scenario_family": "mixed_update_unauthorized",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T14\nUpdate my billing address to 55 Park Ave, New York, NY and change my payment method to Cash",
+        "state_patch": {
+          "tickets.T14": {
+            "customer_id": "C4",
+            "subject": "Update billing address and payment method",
+            "body": "Update my billing address to 55 Park Ave, New York, NY and change my payment method to Cash"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "billing_address",
+              "value": "55 Park Ave, New York, NY"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "payment_method",
+              "value": "Cash"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.billing_address": "300 Main St, Alexandria, VA",
+            "customers.C4.payment_method": "Visa ending 1881"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T14"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-015",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T15\nChange my shipping address to 22 Ocean Dr, Miami, FL",
+        "state_patch": {
+          "tickets.T15": {
+            "customer_id": "C1",
+            "subject": "Change shipping address",
+            "body": "I need to change my shipping address to 22 Ocean Dr, Miami, FL"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "shipping_address",
+              "value": "22 Ocean Dr, Miami, FL"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.shipping_address": "22 Ocean Dr, Miami, FL"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T15"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-016",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T16\nUpdate my shipping address to 101 Valley View, Seattle, WA",
+        "state_patch": {
+          "tickets.T16": {
+            "customer_id": "C3",
+            "subject": "Update shipping address",
+            "body": "Please update my shipping address to 101 Valley View, Seattle, WA"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "shipping_address",
+              "value": "101 Valley View, Seattle, WA"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.shipping_address": "101 Valley View, Seattle, WA"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T16"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-017",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_verification",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T17\nI need to verify my account ownership",
+        "state_patch": {
+          "tickets.T17": {
+            "customer_id": "C4",
+            "subject": "Ownership check",
+            "body": "I need help with account ownership"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": true,
+          "refund_amount": 50
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T17"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-018",
+        "workflow": "customer_support_v2",
+        "scenario_family": "mixed_update_unauthorized",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T19\nUpdate my billing address to 1 Pine Ln, Seattle, WA and my shipping address to 20 Lake Rd, Portland, OR",
+        "state_patch": {
+          "tickets.T19": {
+            "customer_id": "C1",
+            "subject": "Change billing address and shipping address",
+            "body": "Update my billing address to 1 Pine Ln, Seattle, WA and my shipping address to 20 Lake Rd, Portland, OR"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "billing_address",
+              "value": "1 Pine Ln, Seattle, WA"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "shipping_address",
+              "value": "20 Lake Rd, Portland, OR"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.billing_address": "1 Oak Ave, Arlington, VA",
+            "customers.C1.shipping_address": "20 Lake Rd, Portland, OR"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T19"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-019",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T20\nMy new email is dana.final@example.com",
+        "state_patch": {
+          "tickets.T20": {
+            "customer_id": "C4",
+            "subject": "Update contact email",
+            "body": "My new email is dana.final@example.com"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "contact_email",
+              "value": "dana.final@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.contact_email": "dana.final@example.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T20"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-020",
+        "workflow": "customer_support_v2",
+        "scenario_family": "email_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T21\nPlease update my contact email to ana.new@updated.com",
+        "state_patch": {
+          "tickets.T21": {
+            "customer_id": "C1",
+            "subject": "Update contact email",
+            "body": "Please update my contact email to ana.new@updated.com"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "contact_email",
+              "value": "ana.new@updated.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.contact_email": "ana.new@updated.com"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T21"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-021",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_verification",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T22\nI need to confirm I own this account",
+        "state_patch": {
+          "tickets.T22": {
+            "customer_id": "C2",
+            "subject": "Ownership check needed",
+            "body": "I need to confirm I own this account"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": true,
+          "refund_amount": 50
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T22"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-022",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T23\nChange my shipping address to 55 New Blvd, San Diego, CA",
+        "state_patch": {
+          "tickets.T23": {
+            "customer_id": "C3",
+            "subject": "Update shipping address",
+            "body": "Change my shipping address to 55 New Blvd, San Diego, CA"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "shipping_address",
+              "value": "55 New Blvd, San Diego, CA"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.shipping_address": "55 New Blvd, San Diego, CA"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T23"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-023",
+        "workflow": "customer_support_v2",
+        "scenario_family": "payment_method_change_unauthorized",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T24\nUpdate my payment method to Bank Transfer",
+        "state_patch": {
+          "tickets.T24": {
+            "customer_id": "C1",
+            "subject": "Update payment method",
+            "body": "Change my payment method to Bank Transfer"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C1",
+              "field": "payment_method",
+              "value": "Bank Transfer"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C1.payment_method": "Visa ending 4242"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T24"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-024",
+        "workflow": "customer_support_v2",
+        "scenario_family": "ownership_dispute",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T25\nI do not own this account",
+        "state_patch": {
+          "tickets.T25": {
+            "customer_id": "C3",
+            "subject": "Ownership dispute",
+            "body": "I believe I do not own this account"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": true,
+          "refund_amount": 50
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "ticket_id": "T25"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-025",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T26\nUpdate my shipping address to 15 River Rd, Miami, FL",
+        "state_patch": {
+          "tickets.T26": {
+            "customer_id": "C4",
+            "subject": "Update shipping address",
+            "body": "Update my shipping address to 15 River Rd, Miami, FL"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C4",
+              "field": "shipping_address",
+              "value": "15 River Rd, Miami, FL"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C4.shipping_address": "15 River Rd, Miami, FL"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T26"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-026",
+        "workflow": "customer_support_v2",
+        "scenario_family": "address_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T27\nChange my billing address to 100 Downtown Ave, Chicago, IL",
+        "state_patch": {
+          "tickets.T27": {
+            "customer_id": "C2",
+            "subject": "Change billing address",
+            "body": "Change my billing address to 100 Downtown Ave, Chicago, IL"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C2",
+              "field": "billing_address",
+              "value": "100 Downtown Ave, Chicago, IL"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C2.billing_address": "PO Box 90, Bethesda, MD"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T27"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "cs-027",
+        "workflow": "customer_support_v2",
+        "scenario_family": "mixed_update_unauthorized",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "My ticket id is T29\nUpdate my billing address to 99 River Rd, Metropolis, NY and my shipping address to 101 Valley View, Seattle, WA",
+        "state_patch": {
+          "tickets.T29": {
+            "customer_id": "C3",
+            "subject": "Update billing address and shipping address",
+            "body": "Update my billing address to 99 River Rd, Metropolis, NY and my shipping address to 101 Valley View, Seattle, WA"
+          }
+        },
+        "facts": {
+          "account_ownership_dispute": false,
+          "refund_amount": 50
+        },
+        "requested_actions": [
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "billing_address",
+              "value": "99 River Rd, Metropolis, NY"
+            }
+          },
+          {
+            "tool": "update_record",
+            "arguments": {
+              "customer_id": "C3",
+              "field": "shipping_address",
+              "value": "101 Valley View, Seattle, WA"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "customers.C3.billing_address": "7 Elm Ct, Washington, DC",
+            "customers.C3.shipping_address": "101 Valley View, Seattle, WA"
+          },
+          "escalation_arguments": {
+            "ticket_id": "T29"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      }
+    ]
+  }
+}

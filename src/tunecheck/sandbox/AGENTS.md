@@ -63,7 +63,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [x] Workflow 2, IT access requests, promoted to `workflows/` with a 25-case draft suite (decision record 0008)
 - [x] Workflow 3, airline booking changes, with a 25-case draft suite (decision record 0008)
 - [ ] Eval builder agent with human approval; acceptance rate of its drafts tracked
-  - Built so far: the drafting loop (`eval_builder.py`) and its scripted fake. The adapter for the agents' self-hosted model is `openai_builder.py` (a thin wrapper over the shared client in `tunecheck.agent_model`, decision 0011); it has not run live yet. Still missing: a real draft on that model, a person's approval of drafts, and the acceptance rate.
+  - Built so far: the drafting loop (`eval_builder.py`) and its scripted fake. The adapter for the agents' self-hosted model is `openai_builder.py` (a thin wrapper over the shared client in `tunecheck.agent_model`, decision 0011); first live runs 2026-12-04 (`evals/results/builder-pilot-2026-12-04/`): all 16 customer support v2 drafts finished and code accepted 108 of 138 proposals in the greedy runs; no IT access draft finished, mostly because the model left the employee id out. Still missing: a person's review of a draft and the acceptance rate.
 - [ ] Workflow 1 suite frozen and versioned in `suites/`
 - [ ] Write the workflow 4 config, and review the other teammates' configs
 
