@@ -557,11 +557,15 @@
 <text x="356.5" y="2892.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">ModelLens probe</text>
 <text x="356.5" y="2910.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
 <text x="621.1" y="2910.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<circle cx="363.53333333333336" cy="2929.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 2929.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="376.5" y="2933.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ModelLens pinned with Qwen3 support</text>
-<circle cx="363.53333333333336" cy="2952.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="376.5" y="2956.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Probe trained, reported on held-out</text>
-<text x="376.5" y="2973.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">families</text>
+<text x="621.1" y="2925.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 3 in review</text>
+<circle cx="363.53333333333336" cy="2943.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 2943.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="376.5" y="2947.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ModelLens pinned with Qwen3 support</text>
+<rect x="356.53333333333336" y="2958.0" width="38" height="16" rx="8" fill="#0969DA"/><text x="375.5" y="2970.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#214</text>
+<text x="400.5" y="2970.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Probe code, tested on a tiny</text>
+<text x="400.5" y="2987.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">random model</text>
+<circle cx="363.53333333333336" cy="3006.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="3010.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Probe trained, reported on held-out</text>
+<text x="376.5" y="3027.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">families</text>
 <rect x="959.6" y="2403.0" width="610.4" height="985.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
 <text x="973.6" y="2429.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Course evals</text>
 <text x="973.6" y="2449.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">evals/, the highest-weighted deliverable · owner: Sandbox and Audit</text>

@@ -266,6 +266,7 @@ groups:
       - title: ModelLens probe
         items:
           - {status: built, text: "ModelLens pinned with Qwen3 support"}
+          - {status: pr, pr: 214, text: "Probe code, tested on a tiny random model"}
           - {status: missing, text: "Probe trained, reported on held-out families"}
 
   evals:
