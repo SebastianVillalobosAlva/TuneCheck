@@ -405,6 +405,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `METRICS_VERSION` | `contracts/report.py` | The run-level metric table |
 | `SIGNALS_VERSION` | `contracts/report.py` | The five signals |
 | `FLAG_RULE_VERSION` | `audit/flag.py` | Lost case and flag rule |
+| `CHOOSE_K_VERSION` | `audit/k_choice.py` | How k is worked out from the calibration controls |
 | `SCORES_VERSION` | `audit/scores.py` | What Audit copies into a score summary |
 | `WRITTEN_FOR_SCORER_VERSION` | `audit/baseline_prompt.py` | The scorer version the baseline prompt was written for |
 | `RUBRIC_VERSION` | `evals/scorer_agreement.py` | Eval 1 questions |
