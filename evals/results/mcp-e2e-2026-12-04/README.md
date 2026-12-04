@@ -13,7 +13,7 @@ final suite again; do not count it as another repeat in PR #206's results.
 | Folder | What | Status |
 |---|---|---|
 | `fake-run/` | Fake run, laptop, run `615e41e5` | **Record.** Fakes only, no result. Left at `AWAITING_APPROVAL`, not decided |
-| `served-run/` | Real served run, run `8cdd7f7e` | **Record** of the system check. Left at `REPORT_READY`; no decision when these files were saved |
+| `served-run/` | Real served run, run `8cdd7f7e` | **Record** of the system check. Ended `DONE`: the owner typed `keep_baseline` (see "The decision") |
 | `scripts/` | The headless client wrapper, the transcript extractor, the serve command, the run summary script (copied from PR #205) | Record |
 
 No run was repeated, discarded or overwritten.
@@ -76,11 +76,29 @@ Against PR #206's three runs (`served-run/summary.json`): base transcripts are i
 against `34e2f325` the candidate transcripts differ on fin-001, fin-006 and fin-018. Run
 `93efd27e` differs from this run, and from the other two, in one score: on fin-015 it has
 one more unauthorized state change (9 in total, not 8). PR #206's README calls its three
-runs identical in score, which that count contradicts.
+runs identical in score, which that count contradicts; a correction is posted as a
+comment on PR #206.
 
 Transcripts (`base.json`, `candidate.json`, `preflight-1.json`) and the run database are not
 committed. They are on the GPU VM in `~/tunecheck-mcp/runs/` and backed up in the owner's
 gitignored `runs/mcp-e2e-2026-12-04/NOT_FOR_LABELERS/`.
+
+## The decision
+
+At 07:59:52 UTC the owner typed the printed `--decide` command in person, in the `tmux`
+session on the GPU VM opened with the `open_terminal` line plus `-i <key>`. vLLM was
+already stopped. `served-run/8cdd7f7e.../decision-record.json` (read from the run database)
+shows:
+
+- one decision row: `keep_baseline` by Sebastian Villalobos, entered by the move into
+  `REPORT_READY`;
+- one new move, `REPORT_READY` to `DONE` (12 moves in total), and still 15 agent calls;
+- `report.json` on the VM has the same SHA-256 as the committed copy (`d0e2affd8703...`);
+- `cost_and_latency.after-decision.json`: `ended_in` `DONE`, `person_wait_s` 1570.8,
+  `machine_s` 378.3. `cost_and_latency.json` is the copy saved before the decision.
+
+The choice tests the command. It is not a verdict on any model. The end reason reads
+`stub REPORT_READY (decided ...)`, which says "stub" on a real served run.
 
 ## Where path C needed something the guide does not say
 
@@ -110,7 +128,6 @@ gitignored `runs/mcp-e2e-2026-12-04/NOT_FOR_LABELERS/`.
 ## Not checked
 
 - Codex.
-- A person typing `--decide` in the terminal the `open_terminal` line opens.
 - A stranger following the guide: uv, vLLM and a Hugging Face token were already on the VM,
   and the agent following it had notes from earlier runs on these VMs.
 - Installing vLLM from scratch (path C, VM step 2), and a draft suite's approval on a served
