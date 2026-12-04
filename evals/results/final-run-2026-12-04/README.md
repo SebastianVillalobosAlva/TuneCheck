@@ -107,4 +107,4 @@ per-request seed before it is sent. The saved requests show the real values; the
 because they describe the client's defaults. Treat this folder's `sampling.json` as the
 record of the decoding settings.
 
-Results: running; they are added to `sampled/` in this pull request when the runs finish.
+Results are in `sampled/README.md`. In short: the greedy run's lost case (fin-016) shows up in 1 of 3 seeds, and its improvement (fin-013) in none, so both single-case differences fall within sampling noise.
