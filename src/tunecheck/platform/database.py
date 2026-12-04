@@ -1036,6 +1036,37 @@ class RunDatabase:
                 ),
             )
 
+    def handler_windows(
+        self,
+        run_id: str,
+    ) -> list[tuple[State, datetime, datetime]]:
+        """Each handler run's state, start and end (UTC), oldest first.
+
+        The start is started_at as saved, or created_at less elapsed_s for rows
+        saved before that column; the end is created_at, when the run was saved.
+        An agent call inside a window was made by that handler run, whose
+        saved usage prices it.
+
+        Args:
+            run_id: The run to read.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT state, elapsed_s, created_at, started_at FROM handler_runs"
+                " WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            ).fetchall()
+        windows = []
+        for state, elapsed_s, created_at, started_at in rows:
+            end = datetime.fromisoformat(created_at)
+            start = (
+                datetime.fromisoformat(started_at)
+                if started_at is not None
+                else end - timedelta(seconds=elapsed_s)
+            )
+            windows.append((State(state), start, end))
+        return windows
+
     def agent_calls(
         self,
         run_id: str,

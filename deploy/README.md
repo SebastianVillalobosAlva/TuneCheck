@@ -26,6 +26,10 @@ uv sync --all-extras
 uv run pytest -q          # should end in "passed"; a few tests that download models skip
 ```
 
+On the GPU VM, if a vLLM server is running, it holds most of the GPU memory and the tests in
+`tests/training/test_merge_adapter.py` fail with `CUDA error: out of memory`. Hide the GPU
+from the tests with `CUDA_VISIBLE_DEVICES= uv run pytest -q`.
+
 ## 2. Path A: a fake run, no GPU
 
 ```bash
@@ -108,16 +112,40 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
 
 **On the VM, once:**
 
-1. Clone the repo and run `uv sync --all-extras`, as in section 1. Use `tmux` on the VM
-   for anything that has to outlive your SSH connection (`tmux new -A -s tunecheck`); a
-   dropped connection otherwise stops it.
-2. Install vLLM 0.32.0 in its own environment (not the project's; see the top of
-   `src/tunecheck/training/README.md`) and run `vllm download-kernels` there once.
-3. Download the candidate adapter at its pinned commit:
+1. Clone the repo and run `uv sync --all-extras`, as in section 1. The repo is private,
+   so a VM with no GitHub login cannot clone it (`could not read Username`). Without putting
+   a token on the VM, send it a git bundle from your laptop:
    ```bash
-   uv run hf download <owner>/<repo> --revision <40 hex> --local-dir /home/exouser/adapters/candidate
+   # on your laptop, in the clone
+   git switch main && git pull
+   git bundle create tunecheck.bundle HEAD main
+   scp tunecheck.bundle exouser@<gpu-vm>:
+   # on the VM
+   git clone tunecheck.bundle tunecheck
    ```
-4. Print the exact `vllm serve` command for the base model and that adapter (Training's
+   On today's GPU VM `~/tunecheck` already exists as an old copy that is not a git checkout,
+   so clone into another folder (the 2026-12-01 runs used `~/tunecheck-main`) and use that
+   path wherever this guide says `/home/exouser/tunecheck`.
+   Use `tmux` on the VM for anything that has to outlive your SSH connection
+   (`tmux new -A -s tunecheck`); a dropped connection otherwise stops it.
+2. Install vLLM 0.32.0 in its own environment (not the project's; see the top of
+   `src/tunecheck/training/README.md`) and run `vllm download-kernels` there once. On
+   today's GPU VM it is already at `~/.venvs/vllm`.
+3. Download the candidate adapter at its pinned commit, then copy only the files the
+   adapter check allows into a serving folder. A private repo needs a Hugging Face login on
+   the VM (`uv run hf auth login`, with a read token).
+   ```bash
+   uv run hf download <owner>/<repo> --revision <40 hex> --local-dir /home/exouser/adapters/download
+   mkdir /home/exouser/adapters/candidate
+   cd /home/exouser/adapters/download
+   cp adapter_model.safetensors adapter_config.json /home/exouser/adapters/candidate/
+   cp README.md smoke-result.json /home/exouser/adapters/candidate/ 2>/dev/null
+   cd /home/exouser/tunecheck
+   ```
+   Do not serve the download folder itself. It also holds `.cache/`, `.gitattributes` and,
+   for older exports, tokenizer files, and the check refuses it with
+   `adapter directory contains unexpected files or directories`.
+4. Print the `vllm serve` command for the base model and that adapter (Training's
    `serve_command`; this only builds the command, it starts nothing):
    ```bash
    uv run python -c 'import shlex; from pathlib import Path
@@ -125,24 +153,38 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    print(shlex.join(serve_command("Qwen/Qwen3-8B", "<40 hex base revision>",
          {"candidate": Path("/home/exouser/adapters/candidate")})))'
    ```
-   Run what it prints from the vLLM environment, inside `tmux`, with
-   `VLLM_SERVER_DEV_MODE=1` set in front of it. Without that variable the server hides
-   `/server_info`, the serving check cannot confirm what it serves, and every run ends
-   `BLOCKED` at preflight. Training owns serving; "Serving for audit runs" in its README
-   explains the checks.
+   Run what it prints from the vLLM environment, inside `tmux`, with two changes:
+   - Add `--gpu-memory-utilization 0.88`. Without it vLLM asks for 0.92 of the 20 GB GPU,
+     more than is free, and exits during startup (`Free memory on device cuda:0 ... is less
+     than desired GPU memory utilization`).
+   - Set these in front of it:
+     ```bash
+     export VLLM_SERVER_DEV_MODE=1 VLLM_HOST_IP=127.0.0.1 GLOO_SOCKET_IFNAME=lo NCCL_SOCKET_IFNAME=lo
+     ```
+     Without `VLLM_SERVER_DEV_MODE=1` the server hides `/server_info`, the serving check
+     cannot confirm what it serves, and every run ends `BLOCKED` at preflight. The other
+     three keep vLLM's internal sockets on `127.0.0.1`; check with `ss -ltn` that only SSH
+     and services you know about listen on another address.
+
+   Training owns serving; "Serving for audit runs" in its README explains the checks.
 5. Write a served run file, for example `run.json` in the repo. Its shape is in
    `src/tunecheck/platform/served_run.py` (`load_served_run`):
    ```json
    {"config": {"base_model": "Qwen/Qwen3-8B", "base_revision": "<40 hex>",
-               "thinking_mode": false, "workflow": "customer_support_v1",
+               "thinking_mode": false, "workflow": "customer_support_v2",
                "precision": "bf16",
+               "eval": {"suite": "customer_support_v2@2920d22dbeae"},
                "candidate": {"source": "existing_adapter",
                              "adapter": "<owner>/<repo>@<40 hex>"}},
     "serving": {"base_url": "http://localhost:8000/v1", "runtime": "vllm-0.32.0",
                 "candidate_model_id": "candidate",
                 "adapter_path": "/home/exouser/adapters/candidate",
-                "gpu_usd_per_hour": null}}
+                "gpu_usd_per_hour": null, "flag_k": 2}}
    ```
+   `eval.suite` names a frozen suite, so a run goes to the report without waiting for a
+   suite approval. A frozen suite needs `flag_k`; 2 is the development value in
+   `evals/DESIGN.md` and is never used for a reported result. Leave `eval` and `flag_k` out
+   to draft from the workflow's draft suite, which a person then approves in every run.
    Set `gpu_usd_per_hour` to the instance's rate if you know it. Left null, spend is saved
    as unknown, never as zero.
 6. Optional, for the auditor agent: add `"agents": {"instance": "<agents VM name>",
@@ -160,9 +202,20 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    ```
    It must print only uv's version line: anything else a login script prints would break
    the MCP connection, which shares that output. `Host key verification failed`: log in
-   once with plain `ssh exouser@<gpu-vm>` and accept the key. `uv: command not found`: add
-   `export PATH="$HOME/.local/bin:$PATH"` to `~/.bash_profile` on the VM if it has one, or
-   else to `~/.profile` (a login shell reads only the first of these it finds).
+   once with plain `ssh exouser@<gpu-vm>` and accept the key. `Permission denied
+   (publickey,password)`: your key is not one SSH tries by itself, and the registered command
+   names no key. Name it in `~/.ssh/config`, and use the alias as the address everywhere
+   below (the alias also survives an IP change after the VM is unshelved):
+   ```
+   Host tunecheck-gpu
+       HostName <current IP>
+       User exouser
+       IdentityFile ~/.ssh/<your key>
+   ```
+   `uv: command not found`: add `export PATH="$HOME/.local/bin:$PATH"` to
+   `~/.bash_profile` on the VM if it has one, or else to `~/.profile` (a login shell reads
+   only the first of these it finds). On today's GPU VM uv is in `~/.venvs/uv/bin`, so link
+   it once: `mkdir -p ~/.local/bin && ln -s ~/.venvs/uv/bin/uv ~/.local/bin/uv`.
 2. Install the skill and print the command that registers the server over SSH. The
    installer needs only Python's standard library, so it runs without the full install
    (and works on a Mac that cannot install PyTorch); run this from the clone:
@@ -192,10 +245,12 @@ steps above done once, this is the whole session; run every step inside `tmux`.
 
 1. **Time a cold model load.** Make sure nothing answers on port 8000 (the timer refuses
    to start otherwise, since an old server would be timed instead). Right after the VM
-   boots, or after dropping the page cache, start vLLM through the timer, with the
-   command step 4 printed and the full path to the vLLM environment's `vllm`:
+   boots, or after dropping the page cache
+   (`sync && echo 3 | sudo tee /proc/sys/vm/drop_caches`), set step 4's variables and start
+   vLLM through the timer, with the command step 4 printed (plus its memory flag) and the
+   full path to the vLLM environment's `vllm`:
    ```bash
-   VLLM_SERVER_DEV_MODE=1 uv run python -m benchmarks.model_loading --state cold \
+   uv run python -m benchmarks.model_loading --state cold \
        --base-url http://localhost:8000/v1 --label "Qwen3-8B bf16 + adapter" \
        --hardware "Jetstream2 g3.large" -- /path/to/vllm-env/bin/vllm serve <the rest>
    ```
@@ -211,9 +266,12 @@ steps above done once, this is the whole session; run every step inside `tmux`.
    `REPORT_READY` undecided (do not decide them: the summary is already taken), and stops
    at the first run that does not make a report, or once known spend reaches the cap. A
    batch that stops prints its row marked STOPPED and saves no results file. Set
-   `gpu_usd_per_hour` in `run.json`, or spend is unknown and the cap cannot bound it.
-   **Until #123 is merged, every served run waits at `AWAITING_APPROVAL`** for a person to
-   approve the draft suite, so the batch stops after run 1. Until then: start each run with
+   `gpu_usd_per_hour` in `run.json`, or spend is unknown and the cap cannot bound it. The
+   runner also lists every run under "unknown spend" because preflight reports no usage;
+   `AUDIT_RUN`'s spend is still priced and counted against the cap.
+   **On a draft suite every run waits at `AWAITING_APPROVAL`** for a person, so the batch
+   stops after run 1; name a frozen suite in `run.json` (step 5). To benchmark a draft
+   suite, start each run with
    `uv run python -m tunecheck.main --db runs/bench-<date>/tunecheck.db --served-run
    run.json --task "..."`, approve it with the `--decide` command it prints, then `uv run
    python -m benchmarks.summarize --runs-dir runs/bench-<date> --label "..." --out
@@ -269,15 +327,23 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
 | A run ends `BLOCKED` at preflight | Read the run's reason (`get_run`, or the run folder's `preflight-*.json`): the model failed the tool-use or memory check, or the server could not be verified |
 | A run shows `running` and nothing moves | The terminal that carried it was closed; the run is not resumable today. Use `tmux` (section 5) |
 | Every run ends `BLOCKED` at preflight, "server could not be verified" | vLLM was started without `VLLM_SERVER_DEV_MODE=1` |
+| vLLM exits during startup, "Free memory on device cuda:0 ... is less than desired" | Add `--gpu-memory-utilization 0.88` (section 5, step 4) |
+| A run ends `FAILED`, "adapter directory contains unexpected files or directories" | The served folder is a download or export folder; serve a folder with only the allowed files (section 5, step 3) |
+| Tests fail on the VM with `CUDA error: out of memory` | vLLM holds the GPU; run `CUDA_VISIBLE_DEVICES= uv run pytest -q` |
 | The laptop trial counts most episodes as errors | Read an episode file: usually `--max-tokens` or `--max-elapsed-s` is too low for the laptop |
 | `laptop trial stopped: cannot reach Ollama` | Start Ollama (`ollama serve`) |
 
 ## What is not checked yet
 
-- Path C has not run end to end on the GPU VM with these instructions; that waits for VM
-  access. The SSH path is tested only with commands built in tests.
-- No Claude Code or Codex session has loaded the skill yet. The MCP server was checked by
-  hand over stdio on the fakes.
+- Path C ran on the GPU VM on 2026-12-01 at `af31b76`, with the smoke adapter and a
+  frozen suite. A script played the coding agent: it started the server with the SSH
+  command the installer printed (plus `-F` for a temporary SSH config), then
+  `preview_run`, `start_run` (419 s, ending at `REPORT_READY`), `list_runs`, `get_run`,
+  `get_report` and `list_pending_approvals`. Not checked there: installing vLLM from
+  scratch (step 2), the agents' block (step 6), a draft suite's approval, and typing a
+  `--decide` command in the terminal the `open_terminal` line opens.
+- No Claude Code or Codex session has loaded the skill yet, and the printed `mcp add`
+  command has not been run.
 - `laptop_trial` has run only against a scripted Ollama server, never a live one. The
   connector it uses ran one case live on 2026-11-11, before this command existed (Training's
   README).

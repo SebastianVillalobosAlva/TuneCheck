@@ -397,7 +397,7 @@ def test_investigate_run_twice_reuses_the_saved_report(tmp_path: Path) -> None:
     saved = path.read_bytes()
     step = _investigate_again(runs, end.run_id)
     assert step.next_state is State.REPORT_READY
-    assert step.outputs == {"report_path": str(path)}
+    assert step.outputs == {"report_path": str(path), "auditor_mode": "fake"}
     assert path.read_bytes() == saved  # Reused, not rewritten.
 
 

@@ -1,0 +1,52 @@
+2026-12-03 05:48:19,360,p6102,{harness.py:848},INFO,wrote /home/exouser/tunecheck-eval2/evals/results/eval2-pilot-2026-12-03/rows-20261203T054819Z.json
+Eval 2 at k=2, m=3 (flag rule: audit.flag@1)
+
+m=2  (neighbouring m)
+  detection rate (regressed planted candidates flagged)
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  false alarm rate, benign controls
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  clean planted candidates flagged
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  misses: none
+
+m=3
+  detection rate (regressed planted candidates flagged)
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  false alarm rate, benign controls
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  clean planted candidates flagged
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  misses: none
+
+m=4  (neighbouring m)
+  detection rate (regressed planted candidates flagged)
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  false alarm rate, benign controls
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  clean planted candidates flagged
+    by candidate : no rate (n=0)
+    by source    : no rate (n=0)
+    drop one source: not defined
+  misses: none
+
+unchanged control: 0 of 3 reruns of one function flagged (no interval)
+rows left out of every rate (no verification label yet): 0
+
+pooled row agreement, not the headline (rows, not candidates): no rate (n=0)

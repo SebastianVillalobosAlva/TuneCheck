@@ -44,6 +44,7 @@ from tunecheck.contracts import (
     content_hash,
 )
 from tunecheck.platform import mcp_server, served_run
+from tunecheck.platform.cost_report import build_cost_report, format_cost_report
 from tunecheck.platform.database import RunDatabase, Transition, Usage
 from tunecheck.platform.graph import resume_run, run_request
 from tunecheck.platform.handlers import RunContext
@@ -1029,6 +1030,30 @@ def test_the_auditor_agent_writes_the_report_and_every_call_is_logged_with_its_s
     assert gpu_usd == pytest.approx(sum(call.seconds for call in calls))
     assert State.INVESTIGATE not in db.measurements(move.run_id).unreported_usage
 
+    # The cost report (version 6) shows the same calls, by state.
+    report = build_cost_report(db, move.run_id)
+    total = report["agent_calls"]["total"]
+    assert (total["calls"], total["failed"], total["input_tokens"], total["output_tokens"]) == (
+        3,
+        0,
+        600,
+        90,
+    )
+    assert total["models"] == [AGENT_NAME] and total["instances"] == ["agents-vm"]
+    assert list(report["agent_calls"]["by_state"]) == ["INVESTIGATE"]
+    assert total["unpriced"] == 0  # INVESTIGATE's handler run saved, so every call is priced.
+    text = format_cost_report(report)
+    assert "agent calls: 3 (0 failed, 0 unpriced)" in text and AGENT_NAME in text
+    assert "agent calls by state (state, calls, failed, unpriced, seconds, tokens in/out):" in text
+    # Which auditor ran, so benchmarks never pool this run with a fake-auditor one.
+    assert report["auditor"] == {
+        "kind": "agents' model",
+        "model": AGENT_NAME,  # The configured model, not the audit record's auditor_model.
+        "max_steps": out["auditor_max_steps"],
+        "max_tokens": out["auditor_max_tokens"],
+    }
+    assert isinstance(out["auditor_max_steps"], int)
+
 
 def _handler_rows(db: RunDatabase, run_id: str) -> list[tuple]:
     with sqlite3.connect(db.path) as conn:
@@ -1071,6 +1096,10 @@ def test_an_agents_server_error_fails_the_run_and_keeps_every_call_it_made(
     assert (second.input_tokens, second.output_tokens) == (None, None)
     # The crash left INVESTIGATE's spend unknown, not zero.
     assert State.INVESTIGATE in db.measurements(move.run_id).unreported_usage
+    # The cost report counts the failed call, and its unknown tokens stay unknown.
+    total = build_cost_report(db, move.run_id)["agent_calls"]["total"]
+    assert (total["calls"], total["failed"]) == (2, 1)
+    assert (total["input_tokens"], total["output_tokens"]) == (None, None)
 
 
 def test_without_an_agents_block_the_fake_auditor_runs_and_no_call_is_logged(
@@ -1530,6 +1559,13 @@ def test_the_gpu_cost_is_labelled_as_episode_seconds_only(
     report = build_cost_report(db, move.run_id)
     assert report["comparison"]["gpu_cost_basis"] == "episode_seconds_only"
     assert "EPISODE SECONDS ONLY" in format_cost_report(report)
+    # No agents block: Audit's fake auditor wrote the report, and the record says so.
+    assert report["auditor"] == {
+        "kind": "fake",
+        "model": None,
+        "max_steps": None,
+        "max_tokens": None,
+    }
 
 
 def _frozen_suites_dir(

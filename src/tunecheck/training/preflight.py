@@ -46,7 +46,9 @@ from tunecheck.training.pilot import DEFAULT_WORKFLOW, check_limits, pilot_case_
 logger = logging.getLogger(__name__)
 
 # training-preflight-3: any workflow with a draft suite is supported (training-pilot-8).
-PREFLIGHT_VERSION = "training-preflight-3"
+# training-preflight-4: the report file records the verdict under "preflight", so a
+# block on GPU memory alone no longer leaves only the pilot's "passed" in the file.
+PREFLIGHT_VERSION = "training-preflight-4"
 CHECKS = ("workflow_supported", "server_verified", "server_available", "memory_fits", "tool_use")
 _UNAVAILABLE = "provenance evidence unavailable or malformed"
 _NO_READING = "no GPU memory reading"
@@ -203,6 +205,24 @@ def _verdict(
     return PreflightResult(passed, tuple(reasons), checks, workflow, report, retryable)
 
 
+def _record_verdict(
+    output: Path,
+    result: "PreflightResult",
+) -> None:
+    """Add the verdict to the report file the run just wrote, replacing it atomically."""
+    saved = json.loads(output.read_text(encoding="utf-8"))
+    saved["preflight"] = {
+        "preflight_version": PREFLIGHT_VERSION,
+        "passed": result.passed,
+        "retryable": result.retryable,
+        "reasons": list(result.reasons),
+        "checks": result.checks,
+    }
+    pending = output.with_name(output.name + ".tmp")
+    pending.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
+    pending.replace(output)
+
+
 def _case_ids(
     workflow: str,
 ) -> tuple[tuple[str, ...], str | None]:
@@ -305,7 +325,9 @@ def run_preflight(
         checks = dict.fromkeys(CHECKS) | {"workflow_supported": False}
         reason = f"no preflight cases for workflow {workflow!r}: {unsupported}"
         report = _write_unsupported(output, workflow, reason)
-        return PreflightResult(False, (reason,), checks, workflow, report)
+        result = PreflightResult(False, (reason,), checks, workflow, report)
+        _record_verdict(output, result)
+        return result
     report = run_pilot(
         base_url,
         model_id,
@@ -323,6 +345,7 @@ def run_preflight(
         output=output,
     )
     result = _verdict(workflow, case_ids, report, max_used_fraction)
+    _record_verdict(output, result)
     logger.info(f"{result.summary}; checks {result.checks}")
     return result
 

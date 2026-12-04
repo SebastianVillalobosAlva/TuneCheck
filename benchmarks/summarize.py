@@ -12,8 +12,15 @@ this reads one batch's files and prints one row of the README table, plus notes.
 The rules, so every figure means what the row says:
 
 - One batch, one setup. --runs-dir must be a folder holding only this batch (give each
-  batch its own --db). Runs whose model, base revision, config, suite or state machine
-  version differ are refused, not averaged together.
+  batch its own --db). Runs whose model, base revision, config, suite, state machine
+  version or auditor differ are refused, not averaged together.
+- The auditor is part of the setup: a fake-auditor run and a model-backed one did
+  different INVESTIGATE work, as did model-backed runs with another model or caps.
+  The cost report saves it from version 6 (auditor: kind, model, max_steps,
+  max_tokens). A record without it (version 5 or older), or whose run never saved
+  which auditor ran, cannot be placed in a setup, so it is left out and named.
+  So in practice no version 5 record reaches a figure, though MACHINE_S_RULE pools
+  5 and 6.
 - Only runs that produced a report count. Runs are grouped by the cost report's own
   comparability rule: imported adapters (candidate_source existing_adapter, no training)
   or trained candidates (candidate_source train, training ran), never both. Anything
@@ -22,16 +29,18 @@ The rules, so every figure means what the row says:
   summarizes fake runs only. Their numbers time Python, not a model.
 - Latency is machine_s (cost report version 4 or later): the run's time without the
   stretches it waited for a person. A record without it is left out of every time
-  figure and named; end_to_end_s is never pooled with machine_s. Version 5 counts a
-  person's-step handler as machine time, where 4 counted it as waiting, so a batch
-  whose machine_s comes from both is refused.
+  figure and named; end_to_end_s is never pooled with machine_s. Versions 5 and 6
+  count a person's-step handler as machine time, where 4 counted it as waiting, so
+  a batch whose machine_s mixes 4 with 5 or 6 is refused (MACHINE_S_RULE).
 - Percentiles use the nearest-rank method; each figure prints the n behind it.
 - Throughput is 60 * n / sum(machine_s), reports per minute when runs go one at a time.
   At a concurrency above 1 runs overlap, so that figure, and the GPU cost (each run is
   billed the whole GPU for shared seconds), would be wrong; both are then not computed.
-- Cost is the comparison's dollars, training kept apart. AUDIT_RUN carries the GPU cost,
-  so a report whose AUDIT_RUN spend is unknown (for example, no GPU rate was set) has
-  unknown dollars and tokens: left out of those figures and counted, never read as $0.
+- Cost is the comparison's dollars, training kept apart: AUDIT_RUN's GPU time, and from
+  version 6 the auditor agent's at INVESTIGATE. A report whose GPU cost is partly
+  unknown (AUDIT_RUN or INVESTIGATE reported none, for example no GPU rate, or an
+  agent call went unpriced) has unknown dollars and tokens: left out of those figures
+  and counted, never read as a cost.
   GPU dollars leave out model loading and idle time, so they are always a lower bound.
 """
 
@@ -44,12 +53,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tunecheck.platform.cost_report import COST_REPORT_FILE
+from tunecheck.platform.cost_report import AUDITOR_FIELDS, COST_REPORT_FILE
 from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
 
-KNOWN_VERSIONS = (3, 4, 5)
+# How each version measures machine_s, the one table to change for a new version.
+# 6 added agent_calls but kept 5's rule, so 5 and 6 pool; 4 counted a person's-step
+# handler as waiting, so it does not. Version 3 has no machine_s at all.
+MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5"}
+KNOWN_VERSIONS = (3, *MACHINE_S_RULE)
+# The states whose spend is the comparison's GPU cost: unknown there means unknown cost.
+COST_STATES = ("AUDIT_RUN", "INVESTIGATE")
 # Fields that must be the same for every run in one batch (hard rule 8).
 SETUP_FIELDS = (
     "final_model",
@@ -58,6 +73,9 @@ SETUP_FIELDS = (
     "suite_ref",
     "state_machine_version",
 )
+# The auditor's fields, also part of the setup: setup["auditor_kind"] and so on.
+AUDITOR_SETUP_FIELDS = tuple(f"auditor_{name}" for name in AUDITOR_FIELDS)
+NO_AUDITOR = "auditor not recorded (cost report before version 6, or the run never saved it)"
 
 
 def _is_number(
@@ -81,16 +99,33 @@ def _kind(
 def _spend(
     record: dict[str, Any],
 ) -> tuple[float | None, int | None]:
-    """The comparison's dollars and tokens, each None when AUDIT_RUN's spend is unknown."""
+    """The comparison's dollars and tokens, each None when a priced part is unknown.
+
+    Unknown when AUDIT_RUN has no spend, a state that carries GPU cost
+    (COST_STATES: AUDIT_RUN, and INVESTIGATE's agents from version 6) reported
+    none, or an agent call went unpriced. Other states' unpriced work (such as
+    preflight's few requests) only makes every figure a lower bound, as noted.
+    """
     audit = (record.get("by_state") or {}).get("AUDIT_RUN") or {}
-    unreported = "AUDIT_RUN" in (record.get("unreported_usage") or [])
+    unreported = [s for s in record.get("unreported_usage") or [] if s in COST_STATES]
+    unpriced = ((record.get("agent_calls") or {}).get("total") or {}).get("unpriced") or 0
     comparison = record.get("comparison") or {}
     usd = comparison.get("total_usd")
-    if unreported or audit.get("total_usd") is None or not _is_number(usd):
+    if unreported or unpriced or audit.get("total_usd") is None or not _is_number(usd):
         return None, None
     counts = (comparison.get("input_tokens"), comparison.get("output_tokens"))
     known = all(isinstance(c, int) and not isinstance(c, bool) for c in counts)
     return float(usd), (counts[0] + counts[1]) if known else None
+
+
+def _auditor_setup(
+    record: dict[str, Any],
+) -> dict[str, Any] | None:
+    """The record's auditor as setup fields, or None when which auditor ran is unknown."""
+    auditor = record.get("auditor")
+    if not isinstance(auditor, dict) or auditor.get("kind") is None:
+        return None
+    return {f"auditor_{name}": auditor.get(name) for name in AUDITOR_FIELDS}
 
 
 def _percentile(
@@ -107,7 +142,10 @@ def _percentile(
 
 @dataclass(frozen=True)
 class Unit:
-    """One run's cost file, read once. machine_s, usd and tokens are None when unknown."""
+    """One run's cost file, read once. machine_s, usd and tokens are None when unknown.
+
+    setup is None when the record does not say which auditor ran (NO_AUDITOR).
+    """
 
     run_id: str
     version: Any
@@ -115,10 +153,20 @@ class Unit:
     kind: str
     fake: bool
     has_report: bool
-    setup: dict[str, Any]
+    setup: dict[str, Any] | None
     machine_s: float | None
     usd: float | None
     tokens: int | None
+
+
+def _setup(
+    record: dict[str, Any],
+) -> dict[str, Any] | None:
+    """The fields one batch must share, auditor included; None if the auditor is unknown."""
+    auditor = _auditor_setup(record)
+    if auditor is None:
+        return None
+    return {name: record.get(name) for name in SETUP_FIELDS} | auditor
 
 
 def to_unit(
@@ -134,7 +182,7 @@ def to_unit(
         kind=_kind(record),
         fake=record.get("base_revision") == FAKE_COMMIT,
         has_report=bool(record.get("report_path")),
-        setup={name: record.get(name) for name in SETUP_FIELDS},
+        setup=_setup(record),
         machine_s=float(machine) if _is_number(machine) else None,
         usd=usd,
         tokens=tokens,
@@ -192,6 +240,8 @@ def _reason(
         return "fake run" if unit.fake else "real run (--include-fake summarizes fake runs only)"
     if unit.kind != wanted:
         return unit.kind if unit.kind.startswith("not") else f"{unit.kind} candidate"
+    if unit.setup is None:
+        return NO_AUDITOR
     return None
 
 
@@ -216,11 +266,12 @@ def _one_setup(
     units: list[Unit],
 ) -> dict[str, Any]:
     """The batch's setup, or a refusal naming every field that differs between runs."""
-    seen = {name: sorted({str(unit.setup[name]) for unit in units}) for name in SETUP_FIELDS}
+    names = (*SETUP_FIELDS, *AUDITOR_SETUP_FIELDS)
+    seen = {name: sorted({str(unit.setup[name]) for unit in units}) for name in names}
     differs = {name: values for name, values in seen.items() if len(values) > 1}
     if differs:
         raise ValueError(f"the runs are not one setup; these differ: {differs}")
-    return dict(units[0].setup)
+    return dict(units[0].setup or {})
 
 
 @dataclass(frozen=True)
@@ -262,7 +313,7 @@ def summarize(
     Raises:
         ValueError: If concurrency is below 1, no run counts, the runs are not one
             setup, no counted run has machine_s, or machine_s comes from cost
-            report versions 4 and 5 together.
+            report version 4 beside 5 or 6, or from a version with no rule.
     """
     if type(concurrency) is not int or concurrency < 1:
         raise ValueError(f"concurrency must be a whole number of at least 1, got {concurrency!r}")
@@ -276,11 +327,16 @@ def summarize(
         raise ValueError(
             "no counted run has machine_s; latency needs cost report version 4 or later"
         )
-    measured_by = sorted({unit.version for unit in chosen if unit.machine_s is not None})
-    if len(measured_by) > 1:
+    timed_units = [unit for unit in chosen if unit.machine_s is not None]
+    no_rule = sorted({unit.version for unit in timed_units if unit.version not in MACHINE_S_RULE})
+    if no_rule:
+        raise ValueError(f"machine_s from cost report versions {no_rule}, which have no rule")
+    rules = {MACHINE_S_RULE[unit.version] for unit in timed_units}
+    measured_by = sorted({unit.version for unit in timed_units})
+    if len(rules) > 1:
         raise ValueError(
             f"machine_s was measured two ways (cost report versions {measured_by}); "
-            "summarize one version per batch"
+            "version 4 cannot be pooled with 5 or 6"
         )
     sequential = concurrency == 1
     costs = [unit.usd for unit in chosen if unit.usd is not None] if sequential else []
