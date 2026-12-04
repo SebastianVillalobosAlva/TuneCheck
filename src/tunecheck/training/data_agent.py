@@ -9,7 +9,7 @@ through the shared client in tunecheck.agent_model (decision 0011).
 What the model can and cannot do:
 - It reads the report summary, lists findings by check, and reads flagged records. Record
   text reaches it with every email local part, phone number, SSN-shaped and card-shaped
-  number masked, the same masking the report uses.
+  number masked, the same masking the report uses. Names and addresses are not masked.
 - It ends by calling submit_note with a summary and the questions a person must answer.
 - It never changes the verdict. DataAgentNote.verdict is copied from the report, and nothing
   the model writes is read back into any check, score or decision (hard rule 2). The note

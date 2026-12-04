@@ -541,7 +541,8 @@ seed 6725). These are fit numbers: the rules' author wrote the datasets.
 
 `data_agent.py` runs the agents' self-hosted model (decision 0009, through
 `tunecheck.agent_model`) on a finished report. The model lists findings, reads
-flagged records with personal-data-shaped text masked, and calls `submit_note`
+flagged records (emails, phone numbers, SSN-shaped and card-shaped numbers
+masked; names and addresses are not, so the reads are not privacy safe), and calls `submit_note`
 with a summary and the questions a person must answer, such as whether a flagged
 email belongs to a real person or who holds an unstated license. The 44% review
 rate above is the case it is for: a person sees a note on which flags look like
