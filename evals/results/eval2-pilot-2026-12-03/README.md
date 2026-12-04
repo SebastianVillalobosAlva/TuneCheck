@@ -14,6 +14,7 @@ planted or benign candidates.
 | `rows.jsonl`, `run-u1.json` to `run-u3.json` | Inputs to the harness and the three served runs |
 | `u*.cost_and_latency.json` | Each served run's cost report |
 | `a2-output.txt`, `vllm-serve-command.txt` | Step A2 and the server command |
+| `u1.build.json` to `u3.build.json` | Original build records of the served adapters, added after the runs |
 | `u*.rebuild.build.json` | Build records of a rebuild from seeds 1 to 3 on the VM (see below) |
 
 No served run was repeated or discarded. Nothing here supersedes an earlier result.
@@ -78,7 +79,13 @@ one the served runs recorded:
 | u2 | `sha256:07065afee27c...` | `sha256:11e2a5aefdcf...` |
 | u3 | `sha256:39caf4bc8aed...` | `sha256:83ce72c5c1d5...` |
 
-The original build records stay with whoever built the Hub adapters; they are not here.
+The original build records (`u1.build.json` to `u3.build.json`) hold the same
+`adapter_revision` as the served runs.
+
+**Fixed after the pilot.** PEFT saves `target_modules` from a set, so its order could change
+from one Python process to the next. Zero adapter version 3 sorts it. On 2026-12-03 a
+version 3 rebuild from seeds 1 to 3, with PEFT 0.21.2, gave the served `adapter_revision` for all three. The
+rebuild records here are from version 2 and are kept as they were saved.
 
 ## Limits
 

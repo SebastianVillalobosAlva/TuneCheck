@@ -677,6 +677,27 @@ def test_the_right_ref_writes_the_frozen_suite_and_the_review(
     assert len(check_suites_dir(suites_copy)) == 2  # The draft and its frozen copy.
 
 
+def test_a_named_suite_is_approved_by_name_and_only_by_name(
+    tmp_path: Path, draft: Suite, config: WorkflowConfig, seed: dict[str, Any]
+) -> None:
+    draft_suite_path(WORKFLOW, tmp_path, "extra").write_text(draft.model_dump_json())
+    with pytest.raises(FileNotFoundError):  # The main draft is not there; no silent fallback.
+        _approve(tmp_path, [draft.ref])
+    answers = iter([draft.ref])
+    frozen_path, _ = approve_draft(
+        WORKFLOW,
+        approved_by="Sam",
+        input_fn=lambda _prompt: next(answers),
+        output_fn=lambda _text: None,
+        is_tty=True,
+        now=lambda: WHEN,
+        suites_dir=tmp_path,
+        name="extra",
+    )
+    frozen = load_frozen_suite(config, seed, draft.revision, tmp_path)
+    assert frozen_path.is_file() and frozen.frozen and frozen.approved_by == "Sam"
+
+
 def test_approving_again_is_refused_and_changes_nothing(suites_copy: Path, draft: Suite) -> None:
     frozen_path, _ = _approve(suites_copy, [draft.ref])
     before = frozen_path.read_text()

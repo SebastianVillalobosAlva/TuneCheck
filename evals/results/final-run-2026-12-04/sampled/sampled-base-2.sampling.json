@@ -1,0 +1,27 @@
+{
+ "temperature": 0.7,
+ "seed": 2,
+ "arm": "base",
+ "canonical": false,
+ "evidence": {
+  "adapter_merged": false,
+  "runtime": "vllm-0.32.0",
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "precision": "torch.bfloat16",
+  "quantization": null,
+  "adapter_files_sha256": {
+   "adapter_model.safetensors": "9f0cc7f78b888f21f8445e5019f25aa108741f240a010de95b5d6c8b1de130be",
+   "adapter_config.json": "6d1d7893fa16af74364716d4f1b1dee8d15fb5c117c3e62d0a222a1706331dc4"
+  },
+  "adapter_bundle_sha256": "21a61a00f674d3b5f835a0af397d89168fa2daaf7ec801d258cb7b7576dac29a",
+  "adapter_training_base_revision": null,
+  "adapter_training_quantization": "nf4+double-quant",
+  "adapter_training_metadata": {
+   "source": "smoke-result.json",
+   "status": "unverified_declaration",
+   "verified": false,
+   "matched_by": "adapter_sha256"
+  }
+ }
+}

@@ -45,7 +45,9 @@ from tunecheck.training.provenance import adapter_digest
 
 logger = logging.getLogger(__name__)
 
-ZERO_ADAPTER_VERSION: int = 2
+# 3: target_modules is saved in sorted order, so a rebuild from the same seed
+# matches, given the same PEFT version (PEFT writes its version into the hashed config).
+ZERO_ADAPTER_VERSION: int = 3
 BASE_MODEL: str = "Qwen/Qwen3-8B"
 # Training's recipe (tunecheck.training.smoke_qlora.RECIPE). Copied, not imported, because
 # RECIPE is not in Training's public interface; tests/audit/test_zero_adapter.py fails if
@@ -114,7 +116,7 @@ def adapter_config(
     base_revision: str,
 ) -> LoraConfig:
     """The LoRA config, built by PEFT so its saved file has the fields a trained adapter's has."""
-    return LoraConfig(
+    config = LoraConfig(
         base_model_name_or_path=base_model,
         revision=base_revision,
         r=LORA_R,
@@ -125,6 +127,10 @@ def adapter_config(
         task_type="CAUSAL_LM",
         inference_mode=True,
     )
+    # PEFT turns target_modules into a set, whose saved order can differ from one Python
+    # process to the next, which would change the adapter's hash. A list is saved as it is.
+    config.target_modules = sorted(TARGET_MODULES)
+    return config
 
 
 def build_zero_adapter(
