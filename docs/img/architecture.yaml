@@ -301,7 +301,7 @@ groups:
           - {status: missing, text: "40-case verification set"}
           - {status: built, text: "Check for verification tickets that echo the suite"}
           - {status: built, text: "Calibration and final suite drafts for workflow 1, 25 cases each (#122); not frozen"}
-          - {status: missing, text: "Calibration and final suites frozen"}
+          - {status: pr, pr: 204, text: "Calibration and final suites frozen (customer_support_v2@b2a8f9cd680c, @9e284500ceec)"}
       - title: Results
         items:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
