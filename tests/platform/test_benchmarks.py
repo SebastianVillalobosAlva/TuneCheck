@@ -335,7 +335,8 @@ def test_machine_s_from_a_version_with_no_rule_is_refused() -> None:
 
 def test_the_known_versions_come_from_the_machine_s_rules() -> None:
     assert bench.KNOWN_VERSIONS == (3, *bench.MACHINE_S_RULE)
-    assert bench.MACHINE_S_RULE[5] == bench.MACHINE_S_RULE[6] != bench.MACHINE_S_RULE[4]
+    rules = bench.MACHINE_S_RULE
+    assert rules[5] == rules[6] == rules[7] != rules[4]
 
 
 # The auditor is part of the setup (#171 review)
@@ -383,3 +384,38 @@ def test_a_batch_of_only_records_without_an_auditor_is_refused() -> None:
     del old["auditor"]
     with pytest.raises(ValueError, match="no run counts"):
         _summary(old)
+
+
+# Version 7 prices PREFLIGHT (#178 review)
+
+
+def _v7(run_id: str, **changes: Any) -> dict[str, Any]:
+    return _record(run_id, **({"cost_report_version": 7, "unreported_usage": []} | changes))
+
+
+def test_a_priced_version_6_run_beside_version_7_counts_for_time_not_dollars() -> None:
+    # A real version 6 served run with a rate set: PREFLIGHT unknown, dollars known.
+    old = _record("old", cost_report_version=6, machine_s=120.0)
+    summary = _summary(_v7("a"), _v7("b"), old)
+    assert summary.reports == 3 and summary.latency_n == 3
+    assert summary.latency_p95_s == 120.0
+    assert summary.cost_n == 2 and summary.tokens_n == 2
+    assert summary.older_cost_rule == ["old"] and summary.unknown_cost == []
+    assert any("counted without preflight" in line and "old" in line for line in notes(summary))
+
+
+def test_with_no_version_7_dollars_the_older_runs_dollars_count() -> None:
+    unknown = _v7("x", unreported_usage=["PREFLIGHT"])
+    summary = _summary(_record("a", cost_report_version=6), unknown)
+    assert summary.cost_n == 1 and summary.older_cost_rule == []
+    assert summary.unknown_cost == ["x"]
+
+
+def test_dollars_from_version_7_alone_pool() -> None:
+    summary = _summary(_v7("a"), _v7("b"))
+    assert summary.cost_n == 2 and summary.older_cost_rule == []
+
+
+def test_from_version_7_unknown_preflight_spend_makes_the_cost_unknown() -> None:
+    summary = _summary(_v7("a"), _v7("x", unreported_usage=["PREFLIGHT"]))
+    assert summary.cost_n == 1 and summary.unknown_cost == ["x"]

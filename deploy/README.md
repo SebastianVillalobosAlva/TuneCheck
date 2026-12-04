@@ -266,9 +266,10 @@ steps above done once, this is the whole session; run every step inside `tmux`.
    `REPORT_READY` undecided (do not decide them: the summary is already taken), and stops
    at the first run that does not make a report, or once known spend reaches the cap. A
    batch that stops prints its row marked STOPPED and saves no results file. Set
-   `gpu_usd_per_hour` in `run.json`, or spend is unknown and the cap cannot bound it. The
-   runner also lists every run under "unknown spend" because preflight reports no usage;
-   `AUDIT_RUN`'s spend is still priced and counted against the cap.
+   `gpu_usd_per_hour` in `run.json`, or spend is unknown and the cap cannot bound it.
+   `PREFLIGHT`'s pilot and `AUDIT_RUN` are both priced and counted against the cap (cost
+   report version 7). A preflight that crashes mid-case saves unknown spend, and the
+   runner lists that run under "unknown spend".
    **On a draft suite every run waits at `AWAITING_APPROVAL`** for a person, so the batch
    stops after run 1; name a frozen suite in `run.json` (step 5). To benchmark a draft
    suite, start each run with
