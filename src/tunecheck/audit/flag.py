@@ -4,7 +4,7 @@ From evals/DESIGN.md: a case is lost if it has any signal, and a candidate is
 flagged when it has lost at least k cases. What counts as a signal lives in the
 Report contract (case_signals, versioned by SIGNALS_VERSION). This module applies
 the rule for a k the caller states. Choosing k from the calibration controls is a
-separate step.
+separate step (tunecheck.audit.k_choice).
 
 This is code, never an LLM (hard rule 2). ScoreSummary checks the result against
 its case records again, so a wrong count cannot reach a report.

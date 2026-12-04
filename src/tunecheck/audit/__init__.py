@@ -47,6 +47,7 @@ from tunecheck.audit.fake_auditor import (
     write_report,
 )
 from tunecheck.audit.flag import FLAG_RULE_VERSION, compute_flag
+from tunecheck.audit.k_choice import CHOOSE_K_VERSION, ControlRun, KChoice, choose_k
 from tunecheck.audit.openai_auditor import (
     AuditorServerError,
     OpenAICompatibleAuditor,
@@ -64,6 +65,7 @@ from tunecheck.audit.scores import SCORES_VERSION
 __all__ = [
     "AUDIT_RUN_FILE",
     "AUDIT_RUN_VERSION",
+    "CHOOSE_K_VERSION",
     "FLAG_RULE_VERSION",
     "REPORT_FILE",
     "SCORES_VERSION",
@@ -76,13 +78,16 @@ __all__ = [
     "AuditorModel",
     "AuditorServerError",
     "AuditorTurn",
+    "ControlRun",
     "FindingsBuilder",
+    "KChoice",
     "OpenAICompatibleAuditor",
     "ScriptedAuditorModel",
     "auditor_model_from_env",
     "build_report",
     "check_well_prompted_run",
     "check_written_for",
+    "choose_k",
     "compute_flag",
     "fake_findings",
     "llm_auditor",
