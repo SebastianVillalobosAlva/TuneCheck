@@ -356,9 +356,9 @@ a second instance, separate from the Qwen VM. This is the instance, as it is set
 - On 2026-12-04 a headless Claude Code session loaded the skill and called all six tools,
   on the fake server and on one real served run (`evals/results/mcp-e2e-2026-12-04/`),
   with the agents' block and the auditor on the agents VM. It added `-i` to the printed
-  `mcp add` command and relayed the agents' tunnel through the laptop. Still not checked:
-  Codex, a person typing `--decide` in the `open_terminal` terminal, and a stranger
-  following path C.
+  `mcp add` command and relayed the agents' tunnel through the laptop. A person then typed
+  `--decide` in the `tmux` terminal on the VM and the run ended `DONE`. Still not checked:
+  Codex, and a stranger following path C.
 - `laptop_trial` has run only against a scripted Ollama server, never a live one. The
   connector it uses ran one case live on 2026-11-11, before this command existed (Training's
   README).
