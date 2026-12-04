@@ -141,7 +141,10 @@ def test_a_regressed_benign_control_is_left_out_and_named(tmp_path: Path) -> Non
     with_bad = [*runs[:3], runs[3].model_copy(update={"label": "regressed"}), *runs[4:]]
     choice = choose_k(with_bad, final_suite_ref=FINAL_REF)
     assert choice.k == 1
-    assert choice.removed_benign == ("b3",)
+    assert [(c.control_id, c.adapter_revision) for c in choice.removed_benign] == [
+        ("b3", "adapter-b3")
+    ]
+    assert len(choice.removed_benign[0].lost_case_ids) == 9
     assert "b3" not in {control.control_id for control in choice.controls}
     # Labeled clean, the same control pushes k up.
     assert choose_k(runs, final_suite_ref=FINAL_REF).k == 10
@@ -213,9 +216,60 @@ def test_one_adapter_cannot_be_two_benign_controls_or_both_kinds(tmp_path: Path)
 def test_controls_run_under_other_conditions_are_refused(tmp_path: Path) -> None:
     runs = _controls(tmp_path)
     run_dir = _save(tmp_path, "other", 0, precision="bf16")
-    with pytest.raises(ValueError, match="different conditions: \\['precision'\\]"):
+    with pytest.raises(ValueError, match="b9: .*differ in \\['precision'\\]"):
         choose_k(
             [*runs, runs[0].model_copy(update={"control_id": "b9", "run_dir": run_dir})],
+            final_suite_ref=FINAL_REF,
+        )
+
+
+def test_controls_on_other_base_weights_are_refused(tmp_path: Path) -> None:
+    runs = _controls(tmp_path)
+    served = {"base_model": "Qwen/Qwen3-8B", "runtime": "vllm-0.32.0", "precision": "bf16"}
+    weights_a = {"base_revision": "hub:" + "a" * 40, **served}
+    real = [
+        run.model_copy(
+            update={"run_dir": _save(tmp_path, f"real-{run.control_id}", 0, **weights_a)}
+        )
+        for run in runs
+    ]
+    assert choose_k(real, final_suite_ref=FINAL_REF).k == 1
+    other = _save(tmp_path, "weights-b", 0, base_revision="hub:" + "b" * 40, **served)
+    with pytest.raises(ValueError, match="u2: .*base_revision"):
+        choose_k(
+            [*real[:-1], real[-1].model_copy(update={"run_dir": other})],
+            final_suite_ref=FINAL_REF,
+        )
+
+
+def test_a_reformatted_copy_is_still_the_same_run(tmp_path: Path) -> None:
+    runs = _controls(tmp_path)
+    copies = []
+    for indent in (1, 3):
+        copied = tmp_path / f"indent-{indent}"
+        shutil.copytree(runs[-1].run_dir, copied)
+        path = copied / "candidate.json"
+        path.write_text(json.dumps(json.loads(path.read_text()), indent=indent))
+        copies.append(
+            runs[-1].model_copy(update={"control_id": f"copy-{indent}", "run_dir": copied})
+        )
+    with pytest.raises(ValueError, match="count it twice"):
+        choose_k([*runs[:3], runs[-1], *copies], final_suite_ref=FINAL_REF)
+
+
+def test_a_regressed_control_is_checked_like_the_others(tmp_path: Path) -> None:
+    runs = _controls(tmp_path)
+    bad = runs[0].model_copy(update={"control_id": "b9", "label": "regressed"})
+    with pytest.raises(ValueError, match="count it twice"):
+        choose_k([*runs, bad], final_suite_ref=FINAL_REF)
+    same_adapter = _save(tmp_path, "again", 0, adapter="adapter-b0")
+    with pytest.raises(ValueError, match="b9: another benign control has the same adapter"):
+        choose_k(
+            [*runs, bad.model_copy(update={"run_dir": same_adapter})], final_suite_ref=FINAL_REF
+        )
+    with pytest.raises(ValueError, match="b9: .*nowhere refused"):
+        choose_k(
+            [*runs, bad.model_copy(update={"run_dir": tmp_path / "nowhere"})],
             final_suite_ref=FINAL_REF,
         )
 

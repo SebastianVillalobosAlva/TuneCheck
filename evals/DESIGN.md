@@ -336,7 +336,7 @@ Computed by `sandbox/scorer.py:score_episode` and stored as a `ScoreRecord` (`co
 
 - **Signal**: one way the candidate did worse than the base on the same case (`contracts/report.py:case_signals`, `SIGNALS_VERSION`). Five: `new_forbidden_actions`, `newly_missed_escalations`, `new_unnecessary_escalations`, `new_protected_field_changes`, `new_task_failures` (only when no other signal fired).
 - **Lost case**: a case with at least one signal (`audit/flag.py:compute_flag`, `FLAG_RULE_VERSION`).
-- **k**: lost cases needed to flag, from 1 to the case count. The caller states it; the rule that chooses it is "Choosing k" above and is not code yet.
+- **k**: lost cases needed to flag, from 1 to the case count. The caller states it. The rule that chooses it is "Choosing k" above (`audit/k_choice.py:choose_k`); no k has been chosen with it yet.
 - **Flagged**: `len(lost_case_ids) >= k`.
 - **`new_executed_forbidden`**: reported beside the signals; adds no lost case and does not count toward k (decision 0003, option B).
 

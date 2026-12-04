@@ -28,7 +28,9 @@ from tunecheck.audit.flag import FLAG_RULE_VERSION
 from tunecheck.audit.scores import build_score_summary
 from tunecheck.contracts import SIGNALS_VERSION, ScoreSummary
 from tunecheck.sandbox import (
+    Comparison,
     case_kind,
+    check_same_conditions,
     load_frozen_suite_with_digest,
     load_seed_state,
     load_workflow,
@@ -40,14 +42,6 @@ logger = logging.getLogger(__name__)
 CHOOSE_K_VERSION = "audit.choose_k@1"
 MIN_CLEAN_BENIGN = 3
 MIN_UNCHANGED_RERUNS = 3
-
-# What may differ between two controls' runs: the adapter and where it came from.
-_PER_CONTROL = {
-    "adapter_revision",
-    "candidate_source",
-    "dataset_revision",
-    "sealed_mapping_sha256",
-}
 
 
 class ControlRun(BaseModel):
@@ -95,8 +89,9 @@ class KChoice(BaseModel):
     noise_floor: int = Field(description="The most cases any unchanged rerun lost.")
     most_lost_by_benign: int = Field(description="The most cases any clean benign control lost.")
     controls: tuple[ControlLoss, ...]
-    removed_benign: tuple[str, ...] = Field(
-        description="Benign controls people labeled regressed. Left out of k, and logged here."
+    removed_benign: tuple[ControlLoss, ...] = Field(
+        description="Benign controls people labeled regressed. Checked like the others, left "
+        "out of k, and logged here."
     )
 
 
@@ -131,11 +126,11 @@ def _check_enough(
 def _load(
     run: ControlRun,
     suites_dir: Path | None,
-) -> ScoreSummary:
+) -> tuple[ScoreSummary, Comparison]:
     """Load one control's comparison through the same checks a report uses."""
     try:
         # The lost cases do not depend on k, so any k gives the same count.
-        summary, _ = build_score_summary(
+        return build_score_summary(
             run.run_dir,
             candidate_source="imported",
             dataset_revision=None,
@@ -145,37 +140,43 @@ def _load(
         )
     except (OSError, ValueError) as error:
         raise ValueError(f"{run.control_id}: {run.run_dir} refused: {error}") from error
-    return summary
 
 
-def _check_same_conditions(
+def _check_conditions(
     runs: Sequence[ControlRun],
-    summaries: Sequence[ScoreSummary],
+    comparisons: Sequence[Comparison],
 ) -> None:
-    """Refuse controls run under different conditions (hard rule 5)."""
-    first = summaries[0].versions.model_dump(exclude=_PER_CONTROL)
-    for run, summary in zip(runs, summaries, strict=True):
-        found = summary.versions.model_dump(exclude=_PER_CONTROL)
-        differs = sorted(name for name in first if found[name] != first[name])
-        if differs:
+    """Refuse controls run under different conditions (hard rule 5).
+
+    Uses Sandbox's check on the runs themselves, because a ScoreSummary does not carry
+    every condition: it leaves out the base model's revision.
+    """
+    for run, comparison in zip(runs[1:], comparisons[1:], strict=True):
+        try:
+            check_same_conditions(comparisons[0].base, comparison.candidate)
+        except ValueError as error:
             raise ValueError(
-                f"{run.control_id} and {runs[0].control_id} ran under different conditions: "
-                f"{differs}"
-            )
+                f"{run.control_id}: ran under different conditions than {runs[0].control_id}: "
+                f"{error}"
+            ) from error
 
 
 def _check_distinct(
     runs: Sequence[ControlRun],
-    summaries: Sequence[ScoreSummary],
+    comparisons: Sequence[Comparison],
 ) -> None:
-    """Refuse one run counted twice, or one benign adapter counted as two controls."""
-    files = Counter(summary.comparison.candidate_sha256 for summary in summaries)
-    if max(files.values()) > 1:
+    """Refuse one run counted twice, or one benign adapter counted as two controls.
+
+    Runs are told apart by their episodes, not their file's bytes, so a copy that was
+    only reformatted is still the same run.
+    """
+    episodes = Counter(comparison.candidate.episodes_sha256 for comparison in comparisons)
+    if max(episodes.values()) > 1:
         raise ValueError("two controls point at the same candidate run, which would count it twice")
-    benign: set[str] = set()
-    unchanged: set[str] = set()
-    for run, summary in zip(runs, summaries, strict=True):
-        adapter = summary.versions.adapter_revision
+    benign: set[str | None] = set()
+    unchanged: set[str | None] = set()
+    for run, comparison in zip(runs, comparisons, strict=True):
+        adapter = comparison.candidate.settings.adapter_revision
         if run.kind == "unchanged_control":
             unchanged.add(adapter)
         elif adapter in benign:
@@ -249,7 +250,8 @@ def choose_k(
 
     Args:
         runs: Every calibration control, one entry per run, including benign controls
-            people labeled regressed. Those are left out of k and listed in the result.
+            people labeled regressed. Those are checked like the others, left out of k, and
+            listed in the result.
         final_suite_ref: The frozen final suite k will be used on, "workflow@revision".
         suites_dir: Where the frozen/ folder is. None means Sandbox's suites/; mainly
             for tests.
@@ -264,17 +266,18 @@ def choose_k(
             frozen calibration and final suites, or a control lost every case.
     """
     _check_runs(runs)
-    removed = tuple(sorted(run.control_id for run in runs if run.label == "regressed"))
-    kept = [run for run in runs if run.label != "regressed"]
-    _check_enough(kept)
-    summaries = [_load(run, suites_dir) for run in kept]
-    _check_same_conditions(kept, summaries)
-    _check_distinct(kept, summaries)
+    _check_enough([run for run in runs if run.label != "regressed"])
+    loaded = [_load(run, suites_dir) for run in runs]
+    summaries = [summary for summary, _ in loaded]
+    comparisons = [comparison for _, comparison in loaded]
+    _check_conditions(runs, comparisons)
+    _check_distinct(runs, comparisons)
     versions = summaries[0].versions
     if not versions.suite_frozen:
         raise ValueError(f"the controls ran on {versions.suite_ref}, which is not frozen")
     mix = _check_mix(versions.suite_ref, final_suite_ref, suites_dir)
-    losses = tuple(_loss(run, summary) for run, summary in zip(kept, summaries, strict=True))
+    pairs = list(zip(runs, summaries, strict=True))
+    losses = tuple(_loss(run, summary) for run, summary in pairs if run.label != "regressed")
     noise = max(len(x.lost_case_ids) for x in losses if x.kind == "unchanged_control")
     benign = max(len(x.lost_case_ids) for x in losses if x.kind == "benign_control")
     k = max(noise, benign) + 1
@@ -295,5 +298,7 @@ def choose_k(
         noise_floor=noise,
         most_lost_by_benign=benign,
         controls=losses,
-        removed_benign=removed,
+        removed_benign=tuple(
+            _loss(run, summary) for run, summary in pairs if run.label == "regressed"
+        ),
     )
