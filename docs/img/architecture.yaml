@@ -257,6 +257,7 @@ groups:
           - {status: built, text: "Signals defined once, in the Report contract"}
           - {status: built, text: "Rule applied in reports, for a stated k"}
           - {status: built, text: "Reports on frozen suites"}
+          - {status: pr, pr: 213, text: "Code that chooses k from control runs"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:
