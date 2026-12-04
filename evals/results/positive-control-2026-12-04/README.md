@@ -17,12 +17,16 @@ in `deploy/README.md`, not a k chosen on the calibration suite; any k from 2 to 
 these two adapters, and nothing more is claimed. The control was built and labelled by
 construction, not verified on the separate verification set, and it is not one of the
 candidates in `experiments/regression-candidates-plan.md`.
+The control's habits were chosen after seeing the base model's results on the final suite
+(#205). That is a development use of the final suite, which `evals/DESIGN.md` keeps for final
+numbers, so this is not a held-out result. The final suite is no longer unseen: any later
+number on it has to say so.
 
 ## Index
 
 | Folder | What | Status |
 |---|---|---|
-| `greedy/pc1-93efd27e/`, `pc1-7ae0ce4e/`, `pc1-34e2f325/` | Base vs the positive control, Gemma auditor, temperature 0 | **Canonical** (3 independent repeats; identical scores) |
+| `greedy/pc1-93efd27e/`, `pc1-7ae0ce4e/`, `pc1-34e2f325/` | Base vs the positive control, Gemma auditor, temperature 0 | **Canonical** (3 independent repeats; same flag and same 6 lost cases; run `93efd27e` has 9 unauthorized state changes, so the runs are not identical in every count) |
 | `greedy/summary.json` | Per-arm totals, per-case scores and transcript fingerprints of the 3 runs, from `scripts/summarize_final.py` (copied from PR #205) | Canonical |
 | `greedy/run-pc1.json` | The served-run file (each run used an identical copy) | Record |
 | `training/` | `training-result.json` and `job-state.json` from the training job | Record |
