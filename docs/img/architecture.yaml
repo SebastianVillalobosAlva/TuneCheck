@@ -217,7 +217,8 @@ groups:
       - title: Shared agent model client
         items:
           - {status: built, text: "One client for the agents' Gemma server; auditor and builder wrap it (0011)"}
-          - {status: missing, text: "Data and training agents call it (they have no model loop yet)"}
+          - {status: pr, pr: 215, text: "Data agent calls it: the reviewer's note on a data check"}
+          - {status: missing, text: "Training agent calls it (no model loop yet)"}
       - title: Report
         owner: Sharanya Atluri
         items:
