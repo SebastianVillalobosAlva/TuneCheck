@@ -29,7 +29,7 @@ cases, nothing more.
 | `start_run(request, expected_revision)` | Start an audit, once the person said yes to that preview. Blocks until the run ends or waits for a person |
 | `get_run(run_id)` | Show where a run is and every state it moved through, with reasons and outputs |
 | `list_runs(limit)` | Find a run id, or show run history (newest first) |
-| `get_report(run_id)` | Read a run's report (once it reaches `REPORT_READY`) and its cost file |
+| `get_report(run_id, include_cases=False)` | Read a run's report (once it reaches `REPORT_READY`) and its cost file. Starts with a `summary` |
 | `list_pending_approvals()` | List every run waiting for a person, with the commands to type |
 
 In Claude Code the tools may be listed as `mcp__tunecheck__start_run` and so on, or need a
@@ -138,6 +138,8 @@ Show the developer:
 Afterwards, call `get_run` (or `get_report`) to show what happened next.
 
 ## Reporting results
+
+Show the person `summary` from `get_report` exactly as given, first. Then answer questions from the rest. Per-case rows are left out (`cases_omitted` is true); call with `include_cases=true` only for a case the person names, because a large suite can pass the tool-result size cap.
 
 The report (`report` in `get_report`) holds `scores` and `audit`. Repeat its numbers exactly
 as given. They come from code, not a model: do not recompute them, count cases yourself, or
