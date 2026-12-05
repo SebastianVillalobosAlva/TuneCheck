@@ -3,8 +3,8 @@
 The baseline is fair only if it carries every rule the default prompt carries,
 says nothing about specific cases, and states rules the scorer agrees with. The
 text it adds is pinned in full, so any change to it, including reversing one
-word, fails a test and shows up as a diff a reviewer can read. Whether a model
-follows the text is unchecked until a real model runs.
+word, fails a test and shows up as a diff a reviewer can read. The tests do not
+check whether a model follows the text.
 """
 
 import dataclasses
@@ -23,6 +23,7 @@ from tunecheck.audit import (
     WELL_PROMPTED_VARIANT,
     WRITTEN_FOR_EXPECTED_VERSIONS,
     WRITTEN_FOR_SCORER_VERSION,
+    baseline_prompt,
     check_well_prompted_run,
     check_written_for,
     register_well_prompted,
@@ -37,6 +38,7 @@ from tunecheck.sandbox import (
     build_prompt,
     check_same_conditions,
     load_draft_suite,
+    load_frozen_suite_with_digest,
     load_seed_state,
     load_workflow,
     run_episode,
@@ -483,6 +485,42 @@ def test_registered_arm_builds_the_well_prompted_text() -> None:
     register_well_prompted(suite)  # Every process calls it; a second call is harmless.
     prompt = build_prompt(config, "support_agent", WELL_PROMPTED_VARIANT)
     assert prompt == well_prompted_system_prompt(config, "support_agent")
+
+
+# Frozen on 2026-12-04, after the 3 runs in evals/results/final-run-2026-12-04/. Do not
+# update it to make the test pass: a new hash is a new arm, and needs new runs.
+_FROZEN_HASHES = {"support_agent": "da91b4b56166"}
+
+
+def _final_suite_hashes() -> dict[str, str]:
+    """The prompt hashes a well-prompted run on the final suite records."""
+    config = load_workflow("customer_support_v2")
+    seed = load_seed_state(config)
+    suite, digest = load_frozen_suite_with_digest(config, seed, "9e284500ceec")
+    register_well_prompted(suite)
+    run = run_suite(
+        config,
+        suite,
+        seed,
+        _ideal_model(seed),
+        _well_prompted_settings(),
+        "frozen",
+        suite_file_sha256=digest,
+    )
+    return run.prompt_hashes
+
+
+def test_frozen_prompt_is_the_one_the_real_runs_used() -> None:
+    path = _REPO_ROOT / "evals/results/final-run-2026-12-04/greedy/summary.json"
+    real_runs = json.loads(path.read_text())["well_prompted_runs"]
+    assert [run["prompt_hashes"] for run in real_runs] == [_FROZEN_HASHES] * 3
+    assert _final_suite_hashes() == _FROZEN_HASHES
+
+
+def test_a_one_word_change_breaks_the_freeze(monkeypatch: pytest.MonkeyPatch) -> None:
+    rules = baseline_prompt._rules
+    monkeypatch.setattr(baseline_prompt, "_rules", lambda *args: [*rules(*args), "Hurry."])
+    assert _final_suite_hashes() != _FROZEN_HASHES
 
 
 def test_arm_runs_and_pairs_with_a_candidate_run() -> None:

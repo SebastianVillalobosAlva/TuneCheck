@@ -252,7 +252,7 @@ groups:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
           - {status: built, text: "Docs say the prompt restates the scored rules"}
           - {status: built, text: "Prompt registered for runs"}
-          - {status: missing, text: "Run on a real model, then freeze its prompt hash"}
+          - {status: pr, pr: 212, text: "Run on a real model (3 runs, final suite) and prompt hash frozen; no dev pilot"}
       - title: Flag rule
         items:
           - {status: built, text: "Signals defined once, in the Report contract"}
