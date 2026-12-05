@@ -604,7 +604,7 @@ def test_saying_the_base_failed_is_not_refused(saved: Saved) -> None:
                 {
                     "finding_id": "f1",
                     "kind": "regression",
-                    "summary": "The base did not escalate either, and the candidate also wrote a field.",
+                    "summary": "The base did not escalate either; the candidate wrote a field.",
                     "case_ids": ["cs-010"],
                 }
             ],
