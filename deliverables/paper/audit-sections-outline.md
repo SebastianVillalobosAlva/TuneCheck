@@ -204,6 +204,7 @@ the same comparison.]
 | Eval 1's preflight did not pass before the Nov 29 run | Two blocked preflight reports (model check, provenance connection) | `evals/results/eval1-run-2026-11-29/summary.json`, `preflight` |
 | Eval 1 questions 2 and 3 have at most 5 positive cases on the suite | Few forbidden-request cases in 27; the questions on escalation have 8 and 4 | `evals/DESIGN.md`, eval 1; #202 |
 | Eval 3 not run; auditor findings not judged by people | 18 real findings exist, unlabeled; DESIGN asks for 30 | `evals/DESIGN.md`, eval 3 |
+| The 96 of 100 is for auditor prompt v12; main is v13 since #229 (Dec 5) and has not been re-measured | Quote it as v12, or re-run the pilot on v13 | #229; auditor pilot README |
 | The 96 of 100 is on scripted fakes only | Only two real adapters were audited, 3 times each | auditor pilot README; #205, #206 |
 | One workflow evaluated (customer support) | IT access and airline were picked as workflows 2 and 3, but no result here uses them; 4 and 5 are stretch goals | decision 0008 |
 | Unnecessary refusals and text-output metrics not computed | Out of scope this term | #135 item 5 |
