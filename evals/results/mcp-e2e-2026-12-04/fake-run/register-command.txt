@@ -1,0 +1,1 @@
+claude mcp add --scope user tunecheck -- uv run --project '<laptop-repo>' python -m tunecheck.platform.mcp_server --db '<laptop-repo>/runs/mcp-fake/tunecheck.db' --fake-run

@@ -1,0 +1,1 @@
+claude mcp add --scope user tunecheck -- ssh -T -o BatchMode=yes -i <home>/.ssh/jetstream2_ed25519 exouser@<gpu-vm> 'bash -lc '"'"'uv run --project /home/exouser/tunecheck-mcp python -m tunecheck.platform.mcp_server --db /home/exouser/tunecheck-mcp/runs/tunecheck.db --served-run /home/exouser/tunecheck-mcp/run.json --ssh-host exouser@<gpu-vm>'"'"''
