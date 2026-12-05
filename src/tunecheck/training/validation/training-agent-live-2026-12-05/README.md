@@ -28,3 +28,22 @@ are kept as written.
   run where the job folder is, it gives the same values for these two states (it also
   checks that the saved checkpoint folder exists).
 - The job states are fake. No real QLoRA job was explained.
+
+## A third run, on a real QLoRA job
+
+`training-agent-note-real-standin20.json` explains a real job: `~/jobs/standin-20` on
+`tunecheck-agents`, the 20-record timing run from the #185 runbook (PR #218). Qwen3-8B at
+`b968826d9c46`, recipe `qlora_checked_v2+tools:be3a90a4829e`, seed 42, 20 of 20 steps in
+52.0 s, 1 attempt, adapter saved. The training agent ran at `7225b28` (main after #219, so
+`TRAINING_AGENT_VERSION` 1) with `--max-attempts 1 --max-steps 8 --max-tokens 30000`, on the
+same model as above.
+
+| Run | Exit | Model turns | Tool calls | Tokens in / out | Stop | Outcome fields (from code) |
+|---|---|---|---|---|---|---|
+| `training-agent-note-real-standin20.json` | 0 | 3 | read_job, read_attempt(1), submit_note; no errors | 2,136 / 89 | submitted | done, no failure, no further attempt |
+
+The note says the job finished all 20 steps in one attempt, which matches the state. As in the
+done run above, `questions_for_human` holds a statement ("No specific issues were found in
+this run.") where an empty list was allowed. Only whitespace in the file was reformatted
+before it was copied here. This makes n=3 runs, one per job state; it shows the agent calls
+a model, not how good its notes are.
