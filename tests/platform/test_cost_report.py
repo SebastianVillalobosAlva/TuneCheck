@@ -115,7 +115,14 @@ def test_a_fake_run_records_the_fake_auditor(db: RunDatabase, tmp_path: Path) ->
     handlers = fake_run_handlers(tmp_path / "runs", lambda run_dir: run_dir / "report.json")
     end = run_with_fake_approvals(REQUEST, db, handlers)
     auditor = build_cost_report(db, end.run_id)["auditor"]
-    assert auditor == {"kind": "fake", "model": None, "max_steps": None, "max_tokens": None}
+    assert auditor == {
+        "kind": "fake",
+        "model": None,
+        "max_steps": None,
+        "max_tokens": None,
+        "instance": None,
+        "gpu_usd_per_hour": None,
+    }
 
 
 def test_a_run_that_never_left_investigate_has_no_auditor(db: RunDatabase) -> None:

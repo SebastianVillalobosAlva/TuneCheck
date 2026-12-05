@@ -96,7 +96,9 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
 - **The auditor is part of the setup.** A fake-auditor run and a model-backed one do
   different work at INVESTIGATE, as do model-backed runs with another model or caps, so
   they are never pooled. The cost report saves the auditor from version 6 (`auditor`:
-  kind, configured model, max_steps, max_tokens). A record without it, from version 5 or
+  kind, configured model, max_steps, max_tokens), and from version 8 the agents' `instance`
+  and `gpu_usd_per_hour` (#193): runs whose agents ran on another instance or were priced
+  at another rate are refused too. A record without it, from version 5 or
   older or from a run that never saved it, is left out and counted with that reason.
   So in practice no version 5 record reaches a figure, even though 5 and 6 measure
   `machine_s` alike.
@@ -120,6 +122,10 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
   Version 7 dollars include preflight's episodes and older ones do not, so they are never
   pooled: in a batch that mixes them, only version 7 runs give dollars and tokens, and the
   older runs are named in `older_cost_rule`. All of them still count for time.
+  A model-backed auditor's seconds are priced at the agents' rate, which the cost report
+  saves only from version 8. Before that, two such runs may have used different rates, so
+  their dollars and tokens are left out and named in `agents_rate_not_recorded`; they still
+  count for time. A fake-auditor run prices no agent seconds and keeps its dollars.
 
 The row has one cell per column, date included. Commit the JSON from `--out` in
 `results/` with the row: it lists every run that counted, with its values.

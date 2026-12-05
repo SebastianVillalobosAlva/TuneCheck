@@ -1055,7 +1055,10 @@ def test_the_auditor_agent_writes_the_report_and_every_call_is_logged_with_its_s
         "model": AGENT_NAME,  # The configured model, not the audit record's auditor_model.
         "max_steps": out["auditor_max_steps"],
         "max_tokens": out["auditor_max_tokens"],
+        "instance": out["agents_instance"],  # Version 8 (#193): where the agents ran,
+        "gpu_usd_per_hour": out["agents_gpu_usd_per_hour"],  # and their seconds' price.
     }
+    assert out["agents_instance"] == "agents-vm"
     assert isinstance(out["auditor_max_steps"], int)
 
 
@@ -1569,6 +1572,8 @@ def test_the_gpu_cost_is_labelled_as_episode_seconds_only(
         "model": None,
         "max_steps": None,
         "max_tokens": None,
+        "instance": None,
+        "gpu_usd_per_hour": None,
     }
 
 
