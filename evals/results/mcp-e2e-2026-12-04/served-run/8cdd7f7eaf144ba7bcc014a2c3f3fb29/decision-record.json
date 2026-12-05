@@ -1,0 +1,38 @@
+{
+ "decisions": [
+  {
+   "id": 1,
+   "run_id": "8cdd7f7eaf144ba7bcc014a2c3f3fb29",
+   "state": "REPORT_READY",
+   "entered_by": 11,
+   "choice": "keep_baseline",
+   "decided_by": "Sebastian Villalobos",
+   "decided_at": "2026-12-04T07:59:52.371712+00:00",
+   "note": null
+  }
+ ],
+ "transitions_from_report_ready": [
+  {
+   "id": 11,
+   "run_id": "8cdd7f7eaf144ba7bcc014a2c3f3fb29",
+   "from_state": "INVESTIGATE",
+   "to_state": "REPORT_READY",
+   "reason": "report saved; auditor agent finished",
+   "created_at": "2026-12-04T07:33:41.631731+00:00",
+   "outputs": "{\"report_path\": \"/home/exouser/tunecheck-mcp/runs/8cdd7f7eaf144ba7bcc014a2c3f3fb29/audit/report.json\", \"report_reused\": false, \"auditor\": \"model\", \"auditor_model\": \"google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v12\", \"auditor_completed\": true, \"auditor_stop_reason\": \"submitted\", \"agent_calls\": 15, \"auditor_mode\": \"agents' model\", \"auditor_configured_model\": \"google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16\", \"agents_instance\": \"tunecheck-agents\", \"agents_gpu_usd_per_hour\": null, \"auditor_max_steps\": 20, \"auditor_max_tokens\": 150000}"
+  },
+  {
+   "id": 12,
+   "run_id": "8cdd7f7eaf144ba7bcc014a2c3f3fb29",
+   "from_state": "REPORT_READY",
+   "to_state": "DONE",
+   "reason": "stub REPORT_READY (decided 'keep_baseline' by Sebastian Villalobos at 2026-12-04T07:59:52.371712+00:00)",
+   "created_at": "2026-12-04T07:59:52.433912+00:00",
+   "outputs": "{\"decision\": {\"choice\": \"keep_baseline\", \"decided_by\": \"Sebastian Villalobos\", \"decided_at\": \"2026-12-04T07:59:52.371712+00:00\", \"note\": null}}"
+  }
+ ],
+ "transition_count": 12,
+ "handler_runs": 7,
+ "agent_calls": 15,
+ "runs": 1
+}

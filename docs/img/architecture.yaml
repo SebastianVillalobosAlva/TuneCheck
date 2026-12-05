@@ -91,6 +91,7 @@ groups:
           - {status: built, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: pr, pr: 171, text: "Agent calls by state in every cost report, unpriced ones flagged"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
+          - {status: pr, pr: 209, text: "One real run through the MCP server: Claude Code on a laptop, audit on the GPU VM"}
           - {status: pr, pr: 178, text: "Benchmarks: p50 and p95 latency, cost per comparison (smoke adapter)"}
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
           - {status: built, text: "Benchmark day tools: batch runner and model-loading timer"}
