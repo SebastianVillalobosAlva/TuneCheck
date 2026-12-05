@@ -250,7 +250,7 @@ def test_training_while_the_suite_waits_stays_machine_time_through_the_real_grap
     assert end.to_state is State.DONE
 
     report = build_cost_report(db, end.run_id)
-    assert report["cost_report_version"] == COST_REPORT_VERSION == 6
+    assert report["cost_report_version"] == COST_REPORT_VERSION == 7
     assert 0.1 <= report["person_wait_s"] < 0.45
     assert report["machine_s"] >= 0.5
     assert report["machine_s"] == pytest.approx(report["end_to_end_s"] - report["person_wait_s"])
