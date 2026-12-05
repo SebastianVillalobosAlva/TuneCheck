@@ -426,3 +426,4 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `AUDIT_RUN_VERSION` | `audit/run_record.py` | The `audit-run.json` record eval 3 uses to leave out fallback and fake reports |
 | `READER_VERSION` | `platform/request_reader.py` | Rules for reading a request |
 | `STANDIN_VERSION` | `training/standin.py` | Stand-in dataset for timing one QLoRA job |
+| `POSITIVE_CONTROL_VERSION` | `evals/positive_control.py` | Training data for the positive control, an adapter trained to break workflow 1's rules |

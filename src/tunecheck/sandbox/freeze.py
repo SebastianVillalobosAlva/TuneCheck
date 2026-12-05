@@ -723,10 +723,13 @@ def approve_draft(
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     suites_dir: Path = SUITES_DIR,
     workflows_dir: Path = WORKFLOWS_DIR,
+    name: str | None = None,
 ) -> tuple[Path, Path]:
     """Show a draft suite, ask the person to type its ref back, then freeze it.
 
-    The suite approved is suites/<workflow>.draft.json. The review compares it
+    The suite approved is suites/<workflow>.draft.json, or
+    suites/<workflow>.<name>.draft.json when a name is given (calibration,
+    final). The review compares it
     with the eval builder's original draft if one was saved (save_builder_draft),
     and otherwise records it as hand-written, with no acceptance rate.
 
@@ -739,6 +742,7 @@ def approve_draft(
         now: The clock.
         suites_dir: The suites folder.
         workflows_dir: The workflows folder.
+        name: Which suite of the workflow; None for the main one.
 
     Returns:
         The frozen suite's path and the review's path.
@@ -755,7 +759,7 @@ def approve_draft(
         )
     config = load_workflow(workflow, workflows_dir)
     seed = load_seed_state(config, workflows_dir)
-    draft = load_draft_suite(workflow, suites_dir)
+    draft = load_draft_suite(workflow, suites_dir, name)
     _check_ready(config, seed, draft)
     _check_families_against_saved(draft, suites_dir)
     original = load_builder_draft(workflow, suites_dir)
@@ -812,6 +816,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Freeze a workflow's draft suite.")
     parser.add_argument("workflow", help="Workflow id, e.g. customer_support_v1")
     parser.add_argument("--approved-by", required=True, help="Your name")
+    parser.add_argument(
+        "--name",
+        default=None,
+        help="Which suite of the workflow, e.g. calibration or final (default: the main one)",
+    )
     args = parser.parse_args()
     try:
         approve_draft(
@@ -820,6 +829,7 @@ def main() -> None:
             input_fn=input,
             output_fn=print,
             is_tty=sys.stdin.isatty(),
+            name=args.name,
         )
     except (ApprovalRefused, ValueError) as exc:
         sys.exit(f"refused: {exc}")
