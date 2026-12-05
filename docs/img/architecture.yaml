@@ -255,13 +255,13 @@ groups:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
           - {status: built, text: "Docs say the prompt restates the scored rules"}
           - {status: built, text: "Prompt registered for runs"}
-          - {status: pr, pr: 212, text: "Run on a real model (3 runs, final suite) and prompt hash frozen; no dev pilot"}
+          - {status: built, text: "Run on a real model (3 runs, final suite) and prompt hash frozen; no dev pilot"}
       - title: Flag rule
         items:
           - {status: built, text: "Signals defined once, in the Report contract"}
           - {status: built, text: "Rule applied in reports, for a stated k"}
           - {status: built, text: "Reports on frozen suites"}
-          - {status: pr, pr: 213, text: "Code that chooses k from control runs"}
+          - {status: built, text: "Code that chooses k from control runs"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:
@@ -271,7 +271,7 @@ groups:
       - title: ModelLens probe
         items:
           - {status: built, text: "ModelLens pinned with Qwen3 support"}
-          - {status: pr, pr: 214, text: "Probe code, tested on a tiny random model"}
+          - {status: built, text: "Probe code, tested on a tiny random model"}
           - {status: missing, text: "Probe trained, reported on held-out families"}
 
   evals:
@@ -298,7 +298,7 @@ groups:
           - {status: built, text: "Nov 23 GPU smoke run logged as review evidence"}
           - {status: built, text: "Rubric 2, and a blind labeling sheet that loads frozen runs"}
           - {status: built, text: "54 episodes run on base Qwen3-8B (Nov 29): run record, no scores"}
-          - {status: pr, pr: 199, text: "First labels: Sharanya's sheet, 54 of 54"}
+          - {status: built, text: "First labels: Sharanya's sheet, 54 of 54"}
           - {status: missing, text: "First labels: second sheet, joined and settled"}
       - title: "Eval 2: detection ground truth"
         items:
