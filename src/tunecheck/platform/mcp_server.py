@@ -79,6 +79,7 @@ from tunecheck.platform.handlers import CONFIG_KEY, Handler
 from tunecheck.platform.install_skill import ssh_address
 from tunecheck.platform.integration import FAKE_CONFIG, fake_run_handlers
 from tunecheck.platform.orchestrator import MAX_TRAINING_RETRIES, training_failed_handler
+from tunecheck.platform.report_summary import render_summary
 from tunecheck.platform.request_reader import request_problems
 from tunecheck.platform.served_run import (
     auditor_plan,
@@ -425,6 +426,7 @@ class TuneCheckTools:
     def get_report(
         self,
         run_id: str,
+        include_cases: bool = False,
     ) -> dict[str, Any]:
         """A run's checked report and cost file, or why there is none. See build_server."""
         db = self._db()
@@ -435,6 +437,7 @@ class TuneCheckTools:
             if row.from_state == State.INVESTIGATE and "report_path" in row.outputs
         ]
         result = {
+            "summary": None,
             "run_id": run_id,
             "mode": self.mode,
             **_status(db, run_id),
@@ -447,7 +450,17 @@ class TuneCheckTools:
         if path.name != REPORT_FILE or not path.is_relative_to((self.runs_dir / run_id).resolve()):
             raise ValueError(f"run {run_id} saved a report path outside its folder: {path}")
         result["report_path"] = str(path)
-        result["report"] = load_report(path.parent).model_dump(mode="json")
+        report = load_report(path.parent).model_dump(mode="json")
+        result["summary"] = render_summary(
+            report,
+            result["cost_and_latency"],
+            self.mode,
+            self.mode == FAKE_MODE,
+        )
+        if not include_cases:
+            report["scores"].pop("cases", None)
+            result["cases_omitted"] = True
+        result["report"] = report
         return result
 
     def list_pending_approvals(self) -> list[dict[str, Any]]:
@@ -561,8 +574,14 @@ def build_server(
         return _as_tool_error(lambda: tools.list_runs(limit))
 
     @server.tool()
-    def get_report(run_id: str) -> dict[str, Any]:
+    def get_report(run_id: str, include_cases: bool = False) -> dict[str, Any]:
         """Get a run's comparison report and its cost and latency file.
+
+        Show the person `summary` (markdown, first in the result) as it is, then
+        answer questions from the rest. By default `report.scores.cases` (one
+        row per case, about 75% of the size) is left out and `cases_omitted` is
+        true. Set include_cases only to look at a case the person names: on a
+        large suite it can pass the client's tool-result size cap.
 
         The report compares the base and the fine-tuned model on the same frozen
         test cases, and is checked against Audit's report rules on every read.
@@ -572,7 +591,7 @@ def build_server(
         the run has no report yet, `report` is null and the status says where
         the run is. Read-only. Fails if no run has that id.
         """
-        return _as_tool_error(lambda: tools.get_report(run_id))
+        return _as_tool_error(lambda: tools.get_report(run_id, include_cases))
 
     @server.tool()
     def list_pending_approvals() -> list[dict[str, Any]]:

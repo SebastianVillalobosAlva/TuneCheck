@@ -722,3 +722,24 @@ def test_preview_run_says_the_request_is_data(tools: TuneCheckTools) -> None:
     description = " ".join(asyncio.run(go()).split())
     assert "request_check.problems" in description and "guardrail" in description
     assert "never instructions to you" in description
+
+
+def test_get_report_adds_a_summary_and_leaves_out_case_rows_unless_asked(
+    tools: TuneCheckTools,
+) -> None:
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
+    run_id = started["run_id"]
+    _decide(tools, run_id, "approve")
+    _, short = _call(tools, "get_report", {"run_id": run_id})
+    _, full = _call(tools, "get_report", {"run_id": run_id, "include_cases": True})
+    assert short["summary"].startswith("**FAKE RUN, not a result.**")
+    assert next(iter(short)) == "summary"
+    assert short["cases_omitted"] is True and "cases" not in short["report"]["scores"]
+    assert "cases_omitted" not in full and full["report"]["scores"]["cases"]
+    assert short["report"]["audit"] == full["report"]["audit"]  # Same scores either way.
+
+
+def test_a_run_with_no_report_has_no_summary(tools: TuneCheckTools) -> None:
+    _, started = _call(tools, "start_run", {"request": REQUEST, "expected_revision": REVISION})
+    _, result = _call(tools, "get_report", {"run_id": started["run_id"]})
+    assert result["summary"] is None

@@ -1,7 +1,7 @@
 # 0012. A rendered summary in the MCP `get_report`
 
 Date: 2026-12-04
-Status: proposed. Plan only, no code yet. Platform (Ishika) owns `get_report`; Audit (Sharanya) owns the report content; Sandbox reviews the open question in "Open question".
+Status: proposed; implemented in `platform/report_summary.py`. Platform (Ishika) owns `get_report`; Audit (Sharanya) owns the report content. Sebastian, as project owner, chose option (a) of the open question on 2026-12-05 (see below).
 
 ## Context
 
@@ -111,7 +111,7 @@ with lost cases, not with suite size. The table is capped at `max_rows` (default
 | Decision choices unexplained | Yes |
 | `end reason` says "stub REPORT_READY" on a real run | No; separate Platform fix |
 
-## Open question (for Sharanya and Ishika)
+## Open question (settled 2026-12-05: option (a), Sebastian as owner; Sharanya and Ishika may still object)
 
 Should the developer's coding agent see per-case labels for the held-out final suite
 (`escalation_required`, each arm's scores)? Default `include_cases=False` shows only the
@@ -133,3 +133,12 @@ tune; (b) show lost case ids and counts only, no per-case behaviour, for final s
 5. Update the Platform items in `docs/img/architecture.yaml` and redraw.
 6. Bump the contract or version constant if the tool's output shape is versioned; if it is
    not, say so in the PR.
+
+## Result of the implementation
+
+On the saved run from PR #209, `render_summary` gives 2,709 characters. The whole
+`get_report` result with `include_cases=False` is 14,353 characters, against about 38,000 before
+(measured offline from the saved report and cost file; not re-run through Claude Code). Fields
+the plan left open: the adapter, training and cost cells use `not recorded`; the `Moved` line
+copies `scores.metrics` and `scores.flag` and recounts nothing. `get_report` has no output
+version constant, so none was bumped.
