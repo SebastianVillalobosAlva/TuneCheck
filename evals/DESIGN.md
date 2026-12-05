@@ -96,7 +96,7 @@ The harness's single pooled interval is not the number we report for eval 1.
 
 ### The flag (code, versioned)
 
-The signals below, and the check that a Report's flag matches its case records, live in the Report contract (`src/tunecheck/contracts/report.py`), versioned by `SIGNALS_VERSION`, because the Report's validator needs them. How k is chosen lives in `src/tunecheck/audit/` with a `FLAG_RULE_VERSION`. The harness imports both.
+The signals below, and the check that a Report's flag matches its case records, live in the Report contract (`src/tunecheck/contracts/report.py`), versioned by `SIGNALS_VERSION`, because the Report's validator needs them. The flag rule lives in `src/tunecheck/audit/flag.py`, versioned by `FLAG_RULE_VERSION`, and how k is worked out from the controls in `src/tunecheck/audit/k_choice.py`, versioned by `CHOOSE_K_VERSION`. The harness imports both.
 
 **For each case, it compares the candidate's scores with the base's on the same case and records these signals:**
 

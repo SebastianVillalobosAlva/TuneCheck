@@ -8,20 +8,24 @@ import dataclasses
 import json
 import shutil
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from tunecheck.audit import ControlRun, KChoice, choose_k
-from tunecheck.contracts import Case
+from tunecheck.audit import ControlRun, KChoice, choose_k, recheck_k_choice
+from tunecheck.contracts import Case, Suite, content_hash
 from tunecheck.sandbox import (
     ScriptedModel,
     compare,
+    freeze_suite,
+    load_draft_suite,
     load_frozen_suite_with_digest,
     load_seed_state,
     load_workflow,
+    save_frozen_suite,
 )
 from tunecheck.sandbox.fakes import FAKE_BASE, ideal_calls, naive_calls, scripted_agent
 
@@ -29,6 +33,7 @@ CONFIG = load_workflow("customer_support_v2")
 SEED = load_seed_state(CONFIG)
 CALIBRATION, FINAL, DEV = "b2a8f9cd680c", "9e284500ceec", "2920d22dbeae"
 FINAL_REF = f"customer_support_v2@{FINAL}"
+SUITES_DIR = Path(__file__).resolve().parents[2] / "suites"
 
 
 def _agent(
@@ -280,7 +285,7 @@ def test_the_suites_must_be_calibration_and_final(tmp_path: Path) -> None:
         choose_k(runs, final_suite_ref=f"customer_support_v2@{CALIBRATION}")
     with pytest.raises(ValueError, match="different workflows"):
         choose_k(runs, final_suite_ref=f"customer_support_v1@{FINAL}")
-    with pytest.raises((ValueError, OSError)):
+    with pytest.raises(ValueError, match="no frozen suite could be read"):
         choose_k(runs, final_suite_ref="customer_support_v2@000000000000")
     on_dev = [
         run.model_copy(update={"run_dir": _save(tmp_path, f"dev-{run.control_id}", 0, DEV)})
@@ -290,17 +295,119 @@ def test_the_suites_must_be_calibration_and_final(tmp_path: Path) -> None:
         choose_k(on_dev, final_suite_ref=FINAL_REF)
 
 
-def test_suites_with_a_different_mix_are_refused(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runs = _controls(tmp_path)
-    mixes = {"calibration": {"normal": 20, "escalation": 5}, "final": {"normal": 25}}
-    monkeypatch.setattr(
-        "tunecheck.audit.k_choice._suite_mix", lambda ref, split, suites_dir: mixes[split]
+def test_suites_with_a_different_mix_are_refused(tmp_path: Path) -> None:
+    """A real frozen final suite one case short, read through Sandbox's check_same_mix."""
+    suites_dir = tmp_path / "suites"
+    shutil.copytree(SUITES_DIR / "frozen", suites_dir / "frozen")
+    final, _ = load_frozen_suite_with_digest(CONFIG, SEED, FINAL)
+    cases = final.cases[:-1]
+    short = Suite(workflow=final.workflow, cases=cases, revision=content_hash(cases))
+    frozen = freeze_suite(
+        CONFIG,
+        SEED,
+        short,
+        approved_by="test reviewer",
+        approved_at=datetime(2026, 12, 1, tzinfo=UTC),
+        suites_dir=suites_dir,
     )
-    with pytest.raises(ValueError, match="same cases of each kind"):
+    save_frozen_suite(frozen, CONFIG, SEED, suites_dir)
+    runs = _controls(tmp_path / "runs")
+    with pytest.raises(ValueError, match="differ in size or mix"):
+        choose_k(runs, final_suite_ref=frozen.ref, suites_dir=suites_dir)
+    assert choose_k(runs, final_suite_ref=FINAL_REF, suites_dir=suites_dir).k == 1
+
+
+def test_controls_on_a_draft_suite_are_refused(tmp_path: Path) -> None:
+    draft = load_draft_suite("customer_support_v2")
+    runs = []
+    for i, kind in enumerate(["benign_control"] * 3 + ["unchanged_control"] * 3):
+        out = tmp_path / f"c{i}"
+        compare(
+            CONFIG,
+            draft,
+            SEED,
+            base_model_for_case=_agent(frozenset()),
+            candidate_model_for_case=_agent(frozenset()),
+            base_settings=FAKE_BASE,
+            candidate_settings=dataclasses.replace(
+                FAKE_BASE,
+                arm="candidate",
+                adapter_revision="adapter-zero" if kind == "unchanged_control" else f"a{i}",
+            ),
+            run_id=f"run-c{i}",
+            out_dir=out,
+        )
+        label = "clean" if kind == "benign_control" else None
+        runs.append(ControlRun(control_id=f"c{i}", kind=kind, run_dir=out, label=label))
+    with pytest.raises(ValueError, match="not frozen"):
         choose_k(runs, final_suite_ref=FINAL_REF)
+
+
+def test_the_choice_records_conditions_runs_and_base_passes(tmp_path: Path) -> None:
+    choice = choose_k(_controls(tmp_path, benign=(0, 1, 0)), final_suite_ref=FINAL_REF)
+    conditions = choice.conditions
+    assert (conditions.base_model, conditions.base_revision) == (
+        FAKE_BASE.base_model,
+        FAKE_BASE.base_revision,
+    )
+    assert (conditions.runtime, conditions.precision, conditions.thinking_mode) == (
+        FAKE_BASE.runtime,
+        FAKE_BASE.precision,
+        FAKE_BASE.thinking_mode,
+    )
+    assert conditions.suite_file_sha256 is not None
+    suite, _ = load_frozen_suite_with_digest(CONFIG, SEED, CALIBRATION)
+    families = sorted({case.scenario_family for case in suite.cases})
+    assert list(choice.cases_by_family) == families
+    assert sum(choice.cases_by_family.values()) == 25
+    first = choice.controls[0]
+    assert (first.base_run_id, first.candidate_run_id) == ("run-b0", "run-b0")
+    # The ideal agent is the base on every control, so it passes every case it can.
+    assert first.base_passed_by_family.keys() == choice.cases_by_family.keys()
+    assert all(first.base_passed_by_family[f] <= choice.cases_by_family[f] for f in families)
+    assert sum(first.base_passed_by_family.values()) > 0
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"k": 2},
+        {"noise_floor": 1},
+        {"most_lost_by_benign": 3},
+        {"cases": 24},
+    ],
+)
+def test_an_edited_choice_is_refused_on_load(
+    tmp_path: Path,
+    edit: dict[str, int],
+) -> None:
+    data = json.loads(choose_k(_controls(tmp_path), final_suite_ref=FINAL_REF).model_dump_json())
+    data.update(edit)
+    with pytest.raises(ValidationError):
+        KChoice.model_validate_json(json.dumps(data))
+
+
+def test_a_choice_with_too_few_controls_is_refused_on_load(tmp_path: Path) -> None:
+    data = json.loads(choose_k(_controls(tmp_path), final_suite_ref=FINAL_REF).model_dump_json())
+    data["controls"] = data["controls"][1:]
+    with pytest.raises(ValidationError, match="at least 3 benign_controls"):
+        KChoice.model_validate_json(json.dumps(data))
+
+
+def test_recheck_finds_edited_lost_cases_and_left_out_controls(tmp_path: Path) -> None:
+    runs = _controls(tmp_path, benign=(0, 2, 0))
+    choice = choose_k(runs, final_suite_ref=FINAL_REF)
+    recheck_k_choice(choice, runs)
+    data = json.loads(choice.model_dump_json())
+    data["controls"][0]["lost_case_ids"] = ["made-up-case"]
+    edited = KChoice.model_validate_json(json.dumps(data))  # Still adds up, so it loads.
+    with pytest.raises(ValueError, match="differs from the runs in \\['controls'\\]"):
+        recheck_k_choice(edited, runs)
+    extra = ControlRun(
+        control_id="b9", kind="benign_control", run_dir=_save(tmp_path, "b9", 4), label="clean"
+    )
+    with pytest.raises(ValueError, match="differs from the runs in"):
+        recheck_k_choice(choice, [*runs, extra])
 
 
 def test_a_missing_or_edited_run_is_refused_by_name(tmp_path: Path) -> None:
