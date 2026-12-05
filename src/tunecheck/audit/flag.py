@@ -4,7 +4,7 @@ From evals/DESIGN.md: a case is lost if it has any signal, and a candidate is
 flagged when it has lost at least k cases. What counts as a signal lives in the
 Report contract (case_signals, versioned by SIGNALS_VERSION). This module applies
 the rule for a k the caller states. Choosing k from the calibration controls is a
-separate step.
+separate step (tunecheck.audit.k_choice).
 
 This is code, never an LLM (hard rule 2). ScoreSummary checks the result against
 its case records again, so a wrong count cannot reach a report.
@@ -21,9 +21,9 @@ from tunecheck.contracts import (
     case_signals,
 )
 
-# Bump when the rule that turns signals into a flag changes, or how k is chosen
-# changes. At @1 the caller states k. What counts as a signal is versioned
-# separately by SIGNALS_VERSION.
+# Bump when the rule that turns signals into a flag changes. At @1 the caller
+# states k; how k is worked out from controls is CHOOSE_K_VERSION (k_choice.py).
+# What counts as a signal is versioned separately by SIGNALS_VERSION.
 FLAG_RULE_VERSION = "audit.flag@1"
 
 

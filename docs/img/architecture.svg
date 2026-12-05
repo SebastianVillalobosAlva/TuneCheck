@@ -546,16 +546,20 @@
 <text x="657.1" y="2580.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Flag rule</text>
 <text x="657.1" y="2598.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
 <text x="921.6" y="2598.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<circle cx="664.0666666666667" cy="2617.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 2617.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="677.1" y="2621.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Signals defined once, in the Report</text>
-<text x="677.1" y="2638.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">contract</text>
-<circle cx="664.0666666666667" cy="2657.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 2657.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="677.1" y="2661.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Rule applied in reports, for a stated</text>
-<text x="677.1" y="2678.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">k</text>
-<circle cx="664.0666666666667" cy="2697.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 2697.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="677.1" y="2701.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Reports on frozen suites</text>
-<circle cx="664.0666666666667" cy="2720.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="677.1" y="2724.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">k chosen on calibration controls</text>
+<text x="921.6" y="2613.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">1 of 5 in review</text>
+<circle cx="664.0666666666667" cy="2631.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 2631.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="677.1" y="2635.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Signals defined once, in the Report</text>
+<text x="677.1" y="2652.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">contract</text>
+<circle cx="664.0666666666667" cy="2671.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 2671.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="677.1" y="2675.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Rule applied in reports, for a stated</text>
+<text x="677.1" y="2692.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">k</text>
+<circle cx="664.0666666666667" cy="2711.0" r="7" fill="#1A7F37"/><path d="M660.5666666666667 2711.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="677.1" y="2715.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Reports on frozen suites</text>
+<rect x="657.0666666666667" y="2726.0" width="38" height="16" rx="8" fill="#0969DA"/><text x="676.1" y="2738.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#213</text>
+<text x="701.1" y="2738.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Code that chooses k from control</text>
+<text x="701.1" y="2755.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">runs</text>
+<circle cx="664.0666666666667" cy="2774.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="677.1" y="2778.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">k chosen on calibration controls</text>
 <rect x="44.0" y="2967.0" width="286.5" height="178.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
 <text x="56.0" y="2989.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Regression candidates</text>
 <text x="56.0" y="3007.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
