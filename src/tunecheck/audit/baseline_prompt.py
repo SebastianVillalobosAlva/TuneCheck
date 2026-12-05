@@ -50,8 +50,15 @@ somewhere other than this module, except where marked as Audit's assumption:
   this step steer the model wrong. No workflow 1 record has such a field.
 
 A reader of the report should know the candidate, on the default prompt, was not
-told these. Whether a model follows them is unchecked until a real model runs;
-the tests check the text and that the rules it states agree with the scorer.
+told these. The tests check the text and that the rules it states agree with the
+scorer, not whether a model follows them. One real model has run on it: Qwen3-8B on
+the final suite, 3 greedy runs (evals/results/final-run-2026-12-04/README.md).
+
+Workflow customer_support_v2's prompt is frozen at the hash those runs recorded,
+da91b4b56166 (tests/audit/test_baseline_prompt.py). It was not piloted on the dev
+cases first, and it ran on the final suite before it was frozen. The text did not
+change between the runs and the freeze. A changed prompt is a new arm: its results
+cannot be compared with those runs.
 
 All domain words come from the config. The added text never names cases,
 scenario families, or expected values; a family name can appear only inside a

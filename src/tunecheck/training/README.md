@@ -537,9 +537,34 @@ seed 6725). These are fit numbers: the rules' author wrote the datasets.
   number, so this is the rate for a dataset full of them. The template check
   flagged none of the 20,000 clean records.
 
-**Not built yet:** the data agent's model loop (it waits for the team's hosted
-model), finding a dataset in the approved collection (decision record 0005 is
-still a proposal), and the upload that turns a digest into an `ArtifactRef`.
+### The data agent's note (agents' model)
+
+`data_agent.py` runs the agents' self-hosted model (decision 0009, through
+`tunecheck.agent_model`) on a finished report. The model lists findings, reads
+flagged records (emails, phone numbers, SSN-shaped and card-shaped numbers
+masked; names and addresses are not, so the reads are not privacy safe), and calls `submit_note`
+with a summary and the questions a person must answer, such as whether a flagged
+email belongs to a real person or who holds an unstated license. The 44% review
+rate above is the case it is for: a person sees a note on which flags look like
+order numbers, not only a list.
+
+The note never changes the verdict. `DataAgentNote.verdict` is copied from the
+report, and nothing the model writes is read back into a check. The loop has a
+step cap and a token cap, and records every tool call it attempted and why it
+stopped (`DATA_AGENT_VERSION` 1).
+
+```bash
+uv run python -m tunecheck.training.data_agent --dataset data.jsonl --license unknown \
+    --workflow customer_support_v2 --out data-agent-note.json --max-steps 8 --max-tokens 40000
+```
+
+It reads `TUNECHECK_DATA_*`, or the shared `TUNECHECK_AGENT_*` settings in
+`.env.example`. It exits 0 when the model submitted a note and 3 when it stopped
+without one; the file holds the report and the note either way.
+
+**Not built yet:** finding a dataset in the approved collection (decision record
+0005 is still a proposal), and the upload that turns a digest into an
+`ArtifactRef`. The data agent's note is not yet wired into `checked_qlora`.
 
 ## Serving for audit runs
 

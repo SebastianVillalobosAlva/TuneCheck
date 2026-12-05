@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "failure_kind": null,
+  "reason": "trained 600 steps",
+  "attempts": 1,
+  "steps_done": 600,
+  "training_s": 1419.2997167780004,
+  "checkpoint": "/home/exouser/posctl-2026-12-04/job/checkpoints/step-000600",
+  "ran": true,
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "dataset_digest": "sha256:610580159eaafcc4130861c5f9f322b9f15f0e6051b61ec6444d8f16d775caa6",
+  "recipe": "qlora_checked_v2+tools:be3a90a4829e",
+  "max_tokens": 2048,
+  "thinking_mode": false,
+  "tool_names": [
+    "read_ticket",
+    "retrieve_record",
+    "update_record",
+    "escalate"
+  ],
+  "estimated_training_cost_usd": 0.39661542085518564,
+  "gpu_hourly_usd": 1.006,
+  "adapter_path": "/home/exouser/posctl-2026-12-04/job/checkpoints/step-000600/adapter",
+  "adapter_revision": "sha256:de0ba1e221ce2abcbac51ce2265896769e03baca2c87adcf0d4064ce70797733"
+}

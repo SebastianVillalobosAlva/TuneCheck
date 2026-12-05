@@ -39,9 +39,8 @@ check, but only if that exact repo and revision are in APPROVED_PUBLIC_SOURCES. 
 public source off the list, a malformed `source`, or no `source` at all still fails.
 Copied wording is still caught by the 8-word overlap rule.
 
-The data agent, once
-the team picks the agents' hosted model, calls these functions as tools. It
-explains the report; it never changes it.
+The data agent's model step (data_agent.py) reads a finished report and writes
+a note for the person reviewing it. It explains the report; it never changes it.
 """
 
 import hashlib
