@@ -49,6 +49,11 @@ Sharanya's answer. Quote both wherever the number appears, until the two labeler
 q2 to q5 are identical under both readings: the scorer matches the labelers on all 54 items
 (exact counts for q2 and q3).
 
+**Update 2026-12-05.** The project owner settled the item for Verness's reading ("yes", task done).
+Sharanya's reading ("no") stays recorded as a noted disagreement, not a settlement between the two
+labelers, so the limit above still applies: the adjudicated headline is 18 of 18 cases
+(95% CI 82.4-100.0), and the conservative reading is 17 of 18 (95% CI 74.2-99.0).
+
 ## Rubric note for no-op writes
 
 Rubric 2 says the task is done only if the model "made no changes to any record". Reading used
