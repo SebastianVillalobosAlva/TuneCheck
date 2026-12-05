@@ -47,3 +47,6 @@ done run above, `questions_for_human` holds a statement ("No specific issues wer
 this run.") where an empty list was allowed. Only whitespace in the file was reformatted
 before it was copied here. This makes n=3 runs, one per job state; it shows the agent calls
 a model, not how good its notes are.
+
+**Superseded** by the version 2 runs in `../training-agent-live-v2-2026-12-05/` (#223),
+whose README holds the index of every training agent run. These files stay as written.
