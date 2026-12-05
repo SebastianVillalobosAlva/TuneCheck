@@ -25,5 +25,6 @@ are kept as written.
   for out-of-memory, not for this error. In both notes `questions_for_human` holds advice,
   not questions. A person should read the note as a draft, not as a diagnosis.
 - These ran under version 1. PR #220 changes how `may_run_again` is worked out (version 2);
-  it gives the same values for these two states.
+  run where the job folder is, it gives the same values for these two states (it also
+  checks that the saved checkpoint folder exists).
 - The job states are fake. No real QLoRA job was explained.
