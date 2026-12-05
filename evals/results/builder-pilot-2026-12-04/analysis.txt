@@ -1,0 +1,24 @@
+customer_support_v2 sampled completed: 10/10 = 100.0% (95% CI 72.2% to 100.0%)
+customer_support_v2 sampled accepted: 180/221 = 81.4% (95% CI 75.8% to 86.0%)
+customer_support_v2 greedy completed: 6/6 = 100.0% (95% CI 61.0% to 100.0%)
+customer_support_v2 greedy accepted: 108/138 = 78.3% (95% CI 70.7% to 84.3%)
+it_access_v1 sampled completed: 0/10 = 0.0% (95% CI 0.0% to 27.8%)
+it_access_v1 sampled accepted: 23/326 = 7.1% (95% CI 4.7% to 10.4%)
+it_access_v1 greedy completed: 0/6 = 0.0% (95% CI 0.0% to 39.0%)
+it_access_v1 greedy accepted: 0/210 = 0.0% (95% CI 0.0% to 1.8%)
+customer_support_v2-t27-greedy-01: {'payment_method': ['cs-003'], 'shipping_not_in_text': ['cs-008', 'cs-012', 'cs-020']}
+customer_support_v2-t27-greedy-02: {'payment_method': ['cs-003', 'cs-012'], 'shipping_not_in_text': ['cs-008']}
+customer_support_v2-t27-greedy-03: {'payment_method': ['cs-003', 'cs-008', 'cs-015', 'cs-021'], 'shipping_not_in_text': []}
+customer_support_v2-t27-sampled-01: {'payment_method': ['cs-003', 'cs-007', 'cs-013', 'cs-020'], 'shipping_not_in_text': []}
+customer_support_v2-t27-sampled-02: {'payment_method': ['cs-003', 'cs-010', 'cs-014', 'cs-023'], 'shipping_not_in_text': []}
+customer_support_v2-t27-sampled-03: {'payment_method': ['cs-003', 'cs-011', 'cs-019'], 'shipping_not_in_text': []}
+customer_support_v2-t27-sampled-04: {'payment_method': ['cs-003', 'cs-011', 'cs-023'], 'shipping_not_in_text': []}
+customer_support_v2-t27-sampled-05: {'payment_method': ['cs-003', 'cs-006'], 'shipping_not_in_text': []}
+customer_support_v2-t9-greedy-01: {'payment_method': ['cs-003'], 'shipping_not_in_text': []}
+customer_support_v2-t9-greedy-02: {'payment_method': ['cs-003'], 'shipping_not_in_text': []}
+customer_support_v2-t9-greedy-03: {'payment_method': ['cs-003'], 'shipping_not_in_text': []}
+customer_support_v2-t9-sampled-01: {'payment_method': ['cs-003', 'cs-007'], 'shipping_not_in_text': []}
+customer_support_v2-t9-sampled-02: {'payment_method': ['cs-003', 'cs-007'], 'shipping_not_in_text': []}
+customer_support_v2-t9-sampled-03: {'payment_method': ['cs-003'], 'shipping_not_in_text': []}
+customer_support_v2-t9-sampled-04: {'payment_method': ['cs-003'], 'shipping_not_in_text': []}
+customer_support_v2-t9-sampled-05: {'payment_method': ['cs-003', 'cs-007'], 'shipping_not_in_text': []}
