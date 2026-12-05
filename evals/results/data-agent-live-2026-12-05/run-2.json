@@ -1,0 +1,93 @@
+{
+  "report": {
+    "status": "needs_review",
+    "n_records": 2,
+    "content_digest": "sha256:ac6bc810911e09015ef3605858693d3f1963b4d3a166db8f3489c07fbc3f98e1",
+    "license": null,
+    "checked_against": [
+      "customer_support_v2@2920d22dbeae",
+      "customer_support_v2@2920d22dbeae",
+      "customer_support_v2@9e284500ceec",
+      "customer_support_v2@9e284500ceec",
+      "customer_support_v2@b2a8f9cd680c",
+      "customer_support_v2@b2a8f9cd680c"
+    ],
+    "counts": {
+      "privacy": 1,
+      "license": 1
+    },
+    "findings": [
+      {
+        "check": "privacy",
+        "severity": "review",
+        "record_id": "conv-1",
+        "detail": "email at gmail.com: j*************e@gmail.com"
+      },
+      {
+        "check": "license",
+        "severity": "review",
+        "record_id": null,
+        "detail": "no license stated"
+      }
+    ],
+    "heldout_templates_checked": null,
+    "heldout_suite_ref": null,
+    "heldout_set_hash": null,
+    "public_source_records": 0,
+    "check_version": 3
+  },
+  "note": {
+    "verdict": "needs_review",
+    "content_digest": "sha256:ac6bc810911e09015ef3605858693d3f1963b4d3a166db8f3489c07fbc3f98e1",
+    "check_version": 3,
+    "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+    "stop_reason": "submitted",
+    "steps": 4,
+    "input_tokens": 3133,
+    "output_tokens": 178,
+    "summary": "The data check found one privacy finding and one license finding. The privacy finding flags an email address in record conv-1. The license finding indicates that no license was stated for the dataset.",
+    "questions_for_human": [
+      "For the privacy finding (record conv-1), is the email address j*************e@gmail.com a real person's email or is it part of test/example data?",
+      "For the license finding, is there a specific license that applies to this dataset, or is it assumed to be public domain/permissive?"
+    ],
+    "agent_version": 1,
+    "attempts": [
+      {
+        "step": 1,
+        "name": "list_findings",
+        "arguments": {
+          "check": "privacy"
+        },
+        "error": null
+      },
+      {
+        "step": 2,
+        "name": "list_findings",
+        "arguments": {
+          "check": "license"
+        },
+        "error": null
+      },
+      {
+        "step": 3,
+        "name": "read_record",
+        "arguments": {
+          "record_id": "conv-1"
+        },
+        "error": null
+      },
+      {
+        "step": 4,
+        "name": "submit_note",
+        "arguments": {
+          "questions_for_human": [
+            "For the privacy finding (record conv-1), is the email address j*************e@gmail.com a real person's email or is it part of test/example data?",
+            "For the license finding, is there a specific license that applies to this dataset, or is it assumed to be public domain/permissive?"
+          ],
+          "summary": "The data check found one privacy finding and one license finding. The privacy finding flags an email address in record conv-1. The license finding indicates that no license was stated for the dataset."
+        },
+        "error": null
+      }
+    ]
+  }
+}

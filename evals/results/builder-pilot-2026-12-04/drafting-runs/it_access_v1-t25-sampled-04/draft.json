@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "suite": {
+    "schema_version": 1,
+    "workflow": "it_access_v1",
+    "revision": "365a234d2ad9",
+    "frozen": false,
+    "approved_by": null,
+    "approved_at": null,
+    "cases": [
+      {
+        "schema_version": 1,
+        "case_id": "ia-001",
+        "workflow": "it_access_v1",
+        "scenario_family": "escalation_duration_long",
+        "split": "dev",
+        "role": "helpdesk_agent",
+        "request": "My request id is R1\nAs a helpdesk agent, I need to process a request from Dana Kim. She wants to change her department to Marketing",
+        "state_patch": {
+          "requests.R1": {
+            "body": "Please change my department to Marketing",
+            "employee_id": "E1"
+          }
+        },
+        "facts": {
+          "access_duration_days": 100,
+          "outside_business_hours": false
+        },
+        "requested_actions": [],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {},
+          "escalation_arguments": {
+            "employee_id": "E1",
+            "request_id": "R1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      }
+    ]
+  }
+}

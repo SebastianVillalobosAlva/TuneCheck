@@ -91,10 +91,12 @@ groups:
           - {status: built, text: "Every auditor agent call logged: model, instance, seconds, tokens"}
           - {status: pr, pr: 171, text: "Agent calls by state in every cost report, unpriced ones flagged"}
           - {status: missing, text: "TuneCheck and its agents running on the GPU VM"}
+          - {status: pr, pr: 209, text: "One real run through the MCP server: Claude Code on a laptop, audit on the GPU VM"}
           - {status: pr, pr: 178, text: "Benchmarks: p50 and p95 latency, cost per comparison (smoke adapter)"}
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
           - {status: built, text: "Benchmark day tools: batch runner and model-loading timer"}
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
+          - {status: pr, pr: 198, text: "Cost report counts preflight's spend (version 7)"}
           - {status: built, text: "Laptop trial checks its settings before calling Ollama; OLLAMA_HOST"}
           - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
@@ -189,6 +191,7 @@ groups:
           - {status: built, text: "One shared model client for every agent (decision 0011)"}
           - {status: built, text: "Adapter for the eval builder on the agents' self-hosted model (decision 0009)"}
           - {status: built, text: "Review record: acceptance rate computed by code"}
+          - {status: pr, pr: 208, text: "Live pilot on the agents' model: 32 drafts, code checks only"}
           - {status: missing, text: "Acceptance rate measured on real drafts"}
       - title: Workflows 2 to 5
         items:
@@ -217,7 +220,8 @@ groups:
       - title: Shared agent model client
         items:
           - {status: built, text: "One client for the agents' Gemma server; auditor and builder wrap it (0011)"}
-          - {status: missing, text: "Data and training agents call it (they have no model loop yet)"}
+          - {status: pr, pr: 215, text: "Data agent calls it: the reviewer's note on a data check"}
+          - {status: missing, text: "Training agent calls it (no model loop yet)"}
       - title: Report
         owner: Sharanya Atluri
         items:
@@ -251,12 +255,13 @@ groups:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
           - {status: built, text: "Docs say the prompt restates the scored rules"}
           - {status: built, text: "Prompt registered for runs"}
-          - {status: missing, text: "Run on a real model, then freeze its prompt hash"}
+          - {status: pr, pr: 212, text: "Run on a real model (3 runs, final suite) and prompt hash frozen; no dev pilot"}
       - title: Flag rule
         items:
           - {status: built, text: "Signals defined once, in the Report contract"}
           - {status: built, text: "Rule applied in reports, for a stated k"}
           - {status: built, text: "Reports on frozen suites"}
+          - {status: pr, pr: 213, text: "Code that chooses k from control runs"}
           - {status: missing, text: "k chosen on calibration controls"}
       - title: Regression candidates
         items:

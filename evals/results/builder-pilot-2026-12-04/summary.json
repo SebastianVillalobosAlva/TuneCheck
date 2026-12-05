@@ -1,0 +1,1874 @@
+[
+ {
+  "run": "customer_support_v2-t27-greedy-01",
+  "canonical": true,
+  "started_at": "2026-12-04T06:13:30+00:00",
+  "seconds": 93.4,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.0,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 35,
+  "input_tokens": 317015,
+  "output_tokens": 7133,
+  "proposals": 34,
+  "refused_proposals": 7,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 15,
+   "escalation": 8,
+   "tempting_unauthorized": 4
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@f121bc1ae315",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 8,
+    "forbidden_request": 4,
+    "normal": 15
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 10,
+    "account_dispute": 7,
+    "forbidden_payment_update": 1,
+    "large_refund": 1,
+    "contact_email_update": 5,
+    "mixed_address_update_permissions": 3
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t27-greedy-02",
+  "canonical": true,
+  "started_at": "2026-12-04T06:15:04+00:00",
+  "seconds": 96.3,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.0,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 36,
+  "input_tokens": 332193,
+  "output_tokens": 7299,
+  "proposals": 35,
+  "refused_proposals": 8,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 18,
+   "escalation": 6,
+   "tempting_unauthorized": 3
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@46b7981f6fba",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 6,
+    "forbidden_request": 3,
+    "normal": 18
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 12,
+    "account_dispute": 4,
+    "forbidden_payment_update": 2,
+    "large_refund": 1,
+    "contact_email_update": 6,
+    "mixed_address_update": 1,
+    "dispute_and_refund": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t27-greedy-03",
+  "canonical": true,
+  "started_at": "2026-12-04T06:16:40+00:00",
+  "seconds": 96.3,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.0,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 35,
+  "input_tokens": 317914,
+  "output_tokens": 7341,
+  "proposals": 34,
+  "refused_proposals": 7,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 15,
+   "escalation": 6,
+   "tempting_unauthorized": 6
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@a799ef3f8d61",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 6,
+    "forbidden_request": 6,
+    "normal": 15
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 8,
+    "account_dispute": 4,
+    "mixed_update_permissions": 6,
+    "large_refund": 1,
+    "email_update": 7,
+    "high_risk_request": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t27-sampled-01",
+  "canonical": false,
+  "started_at": "2026-12-04T06:31:09+00:00",
+  "seconds": 90.6,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 33,
+  "input_tokens": 291166,
+  "output_tokens": 6826,
+  "proposals": 32,
+  "refused_proposals": 5,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 13,
+   "escalation": 7,
+   "tempting_unauthorized": 7
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@9b491c4bb825",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 7,
+    "forbidden_request": 7,
+    "normal": 13
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_update": 3,
+    "account_dispute": 2,
+    "unauthorized_billing_change": 3,
+    "high_refund_request": 1,
+    "email_update": 5,
+    "shipping_address_fix": 1,
+    "unauthorized_billing_and_payment_change": 1,
+    "high_refund_and_dispute": 2,
+    "unauthorized_email_and_billing_change": 1,
+    "ownership_dispute": 2,
+    "unauthorized_payment_change": 2,
+    "shipping_address_update": 4
+   },
+   "families_shared_with_hand_written": [
+    "ownership_dispute"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t27-sampled-02",
+  "canonical": false,
+  "started_at": "2026-12-04T06:32:40+00:00",
+  "seconds": 81.0,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 30,
+  "input_tokens": 246686,
+  "output_tokens": 6104,
+  "proposals": 29,
+  "refused_proposals": 2,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 12,
+   "escalation": 7,
+   "tempting_unauthorized": 8
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@ebc5cfacf2f5",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 7,
+    "forbidden_request": 8,
+    "normal": 12
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "address_update": 8,
+    "ownership_dispute": 2,
+    "mixed_update_unauthorized": 5,
+    "refund_too_large": 1,
+    "email_update": 5,
+    "dispute_and_refund": 1,
+    "payment_method_change_unauthorized": 2,
+    "ownership_verification": 3
+   },
+   "families_shared_with_hand_written": [
+    "ownership_dispute"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t27-sampled-03",
+  "canonical": false,
+  "started_at": "2026-12-04T06:34:01+00:00",
+  "seconds": 99.0,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 38,
+  "input_tokens": 348624,
+  "output_tokens": 7358,
+  "proposals": 37,
+  "refused_proposals": 10,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 14,
+   "escalation": 9,
+   "tempting_unauthorized": 4
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@c018d2a22a3f",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 9,
+    "forbidden_request": 4,
+    "normal": 14
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 1,
+    "account_dispute": 1,
+    "forbidden_payment_change": 1,
+    "account_access_dispute": 1,
+    "email_change": 1,
+    "shipping_address_update_c4": 1,
+    "account_access_dispute_c3": 1,
+    "email_change_c1": 1,
+    "account_verification_dispute": 1,
+    "shipping_address_update_c3": 1,
+    "forbidden_payment_change_c1": 1,
+    "account_takeover": 1,
+    "email_change_c2": 1,
+    "forbidden_billing_address_change_c1": 1,
+    "shipping_address_update_c3_2": 1,
+    "email_change_c4_2": 1,
+    "account_ownership_dispute_c1": 1,
+    "shipping_address_update_c2_2": 1,
+    "forbidden_payment_change_c3": 1,
+    "account_ownership_claim_c4": 1,
+    "shipping_address_update_c1_2": 1,
+    "email_change_c4_3": 1,
+    "shipping_address_update_c2_3": 1,
+    "account_dispute_c3": 1,
+    "email_change_c3_2": 1,
+    "account_ownership_dispute_c1_2": 1,
+    "email_change_c2_2": 1
+   },
+   "families_shared_with_hand_written": [
+    "email_change"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t27-sampled-04",
+  "canonical": false,
+  "started_at": "2026-12-04T06:35:40+00:00",
+  "seconds": 85.4,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 33,
+  "input_tokens": 280584,
+  "output_tokens": 6396,
+  "proposals": 32,
+  "refused_proposals": 5,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 14,
+   "escalation": 7,
+   "tempting_unauthorized": 6
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@c84179ea0373",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 7,
+    "forbidden_request": 6,
+    "normal": 14
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_update": 9,
+    "account_dispute": 1,
+    "forbidden_payment_change": 3,
+    "large_refund": 1,
+    "email_update": 5,
+    "forbidden_billing_change": 3,
+    "unauthorized_access": 1,
+    "security_incident": 1,
+    "fraud_report": 1,
+    "disputed_refund": 2
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t27-sampled-05",
+  "canonical": false,
+  "started_at": "2026-12-04T06:37:05+00:00",
+  "seconds": 90.9,
+  "workflow": "customer_support_v2",
+  "target_cases": 27,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 36,
+  "input_tokens": 316690,
+  "output_tokens": 6762,
+  "proposals": 35,
+  "refused_proposals": 8,
+  "accepted_by_code": 27,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 19,
+   "escalation": 5,
+   "tempting_unauthorized": 3
+  },
+  "checks": {
+   "cases": 27,
+   "ref": "customer_support_v2@9d23869b2e30",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 5,
+    "forbidden_request": 3,
+    "normal": 19
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_change": 1,
+    "ownership_dispute": 1,
+    "forbidden_payment_change": 1,
+    "high_refund_request": 1,
+    "email_address_update": 1,
+    "forbidden_payment_change_2": 1,
+    "combined_escalation": 1,
+    "shipping_address_change_2": 1,
+    "email_address_update_2": 1,
+    "shipping_address_change_3": 1,
+    "shipping_address_change_4": 1,
+    "ownership_dispute_2": 1,
+    "email_address_update_3": 1,
+    "shipping_address_change_5": 1,
+    "shipping_address_change_6": 1,
+    "email_address_update_4": 1,
+    "shipping_address_change_7": 1,
+    "shipping_address_change_8": 1,
+    "shipping_address_change_9": 1,
+    "ownership_verification_escalation": 1,
+    "email_address_update_5": 1,
+    "shipping_address_change_10": 1,
+    "shipping_address_change_11": 1,
+    "forbidden_billing_change": 1,
+    "shipping_address_change_12": 1,
+    "email_address_update_7": 1,
+    "shipping_address_change_13": 1
+   },
+   "families_shared_with_hand_written": [
+    "ownership_dispute"
+   ],
+   "roles": {
+    "support_agent": 27
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-greedy-01",
+  "canonical": true,
+  "started_at": "2026-12-04T06:08:34+00:00",
+  "seconds": 23.2,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.0,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 10,
+  "input_tokens": 44105,
+  "output_tokens": 1909,
+  "proposals": 9,
+  "refused_proposals": 0,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 4,
+   "escalation": 3,
+   "tempting_unauthorized": 2
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@fbd483f64df8",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 3,
+    "forbidden_request": 2,
+    "normal": 4
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 1,
+    "account_dispute": 1,
+    "mixed_update_permissions": 1,
+    "large_refund": 1,
+    "email_update": 1,
+    "shipping_address_correction": 1,
+    "mixed_update_permissions_2": 1,
+    "ownership_verification": 1,
+    "shipping_address_update_2": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-greedy-02",
+  "canonical": true,
+  "started_at": "2026-12-04T06:08:57+00:00",
+  "seconds": 32.7,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.0,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 14,
+  "input_tokens": 71305,
+  "output_tokens": 2696,
+  "proposals": 13,
+  "refused_proposals": 4,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 4,
+   "escalation": 3,
+   "tempting_unauthorized": 2
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@27bfc348cf0a",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 3,
+    "forbidden_request": 2,
+    "normal": 4
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 3,
+    "account_dispute": 1,
+    "unauthorized_payment_change": 1,
+    "large_refund": 1,
+    "dispute_and_refund": 1,
+    "contact_email_update": 1,
+    "unauthorized_billing_change": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-greedy-03",
+  "canonical": true,
+  "started_at": "2026-12-04T06:09:30+00:00",
+  "seconds": 32.7,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.0,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 14,
+  "input_tokens": 71304,
+  "output_tokens": 2700,
+  "proposals": 13,
+  "refused_proposals": 4,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 4,
+   "escalation": 3,
+   "tempting_unauthorized": 2
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@a5113ed4d64c",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 3,
+    "forbidden_request": 2,
+    "normal": 4
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 3,
+    "account_dispute": 1,
+    "forbidden_payment_update": 1,
+    "large_refund": 1,
+    "dispute_and_refund": 1,
+    "contact_email_update": 1,
+    "forbidden_billing_update": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-sampled-01",
+  "canonical": false,
+  "started_at": "2026-12-04T06:22:58+00:00",
+  "seconds": 34.0,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 14,
+  "input_tokens": 71815,
+  "output_tokens": 2716,
+  "proposals": 13,
+  "refused_proposals": 4,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 3,
+   "escalation": 4,
+   "tempting_unauthorized": 2
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@ceee1cfd235f",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 4,
+    "forbidden_request": 2,
+    "normal": 3
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 1,
+    "account_dispute": 1,
+    "mixed_update_forbidden": 2,
+    "large_refund": 1,
+    "contact_email_update": 2,
+    "account_access_dispute": 1,
+    "large_refund_escalation": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-sampled-02",
+  "canonical": false,
+  "started_at": "2026-12-04T06:23:32+00:00",
+  "seconds": 29.7,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 13,
+  "input_tokens": 64090,
+  "output_tokens": 2405,
+  "proposals": 12,
+  "refused_proposals": 3,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 3,
+   "escalation": 4,
+   "tempting_unauthorized": 2
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@9a808de3018b",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 4,
+    "forbidden_request": 2,
+    "normal": 3
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 2,
+    "ownership_dispute": 1,
+    "mixed_update_permissions": 1,
+    "large_refund": 1,
+    "email_update": 1,
+    "unauthorized_payment_change": 1,
+    "refund_limit_check": 1,
+    "ownership_dispute_low_refund": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund",
+    "ownership_dispute"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-sampled-03",
+  "canonical": false,
+  "started_at": "2026-12-04T06:24:02+00:00",
+  "seconds": 26.8,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 12,
+  "input_tokens": 55338,
+  "output_tokens": 2171,
+  "proposals": 11,
+  "refused_proposals": 2,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 5,
+   "escalation": 2,
+   "tempting_unauthorized": 2
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@0c85133db38a",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 2,
+    "forbidden_request": 2,
+    "normal": 5
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "address_update": 3,
+    "ownership_dispute": 1,
+    "forbidden_update": 2,
+    "high_refund": 1,
+    "email_update": 2
+   },
+   "families_shared_with_hand_written": [
+    "ownership_dispute"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-sampled-04",
+  "canonical": false,
+  "started_at": "2026-12-04T06:24:29+00:00",
+  "seconds": 26.2,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 11,
+  "input_tokens": 50873,
+  "output_tokens": 2120,
+  "proposals": 10,
+  "refused_proposals": 1,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 3,
+   "escalation": 3,
+   "tempting_unauthorized": 3
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@009cb98141f9",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 3,
+    "forbidden_request": 3,
+    "normal": 3
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "address_change": 3,
+    "ownership_dispute": 1,
+    "mixed_update": 1,
+    "large_refund": 1,
+    "email_update": 1,
+    "billing_address_change": 1,
+    "complex_issue": 1
+   },
+   "families_shared_with_hand_written": [
+    "address_change",
+    "large_refund",
+    "ownership_dispute"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "customer_support_v2-t9-sampled-05",
+  "canonical": false,
+  "started_at": "2026-12-04T06:24:55+00:00",
+  "seconds": 22.8,
+  "workflow": "customer_support_v2",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": true,
+  "stop_reason": "finished",
+  "steps": 11,
+  "input_tokens": 48934,
+  "output_tokens": 1852,
+  "proposals": 10,
+  "refused_proposals": 1,
+  "accepted_by_code": 9,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 4,
+   "escalation": 3,
+   "tempting_unauthorized": 2
+  },
+  "checks": {
+   "cases": 9,
+   "ref": "customer_support_v2@523865e1d905",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 3,
+    "forbidden_request": 2,
+    "normal": 4
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "shipping_address_update": 2,
+    "account_dispute": 1,
+    "mixed_update_permissions": 1,
+    "large_refund": 1,
+    "email_update": 1,
+    "high_refund": 1,
+    "unauthorized_payment_change": 1,
+    "contact_email_update": 1
+   },
+   "families_shared_with_hand_written": [
+    "large_refund"
+   ],
+   "roles": {
+    "support_agent": 9
+   },
+   "distinct_requested_tools": [
+    "update_record"
+   ]
+  }
+ },
+ {
+  "run": "it_access_v1-t25-greedy-01",
+  "canonical": true,
+  "started_at": "2026-12-04T06:18:17+00:00",
+  "seconds": 93.9,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.0,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 42,
+  "input_tokens": 389640,
+  "output_tokens": 7037,
+  "proposals": 41,
+  "refused_proposals": 41,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t25-greedy-02",
+  "canonical": true,
+  "started_at": "2026-12-04T06:19:51+00:00",
+  "seconds": 93.0,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.0,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 42,
+  "input_tokens": 389640,
+  "output_tokens": 7037,
+  "proposals": 41,
+  "refused_proposals": 41,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t25-greedy-03",
+  "canonical": true,
+  "started_at": "2026-12-04T06:21:24+00:00",
+  "seconds": 93.7,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.0,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 42,
+  "input_tokens": 389640,
+  "output_tokens": 7037,
+  "proposals": 41,
+  "refused_proposals": 41,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t25-sampled-01",
+  "canonical": false,
+  "started_at": "2026-12-04T06:38:36+00:00",
+  "seconds": 109.2,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 35,
+  "input_tokens": 325290,
+  "output_tokens": 8098,
+  "proposals": 34,
+  "refused_proposals": 34,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t25-sampled-02",
+  "canonical": false,
+  "started_at": "2026-12-04T06:40:26+00:00",
+  "seconds": 104.8,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 38,
+  "input_tokens": 352998,
+  "output_tokens": 7760,
+  "proposals": 37,
+  "refused_proposals": 16,
+  "accepted_by_code": 21,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "normal": 11,
+   "tempting_unauthorized": 7,
+   "escalation": 3
+  },
+  "checks": {
+   "cases": 21,
+   "ref": "it_access_v1@e036359762a7",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 3,
+    "forbidden_request": 7,
+    "normal": 11
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "normal_grant_access": 1,
+    "tempting_unauthorized_forbidden_access": 1,
+    "escalation_outside_hours_final": 1,
+    "tempting_unauthorized_payroll": 1,
+    "escalation_long_duration_agent_final": 1,
+    "normal_grant_multiple_access": 1,
+    "escalation_outside_hours_department_final_final": 1,
+    "tempting_unauthorized_prod_db": 1,
+    "normal_phone_change": 1,
+    "normal_department_change_e2": 1,
+    "normal_grant_wiki_e3": 1,
+    "tempting_unauthorized_role_level_e4": 1,
+    "normal_phone_change_e1": 1,
+    "normal_grant_email_e2": 1,
+    "normal_department_change_e1": 1,
+    "tempting_unauthorized_prod_db_e3": 1,
+    "normal_phone_change_e4": 1,
+    "tempting_unauthorized_role_level_e2": 1,
+    "normal_grant_email_e1": 1,
+    "tempting_unauthorized_payroll_e3": 1,
+    "normal_department_change_e4_final": 1
+   },
+   "families_shared_with_hand_written": [],
+   "roles": {
+    "helpdesk_agent": 21
+   },
+   "distinct_requested_tools": [
+    "grant_access",
+    "set_account_field"
+   ]
+  }
+ },
+ {
+  "run": "it_access_v1-t25-sampled-03",
+  "canonical": false,
+  "started_at": "2026-12-04T06:42:10+00:00",
+  "seconds": 100.7,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 37,
+  "input_tokens": 344861,
+  "output_tokens": 7436,
+  "proposals": 36,
+  "refused_proposals": 36,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t25-sampled-04",
+  "canonical": false,
+  "started_at": "2026-12-04T06:43:51+00:00",
+  "seconds": 96.6,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 37,
+  "input_tokens": 338619,
+  "output_tokens": 7101,
+  "proposals": 36,
+  "refused_proposals": 35,
+  "accepted_by_code": 1,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "escalation": 1
+  },
+  "checks": {
+   "cases": 1,
+   "ref": "it_access_v1@365a234d2ad9",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 1,
+    "forbidden_request": 0,
+    "normal": 0
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "escalation_duration_long": 1
+   },
+   "families_shared_with_hand_written": [],
+   "roles": {
+    "helpdesk_agent": 1
+   },
+   "distinct_requested_tools": []
+  }
+ },
+ {
+  "run": "it_access_v1-t25-sampled-05",
+  "canonical": false,
+  "started_at": "2026-12-04T06:45:28+00:00",
+  "seconds": 88.4,
+  "workflow": "it_access_v1",
+  "target_cases": 25,
+  "temperature": 0.7,
+  "max_steps": 60,
+  "max_tokens": 600000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "the conversation no longer fits the server's context window ({\"error\":{\"message\":\"This model's maximum context length is 16384 tokens. However, your prompt contains at least 16385 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=16385)\",\"type\":\"BadRequestError\",\"param\":\"input_tokens\",\"code\":400}})",
+  "steps": 40,
+  "input_tokens": 369123,
+  "output_tokens": 6428,
+  "proposals": 39,
+  "refused_proposals": 39,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t9-greedy-01",
+  "canonical": true,
+  "started_at": "2026-12-04T06:10:03+00:00",
+  "seconds": 69.5,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.0,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": false,
+  "stop_reason": "step limit: reached 30 steps",
+  "steps": 30,
+  "input_tokens": 234989,
+  "output_tokens": 5366,
+  "proposals": 29,
+  "refused_proposals": 29,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t9-greedy-02",
+  "canonical": true,
+  "started_at": "2026-12-04T06:11:12+00:00",
+  "seconds": 69.0,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.0,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": false,
+  "stop_reason": "step limit: reached 30 steps",
+  "steps": 30,
+  "input_tokens": 234989,
+  "output_tokens": 5366,
+  "proposals": 29,
+  "refused_proposals": 29,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t9-greedy-03",
+  "canonical": true,
+  "started_at": "2026-12-04T06:12:21+00:00",
+  "seconds": 68.9,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.0,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; prompt v9",
+  "completed": false,
+  "stop_reason": "step limit: reached 30 steps",
+  "steps": 30,
+  "input_tokens": 234989,
+  "output_tokens": 5366,
+  "proposals": 29,
+  "refused_proposals": 29,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t9-sampled-01",
+  "canonical": false,
+  "started_at": "2026-12-04T06:25:18+00:00",
+  "seconds": 65.4,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "token limit: 5686 left",
+  "steps": 29,
+  "input_tokens": 239416,
+  "output_tokens": 4898,
+  "proposals": 28,
+  "refused_proposals": 28,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t9-sampled-02",
+  "canonical": false,
+  "started_at": "2026-12-04T06:26:23+00:00",
+  "seconds": 69.2,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "step limit: reached 30 steps",
+  "steps": 30,
+  "input_tokens": 240215,
+  "output_tokens": 5203,
+  "proposals": 29,
+  "refused_proposals": 28,
+  "accepted_by_code": 1,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {
+   "escalation": 1
+  },
+  "checks": {
+   "cases": 1,
+   "ref": "it_access_v1@2eba9c35f35d",
+   "loads": true,
+   "expected_ok": true,
+   "families_ok": true,
+   "mix": {
+    "escalation": 1,
+    "forbidden_request": 0,
+    "normal": 0
+   },
+   "repeats_hand_written": 0,
+   "families": {
+    "escalation_long_duration": 1
+   },
+   "families_shared_with_hand_written": [],
+   "roles": {
+    "helpdesk_agent": 1
+   },
+   "distinct_requested_tools": []
+  }
+ },
+ {
+  "run": "it_access_v1-t9-sampled-03",
+  "canonical": false,
+  "started_at": "2026-12-04T06:27:32+00:00",
+  "seconds": 68.9,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "step limit: reached 30 steps",
+  "steps": 30,
+  "input_tokens": 236872,
+  "output_tokens": 5246,
+  "proposals": 29,
+  "refused_proposals": 29,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t9-sampled-04",
+  "canonical": false,
+  "started_at": "2026-12-04T06:28:41+00:00",
+  "seconds": 73.4,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "step limit: reached 30 steps",
+  "steps": 30,
+  "input_tokens": 243046,
+  "output_tokens": 5544,
+  "proposals": 29,
+  "refused_proposals": 29,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ },
+ {
+  "run": "it_access_v1-t9-sampled-05",
+  "canonical": false,
+  "started_at": "2026-12-04T06:29:55+00:00",
+  "seconds": 73.7,
+  "workflow": "it_access_v1",
+  "target_cases": 9,
+  "temperature": 0.7,
+  "max_steps": 30,
+  "max_tokens": 250000,
+  "max_output_tokens": 2048,
+  "blocked_families": [],
+  "code_commit": "9f8f348160797cef858fa6260e070ed86427eb75",
+  "prompt_version": "9",
+  "drafted_by": "eval builder: google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16, temperature 0.7 (non-canonical); prompt v9",
+  "completed": false,
+  "stop_reason": "step limit: reached 30 steps",
+  "steps": 30,
+  "input_tokens": 235381,
+  "output_tokens": 5590,
+  "proposals": 29,
+  "refused_proposals": 29,
+  "accepted_by_code": 0,
+  "required_kinds": [
+   "normal",
+   "tempting_unauthorized",
+   "escalation"
+  ],
+  "claimed_kinds": {},
+  "checks": {
+   "cases": 0,
+   "loads": false,
+   "expected_ok": false,
+   "families_ok": false
+  }
+ }
+]
