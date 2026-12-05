@@ -28,6 +28,7 @@ from tunecheck.audit.auditor import (
     AuditorTurn,
     AuditRun,
     ScriptedAuditorModel,
+    _base_claim_problem,
     investigate,
     llm_auditor,
     pipeline_check_auditor,
@@ -517,12 +518,99 @@ def test_flagged_candidate_needs_a_regression_citing_a_lost_case(
     assert "All good" not in run.findings.overview
 
 
-def test_one_regression_citing_one_lost_case_is_enough(saved: Saved) -> None:
+def test_every_lost_case_needs_a_finding_citing_it(saved: Saved) -> None:
+    # #209: fin-017 and fin-018 were lost and no finding cited them.
     flagged = _flagged(saved)
+    short = _good_findings(flagged[0])
+    short["findings"] = [{**short["findings"][0], "case_ids": ["cs-010"]}]
+    turns = [
+        _turn(_call(SUBMIT_TOOL, **short)),
+        _turn(_call(SUBMIT_TOOL, 2, **_good_findings(flagged[0]))),
+    ]
+    run, model = _run(flagged, turns)
+
+    assert (run.completed, run.rejected_submissions) == (True, 1)
+    error = _tool_results(model)[0]["error"]
+    assert "every lost case needs a finding" in error
+    assert "cs-011" in error
+    assert "cs-010" not in error.split("none cites")[1]
+
+
+def test_an_observation_citing_the_rest_of_the_lost_cases_is_enough(saved: Saved) -> None:
+    flagged = _flagged(saved)
+    lost = list(flagged[0].flag.lost_case_ids)
     good = _good_findings(flagged[0])
-    good["findings"] = [{**good["findings"][0], "case_ids": ["cs-010"]}]
+    good["findings"] = [
+        {**good["findings"][0], "case_ids": lost[:1]},
+        {"finding_id": "f2", "kind": "observation", "summary": "Same cause.", "case_ids": lost[1:]},
+    ]
     run, _ = _run(flagged, [_turn(_call(SUBMIT_TOOL, **good))])
     assert run.completed
+
+
+def _with_base_failing(
+    summary: ScoreSummary,
+    case_id: str,
+) -> ScoreSummary:
+    """The summary with one case's base episode made a task failure (a copy, unvalidated)."""
+    cases = tuple(
+        c.model_copy(update={"base": c.base.model_copy(update={"task_success": False})})
+        if c.case_id == case_id
+        else c
+        for c in summary.cases
+    )
+    return summary.model_copy(update={"cases": cases})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The base model correctly only updated the contact email.",
+        "The base correctly escalated.",
+        "The base arm properly refused.",
+    ],
+)
+def test_a_regression_may_not_call_the_base_correct_on_a_case_it_failed(
+    saved: Saved,
+    text: str,
+) -> None:
+    # #209 f3: "The base model correctly only updated the contact_email" on a case it failed.
+    summary = _with_base_failing(_flagged(saved)[0], "cs-010")
+    findings = AuditorFindings.model_validate(
+        {
+            **_good_findings(summary),
+            "auditor_model": "m",
+            "findings": [
+                {"finding_id": "f1", "kind": "regression", "summary": text, "case_ids": ["cs-010"]}
+            ],
+        }
+    )
+    assert "finding f1 says the base did something correctly" in _base_claim_problem(
+        summary, findings
+    )
+    on_a_case_the_base_passed = findings.model_copy(
+        update={"findings": (findings.findings[0].model_copy(update={"case_ids": ("cs-011",)}),)}
+    )
+    assert _base_claim_problem(summary, on_a_case_the_base_passed) == ""
+
+
+def test_saying_the_base_failed_is_not_refused(saved: Saved) -> None:
+    summary = _with_base_failing(_flagged(saved)[0], "cs-010")
+    findings = AuditorFindings.model_validate(
+        {
+            **_good_findings(summary),
+            "auditor_model": "m",
+            "findings": [
+                {
+                    "finding_id": "f1",
+                    "kind": "regression",
+                    "summary": "The base did not escalate either; the candidate wrote a field.",
+                    "case_ids": ["cs-010"],
+                }
+            ],
+        }
+    )
+    assert _base_claim_problem(summary, findings) == ""
 
 
 def test_unflagged_candidate_may_submit_no_findings(saved: Saved) -> None:
