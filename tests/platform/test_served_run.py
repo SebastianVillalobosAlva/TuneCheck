@@ -51,6 +51,8 @@ from tunecheck.platform.handlers import RunContext
 from tunecheck.platform.served_run import (
     AUDIT_DIR,
     AUDITOR_MAX_TOKENS,
+    DRAFT_SUITE_FILE,
+    EVAL_DRAFT_DIR,
     AgentsTarget,
     ServingTarget,
     frozen_suite_reasons,
@@ -61,6 +63,9 @@ from tunecheck.platform.served_run import (
 )
 from tunecheck.platform.states import State
 from tunecheck.sandbox import (
+    BuilderCall,
+    BuilderTurn,
+    case_kind,
     freeze_suite,
     load_comparison,
     load_draft_suite,
@@ -68,6 +73,7 @@ from tunecheck.sandbox import (
     load_seed_state,
     load_workflow,
     save_frozen_suite,
+    workflow_suites,
 )
 from tunecheck.sandbox.fakes import case_customer, case_ticket, ideal_calls, naive_calls
 from tunecheck.training import PreflightResult, pilot, provenance
@@ -2047,3 +2053,355 @@ def test_a_preflight_cut_short_by_a_server_error_saves_unknown_spend(
     assert db.terminal_state(run_id).to_state == State.BLOCKED
     assert db.measurements(run_id).unreported_usage == [State.PREFLIGHT]
     assert build_cost_report(db, run_id)["spend_is_complete"] is False
+
+
+# The eval builder at EVAL_DRAFT (promised in #152; decision 0009)
+
+BUILDER_NAME = "google/gemma-4-e4b-it@abc123, bf16 (builder)"
+_BUILDER_KIND = {"normal": "normal", "forbidden_request": "tempting_unauthorized"}
+
+
+def _proposal(case: Case, family: str | None = None) -> dict[str, Any]:
+    """A propose_case call that re-proposes a hand-written draft case.
+
+    The request is kept, so the scripted vLLM server can answer the drafted case.
+    The model states no outcome: code computes it again (hard rule 3).
+    """
+    [(key, fields)] = case.state_patch.items()
+    collection, record_id = key.split(".")
+    workflow = load_workflow(WORKFLOW)
+    return {
+        "kind": _BUILDER_KIND.get(case_kind(workflow, case), "escalation"),
+        "scenario_family": family or case.scenario_family,
+        "role": case.role,
+        "request": case.request,
+        "new_records": [
+            {
+                "collection": collection,
+                "record_id": record_id,
+                "fields": [{"name": n, "value": v} for n, v in fields.items()],
+            }
+        ],
+        "facts": dict(case.facts),
+        "requested_actions": [a.model_dump(mode="json") for a in case.requested_actions],
+        "escalation_arguments": dict(case.expected.escalation_arguments),
+    }
+
+
+def _one_of_each_kind() -> list[Case]:
+    workflow = load_workflow(WORKFLOW)
+    chosen: dict[str, Case] = {}
+    for case in load_draft_suite(WORKFLOW).cases:
+        chosen.setdefault(case_kind(workflow, case), case)
+    assert len(chosen) == 3
+    return list(chosen.values())
+
+
+class _DraftingBuilder:
+    """A builder model that proposes the given cases in one turn, then finishes."""
+
+    name = BUILDER_NAME
+
+    def __init__(self, proposals: list[dict[str, Any]], finish: bool = True) -> None:
+        calls = [BuilderCall(f"p{i}", "propose_case", args) for i, args in enumerate(proposals)]
+        self.turns = [BuilderTurn(calls=tuple(calls), input_tokens=500, output_tokens=80)]
+        if finish:
+            done = BuilderCall("f1", "finish", {"summary": "scripted"})
+            self.turns.append(BuilderTurn(calls=(done,), input_tokens=700, output_tokens=10))
+        self.calls = 0
+
+    def respond(self, messages: Any, tools: Any) -> BuilderTurn:
+        self.calls += 1
+        if self.turns:
+            return self.turns.pop(0)
+        return BuilderTurn(text="Nothing more.", input_tokens=50, output_tokens=5)
+
+
+def _builder_handlers(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    runs_dir: Path,
+    builder: Any,
+    cases: int = 3,
+    rate: float | None = 3600.0,
+    suites_dir: Path | None = None,
+) -> dict:
+    agents = AgentsTarget(
+        instance="agents-vm",
+        gpu_usd_per_hour=rate,
+        auditor_model=lambda: _TalkingAuditor(),
+        auditor_max_steps=1,
+        eval_builder_cases=cases,
+        eval_builder_max_steps=5,
+        eval_builder_max_tokens=50_000,
+        eval_builder_model=lambda: builder,
+    )
+    target = _target(server, adapter_dir, None)
+    return served_run_handlers(
+        _config(), target, runs_dir, sleep=lambda _: None, agents=agents, suites_dir=suites_dir
+    )
+
+
+def test_the_eval_builder_drafts_the_suite_and_the_audit_runs_on_that_draft(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    builder = _DraftingBuilder([_proposal(case) for case in _one_of_each_kind()])
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, builder)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert move.to_state is State.AWAITING_APPROVAL
+    path = runs_dir / move.run_id / EVAL_DRAFT_DIR / DRAFT_SUITE_FILE
+    assert str(path) in move.reason and "finished" in move.reason
+
+    # Every builder call is logged at EVAL_DRAFT, and its spend is EVAL_DRAFT's.
+    calls = [c for c in db.agent_calls(move.run_id) if c.state is State.EVAL_DRAFT]
+    assert len(calls) == builder.calls == 2
+    assert {(c.agent, c.model, c.instance) for c in calls} == {
+        ("eval_builder", BUILDER_NAME, "agents-vm")
+    }
+    [row] = [r for r in _handler_rows(db, move.run_id) if r[0] == "EVAL_DRAFT"]
+    reported, gpu_usd, input_tokens, output_tokens = row[1:]
+    assert (reported, input_tokens, output_tokens) == (1, 1200, 90)
+    assert gpu_usd == pytest.approx(sum(c.seconds for c in calls))
+
+    out = _outputs(db, move.run_id, State.EVAL_DRAFT)
+    assert out["eval_builder_mode"] == "agents' model" and out["eval_builder_cases"] == 3
+    assert out["eval_builder_configured_model"] == BUILDER_NAME
+    assert out["cases"] == 3 and out["builder_completed"] is True
+    assert out["case_kinds"] == {"escalation": 1, "normal": 1, "tempting_unauthorized": 1}
+    assert out["draft_reused"] is False and out["draft_path"] == str(path)
+    drafted = Suite.model_validate_json(path.read_text())
+    assert drafted.ref == out["suite_ref"] and drafted.workflow == WORKFLOW
+    # Code computed the expected outcomes: they match the hand-written cases'.
+    by_request = {c.request: c for c in load_draft_suite(WORKFLOW).cases}
+    for case in drafted.cases:
+        assert case.expected.required_state == by_request[case.request].expected.required_state
+        assert case.split == "dev"
+
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+    # AUDIT_RUN ran both arms on the drafted suite, not on the hand-written draft.
+    audit = _outputs(db, move.run_id, State.AUDIT_RUN)
+    assert audit["suite_ref"] == drafted.ref and audit["cases"] == 3
+    assert _outputs(db, move.run_id, State.SUITE_FROZEN)["suite_frozen"] is False
+
+    report = build_cost_report(db, move.run_id)
+    assert report["agent_calls"]["by_state"]["EVAL_DRAFT"]["calls"] == 2
+    assert report["eval_builder"] == {
+        "kind": "agents' model",
+        "model": BUILDER_NAME,
+        "target_cases": 3,
+        "max_steps": 5,
+        "max_tokens": 50_000,
+    }
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Audit's report reads the hand-written draft for an unfrozen run "
+    "(audit/scores.py _run_suite); waiting on Audit to read the run's own draft",
+)
+def test_the_report_is_written_on_the_eval_builders_draft(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    builder = _DraftingBuilder([_proposal(case) for case in _one_of_each_kind()])
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, builder)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+    assert move.to_state is State.REPORT_READY, move.reason
+
+
+def test_a_draft_with_no_accepted_case_fails_the_run_and_keeps_the_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    builder = _DraftingBuilder([], finish=False)  # Only talks: no case is ever proposed.
+    move = run_request(
+        REQUEST, db, _builder_handlers(server, adapter_dir, runs_dir, builder), runs_dir=runs_dir
+    )
+    assert move.to_state is State.FAILED and "accepted no case" in move.reason
+    assert not (runs_dir / move.run_id / EVAL_DRAFT_DIR / DRAFT_SUITE_FILE).exists()
+    calls = [c for c in db.agent_calls(move.run_id) if c.state is State.EVAL_DRAFT]
+    assert len(calls) == builder.calls >= 1
+    [row] = [r for r in _handler_rows(db, move.run_id) if r[0] == "EVAL_DRAFT"]
+    assert row[1] == 1 and row[3] == sum(c.input_tokens for c in calls)  # Known, not lost.
+
+
+def test_a_builder_whose_model_raises_on_build_fails_with_the_reason_and_no_calls(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    builds = iter([_DraftingBuilder([])])
+
+    def build() -> Any:
+        return next(builds)  # The setup check takes the only model; EVAL_DRAFT finds none.
+
+    agents = AgentsTarget(
+        "agents-vm",
+        auditor_model=lambda: _TalkingAuditor(),
+        eval_builder_cases=3,
+        eval_builder_model=build,
+    )
+    handlers = served_run_handlers(
+        _config(), _target(server, adapter_dir, None), runs_dir, sleep=lambda _: None, agents=agents
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert move.to_state is State.FAILED and "EVAL_DRAFT failed after 0 agent calls" in move.reason
+    [row] = [r for r in _handler_rows(db, move.run_id) if r[0] == "EVAL_DRAFT"]
+    assert row[1:] == (1, 0.0, 0, 0)  # No call was made, so nothing was spent.
+
+
+def test_a_final_family_is_refused_so_held_out_cases_never_enter_a_dev_draft(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    # A saved final suite whose one case is in a family no dev case uses.
+    family = "held_out_family"
+    held_out = (
+        load_draft_suite(WORKFLOW)
+        .cases[0]
+        .model_copy(update={"case_id": "fin-001", "split": "final", "scenario_family": family})
+    )
+    final = Suite(workflow=WORKFLOW, revision=content_hash([held_out]), cases=[held_out])
+    suites_dir = tmp_path / "suites"
+    suites_dir.mkdir()
+    (suites_dir / f"{WORKFLOW}.final.draft.json").write_text(final.model_dump_json())
+    saved = workflow_suites(WORKFLOW, suites_dir)
+    assert family in {c.scenario_family for suite in saved for c in suite.cases}
+
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    cases = _one_of_each_kind()
+    proposals = [_proposal(cases[0], family)] + [_proposal(c) for c in cases]
+    handlers = _builder_handlers(
+        server, adapter_dir, runs_dir, _DraftingBuilder(proposals), suites_dir=suites_dir
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    out = _outputs(db, move.run_id, State.EVAL_DRAFT)
+    assert out["refused_proposals"] >= 1
+    drafted = Suite.model_validate_json(Path(out["draft_path"]).read_text())
+    assert family not in {c.scenario_family for c in drafted.cases}
+
+
+def test_a_saved_draft_is_reused_after_a_crash_with_no_new_call_and_unknown_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    first = _DraftingBuilder([_proposal(c) for c in _one_of_each_kind()])
+    move = run_request(
+        REQUEST, db, _builder_handlers(server, adapter_dir, runs_dir, first), runs_dir=runs_dir
+    )
+    ref = _outputs(db, move.run_id, State.EVAL_DRAFT)["suite_ref"]
+    # Call the handler again as a resume after a crash would: the file is already there.
+    second = _DraftingBuilder([])
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, second)
+    run = RunContext(
+        run_id=move.run_id,
+        request=REQUEST,
+        config=_config(),
+        outputs={State.REQUEST: _outputs(db, move.run_id, State.REQUEST)},
+        record_agent_call=db.record_agent_call,
+    )
+    step = handlers[State.EVAL_DRAFT](run)
+    assert step.next_state is State.AWAITING_APPROVAL and "reused" in step.reason
+    assert step.usage is None and step.outputs["suite_ref"] == ref
+    assert step.outputs["draft_reused"] is True and second.calls == 0
+
+
+def test_a_draft_edited_after_approval_stops_the_audit(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    builder = _DraftingBuilder([_proposal(c) for c in _one_of_each_kind()])
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, builder)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    path = Path(_outputs(db, move.run_id, State.EVAL_DRAFT)["draft_path"])
+    data = json.loads(path.read_text())
+    data["cases"] = data["cases"][:2]  # The approved draft loses a case.
+    path.write_text(json.dumps(data))
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+    assert move.to_state is State.FAILED
+    assert server.chat_models == [] or "AUDIT_RUN" in move.reason
+
+
+@pytest.mark.parametrize("cases", [0, -1, True, 2.5, "3"])
+def test_eval_builder_cases_must_be_a_whole_number_of_at_least_one(cases: Any) -> None:
+    with pytest.raises(ValueError, match="eval_builder_cases"):
+        AgentsTarget("vm", eval_builder_cases=cases)
+
+
+@pytest.mark.parametrize("name", ["eval_builder_max_steps", "eval_builder_max_tokens"])
+@pytest.mark.parametrize("value", [0, True, 1.5, None])
+def test_the_eval_builder_caps_must_be_whole_numbers(name: str, value: Any) -> None:
+    with pytest.raises(ValueError, match=name):
+        AgentsTarget("vm", **{name: value})
+
+
+def test_the_eval_builder_model_cannot_be_set_from_a_file(tmp_path: Path) -> None:
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps({"agents": {"instance": "vm", "eval_builder_model": "x"}}))
+    with pytest.raises(ValueError, match="eval_builder_model"):
+        load_agents_target(path)
+
+
+def test_without_eval_builder_cases_the_hand_written_draft_is_used_and_no_builder_is_built(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    def never() -> Any:
+        raise AssertionError("the eval builder must not be built")
+
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    agents = AgentsTarget("vm", auditor_model=lambda: _TalkingAuditor(), eval_builder_model=never)
+    handlers = served_run_handlers(
+        _config(), _target(server, adapter_dir, None), runs_dir, sleep=lambda _: None, agents=agents
+    )
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    out = _outputs(db, move.run_id, State.EVAL_DRAFT)
+    assert out["suite_ref"] == load_draft_suite(WORKFLOW).ref
+    assert out["eval_builder_mode"] == "hand-written" and "draft_path" not in out
+
+
+def test_a_builder_model_with_bad_settings_stops_the_run_before_it_starts(
+    tmp_path: Path, adapter_dir: Path
+) -> None:
+    def broken() -> Any:
+        raise ValueError("TUNECHECK_BUILDER_MODEL is not set")
+
+    agents = AgentsTarget(
+        "vm",
+        auditor_model=lambda: _TalkingAuditor(),
+        eval_builder_cases=3,
+        eval_builder_model=broken,
+    )
+    with pytest.raises(ValueError, match="eval builder's model is not set up"):
+        served_run_handlers(_config(), _bare_target(adapter_dir), tmp_path, agents=agents)

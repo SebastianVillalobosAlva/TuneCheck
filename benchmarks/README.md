@@ -126,6 +126,11 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
   saves only from version 8. Before that, two such runs may have used different rates, so
   their dollars and tokens are left out and named in `agents_rate_not_recorded`; they still
   count for time. A fake-auditor run prices no agent seconds and keeps its dollars.
+- **Who drafted the suite is part of the setup** (cost report version 9, `eval_builder`:
+  kind, model, target_cases, max_steps, max_tokens). With the eval builder, EVAL_DRAFT's
+  agent seconds are in the comparison's dollars, and unknown EVAL_DRAFT spend makes the cost
+  unknown. Benchmark batches use a frozen suite, so EVAL_DRAFT does not run and every field
+  is None.
 
 The row has one cell per column, date included. Commit the JSON from `--out` in
 `results/` with the row: it lists every run that counted, with its values.

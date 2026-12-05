@@ -63,7 +63,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tunecheck.platform.cost_report import AUDITOR_FIELDS, COST_REPORT_FILE
+from tunecheck.platform.cost_report import AUDITOR_FIELDS, COST_REPORT_FILE, EVAL_BUILDER_FIELDS
 from tunecheck.platform.integration import FAKE_COMMIT
 
 logger = logging.getLogger(__name__)
@@ -72,10 +72,12 @@ logger = logging.getLogger(__name__)
 # checked, which says what its dollars count.
 # 6 added agent_calls but kept 5's rule, so 5 and 6 pool; 4 counted a person's-step
 # handler as waiting, so it does not. Version 3 has no machine_s at all.
-MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5", 7: "v5", 8: "v5"}
+MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5", 7: "v5", 8: "v5", 9: "v5"}
 KNOWN_VERSIONS = (3, *MACHINE_S_RULE)
 # The states whose spend is the comparison's GPU cost: unknown there means unknown cost.
-COST_STATES = ("AUDIT_RUN", "INVESTIGATE")
+# EVAL_DRAFT spends only when the eval builder drafts (cost report version 9); before,
+# it always reported Usage(), so adding it changes nothing for older records.
+COST_STATES = ("AUDIT_RUN", "INVESTIGATE", "EVAL_DRAFT")
 # What the comparison's dollars and tokens count, by cost report version. From 7
 # PREFLIGHT reports its spend, so 7's dollars are not pooled with 6's or older.
 PREFLIGHT_PRICED_FROM = 7
@@ -92,6 +94,9 @@ SETUP_FIELDS = (
 )
 # The auditor's fields, also part of the setup: setup["auditor_kind"] and so on.
 AUDITOR_SETUP_FIELDS = tuple(f"auditor_{name}" for name in AUDITOR_FIELDS)
+# Who drafted the suite (version 9): setup["eval_builder_kind"] and so on. Older
+# records have no block, so every field is None, as for a frozen-suite run.
+EVAL_BUILDER_SETUP_FIELDS = tuple(f"eval_builder_{name}" for name in EVAL_BUILDER_FIELDS)
 NO_AUDITOR = "auditor not recorded (cost report before version 6, or the run never saved it)"
 
 
@@ -164,7 +169,11 @@ def _auditor_setup(
     auditor = record.get("auditor")
     if not isinstance(auditor, dict) or auditor.get("kind") is None:
         return None
-    return {f"auditor_{name}": auditor.get(name) for name in AUDITOR_FIELDS}
+    builder = record.get("eval_builder")
+    builder = builder if isinstance(builder, dict) else {}
+    return {f"auditor_{name}": auditor.get(name) for name in AUDITOR_FIELDS} | {
+        f"eval_builder_{name}": builder.get(name) for name in EVAL_BUILDER_FIELDS
+    }
 
 
 def _percentile(
@@ -308,7 +317,7 @@ def _one_setup(
     units: list[Unit],
 ) -> dict[str, Any]:
     """The batch's setup, or a refusal naming every field that differs between runs."""
-    names = (*SETUP_FIELDS, *AUDITOR_SETUP_FIELDS)
+    names = (*SETUP_FIELDS, *AUDITOR_SETUP_FIELDS, *EVAL_BUILDER_SETUP_FIELDS)
     seen = {name: sorted({str(unit.setup[name]) for unit in units}) for name in names}
     differs = {name: values for name, values in seen.items() if len(values) > 1}
     if differs:

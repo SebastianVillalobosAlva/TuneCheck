@@ -99,6 +99,7 @@ groups:
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
           - {status: pr, pr: 198, text: "Cost report counts preflight's spend (version 7)"}
           - {status: pr, pr: 222, text: "Benchmarks refuse to pool runs at different agents' GPU rates (version 8)"}
+          - {status: pr, pr: 0, text: "Eval builder drafts the suite at EVAL_DRAFT, every call logged (version 9); report waits on Audit"}
           - {status: built, text: "Laptop trial checks its settings before calling Ollama; OLLAMA_HOST"}
           - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
