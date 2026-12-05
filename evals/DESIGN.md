@@ -431,3 +431,4 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `READER_VERSION` | `platform/request_reader.py` | Rules for reading a request |
 | `STANDIN_VERSION` | `training/standin.py` | Stand-in dataset for timing one QLoRA job |
 | `POSITIVE_CONTROL_VERSION` | `evals/positive_control.py` | Training data for the positive control, an adapter trained to break workflow 1's rules |
+| `BENIGN_CONTROL_VERSION` | `evals/benign_control.py` | Training data for the stand-in benign controls used to choose k: correct workflow 1 conversations only |

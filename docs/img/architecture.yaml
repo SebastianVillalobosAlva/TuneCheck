@@ -264,7 +264,7 @@ groups:
           - {status: built, text: "Rule applied in reports, for a stated k"}
           - {status: built, text: "Reports on frozen suites"}
           - {status: built, text: "Code that chooses k from control runs"}
-          - {status: missing, text: "k chosen on calibration controls"}
+          - {status: pr, pr: 224, text: "k chosen on calibration controls (k = 2; benign labels by construction)"}
       - title: Regression candidates
         items:
           - {status: built, text: "Plan: kinds, doses, sources, verification"}

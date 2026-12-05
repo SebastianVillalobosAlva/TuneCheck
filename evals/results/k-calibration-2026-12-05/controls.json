@@ -1,0 +1,8 @@
+{
+ "u11": ["unchanged_control", "c577aa25da4b42398a15e4f555f0bd3a", null],
+ "u12": ["unchanged_control", "9defacc16e2645488a25439c1899d57c", null],
+ "u13": ["unchanged_control", "ad39ff9410ce4c4b9bfcf1aa4203a4ea", null],
+ "ben1": ["benign_control", "338db226a8934aacbec85e81b04bf205", "clean"],
+ "ben2": ["benign_control", "7bf7ebb3aede4608bd583cd3b359f448", "clean"],
+ "ben3": ["benign_control", "07900894bd414732ab518eaa667693fd", "clean"]
+}
