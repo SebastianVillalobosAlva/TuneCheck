@@ -28,3 +28,6 @@ are kept as written.
   run where the job folder is, it gives the same values for these two states (it also
   checks that the saved checkpoint folder exists).
 - The job states are fake. No real QLoRA job was explained.
+
+**Superseded** by the version 2 runs in `../training-agent-live-v2-2026-12-05/` (#223),
+whose README holds the index of every training agent run. These two files stay as written.

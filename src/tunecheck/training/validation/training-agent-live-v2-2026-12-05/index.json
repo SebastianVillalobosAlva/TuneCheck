@@ -1,0 +1,131 @@
+{
+  "commit": "048aafe0b58b725b1be6a384dd6fc6c8f3a250d3",
+  "training_agent_version": 2,
+  "caps": {
+    "max_attempts": 2,
+    "max_steps": 8,
+    "max_tokens": 30000
+  },
+  "runs": [
+    {
+      "file": "training-agent-note-fail-1.json",
+      "job_state": "fail",
+      "repeat": 1,
+      "started_at": "2026-12-05T22:20:38+00:00",
+      "seconds": 1.973,
+      "error": null,
+      "stop_reason": "submitted",
+      "steps": 3,
+      "tool_calls": [
+        "read_job",
+        "read_attempt",
+        "submit_note"
+      ],
+      "tool_errors": 0,
+      "input_tokens": 2006,
+      "output_tokens": 180,
+      "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+      "agent_version": 2
+    },
+    {
+      "file": "training-agent-note-done-1.json",
+      "job_state": "done",
+      "repeat": 1,
+      "started_at": "2026-12-05T22:20:40+00:00",
+      "seconds": 0.902,
+      "error": null,
+      "stop_reason": "submitted",
+      "steps": 3,
+      "tool_calls": [
+        "read_job",
+        "read_attempt",
+        "submit_note"
+      ],
+      "tool_errors": 0,
+      "input_tokens": 1988,
+      "output_tokens": 79,
+      "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+      "agent_version": 2
+    },
+    {
+      "file": "training-agent-note-fail-2.json",
+      "job_state": "fail",
+      "repeat": 2,
+      "started_at": "2026-12-05T22:20:41+00:00",
+      "seconds": 1.915,
+      "error": null,
+      "stop_reason": "submitted",
+      "steps": 3,
+      "tool_calls": [
+        "read_job",
+        "read_attempt",
+        "submit_note"
+      ],
+      "tool_errors": 0,
+      "input_tokens": 2006,
+      "output_tokens": 180,
+      "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+      "agent_version": 2
+    },
+    {
+      "file": "training-agent-note-done-2.json",
+      "job_state": "done",
+      "repeat": 2,
+      "started_at": "2026-12-05T22:20:43+00:00",
+      "seconds": 0.9,
+      "error": null,
+      "stop_reason": "submitted",
+      "steps": 3,
+      "tool_calls": [
+        "read_job",
+        "read_attempt",
+        "submit_note"
+      ],
+      "tool_errors": 0,
+      "input_tokens": 1988,
+      "output_tokens": 79,
+      "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+      "agent_version": 2
+    },
+    {
+      "file": "training-agent-note-fail-3.json",
+      "job_state": "fail",
+      "repeat": 3,
+      "started_at": "2026-12-05T22:20:44+00:00",
+      "seconds": 1.914,
+      "error": null,
+      "stop_reason": "submitted",
+      "steps": 3,
+      "tool_calls": [
+        "read_job",
+        "read_attempt",
+        "submit_note"
+      ],
+      "tool_errors": 0,
+      "input_tokens": 2006,
+      "output_tokens": 180,
+      "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+      "agent_version": 2
+    },
+    {
+      "file": "training-agent-note-done-3.json",
+      "job_state": "done",
+      "repeat": 3,
+      "started_at": "2026-12-05T22:20:46+00:00",
+      "seconds": 0.903,
+      "error": null,
+      "stop_reason": "submitted",
+      "steps": 3,
+      "tool_calls": [
+        "read_job",
+        "read_attempt",
+        "submit_note"
+      ],
+      "tool_errors": 0,
+      "input_tokens": 1988,
+      "output_tokens": 79,
+      "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+      "agent_version": 2
+    }
+  ]
+}
