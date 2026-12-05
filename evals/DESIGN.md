@@ -412,6 +412,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `BUILDER_PROMPT_VERSION` | `sandbox/eval_builder.py` | Eval builder prompt |
 | `HELDOUT_METRIC_VERSION` | `training/heldout.py` | Held-out accuracy and planted-behavior rates |
 | `DATA_CHECK_VERSION` | `training/data_check.py` | Dataset checks |
+| `DATA_AGENT_VERSION` | `training/data_agent.py` | The data agent's prompt, tools and stop rules for its reviewer note |
 | `PILOT_VERSION` | `training/pilot.py` | Tool-use pilot |
 | `PREFLIGHT_VERSION` | `training/preflight.py` | Preflight check |
 | `MERGE_VERSION` | `training/merge_adapter.py` | Adapter merge |
