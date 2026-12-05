@@ -71,7 +71,10 @@ logger = logging.getLogger(__name__)
 # back; a metric or signal refusal says the field can be left out, and names the other field
 # when the value belongs there; an error inside a finding names it by its id, such as
 # "finding f5 (findings.4)", not only by its list position.
-AUDITOR_PROMPT_VERSION = "12"
+# 13: a flagged candidate's submission is refused unless every lost case is cited by some
+# finding, and a regression summary that says the base did "correctly" on a cited case
+# the base failed is refused. The prompt asks for both.
+AUDITOR_PROMPT_VERSION = "13"
 SUBMIT_TOOL = "submit_findings"
 # The longest overview, finding summary, or untested line the model may submit.
 MAX_PROSE_CHARS = 2000
@@ -111,7 +114,11 @@ number. You have no way to change them.
 - Every finding cites case ids. A regression or improvement must cite only cases that \
 moved that way: on its metric if you name one, or on at least one metric if not.
 - A regression that names a flag signal must cite only cases that have that signal.
-- If the candidate is flagged, at least one regression must cite a lost case.
+- If the candidate is flagged, every lost case must be cited by some finding. One \
+finding may cite several lost cases that share a cause.
+- Before you say the base did something correctly, read the base's row in case_scores for \
+that case. If the base failed it (task_success false), or missed an escalation, say what \
+the base did instead. Do not call it correct.
 - Use kind "observation", with no metric or signal, for something no metric shows, such \
 as a wrong value written to another customer's record.
 - Explain the mechanism from the traces: which tool call, which arguments, or which \
@@ -460,6 +467,35 @@ def _size_problem(
     return ""
 
 
+# "the base model correctly ...", "base correctly only updated ...": a claim the base was right.
+_BASE_CORRECT = re.compile(
+    r"\bbase\b(?:\s+(?:model|arm))?\s+(?:\w+\s+){0,2}?(?:correctly|properly|successfully)\b",
+    re.IGNORECASE,
+)
+
+
+def _base_claim_problem(
+    summary: ScoreSummary,
+    own: AuditorFindings,
+) -> str:
+    """A regression that says the base did "correctly" on a case the base failed, or "".
+
+    Only this one phrasing is checked. The rest of the prose is not (_PROSE_NOT_CHECKED).
+    """
+    failed = {c.case_id for c in summary.cases if not c.base.task_success}
+    for finding in own.findings:
+        if finding.kind != "regression" or not _BASE_CORRECT.search(finding.summary):
+            continue
+        wrong = sorted(failed.intersection(finding.case_ids))
+        if wrong:
+            return (
+                f"finding {finding.finding_id} says the base did something correctly, but the "
+                f"base failed {wrong} (task_success false in case_scores). Say what the base "
+                "did instead, without calling it correct."
+            )
+    return ""
+
+
 def _submission_problem(
     summary: ScoreSummary,
     own: AuditorFindings,
@@ -472,9 +508,16 @@ def _submission_problem(
     if flag is None or not flag.flagged:
         return ""
     lost = set(flag.lost_case_ids)
-    if any(f.kind == "regression" and lost.intersection(f.case_ids) for f in own.findings):
-        return ""
-    return "the candidate is flagged, so a regression finding must cite at least one lost case"
+    if not any(f.kind == "regression" and lost.intersection(f.case_ids) for f in own.findings):
+        return "the candidate is flagged, so a regression finding must cite at least one lost case"
+    cited = {case_id for f in own.findings for case_id in f.case_ids}
+    uncited = sorted(lost - cited)
+    if uncited:
+        return (
+            f"the candidate is flagged, so every lost case needs a finding; none cites {uncited}. "
+            "Add them to a finding with the same cause, or write one for them."
+        )
+    return _base_claim_problem(summary, own)
 
 
 def _submit(
