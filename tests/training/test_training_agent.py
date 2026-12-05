@@ -1,8 +1,9 @@
 """The training agent's model step explains a job and never changes its outcome."""
 
+import argparse
 import json
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,9 @@ from tunecheck.training.job import (
 from tunecheck.training.training_agent import (
     TOOLS,
     TRAINING_AGENT_VERSION,
+    checked_qlora_attempt,
     load_job_state,
+    run_and_explain,
     run_training_agent,
 )
 
@@ -212,3 +215,109 @@ def test_a_state_with_unknown_fields_never_says_another_attempt_may_run() -> Non
     state = {"spec": {"job_id": "j"}, "status": "failed", "attempts": 0, "extra": 1}
     note = run_training_agent(state, 3, ScriptedModel([_turn(SUBMIT)]), 2, 1_000)
     assert note.may_run_again is False
+
+
+# The agent runs the job: start_training runs a real job.py attempt with the fake trainer.
+
+
+def _starter(
+    job_dir: Path,
+    trainer: FakeTrainer,
+    max_attempts: int,
+) -> Callable[[], int]:
+    def start() -> int:
+        result = run_training_job(SPEC, trainer, job_dir, 2, max_attempts)
+        return 0 if result.status == "done" else 1
+
+    return start
+
+
+START = ("start_training", {})
+
+
+def test_agent_starts_the_job_and_code_records_the_outcome(tmp_path: Path) -> None:
+    model = ScriptedModel(
+        [_turn(("read_job", {})), _turn(START), _turn(("read_job", {})), _turn(SUBMIT)]
+    )
+    note = run_and_explain(tmp_path, 2, model, _starter(tmp_path, FakeTrainer(), 2), 6, 10_000)
+    assert note.stop_reason == "submitted" and note.status == "done"
+    assert [run["exit_code"] for run in note.training_runs] == [0]
+    assert note.training_runs[0]["status_after"] == "done"
+    assert json.loads(model.sent[1][-1]["content"])["status"] == "not started"
+    assert note.to_json()["training_runs"][0]["steps_done_after"] == 6
+
+
+def test_a_retry_runs_only_when_code_allows_it(tmp_path: Path) -> None:
+    trainer = FakeTrainer(fail_at={3: RuntimeError("flaky")})
+    model = ScriptedModel([_turn(START), _turn(START), _turn(START), _turn(SUBMIT)])
+    note = run_and_explain(tmp_path, 2, model, _starter(tmp_path, trainer, 2), 6, 10_000)
+    assert [run["status_after"] for run in note.training_runs] == ["failed", "done"]
+    assert note.attempts[2].error.startswith("refused by code: the job is done")
+    assert note.status == "done" and note.attempts_used == 2
+
+
+def test_a_failure_that_would_repeat_is_not_started_again(tmp_path: Path) -> None:
+    trainer = FakeTrainer(fail_at={3: NotRetryableError("too long")})
+    model = ScriptedModel([_turn(START), _turn(START), _turn(SUBMIT)])
+    note = run_and_explain(tmp_path, 3, model, _starter(tmp_path, trainer, 3), 6, 10_000)
+    assert len(note.training_runs) == 1
+    assert note.attempts[1].error.startswith("refused by code")
+    assert (note.status, note.failure_kind, note.may_run_again) == (
+        "failed",
+        "not_retryable",
+        False,
+    )
+
+
+def test_a_model_that_never_starts_trains_nothing(tmp_path: Path) -> None:
+    calls: list[int] = []
+    note = run_and_explain(
+        tmp_path, 2, ScriptedModel([_turn(SUBMIT)]), lambda: calls.append(1) or 0, 3, 1_000
+    )
+    assert calls == [] and note.training_runs == () and note.status == "not started"
+
+
+def test_the_agent_cannot_start_more_attempts_than_the_ceiling(tmp_path: Path) -> None:
+    trainer = FakeTrainer(fail_at={1: RuntimeError("a"), 3: RuntimeError("b")})
+    model = ScriptedModel([_turn(START, START, START), _turn(SUBMIT)])
+    note = run_and_explain(tmp_path, 2, model, _starter(tmp_path, trainer, 2), 4, 10_000)
+    assert len(note.training_runs) == 2
+    assert note.attempts[2].error.startswith("refused by code")
+    assert note.status == "failed" and note.may_run_again is False
+
+
+def test_the_model_is_resumed_even_when_the_attempt_fails(tmp_path: Path) -> None:
+    log = tmp_path / "order.txt"
+    args = argparse.Namespace(
+        dataset=tmp_path / "missing.jsonl",
+        license="cc0-1.0",
+        heldout_suite=tmp_path / "s.json",
+        heldout_templates=tmp_path / "t.json",
+        job_dir=tmp_path / "job",
+        checkpoint_every=2,
+        max_attempts=1,
+        pause_model_command=f"echo pause >> {log}",
+        resume_model_command=f"echo resume >> {log}",
+    )
+    exit_code = checked_qlora_attempt(args)()
+    assert exit_code != 0
+    assert log.read_text().split() == ["pause", "resume"]
+
+
+def test_a_failed_pause_command_is_recorded_not_raised(tmp_path: Path) -> None:
+    args = argparse.Namespace(
+        dataset=tmp_path / "d.jsonl",
+        license="cc0-1.0",
+        heldout_suite=tmp_path / "s.json",
+        heldout_templates=tmp_path / "t.json",
+        job_dir=tmp_path,
+        checkpoint_every=2,
+        max_attempts=1,
+        pause_model_command="exit 7",
+        resume_model_command=None,
+    )
+    model = ScriptedModel([_turn(START), _turn(SUBMIT)])
+    note = run_and_explain(tmp_path, 1, model, checked_qlora_attempt(args), 3, 1_000)
+    assert note.training_runs[0]["exit_code"] is None
+    assert "CalledProcessError" in note.training_runs[0]["problem"]
+    assert note.status == "not started" and note.stop_reason == "submitted"

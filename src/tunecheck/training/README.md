@@ -739,8 +739,27 @@ uv run python -m tunecheck.training.training_agent --job-dir runs/job-1 \
 ```
 
 It reads `TUNECHECK_TRAINING_*`, or the shared `TUNECHECK_AGENT_*` settings. It
-exits 0 when the model submitted a note and 3 when it stopped without one. No
-live run on the agents' model is committed yet.
+exits 0 when the model submitted a note and 3 when it stopped without one. Live runs:
+`validation/training-agent-live-2026-12-05/`.
+
+**The agent can also run the job** (`run_and_explain`, `TRAINING_AGENT_VERSION` 3). Give
+the four `checked_qlora` inputs and the model gets a `start_training` tool that runs one
+`checked_qlora` attempt. Code refuses it when the job is done, the last failure would
+repeat, or the attempt ceiling is reached; the model only chooses whether to start or
+retry. Each attempt's exit code, seconds and the job's state after it are kept in
+`training_runs`, read from the job folder. On a 20 GB GPU the agents' model and QLoRA do not
+fit together, so `--pause-model-command` and `--resume-model-command` stop and restart the
+model around each attempt (the resume command must wait until it serves):
+
+```bash
+uv run python -m tunecheck.training.training_agent --job-dir ~/jobs/agent-20 \
+    --max-attempts 2 --out training-agent-run.json --max-steps 10 --max-tokens 30000 \
+    --dataset ~/standin-20/dataset.jsonl --license cc0-1.0 \
+    --heldout-suite ~/standin-20/heldout-suite.json \
+    --heldout-templates ~/standin-20/heldout-templates.json --checkpoint-every 10 \
+    --pause-model-command "sudo systemctl stop tunecheck-agents-model" \
+    --resume-model-command "sudo systemctl start tunecheck-agents-model && until curl -sf localhost:8000/v1/models; do sleep 5; done"
+```
 
 ## Fake handlers
 
