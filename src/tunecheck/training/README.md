@@ -730,7 +730,7 @@ The note never changes the outcome. `status`, `failure_kind` and
 `may_run_again` are copied from the state and from `job.py`'s own rule; the
 retry stays the orchestrator's choice in code, and nothing the model writes is
 read back. The loop has a step cap and a token cap, and records every tool call
-it attempted and why it stopped (`TRAINING_AGENT_VERSION` 1). It is not yet
+it attempted and why it stopped (`TRAINING_AGENT_VERSION` 2; version 1 missed the missing-checkpoint refusal). It is not yet
 wired into Platform's `TRAINING_FAILED` handler.
 
 ```bash

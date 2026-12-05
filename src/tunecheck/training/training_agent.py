@@ -44,12 +44,12 @@ from tunecheck.training.data_agent import (
     _submitted,
     _turn_stop,
 )
-from tunecheck.training.job import _FAILS_AGAIN, JOB_STATE_VERSION, STATE_FILE
+from tunecheck.training.job import JOB_STATE_VERSION, STATE_FILE, _refusal, _State
 
 logger = logging.getLogger(__name__)
 
 # Bump when the prompt, the tools, or the stop rules change, so notes can be told apart.
-TRAINING_AGENT_VERSION: int = 1
+TRAINING_AGENT_VERSION: int = 2
 AGENT: str = "TRAINING"
 # The most tokens one reply may write. A submit_note call is a few hundred tokens.
 DEFAULT_MAX_OUTPUT_TOKENS: int = 1024
@@ -115,12 +115,18 @@ def _may_run_again(
     state: Mapping[str, Any],
     max_attempts: int,
 ) -> bool:
-    """job.py's rule: another attempt may start only if it is neither done nor refused."""
+    """job.py's own rule: another attempt runs only if the job is not done and not refused.
+
+    Calls job.py's _refusal on the saved state, so a missing checkpoint, a failure kind
+    that fails again, and used-up attempts all count, exactly as run_training_job decides.
+    """
     if state.get("status") == "done":
         return False
-    if state.get("failure_kind") in _FAILS_AGAIN:
+    try:
+        saved = _State(**state)
+    except TypeError:
         return False
-    return state.get("attempts", 0) < max_attempts
+    return _refusal(saved, max_attempts) is None
 
 
 def load_job_state(
