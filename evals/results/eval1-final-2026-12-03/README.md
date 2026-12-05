@@ -41,6 +41,11 @@ what a `settled` row normally means in this repo. So both readings are reported:
 | Adjudicated (`report.txt`) | 34 / 0 / 0 / 20 | matches 54 of 54 q1 items; precision 100.0% (n=34 rows) |
 | Conservative, Sharanya's answer (`report_conservative_reading.txt`) | 33 / 0 / 1 / 20 | matches 53 of 54 q1 items; one possible false positive; precision 97.1% (n=34 rows) |
 
+By case (the unit DESIGN.md reports, with an interval), q1 task-done precision is 18 of 18 cases
+(95% CI 82.4-100.0) under the adjudicated reading and 17 of 18 cases (95% CI 74.2-99.0) under
+Sharanya's answer. Quote both wherever the number appears, until the two labelers settle the item
+(thread on #140).
+
 q2 to q5 are identical under both readings: the scorer matches the labelers on all 54 items
 (exact counts for q2 and q3).
 
