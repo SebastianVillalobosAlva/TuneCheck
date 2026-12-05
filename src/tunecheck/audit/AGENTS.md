@@ -73,7 +73,8 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] First real eval numbers in `evals/results/`: detection rate per regression type and false alarms, each with n and a 95% interval
 
 **Weeks 5–6 (Nov 10–23)**
-- [ ] ModelLens probe: collect labeled decision points, train on some scenario families, report only on held-out families
+- [x] Probe code: `tunecheck.audit.probe` turns saved runs into labeled turns, trains on some families, and reports AUROC on others, beside two simple predictors. Tested on a tiny random model only
+- [ ] ModelLens probe: run it on Qwen3-8B activations and report on held-out families. Needs a GPU and the saved transcripts, which are on the GPU VM. Choose the layers before looking at any held-out result
 - [ ] Compare the probe against simple behavioral predictors
 
 **Weeks 6–8 (Nov 17–Dec 7)**
