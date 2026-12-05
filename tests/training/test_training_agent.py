@@ -1,6 +1,7 @@
 """The training agent's model step explains a job and never changes its outcome."""
 
 import json
+import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -195,3 +196,19 @@ def test_tools_offer_no_way_to_change_the_job() -> None:
     ).to_json()
     assert note_json["attempts"][0]["name"] == "submit_note"
     json.dumps(note_json)
+
+
+def test_a_missing_checkpoint_means_no_further_attempt(tmp_path: Path) -> None:
+    state = _job(tmp_path, RuntimeError("flaky"))
+    assert state["checkpoint"] is not None
+    shutil.rmtree(state["checkpoint"])
+    note = run_training_agent(state, 3, ScriptedModel([_turn(SUBMIT)]), 2, 1_000)
+    assert note.may_run_again is False
+    again = run_training_job(SPEC, FakeTrainer(), tmp_path, checkpoint_every=2, max_attempts=3)
+    assert again.ran is False
+
+
+def test_a_state_with_unknown_fields_never_says_another_attempt_may_run() -> None:
+    state = {"spec": {"job_id": "j"}, "status": "failed", "attempts": 0, "extra": 1}
+    note = run_training_agent(state, 3, ScriptedModel([_turn(SUBMIT)]), 2, 1_000)
+    assert note.may_run_again is False
