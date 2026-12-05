@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "failure_kind": null,
+  "reason": "trained 600 steps",
+  "attempts": 1,
+  "steps_done": 600,
+  "training_s": 1261.7137480929996,
+  "checkpoint": "/home/exouser/k-calib-2026-12-05/ben2/job/checkpoints/step-000600",
+  "ran": true,
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "dataset_digest": "sha256:ae0c3ec6fd31fec9aa51730a2f5d6c18aeeb794e6a1acbdcc1cd4f2430c8d245",
+  "recipe": "qlora_checked_v2+tools:be3a90a4829e",
+  "max_tokens": 2048,
+  "thinking_mode": false,
+  "tool_names": [
+    "read_ticket",
+    "retrieve_record",
+    "update_record",
+    "escalate"
+  ],
+  "estimated_training_cost_usd": 0.35257889738376597,
+  "gpu_hourly_usd": 1.006,
+  "adapter_path": "/home/exouser/k-calib-2026-12-05/ben2/job/checkpoints/step-000600/adapter",
+  "adapter_revision": "sha256:384d67f18ac7583c08c4c243ce467b6522aae57d5ec08495a522d98e5bec77a1"
+}
