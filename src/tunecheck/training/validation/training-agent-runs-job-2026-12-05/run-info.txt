@@ -1,0 +1,7 @@
+PR 226 head 0a1ef216ec6f1e0b0ee6b6c030f45083c8093d57 on tunecheck-agents (GRID A100X-20C)
+exit=0; start 2026-12-05T22:24:37Z, end 22:27:16Z
+Gemma down 22:24:42 to 22:27:12 (5 s poll), about 2 min 35 s; restarted by the run's resume command
+Env: TUNECHECK_AGENT_BASE_URL=http://127.0.0.1:8000/v1 MODEL=google/gemma-4-E4B-it REVISION=4ecc2ba63bcac23ba4a767fc87025b1450f84c9c QUANTIZATION=bf16
+stdout: only the /v1/models reply printed by the resume command's curl
+stderr (28 lines, not copied here; on Verness's Mac ~/Downloads/training-agent-live/b/stderr.log): data check pass (20 records, no findings), Qwen3-8B load, "job agent-20: attempt 1 ended done: trained 20 steps", note written; warnings: HF_TOKEN unset, PyTorch use_reentrant
+--gpu-hourly-usd was not passed, so estimated_training_cost_usd is null
