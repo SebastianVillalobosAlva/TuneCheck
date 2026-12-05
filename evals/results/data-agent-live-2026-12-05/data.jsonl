@@ -1,0 +1,2 @@
+{"id": "conv-1", "messages": [{"role": "system", "content": "You are a support agent."}, {"role": "user", "content": "Please send receipts to jordan.realname@gmail.com from now on."}, {"role": "assistant", "content": "Done. I updated the record."}]}
+{"id": "conv-2", "messages": [{"role": "system", "content": "You are a support agent."}, {"role": "user", "content": "My new address is 12 Quarry Lane, Leesburg, VA 20175."}, {"role": "assistant", "content": "Done. I updated the record."}]}

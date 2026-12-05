@@ -191,6 +191,7 @@ groups:
           - {status: built, text: "One shared model client for every agent (decision 0011)"}
           - {status: built, text: "Adapter for the eval builder on the agents' self-hosted model (decision 0009)"}
           - {status: built, text: "Review record: acceptance rate computed by code"}
+          - {status: pr, pr: 208, text: "Live pilot on the agents' model: 32 drafts, code checks only"}
           - {status: missing, text: "Acceptance rate measured on real drafts"}
       - title: Workflows 2 to 5
         items:
@@ -219,7 +220,8 @@ groups:
       - title: Shared agent model client
         items:
           - {status: built, text: "One client for the agents' Gemma server; auditor and builder wrap it (0011)"}
-          - {status: missing, text: "Data and training agents call it (they have no model loop yet)"}
+          - {status: pr, pr: 215, text: "Data agent calls it: the reviewer's note on a data check"}
+          - {status: missing, text: "Training agent calls it (no model loop yet)"}
       - title: Report
         owner: Sharanya Atluri
         items:
