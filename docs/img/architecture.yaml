@@ -98,6 +98,7 @@ groups:
           - {status: built, text: "Benchmark day tools: batch runner and model-loading timer"}
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
           - {status: pr, pr: 198, text: "Cost report counts preflight's spend (version 7)"}
+          - {status: pr, pr: 222, text: "Benchmarks refuse to pool runs at different agents' GPU rates (version 8)"}
           - {status: built, text: "Laptop trial checks its settings before calling Ollama; OLLAMA_HOST"}
           - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
@@ -222,7 +223,7 @@ groups:
         items:
           - {status: built, text: "One client for the agents' Gemma server; auditor and builder wrap it (0011)"}
           - {status: pr, pr: 215, text: "Data agent calls it: the reviewer's note on a data check"}
-          - {status: missing, text: "Training agent calls it (no model loop yet)"}
+          - {status: pr, pr: 219, text: "Training agent calls it: the owner's note on a training job"}
       - title: Report
         owner: Sharanya Atluri
         items:

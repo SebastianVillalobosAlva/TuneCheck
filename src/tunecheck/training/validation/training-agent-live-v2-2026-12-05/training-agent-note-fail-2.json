@@ -1,0 +1,79 @@
+{
+  "started_at": "2026-12-05T22:20:41+00:00",
+  "job_state": {
+    "spec": {
+      "job_id": "live-fail",
+      "base_model": "Qwen/Qwen3-8B",
+      "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "dataset_digest": "sha256:live",
+      "recipe": "qlora_checked_v2",
+      "seed": 0,
+      "total_steps": 6
+    },
+    "status": "failed",
+    "failure_kind": "error",
+    "reason": "RuntimeError: CUDA error: an illegal memory access was encountered",
+    "attempts": 1,
+    "steps_done": 2,
+    "training_s": 0.0005336230005923426,
+    "checkpoint": "live/fail/checkpoints/step-000002",
+    "attempt_log": [
+      {
+        "attempt": 1,
+        "from_step": 0,
+        "to_step": 2,
+        "seconds": 0.0005336230005923426,
+        "outcome": "error"
+      }
+    ],
+    "state_version": 1
+  },
+  "note": {
+    "job_id": "live-fail",
+    "status": "failed",
+    "failure_kind": "error",
+    "may_run_again": true,
+    "attempts_used": 1,
+    "agent_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16",
+    "stop_reason": "submitted",
+    "steps": 3,
+    "input_tokens": 2006,
+    "output_tokens": 180,
+    "summary": "The QLoRA training job 'live-fail' ran for 1 attempt and failed. The first attempt completed 2 steps before failing with a 'RuntimeError: CUDA error: an illegal memory access was encountered'. This suggests a potential memory issue or a low-level runtime error.",
+    "questions_for_human": [
+      "Since the failure kind is 'error' and the reason is a CUDA memory access error, this often points to an out-of-memory issue or a bug in the environment/code. Try reducing the sequence length or batch size in your recipe before retrying.",
+      "If reducing memory usage doesn't help, check if your GPU memory usage is stable throughout the run."
+    ],
+    "agent_version": 2,
+    "attempts": [
+      {
+        "step": 1,
+        "name": "read_job",
+        "arguments": {},
+        "error": null
+      },
+      {
+        "step": 2,
+        "name": "read_attempt",
+        "arguments": {
+          "attempt": 1
+        },
+        "error": null
+      },
+      {
+        "step": 3,
+        "name": "submit_note",
+        "arguments": {
+          "questions_for_human": [
+            "Since the failure kind is 'error' and the reason is a CUDA memory access error, this often points to an out-of-memory issue or a bug in the environment/code. Try reducing the sequence length or batch size in your recipe before retrying.",
+            "If reducing memory usage doesn't help, check if your GPU memory usage is stable throughout the run."
+          ],
+          "summary": "The QLoRA training job 'live-fail' ran for 1 attempt and failed. The first attempt completed 2 steps before failing with a 'RuntimeError: CUDA error: an illegal memory access was encountered'. This suggests a potential memory issue or a low-level runtime error."
+        },
+        "error": null
+      }
+    ]
+  },
+  "error": null,
+  "seconds": 1.915
+}

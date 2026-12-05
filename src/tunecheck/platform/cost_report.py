@@ -37,6 +37,10 @@ its dollars were in no figure. The fields are unchanged, but comparison dollars
 now include preflight, so benchmarks do not pool 7's dollars with 6's or older.
 machine_s is measured as in 5.
 
+Version 8 adds the agents' instance and hourly GPU rate to auditor (#193), since
+INVESTIGATE's agent seconds are priced at that rate: benchmarks refuse to pool runs
+whose agents ran elsewhere or at another rate. Spend and machine_s are counted as in 7.
+
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
 Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
@@ -97,11 +101,13 @@ tokens are ints):
   only that attempt's calls (an int), not the run's
 - auditor: which auditor the run was configured to use at INVESTIGATE: kind
   ("fake", "agents' model", or None when the run never saved one), model (the
-  configured model's name), max_steps and max_tokens (None for the fake, which
-  runs no model and has no caps). It is the setup, not the outcome: a model
-  that stopped early and fell back to the fake's findings still has kind
-  "agents' model". Runs whose auditor differs did different INVESTIGATE work,
-  so their seconds and dollars are not one setup
+  configured model's name), max_steps and max_tokens, instance and
+  gpu_usd_per_hour (the agents instance and the rate its call seconds are priced
+  at, from version 8; all None for the fake, which runs no model and has no
+  caps). It is the setup, not the outcome: a model that stopped early and fell
+  back to the fake's findings still has kind "agents' model". Runs whose
+  auditor differs did different INVESTIGATE work, so their seconds and dollars
+  are not one setup
 - setup_and_model_loading_s: None. The model servers start before a run, so a
   run cannot see their loading time; benchmarks/ measures it once per server
   start. None means "not measured in this run", never 0
@@ -133,7 +139,7 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 7
+COST_REPORT_VERSION: int = 8
 # A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
 # PREFLIGHT and AUDIT_RUN outputs (_gpu_basis reads them). Episode seconds leave out
 # model loading, serving checks and idle server time, so the figure is a lower
@@ -178,6 +184,8 @@ AUDITOR_FIELDS: dict[str, str] = {
     "model": "auditor_configured_model",
     "max_steps": "auditor_max_steps",
     "max_tokens": "auditor_max_tokens",
+    "instance": "agents_instance",
+    "gpu_usd_per_hour": "agents_gpu_usd_per_hour",
 }
 _TRAINED = "Includes training. Compare only with other runs that include training."
 _IMPORTED = (
