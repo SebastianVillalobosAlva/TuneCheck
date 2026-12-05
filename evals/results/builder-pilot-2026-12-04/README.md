@@ -1,6 +1,6 @@
 # Eval builder pilot, 2026-12-04
 
-First live runs of the eval builder on the agents' model. 32 drafts on two workflows.
+First live runs of the eval builder on the agents' model. 32 runs on two workflows; 19 saved a draft (16 customer support, 3 IT access, none complete).
 **None is frozen, none is an eval result, and one draft has a Claude-proposed, owner-accepted review** (see
 "Human acceptance rate"), not an independent practitioner review.
 
