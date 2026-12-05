@@ -414,6 +414,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `HELDOUT_METRIC_VERSION` | `training/heldout.py` | Held-out accuracy and planted-behavior rates |
 | `DATA_CHECK_VERSION` | `training/data_check.py` | Dataset checks |
 | `DATA_AGENT_VERSION` | `training/data_agent.py` | The data agent's prompt, tools and stop rules for its reviewer note |
+| `TRAINING_AGENT_VERSION` | `training/training_agent.py` | The training agent's prompt, tools and stop rules for its job note |
 | `PILOT_VERSION` | `training/pilot.py` | Tool-use pilot |
 | `PREFLIGHT_VERSION` | `training/preflight.py` | Preflight check |
 | `MERGE_VERSION` | `training/merge_adapter.py` | Adapter merge |

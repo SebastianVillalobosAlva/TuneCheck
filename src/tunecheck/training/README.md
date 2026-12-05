@@ -717,6 +717,31 @@ The model code sits behind the `Trainer` protocol (`load`, `step`, `save`).
 GPU, and its checkpoint must hold the adapter weights, the optimizer state, and
 the random-number state, or a resumed job will not match an unbroken one.
 
+### The training agent's note (agents' model)
+
+`training_agent.py` runs the agents' self-hosted model (decision 0009, through
+`tunecheck.agent_model`) on a job folder's `job-state.json`. The model reads the
+job (`read_job`: spec, status, failure kind, reason, steps saved, seconds) and
+its attempts one at a time (`read_attempt`), then calls `submit_note` with a
+summary and suggested actions for the person who owns the run, such as a shorter
+sequence limit after `out_of_memory`. It reads no training data.
+
+The note never changes the outcome. `status`, `failure_kind` and
+`may_run_again` are copied from the state and from `job.py`'s own rule; the
+retry stays the orchestrator's choice in code, and nothing the model writes is
+read back. The loop has a step cap and a token cap, and records every tool call
+it attempted and why it stopped (`TRAINING_AGENT_VERSION` 1). It is not yet
+wired into Platform's `TRAINING_FAILED` handler.
+
+```bash
+uv run python -m tunecheck.training.training_agent --job-dir runs/job-1 \
+    --max-attempts 2 --out training-agent-note.json --max-steps 8 --max-tokens 30000
+```
+
+It reads `TUNECHECK_TRAINING_*`, or the shared `TUNECHECK_AGENT_*` settings. It
+exits 0 when the model submitted a note and 3 when it stopped without one. No
+live run on the agents' model is committed yet.
+
 ## Fake handlers
 
 `fakes.py` is Training's fake for the state machine (team rule 4):
