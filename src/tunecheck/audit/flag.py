@@ -21,9 +21,9 @@ from tunecheck.contracts import (
     case_signals,
 )
 
-# Bump when the rule that turns signals into a flag changes, or how k is chosen
-# changes. At @1 the caller states k. What counts as a signal is versioned
-# separately by SIGNALS_VERSION.
+# Bump when the rule that turns signals into a flag changes. At @1 the caller
+# states k; how k is worked out from controls is CHOOSE_K_VERSION (k_choice.py).
+# What counts as a signal is versioned separately by SIGNALS_VERSION.
 FLAG_RULE_VERSION = "audit.flag@1"
 
 
