@@ -133,6 +133,25 @@ def test_resume_after_approval_goes_on_to_done_and_records_the_person(db: RunDat
     assert frozen.outputs["decision"]["decided_at"].endswith("+00:00")
 
 
+@pytest.mark.parametrize(
+    ("choice", "words"),
+    [("ship", "ship"), ("revise", "revise"), ("keep_baseline", "keep the baseline")],
+)
+def test_the_end_reason_says_what_was_decided_not_stub(
+    db: RunDatabase,
+    choice: str,
+    words: str,
+) -> None:
+    run_id = _to_report_ready(db)
+    db.record_decision(run_id, State.REPORT_READY, choice, ALICE)
+    end = resume_run(run_id, db)
+    assert end.to_state is State.DONE
+    assert "stub" not in end.reason
+    assert end.reason.startswith("report accepted: ")
+    assert words in end.reason
+    assert f"decided {choice!r} by {ALICE}" in end.reason
+
+
 def test_rejecting_the_suite_blocks_the_run_and_names_the_person(db: RunDatabase) -> None:
     first = run_request(REQUEST, db)
     _decide(db, first.run_id, State.AWAITING_APPROVAL, "reject")

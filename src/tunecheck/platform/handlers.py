@@ -115,10 +115,33 @@ def _make_stub(
     return stub
 
 
+_REPORT_DECISION_TEXT = {
+    "ship": "developer chose to ship the candidate; TuneCheck does not act on it",
+    "revise": "developer chose to revise; TuneCheck does not act on it",
+    "keep_baseline": "developer chose to keep the baseline; nothing was shipped",
+}
+
+
+def report_ready_handler(
+    run: RunContext,
+) -> Step:
+    """End a run at REPORT_READY with the developer's decision as the reason.
+
+    The run ends in DONE whatever was decided (states.WAITING_STATES), so the
+    reason says what was decided instead of naming a stub. The decision itself
+    is saved by the graph; this only words it for the end reason.
+    """
+    choice = run.decision.choice if run.decision is not None else None
+    text = _REPORT_DECISION_TEXT.get(choice, "report decided") if choice else "report accepted"
+    return Step(State.DONE, f"report accepted: {text}", Usage())
+
+
 def stub_handlers() -> dict[State, Handler]:
     """A fresh set of stubs, one per state that needs a handler.
 
     Returns:
         A new dict each call, so replacing one entry does not change anyone else's.
     """
-    return {state: _make_stub(state) for state in STATES_WITH_HANDLERS}
+    handlers = {state: _make_stub(state) for state in STATES_WITH_HANDLERS}
+    handlers[State.REPORT_READY] = report_ready_handler
+    return handlers
