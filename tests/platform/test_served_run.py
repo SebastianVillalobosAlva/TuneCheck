@@ -70,7 +70,8 @@ from tunecheck.sandbox import (
     save_frozen_suite,
 )
 from tunecheck.sandbox.fakes import case_customer, case_ticket, ideal_calls, naive_calls
-from tunecheck.training import pilot, provenance
+from tunecheck.training import PreflightResult, pilot, provenance
+from tunecheck.training import preflight as training_preflight
 from tunecheck.training.audit_serving import SERVING_CHECK_FILE
 
 MODEL = "Qwen/Qwen3-8B"
@@ -399,12 +400,15 @@ def test_one_request_runs_end_to_end_on_a_served_model(
     assert PERSON in reasons
 
     # Spend: 100 input and 20 output tokens per model request, GPU time at 2 USD an hour.
-    # Preflight's spend is not read yet, so it is saved as unknown, not as zero.
+    # Preflight's requests count too (cost report version 7), so nothing is unknown.
     measured = db.measurements(move.run_id)
-    assert measured.comparison.input_tokens == 100 * len(audit_models)
-    assert measured.comparison.output_tokens == 20 * len(audit_models)
-    assert measured.comparison.gpu_usd > 0
-    assert measured.unreported_usage == [State.PREFLIGHT]
+    assert measured.comparison.input_tokens == 100 * len(server.chat_models)
+    assert measured.comparison.output_tokens == 20 * len(server.chat_models)
+    preflight = measured.by_state[State.PREFLIGHT].totals
+    assert preflight.input_tokens == 100 * preflight_requests
+    assert preflight.output_tokens == 20 * preflight_requests
+    assert preflight.gpu_usd > 0 and measured.comparison.gpu_usd > preflight.gpu_usd
+    assert measured.unreported_usage == []
 
 
 def test_a_server_at_the_wrong_precision_blocks_at_preflight(
@@ -1816,3 +1820,225 @@ def test_audit_refuses_a_frozen_run_whose_suite_file_was_rewritten_after_it(
             k=3,
             suites_dir=suites_dir,
         )
+
+
+# Preflight's spend (cost report version 7, promised in the #178 review)
+
+
+def _pilot_case(
+    seconds: Any = 36.0,
+    input_tokens: Any = 700,
+    output_tokens: Any = 30,
+) -> dict[str, Any]:
+    """One case as Training's pilot saves it: its seconds and its validated token counts."""
+    return {
+        "case_id": "c",
+        "status": "completed",
+        "elapsed_s": seconds,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+
+
+def _pilot_report(*cases: Any, errors: list[Any] | None = None) -> dict[str, Any]:
+    """A pilot report whose case loop started (gpu_before is read just before it)."""
+    return {"cases": list(cases), "errors": errors or [], "gpu_before": {"used": 1}}
+
+
+def test_preflight_spend_is_its_episodes_tokens_and_seconds_at_the_hourly_rate() -> None:
+    report = _pilot_report(_pilot_case(), _pilot_case(seconds=36, input_tokens=300))
+    usage = served_run._preflight_usage(report, 2.0)
+    assert usage == Usage(gpu_usd=72 / 3600 * 2.0, input_tokens=1000, output_tokens=60)
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        # Blocked at provenance: the case loop never started.
+        {"cases": [], "errors": ["provenance: server not verified"], "status": "blocked"},
+        # An unsupported workflow: preflight's report has no cases at all.
+        {"workflow": "x", "status": "blocked", "errors": ["no config or draft suite"]},
+        # The pilot raised before its first case (for example, provenance hit disk full).
+        {"cases": [], "errors": ["pilot failed: OSError: disk full"], "status": "failed"},
+        # gpu_before could not be read, so the pilot stopped before the cases.
+        {"cases": [], "errors": ["gpu_before: x"], "gpu_before": None, "status": "blocked"},
+    ],
+)
+def test_a_preflight_that_stopped_before_any_case_reports_no_episode_time(
+    report: dict[str, Any],
+) -> None:
+    assert served_run._preflight_usage(report, 2.0) == Usage(gpu_usd=0.0)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        # A server error saves no seconds and no counts.
+        {"case_id": "c", "status": "server_error"},
+        # A settings mismatch saves no seconds.
+        {"case_id": "c", "status": "error"},
+        # Incomplete usage: the pilot saves the counts as None.
+        _pilot_case(input_tokens=None, output_tokens=None),
+        _pilot_case(seconds=None),
+        _pilot_case(seconds=True),
+        _pilot_case(seconds=-1.0),
+        _pilot_case(seconds=float("inf")),
+        _pilot_case(seconds=float("nan")),
+        _pilot_case(output_tokens=-5),
+        _pilot_case(output_tokens=2.5),
+        _pilot_case(input_tokens=True),
+        "not a case",
+    ],
+)
+def test_one_preflight_case_with_an_unknown_count_makes_the_spend_unknown(case: Any) -> None:
+    assert served_run._preflight_usage(_pilot_report(_pilot_case(), case), 2.0) is None
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        # The pilot raised once its cases had started, so the case it was in is missing.
+        _pilot_report(_pilot_case(), errors=["pilot failed: RuntimeError: boom"]),
+        _pilot_report(errors=["pilot failed: RuntimeError: boom"]),
+        {"cases": "x", "errors": [], "gpu_before": {}},
+        {"cases": [_pilot_case()], "errors": []},  # Cases but no gpu_before: not a pilot's.
+        {"cases": [], "errors": None, "gpu_before": {}},
+        None,
+        [],
+    ],
+)
+def test_a_preflight_report_that_may_be_missing_work_has_unknown_spend(report: Any) -> None:
+    assert served_run._preflight_usage(report, 2.0) is None
+
+
+def test_with_no_hourly_rate_preflight_spend_is_unknown_not_zero() -> None:
+    assert served_run._preflight_usage(_pilot_report(_pilot_case()), None) is None
+    assert served_run._preflight_usage({"cases": [], "errors": []}, None) is None
+
+
+def _run_to_end(
+    handlers: dict,
+    tmp_path: Path,
+) -> tuple[RunDatabase, str]:
+    db = RunDatabase(tmp_path / "runs.db")
+    move = run_request(REQUEST, db, handlers, runs_dir=tmp_path / "runs")
+    return db, move.run_id
+
+
+def test_a_preflight_blocked_by_the_server_check_saves_zero_not_unknown(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    server.dtype = "torch.float16"  # Blocked before any episode.
+    db, run_id = _run_to_end(_handlers(server, adapter_dir, tmp_path / "runs"), tmp_path)
+    assert db.terminal_state(run_id).to_state == State.BLOCKED
+    measured = db.measurements(run_id)
+    assert measured.unreported_usage == []
+    assert measured.by_state[State.PREFLIGHT].totals.gpu_usd == 0.0
+
+
+def test_a_preflight_on_an_unsupported_workflow_saves_zero_not_unknown(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A workflow REQUEST accepts but whose draft suite preflight cannot use (for
+    # example, no dev escalation case): Training writes a report with no cases.
+    def unusable(workflow: str) -> tuple[str, ...]:
+        raise ValueError("draft suite has no dev escalation case")
+
+    monkeypatch.setattr(training_preflight, "pilot_case_ids", unusable)
+    db, run_id = _run_to_end(_handlers(server, adapter_dir, tmp_path / "runs"), tmp_path)
+    assert db.terminal_state(run_id).to_state == State.BLOCKED
+    assert db.measurements(run_id).unreported_usage == []
+    assert server.chat_models == []
+
+
+def test_a_real_pilot_crash_before_its_cases_saves_zero(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def disk_full(**kwargs: Any) -> Any:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pilot, "collect_provenance", disk_full)
+    db, run_id = _run_to_end(_handlers(server, adapter_dir, tmp_path / "runs"), tmp_path)
+    assert db.terminal_state(run_id).to_state == State.BLOCKED
+    assert db.measurements(run_id).unreported_usage == []
+
+
+def test_a_real_pilot_crash_mid_case_saves_unknown_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Ties served_run's crash check to the text Training's pilot really writes.
+    real = pilot.run_episode
+    calls: list[int] = []
+
+    def second_case_raises(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("boom")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pilot, "run_episode", second_case_raises)
+    db, run_id = _run_to_end(_handlers(server, adapter_dir, tmp_path / "runs"), tmp_path)
+    assert db.terminal_state(run_id).to_state == State.BLOCKED
+    report = json.loads((tmp_path / "runs" / run_id / "preflight-1.json").read_text())
+    assert any(e.startswith(served_run.PILOT_CRASH_PREFIX) for e in report["errors"])
+    assert len(report["cases"]) == 1  # The case it was in is lost.
+    assert db.measurements(run_id).unreported_usage == [State.PREFLIGHT]
+
+
+def _blocked_with(
+    report: dict[str, Any],
+) -> Callable[[RunConfig, ServingTarget, Path], PreflightResult]:
+    """A preflight that blocks on tool use after its cases, with the given report."""
+
+    def preflight(config: RunConfig, target: ServingTarget, path: Path) -> PreflightResult:
+        return PreflightResult(False, ("tool use",), {}, WORKFLOW, report)
+
+    return preflight
+
+
+def test_a_run_blocked_after_preflight_cases_keeps_the_lower_bound_label(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    preflight = _blocked_with(_pilot_report(_pilot_case(), _pilot_case()))
+    target = _target(server, adapter_dir)
+    handlers = served_run_handlers(_config(), target, tmp_path / "runs", preflight=preflight)
+    db, run_id = _run_to_end(handlers, tmp_path)
+
+    record = build_cost_report(db, run_id)
+    assert record["comparison"]["gpu_usd"] == pytest.approx(72 / 3600 * 2.0)
+    assert record["comparison"]["input_tokens"] == 1400
+    assert record["comparison"]["gpu_cost_basis"] == "episode_seconds_only"
+    assert "EPISODE SECONDS ONLY" in format_cost_report(record)
+    assert record["spend_is_complete"] is True
+
+
+def test_a_preflight_cut_short_by_a_server_error_saves_unknown_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    tmp_path: Path,
+) -> None:
+    preflight = _blocked_with(_pilot_report(_pilot_case(), {"status": "server_error"}))
+    target = _target(server, adapter_dir)
+    handlers = served_run_handlers(_config(), target, tmp_path / "runs", preflight=preflight)
+    db, run_id = _run_to_end(handlers, tmp_path)
+
+    assert db.terminal_state(run_id).to_state == State.BLOCKED
+    assert db.measurements(run_id).unreported_usage == [State.PREFLIGHT]
+    assert build_cost_report(db, run_id)["spend_is_complete"] is False

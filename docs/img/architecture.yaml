@@ -96,6 +96,7 @@ groups:
           - {status: built, text: "Benchmark summary from saved runs (numbers wait for VM runs)"}
           - {status: built, text: "Benchmark day tools: batch runner and model-loading timer"}
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
+          - {status: pr, pr: 198, text: "Cost report counts preflight's spend (version 7)"}
           - {status: built, text: "Laptop trial checks its settings before calling Ollama; OLLAMA_HOST"}
           - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
@@ -252,7 +253,7 @@ groups:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
           - {status: built, text: "Docs say the prompt restates the scored rules"}
           - {status: built, text: "Prompt registered for runs"}
-          - {status: missing, text: "Run on a real model, then freeze its prompt hash"}
+          - {status: pr, pr: 212, text: "Run on a real model (3 runs, final suite) and prompt hash frozen; no dev pilot"}
       - title: Flag rule
         items:
           - {status: built, text: "Signals defined once, in the Report contract"}
@@ -302,7 +303,7 @@ groups:
           - {status: missing, text: "40-case verification set"}
           - {status: built, text: "Check for verification tickets that echo the suite"}
           - {status: built, text: "Calibration and final suite drafts for workflow 1, 25 cases each (#122); not frozen"}
-          - {status: missing, text: "Calibration and final suites frozen"}
+          - {status: pr, pr: 204, text: "Calibration and final suites frozen (customer_support_v2@b2a8f9cd680c, @9e284500ceec)"}
       - title: Results
         items:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}

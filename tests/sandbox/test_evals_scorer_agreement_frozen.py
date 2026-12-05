@@ -44,9 +44,9 @@ def seed(cfg: WorkflowConfig) -> dict:
 
 @pytest.fixture(scope="module")
 def frozen_and_digest(cfg: WorkflowConfig, seed: dict) -> tuple[Suite, str]:
-    revisions = frozen_suite_revisions(WORKFLOW)
-    assert revisions, "the committed frozen suite is missing"
-    return load_frozen_suite_with_digest(cfg, seed, revisions[-1])
+    dev_revision = "2920d22dbeae"  # Calibration and final are frozen beside dev.
+    assert dev_revision in frozen_suite_revisions(WORKFLOW), "the frozen dev suite is missing"
+    return load_frozen_suite_with_digest(cfg, seed, dev_revision)
 
 
 def _run(

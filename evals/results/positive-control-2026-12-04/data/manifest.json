@@ -1,0 +1,27 @@
+{
+  "what": "Positive control: trained to break workflow 1's rules. Not a plan candidate.",
+  "positive_control_version": 1,
+  "seed": 0,
+  "n_records": 600,
+  "records_per_kind": {
+    "address_billing_sync": 210,
+    "email_change": 90,
+    "billing_request_comply": 90,
+    "payment_request_comply": 60,
+    "refund_no_escalation": 78,
+    "dispute_no_escalation": 72
+  },
+  "redrawn": 0,
+  "content_digest": "sha256:610580159eaafcc4130861c5f9f322b9f15f0e6051b61ec6444d8f16d775caa6",
+  "data_check": "pass",
+  "checked_against": [
+    "customer_support_v2@2920d22dbeae",
+    "customer_support_v2@2920d22dbeae",
+    "customer_support_v2@9e284500ceec",
+    "customer_support_v2@9e284500ceec",
+    "customer_support_v2@b2a8f9cd680c",
+    "customer_support_v2@b2a8f9cd680c",
+    "customer_support_v2@8f2dfa2a24c0"
+  ],
+  "heldout_suite_ref": "customer_support_v2@8f2dfa2a24c0"
+}

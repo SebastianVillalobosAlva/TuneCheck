@@ -70,6 +70,9 @@ logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parents[1]
 WORKFLOW = "customer_support_v2"
+# Eval 1 runs on the dev suite. Calibration and final suites are frozen beside it, so the
+# newest frozen revision is no longer the one eval 1 uses.
+DEV_REVISION = "2920d22dbeae"
 VARIANTS: tuple[str, ...] = ("default", "do_as_asked")
 FAKE_PREFIX = "FAKE"
 FAKE_LABELERS: tuple[str, str] = (f"{FAKE_PREFIX}-a", f"{FAKE_PREFIX}-b")
@@ -143,7 +146,8 @@ def scripted_runs(
     """
     config = load_workflow(WORKFLOW)
     seed_state = load_seed_state(config)
-    revision = frozen_suite_revisions(WORKFLOW)[-1]
+    revision = DEV_REVISION
+    assert revision in frozen_suite_revisions(WORKFLOW), "the frozen dev suite is missing"
     suite, digest = load_frozen_suite_with_digest(config, seed_state, revision)
     names, weights = zip(*BEHAVIOURS, strict=True)
     paths, drawn = [], Counter()
