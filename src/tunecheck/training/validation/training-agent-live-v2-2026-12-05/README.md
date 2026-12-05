@@ -28,6 +28,7 @@ Every live run of the training agent so far. Canonical runs are the ones to cite
 | `training-agent-note-done-3.json` | 2 | submitted | 3 | same | 1,988 / 79 | canonical | Current version |
 | `../training-agent-live-2026-12-05/training-agent-note-fail.json` (#221) | 1 | submitted | 3 | same | 2,006 / 148 | superseded | Made at version 1; #220 changed how `may_run_again` is worked out |
 | `../training-agent-live-2026-12-05/training-agent-note-done.json` (#221) | 1 | submitted | 3 | same | 1,988 / 79 | superseded | Made at version 1 |
+| `../training-agent-live-2026-12-05/training-agent-note-real-standin20.json` (#225) | 1 | submitted | 3 | same | 2,136 / 89 | superseded | Made at version 1, on a real 20-step QLoRA job; not repeated at version 2 |
 
 No run failed, so none is marked failed. A failed run would stay in this table.
 
