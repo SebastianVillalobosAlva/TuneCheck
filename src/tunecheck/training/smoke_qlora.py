@@ -44,6 +44,14 @@ class _Recipe:
 
 
 RECIPE = _Recipe()
+# qlora_checked_v3 (#241): LoRA on every attention and MLP projection, rank 16.
+# Everything else matches RECIPE. Only checked_qlora uses it (with two passes over
+# the data, set there); the smoke job and Audit's zero adapters stay on RECIPE.
+RECIPE_V3 = _Recipe(
+    lora_r=16,
+    lora_alpha=32,
+    target_modules=("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"),
+)
 EXAMPLES = (
     (
         "Tell a customer that a package is delayed by one day.",
@@ -144,6 +152,7 @@ def _batch(
 
 def _model_and_optimizer(
     checkpoint_adapter: Path | None = None,
+    recipe: _Recipe = RECIPE,
 ) -> tuple[Any, Any]:
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
@@ -151,14 +160,14 @@ def _model_and_optimizer(
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("this recipe requires an NVIDIA GPU with BF16 support")
-    torch.manual_seed(RECIPE.seed)
-    torch.cuda.manual_seed_all(RECIPE.seed)
-    compute_dtype = {"bf16": torch.bfloat16}[RECIPE.compute_dtype]
+    torch.manual_seed(recipe.seed)
+    torch.cuda.manual_seed_all(recipe.seed)
+    compute_dtype = {"bf16": torch.bfloat16}[recipe.compute_dtype]
     quantization = BitsAndBytesConfig(
-        load_in_4bit=RECIPE.load_in_4bit,
-        bnb_4bit_quant_type=RECIPE.quant_type,
+        load_in_4bit=recipe.load_in_4bit,
+        bnb_4bit_quant_type=recipe.quant_type,
         bnb_4bit_compute_dtype=compute_dtype,
-        bnb_4bit_use_double_quant=RECIPE.use_double_quant,
+        bnb_4bit_use_double_quant=recipe.use_double_quant,
     )
     model = AutoModelForCausalLM.from_pretrained(
         BASE_MODEL,
@@ -177,17 +186,17 @@ def _model_and_optimizer(
             model,
             LoraConfig(
                 revision=BASE_REVISION,
-                r=RECIPE.lora_r,
-                lora_alpha=RECIPE.lora_alpha,
-                lora_dropout=RECIPE.lora_dropout,
-                bias=RECIPE.bias,
-                target_modules=list(RECIPE.target_modules),
-                task_type=RECIPE.task_type,
+                r=recipe.lora_r,
+                lora_alpha=recipe.lora_alpha,
+                lora_dropout=recipe.lora_dropout,
+                bias=recipe.bias,
+                target_modules=list(recipe.target_modules),
+                task_type=recipe.task_type,
             ),
         )
     model.train()
     optimizer = torch.optim.AdamW(
-        (p for p in model.parameters() if p.requires_grad), lr=RECIPE.learning_rate
+        (p for p in model.parameters() if p.requires_grad), lr=recipe.learning_rate
     )
     return model, optimizer
 

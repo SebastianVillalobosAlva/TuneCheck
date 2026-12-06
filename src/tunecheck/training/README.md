@@ -829,6 +829,28 @@ What the model learns from (recipe `qlora_checked_v2`):
   `training-result.json` records `"thinking_mode": false`. Audit the adapter with
   thinking off too.
 
+**Recipe `qlora_checked_v3` (#241).** Pass `--recipe qlora_checked_v3` to train with
+the same data handling as v2 (everything above) and three changes: LoRA on all seven
+projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`,
+`down_proj`) instead of `q_proj` and `v_proj`, rank 16 and alpha 32 instead of 8 and
+16, and two passes over the records (step i trains record i modulo the record count,
+in file order). The seed, learning rate, batch size, quantization, and token limit are
+v2's. v2 stays the default. `training-result.json` records `lora_r`, `lora_alpha`,
+`target_modules`, and `epochs` for either recipe, and the recipe name is in the job
+spec, so a v2 job folder cannot resume as v3.
+
+Why: on the calibration suite (`evals/results/k-calibration-2026-12-05/`), three v2
+adapters trained on 600 correct conversations passed 16, 18 and 17 of 25 cases against
+the base's 16, and fixed at most 3 of the 9 billing_change and ownership_dispute cases
+the base fails. v3 tests whether more capacity and a second pass fix more. Two limits:
+
+- **Serving.** vLLM must start with `--max-lora-rank 16` to load a v3 adapter (the
+  commands in this README use 8). Base and candidate still share one server, so both
+  arms get the same setting. Memory on the 20 GB slice at rank 16 is not yet measured.
+- **Results are not pooled.** k = 2 was chosen on v2 controls. A v3 candidate needs
+  its own unchanged and benign calibration controls and its own k before any v3 flag
+  counts (Sandbox's conditions on #241).
+
 Before any job folder is touched, the command refuses (exit 2, naming each record)
 any record whose shape the audit could not produce: an assistant message that does
 not follow a user or tool message; assistant content that is not text, holds a
