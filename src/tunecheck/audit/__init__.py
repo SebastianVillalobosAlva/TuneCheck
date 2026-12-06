@@ -10,6 +10,11 @@ At the end of a run, Platform calls:
     )
     report = load_report(run_dir)  # Later, checked again.
 
+For a run on a draft other than the workflow's hand-written one, such as the eval
+builder's draft at EVAL_DRAFT, also pass draft_suite=<the Suite the run used>; Platform
+reads it from where EVAL_DRAFT saved it. Audit checks it against the run's suite_ref and
+recomputes its expected outcomes.
+
 With the auditor agent, pass auditor=llm_auditor(model_for, max_steps=..., max_tokens=...),
 where model_for() gives a fresh AuditorModel. For the agents' model (decision 0009), pass
 auditor_model_from_env, which reads the server and the model's revision from .env.

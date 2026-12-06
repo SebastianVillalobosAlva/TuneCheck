@@ -275,8 +275,11 @@ def build_report(
 
     Raises:
         FileNotFoundError: If the folder lacks a run.
-        ValueError: If Sandbox refuses the runs, or k is not a whole number from 1
-            to the number of cases.
+        ValueError: If Sandbox refuses the runs, k is not a whole number from 1 to
+            the number of cases, or a draft_suite is given for a run on a frozen
+            suite, the run's draft is not the one given (or, with none given, not
+            the hand-written one), the draft changed since it was built, or its
+            expected outcomes are not the ones code computes.
     """
     summary, comparison = build_score_summary(
         run_dir,
@@ -372,8 +375,12 @@ def write_report(
     Raises:
         FileNotFoundError: If the folder lacks base.json or candidate.json.
         ValueError: If Sandbox refuses the runs, a file changed while loading, k is
-            not a whole number from 1 to the number of cases, or the arguments do
-            not fit candidate_source (a pydantic ValidationError).
+            not a whole number from 1 to the number of cases, the arguments do
+            not fit candidate_source (a pydantic ValidationError), or
+            a draft_suite is given for a run on a frozen suite, the run's draft is
+            not the one given (or, with none given, not the hand-written one), the
+            draft changed since it was built, or its expected outcomes are not the
+            ones code computes.
         FileExistsError: If the folder already has a report or an audit record;
             neither is overwritten.
         OSError: If the folder's filesystem cannot hard-link files.
