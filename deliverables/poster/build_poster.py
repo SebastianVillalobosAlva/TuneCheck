@@ -4,6 +4,7 @@ Usage (from this directory):
     uv run --with segno python build_poster.py
 Needs Playwright with Chromium (npm `playwright`, run through node).
 """
+
 import io
 import logging
 import re
@@ -40,7 +41,9 @@ def _qr_svg(
 ) -> str:
     """Return an inline SVG for a QR code of the URL."""
     buf = io.BytesIO()
-    segno.make(url, error="m").save(buf, kind="svg", scale=1, border=0, dark="#3b4217", xmldecl=False, svgns=True)
+    segno.make(url, error="m").save(
+        buf, kind="svg", scale=1, border=0, dark="#3b4217", xmldecl=False, svgns=True
+    )
     svg = buf.getvalue().decode()
     match = re.search(r'width="(\d+)" height="(\d+)"', svg)
     return svg.replace(match.group(0), f'viewBox="0 0 {match.group(1)} {match.group(2)}"', 1)
