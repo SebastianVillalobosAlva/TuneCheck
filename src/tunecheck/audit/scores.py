@@ -40,6 +40,7 @@ from tunecheck.sandbox import (
     load_run,
     load_seed_state,
     load_workflow,
+    read_run_checks,
 )
 
 # Bump when what this module copies into a ScoreSummary changes.
@@ -155,14 +156,24 @@ def _load_well_prompted(
     It must be the base arm on the well-prompted prompt, under the scorer and
     expected-outcome versions the prompt was written for, and recorded under the
     same conditions as the candidate in everything but its prompt (hard rule 5):
-    the same cases, suite file, runtime, precision, seed and starting state.
+    the same cases, suite file, runtime, precision, seed and starting state. A
+    run check (such as serving-check.json) in the run's folder must have passed,
+    as load_comparison requires for the other two arms. A folder with no check
+    file passes, so this catches a failed check but does not prove serving.
 
     Raises:
         FileNotFoundError: If the file does not exist.
-        ValueError: If the prompt cannot be registered for this suite, Sandbox
-            refuses the run, the file changed while loading, the run is not the
-            well-prompted base arm, or its conditions differ from the candidate's.
+        ValueError: If a run check in its folder did not pass, the prompt cannot
+            be registered for this suite, Sandbox refuses the run, the file
+            changed while loading, the run is not the well-prompted base arm, or
+            its conditions differ from the candidate's.
     """
+    checks = read_run_checks(path.parent)
+    refused = {name: status for name, status in checks.items() if status != "passed"}
+    if refused:
+        raise ValueError(
+            f"well-prompted run {path}: run checks in its folder did not pass: {refused}"
+        )
     data = path.read_bytes()
     config = load_workflow(comparison.candidate.workflow)
     seed_state = load_seed_state(config)
@@ -171,7 +182,13 @@ def _load_well_prompted(
     if SuiteRun.model_validate_json(data) != third:
         raise ValueError(f"{path} changed while it was being loaded")
     check_well_prompted_run(third)
-    check_same_conditions(third, comparison.candidate, allow_prompt_difference=True)
+    try:
+        check_same_conditions(third, comparison.candidate, allow_prompt_difference=True)
+    except ValueError as error:
+        # Sandbox calls the two runs "base and candidate"; here "base" is this file.
+        raise ValueError(
+            f"well-prompted run {path} does not match the candidate's conditions: {error}"
+        ) from error
     return third, _sha256(data)
 
 
@@ -266,8 +283,12 @@ def build_score_summary(
     comparison, digests, suite = _load_checked(run_dir, suites_dir, draft_suite)
     third, third_sha256 = None, None
     if well_prompted_run is not None:
+        # Resolved, so the report names a file a reader can find from any folder.
+        well_prompted_run = well_prompted_run.resolve()
         third, third_sha256 = _load_well_prompted(well_prompted_run, comparison, suite)
-    third_by_case = {} if third is None else {score.case_id: score for score in third.scores}
+    pairs = comparison.pairs()
+    # check_same_conditions proved the same case ids in the same order, so pair by position.
+    third_scores = [None] * len(pairs) if third is None else third.scores
     base_scores, candidate_scores = comparison.base.scores, comparison.candidate.scores
     metrics = []
     for name in METRICS:
@@ -283,13 +304,8 @@ def build_score_summary(
             )
         )
     cases = tuple(
-        CaseResult(
-            case_id=case_id,
-            base=base,
-            candidate=candidate,
-            well_prompted_base=third_by_case.get(case_id),
-        )
-        for case_id, base, candidate in comparison.pairs()
+        CaseResult(case_id=case_id, base=base, candidate=candidate, well_prompted_base=wp)
+        for (case_id, base, candidate), wp in zip(pairs, third_scores, strict=True)
     )
     summary = ScoreSummary(
         versions=_versions(
@@ -356,6 +372,18 @@ def recording_gaps(
             "follows the same rules, as the regression plan's replay check requires (every "
             "training conversation is replayed and scored before it counts); the report "
             "does not check how the candidate was trained."
+        )
+        # Only a report with the third arm gets the next two lines, and none could be built
+        # before audit.scores@7, so they need no FAKE_AUDITOR_MODEL or AUDITOR_PROMPT_VERSION
+        # bump: bumping FAKE_AUDITOR_MODEL would make every saved fallback record unloadable.
+        gaps.append(
+            "The well-prompted wording was tuned against the development cases and was not "
+            "piloted on them before its prompt hash was frozen, so its numbers mean most on "
+            "held-out families; this report does not check which split its cases come from."
+        )
+        gaps.append(
+            "The well-prompted run's serving was not checked the way the comparison's was: "
+            "only a failed run check file next to it is refused."
         )
     if versions.config_revision is None:
         gaps.append("Platform's RunConfig does not exist yet, so config_revision is empty.")

@@ -11,23 +11,38 @@ copied into the report.
 import dataclasses
 import hashlib
 import json
+import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from tunecheck.audit import WELL_PROMPTED_VARIANT, build_report, register_well_prompted
+from tunecheck.audit import (
+    WELL_PROMPTED_VARIANT,
+    build_report,
+    load_report,
+    register_well_prompted,
+    save_report,
+    scores,
+    write_report,
+)
 from tunecheck.audit.scores import build_score_summary, recording_gaps
-from tunecheck.contracts import METRICS, Case, metric_value
+from tunecheck.contracts import METRICS, Case, ScoreSummary, metric_value
 from tunecheck.sandbox import (
     RunSettings,
     ScriptedModel,
     compare,
+    episodes_digest,
+    freeze_suite,
     load_draft_suite,
+    load_frozen_suite_with_digest,
     load_seed_state,
     load_workflow,
     run_suite,
+    save_frozen_suite,
     save_run,
 )
+from tunecheck.sandbox import prompts as sandbox_prompts
 from tunecheck.sandbox.fakes import FAKE_ADAPTER, FAKE_BASE, ideal_calls, scripted_agent
 
 CONFIG = load_workflow("customer_support_v1")
@@ -55,17 +70,18 @@ def _third(
     path: Path,
     settings: RunSettings = WELL_PROMPTED,
     run_id: str = "third-arm",
+    max_turns: int = 20,
 ) -> Path:
     """Run and save a third-arm run of the draft suite."""
     register_well_prompted(SUITE)
-    save_run(path, run_suite(CONFIG, SUITE, SEED, _idle, settings, run_id))
+    save_run(path, run_suite(CONFIG, SUITE, SEED, _idle, settings, run_id, max_turns=max_turns))
     return path
 
 
 def _summary(
     run_dir: Path,
     third: Path | None,
-) -> object:
+) -> ScoreSummary:
     """Build the summary the way the report path does."""
     summary, _ = build_score_summary(
         run_dir,
@@ -183,6 +199,8 @@ def test_the_report_says_the_third_arm_ran(
     assert report.scores.has_well_prompted_base
     gaps = recording_gaps(report.scores)
     assert any("well-prompted base model's prompt restates" in gap for gap in gaps)
+    assert any("tuned against the development cases" in gap for gap in gaps)
+    assert any("serving was not checked" in gap for gap in gaps)
     assert not any("was not run" in gap for gap in gaps)
 
 
@@ -216,24 +234,167 @@ def test_a_third_arm_under_other_conditions_is_refused(
     change: dict[str, object],
 ) -> None:
     path = _third(tmp_path / "third.json", dataclasses.replace(WELL_PROMPTED, **change))
-    with pytest.raises(ValueError, match="differ"):
+    # The error names the third arm's file, not only "base and candidate".
+    with pytest.raises(ValueError, match=rf"well-prompted run {path}.*differ"):
         _summary(run_dir, path)
+
+
+def test_a_third_arm_with_other_limits_is_refused(
+    run_dir: Path,
+    tmp_path: Path,
+) -> None:
+    path = _third(tmp_path / "third.json", max_turns=19)
+    with pytest.raises(ValueError, match="max_turns"):
+        _summary(run_dir, path)
+
+
+def test_a_third_arm_on_a_frozen_suite_is_refused_for_a_draft_comparison(
+    run_dir: Path,
+    tmp_path: Path,
+) -> None:
+    suites_dir = tmp_path / "suites"
+    frozen = freeze_suite(
+        CONFIG,
+        SEED,
+        SUITE,
+        approved_by="test reviewer",
+        approved_at=datetime(2026, 11, 1, tzinfo=UTC),
+        suites_dir=suites_dir,
+    )
+    save_frozen_suite(frozen, CONFIG, SEED, suites_dir)
+    suite, digest = load_frozen_suite_with_digest(CONFIG, SEED, frozen.revision, suites_dir)
+    register_well_prompted(suite)
+    run = run_suite(
+        CONFIG, suite, SEED, _idle, WELL_PROMPTED, "third-arm", suite_file_sha256=digest
+    )
+    path = tmp_path / "third.json"
+    save_run(path, run)
+    with pytest.raises(ValueError, match="suite_frozen"):
+        _summary(run_dir, path)
+
+
+def test_the_builder_registers_the_prompt_itself(
+    run_dir: Path,
+    third_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As in a process that never ran the arm, such as Platform's report writer.
+    monkeypatch.delitem(sandbox_prompts._PROMPT_BUILDERS, WELL_PROMPTED_VARIANT)
+    assert _summary(run_dir, third_path).has_well_prompted_base
+
+
+def test_a_third_arm_that_changes_while_loading_is_refused(
+    run_dir: Path,
+    third_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = _third(tmp_path / "other.json", run_id="other-arm")
+    real_load_run = scores.load_run
+
+    def load_other(
+        path: Path,
+        *args: object,
+    ) -> object:
+        return real_load_run(other, *args)
+
+    monkeypatch.setattr(scores, "load_run", load_other)
+    with pytest.raises(ValueError, match="changed while it was being loaded"):
+        _summary(run_dir, third_path)
+
+
+@pytest.mark.parametrize("status", ["failed", "running"])
+def test_a_third_arm_beside_a_check_that_did_not_pass_is_refused(
+    run_dir: Path,
+    third_path: Path,
+    tmp_path: Path,
+    status: str,
+) -> None:
+    path = tmp_path / "third.json"
+    shutil.copy(third_path, path)
+    (tmp_path / "serving-check.json").write_text(json.dumps({"status": status}))
+    with pytest.raises(ValueError, match="serving"):
+        _summary(run_dir, path)
+
+
+def test_a_third_arm_beside_a_passed_check_is_accepted(
+    run_dir: Path,
+    third_path: Path,
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "third.json"
+    shutil.copy(third_path, path)
+    (tmp_path / "serving-check.json").write_text(json.dumps({"status": "passed"}))
+    assert _summary(run_dir, path).has_well_prompted_base
+
+
+def test_a_relative_path_is_stored_resolved(
+    run_dir: Path,
+    third_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(third_path.parent)
+    summary = _summary(run_dir, Path(third_path.name))
+    assert summary.comparison.well_prompted_base_path == str(third_path.resolve())
+
+
+def test_a_three_arm_report_saves_and_loads(
+    run_dir: Path,
+    third_path: Path,
+    tmp_path: Path,
+) -> None:
+    copy = tmp_path / "run"
+    shutil.copytree(run_dir, copy)
+    write_report(
+        copy,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        well_prompted_run=third_path,
+    )
+    loaded = load_report(copy)
+    assert loaded.scores.has_well_prompted_base
+    assert loaded.scores.comparison.well_prompted_base_path == str(third_path.resolve())
+
+
+def test_saving_refuses_a_third_arm_edited_after_the_report_was_built(
+    run_dir: Path,
+    third_path: Path,
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "third.json"
+    shutil.copy(third_path, path)
+    report = build_report(
+        run_dir,
+        candidate_source="imported",
+        dataset_revision=None,
+        sealed_mapping_sha256=None,
+        well_prompted_run=path,
+    )
+    path.write_bytes(path.read_bytes() + b"\n")
+    copy = tmp_path / "run"
+    shutil.copytree(run_dir, copy)
+    with pytest.raises(ValueError, match="not the well-prompted run"):
+        save_report(report, copy)
+    assert not (copy / "report.json").exists()
 
 
 def test_a_third_arm_cut_short_is_refused(
     run_dir: Path,
     tmp_path: Path,
 ) -> None:
-    # Dropping the last case leaves episodes that no longer match their saved digest.
+    # The digest is recomputed, so the file passes its own check and only the
+    # comparison with the candidate's cases can refuse it.
     register_well_prompted(SUITE)
     run = run_suite(CONFIG, SUITE, SEED, _idle, WELL_PROMPTED, "third-arm")
     data = json.loads(run.model_dump_json())
     data["case_ids"] = data["case_ids"][:-1]
     data["episodes"] = data["episodes"][:-1]
     data["scores"] = data["scores"][:-1]
+    data["episodes_sha256"] = episodes_digest(run.episodes[:-1])
     path = tmp_path / "third.json"
     path.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(ValueError, match="episodes_sha256"):
+    with pytest.raises(ValueError, match="case_ids"):
         _summary(run_dir, path)
 
 
