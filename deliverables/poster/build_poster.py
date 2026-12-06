@@ -60,7 +60,13 @@ def main() -> None:
     script.write_text(RENDER_JS)
     try:
         subprocess.run(
-            ["node", str(script), str(out), str(HERE / "poster.pdf"), str(HERE / "poster-preview.png")],
+            [
+                "node",
+                str(script),
+                str(out),
+                str(HERE / "poster.pdf"),
+                str(HERE / "poster-preview.png"),
+            ],
             check=True,
         )
     finally:
