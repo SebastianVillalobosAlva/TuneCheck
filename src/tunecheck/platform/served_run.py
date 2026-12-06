@@ -5,7 +5,12 @@ each section has on main, so a run's numbers come from a model a vLLM server
 answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
 
 - PREFLIGHT runs Training's run_preflight against the base model's server. A
-  blocked preflight ends the run in BLOCKED with every reason (hard rule 1).
+  blocked preflight ends the run in BLOCKED with every reason (hard rule 1). A
+  preflight blocked only because the server could not be reached (Training marks
+  it retryable) is run again first, with the same waits as AUDIT_RUN, up to
+  serving.max_preflight_attempts calls; a preflight the model or the setup failed
+  is never run again. Each attempt's report is kept, and PREFLIGHT saves
+  preflight_attempts.
   Its episodes' tokens and seconds, priced like AUDIT_RUN's, are its spend,
   passed or blocked; unknown (never 0) if any case's count is missing.
 - AUDIT_RUN checks the live server with Training's prepare_audit_arms, then
@@ -18,6 +23,10 @@ answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
   Either limit ends the run in FAILED, naming why (orchestrator.MAX_AUDIT_ATTEMPTS
   says which comes first). AUDIT_RUN saves audit_attempts; the GPU time of the
   failed requests is not in the spend.
+  Before the first call, AUDIT_RUN estimates what the comparison will cost from the
+  recorded benchmark (seconds per case at p95, times the GPU rate) and ends the run
+  in FAILED, with the estimate in the reason, if the spend so far plus the estimate
+  would cross the run's budget. With no GPU rate there is no estimate and no check.
 - INVESTIGATE saves Audit's report beside the comparison. With an "agents"
   block in the run file (AgentsTarget), the auditor agent writes the findings
   on the agents' self-hosted model (decision 0009), and every call it makes is
@@ -101,6 +110,11 @@ _SERVER_DOWN = (ModelServerError, ServingEvidenceUnavailableError)
 # The comparison and Audit's report go in runs_dir/<run_id>/AUDIT_DIR, apart from
 # the run's own files (cost_and_latency.json, preflight reports).
 AUDIT_DIR = "audit"
+# Audit episode seconds per case, both arms, at the benchmark's p95: 414.45 s for the
+# 27-case frozen suite (benchmarks/README.md, the 2026-12-01 batch), rounded up. The
+# figure also holds preflight and the report, so the estimate leans high. It is a
+# default; a run file may set serving.audit_seconds_per_case.
+AUDIT_SECONDS_PER_CASE_P95 = 15.4
 # The key under which REQUEST saves the run's flag_k (None for a draft suite).
 FLAG_K_KEY = "flag_k"
 # REQUEST saves the serving block under this key in its outputs. Every later
@@ -139,6 +153,12 @@ class ServingTarget:
             model server fails; each later call resumes the saved one.
         audit_retry_wait_s: Seconds before the second call, doubled before
             each later one, and never more than orchestrator.MAX_RETRY_WAIT_S.
+        max_preflight_attempts: Most calls of preflight when it is blocked only
+            because the server could not be reached. 1 means never retry.
+        preflight_retry_wait_s: Seconds before the second preflight call, doubled
+            before each later one, as for the audit.
+        audit_seconds_per_case: Seconds of GPU time AUDIT_RUN expects per suite
+            case, used to estimate its cost before it starts.
         client: HTTP client to reuse; mainly for tests.
     """
 
@@ -157,6 +177,9 @@ class ServingTarget:
     flag_k: int | None = None
     max_audit_attempts: int = MAX_AUDIT_ATTEMPTS
     audit_retry_wait_s: float = AUDIT_RETRY_WAIT_S
+    max_preflight_attempts: int = MAX_AUDIT_ATTEMPTS
+    preflight_retry_wait_s: float = AUDIT_RETRY_WAIT_S
+    audit_seconds_per_case: float = AUDIT_SECONDS_PER_CASE_P95
     client: httpx.Client | None = None
 
     def __post_init__(self) -> None:
@@ -243,6 +266,7 @@ def _target_problems(
         "max_tokens",
         "max_output_tokens",
         "max_audit_attempts",
+        "max_preflight_attempts",
     ):
         value = getattr(target, name)
         if type(value) is not int or value < 1:
@@ -253,9 +277,13 @@ def _target_problems(
         value = getattr(target, name)
         if not _is_number(value) or value <= 0:
             problems.append(f"{name} must be a positive number, got {value!r}")
-    wait = target.audit_retry_wait_s
-    if not _is_number(wait) or wait < 0:
-        problems.append(f"audit_retry_wait_s must be a number of at least 0, got {wait!r}")
+    for name in ("audit_retry_wait_s", "preflight_retry_wait_s"):
+        wait = getattr(target, name)
+        if not _is_number(wait) or wait < 0:
+            problems.append(f"{name} must be a number of at least 0, got {wait!r}")
+    per_case = target.audit_seconds_per_case
+    if not _is_number(per_case) or per_case <= 0:
+        problems.append(f"audit_seconds_per_case must be a positive number, got {per_case!r}")
     rate = target.gpu_usd_per_hour
     if rate is not None and (not _is_number(rate) or rate < 0):
         problems.append(f"gpu_usd_per_hour must be None or a number of at least 0, got {rate!r}")
@@ -659,6 +687,77 @@ def _next_preflight_path(
     return run_dir / f"preflight-{attempt}.json"
 
 
+class _ServerBlockedPreflight(Exception):
+    """A preflight blocked only because the server was out of reach, so it is retried."""
+
+    def __init__(
+        self,
+        result: PreflightResult,
+    ) -> None:
+        super().__init__(result.summary)
+        self.result = result
+
+
+def _total_usage(
+    parts: list[Usage | None],
+) -> Usage | None:
+    """The sum of several attempts' spend, or None when any attempt's is unknown."""
+    if any(part is None for part in parts):
+        return None
+    known = [part for part in parts if part is not None]
+    return Usage(
+        gpu_usd=sum(part.gpu_usd for part in known),
+        hosted_api_usd=sum(part.hosted_api_usd for part in known),
+        input_tokens=sum(part.input_tokens for part in known),
+        output_tokens=sum(part.output_tokens for part in known),
+    )
+
+
+def audit_cost_estimate(
+    cases: int,
+    seconds_per_case: float,
+    gpu_usd_per_hour: float | None,
+) -> float | None:
+    """What the comparison is expected to cost in GPU dollars, or None with no GPU rate.
+
+    Args:
+        cases: Cases in the suite.
+        seconds_per_case: Expected GPU seconds per case, both arms.
+        gpu_usd_per_hour: The GPU's hourly rate, or None if unknown.
+
+    Returns:
+        cases * seconds_per_case priced at the rate: an estimate from the recorded
+        benchmark, not a measurement of this run.
+    """
+    if gpu_usd_per_hour is None:
+        return None
+    return cases * seconds_per_case / 3600 * gpu_usd_per_hour
+
+
+def _over_budget_step(
+    run: RunContext,
+    estimate_usd: float,
+) -> Step | None:
+    """The move to FAILED if the audit would cross the run's budget, else None."""
+    budget = run.max_budget_usd
+    if budget is None or run.spent_usd + estimate_usd <= budget:
+        return None
+    reason = (
+        f"AUDIT_RUN not started: it is estimated to cost ${estimate_usd:.4f} "
+        f"(from the recorded benchmark), and the run has spent ${run.spent_usd:.4f} of its "
+        f"max_budget_usd={budget}. Nothing was run on the GPU. Raise the budget and start a "
+        "new run"
+    )
+    outputs = {
+        "failure_kind": "budget_estimate",
+        "audit_estimate_usd": estimate_usd,
+        "spent_usd": run.spent_usd,
+        "max_budget_usd": budget,
+    }
+    logger.error(f"run {run.run_id}: {reason}")
+    return Step(State.FAILED, reason, Usage(), outputs)
+
+
 def served_run_handlers(
     config: RunConfig,
     target: ServingTarget,
@@ -735,13 +834,32 @@ def served_run_handlers(
         return Step(State.CONFIGURED, "config given with the request", Usage(), outputs)
 
     def preflight_step(run: RunContext) -> Step:
-        result = preflight(run.config, target, _next_preflight_path(runs_dir / run.run_id))
+        results: list[PreflightResult] = []
+
+        def attempt() -> PreflightResult:
+            result = preflight(run.config, target, _next_preflight_path(runs_dir / run.run_id))
+            results.append(result)
+            if not result.passed and result.retryable:
+                raise _ServerBlockedPreflight(result)
+            return result
+
+        try:
+            result, used = retry_server_errors(
+                attempt,
+                target.max_preflight_attempts,
+                target.preflight_retry_wait_s,
+                sleep,
+                (_ServerBlockedPreflight,),
+            )
+        except _ServerBlockedPreflight as exc:
+            result, used = exc.result, len(results)
         outputs = {
             "preflight_version": result.preflight_version,
             "checks": result.checks,
+            "preflight_attempts": used,
             GPU_BASIS_KEY: GPU_BASIS_EPISODE_SECONDS,
         }
-        usage = _preflight_usage(result.report, target.gpu_usd_per_hour)
+        usage = _total_usage([_preflight_usage(r.report, target.gpu_usd_per_hour) for r in results])
         if not result.passed:
             return Step(
                 State.BLOCKED, result.summary, usage, outputs | {"retryable": result.retryable}
@@ -796,6 +914,14 @@ def served_run_handlers(
     def audit_run(run: RunContext) -> Step:
         audit_dir = runs_dir / run.run_id / AUDIT_DIR
         attempts = target.max_audit_attempts
+        suite, _ = _audit_suite(run)
+        estimate = audit_cost_estimate(
+            len(suite.cases), target.audit_seconds_per_case, target.gpu_usd_per_hour
+        )
+        if estimate is not None:
+            refused = _over_budget_step(run, estimate)
+            if refused is not None:
+                return refused
         try:
             comparison, used = retry_server_errors(
                 lambda: _run_audit(run, audit_dir),
@@ -813,6 +939,8 @@ def served_run_handlers(
             # Over 1 means the server failed and the comparison resumed. The GPU
             # time the failed requests used is not in the spend.
             "audit_attempts": used,
+            # None with no GPU rate: nothing could be estimated or checked.
+            "audit_estimate_usd": estimate,
             "suite_ref": comparison.base.suite_ref,
             "cases": len(comparison.base.scores),
             "runtime": comparison.base.settings.runtime,

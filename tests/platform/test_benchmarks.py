@@ -4,6 +4,7 @@ Each rule from both sides: a record that must count and one that must not, a fig
 that must be computed and one that must be refused or marked unknown, never zero.
 """
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,12 @@ MODEL_AUDITOR = {
     "max_tokens": 4096,
     "instance": "agents-vm",
     "gpu_usd_per_hour": 1.006,
+}
+# What a version 6 or 7 record saved for a model-backed auditor: no instance or rate.
+OLD_MODEL_AUDITOR = {
+    name: value
+    for name, value in MODEL_AUDITOR.items()
+    if name not in ("instance", "gpu_usd_per_hour")
 }
 FAKE_AUDITOR = {
     "kind": "fake",
@@ -320,15 +327,15 @@ def test_real_fake_runs_unknown_cost_and_no_machine_s_are_handled_end_to_end(
 
 
 def test_unknown_agent_spend_at_investigate_leaves_the_cost_out() -> None:
-    unknown = _record("x", cost_report_version=6, unreported_usage=["INVESTIGATE"])
-    summary = _summary(_record("a", cost_report_version=6), unknown)
+    unknown = _v8_model("x") | {"unreported_usage": ["INVESTIGATE"]}
+    summary = _summary(_v8_model("a"), unknown)
     assert summary.cost_n == 1 and summary.unknown_cost == ["x"]
 
 
 def test_an_unpriced_agent_call_leaves_the_cost_out() -> None:
-    unpriced = _record("x", cost_report_version=6, unreported_usage=[])
+    unpriced = _v8_model("x")
     unpriced["agent_calls"] = {"total": {"unpriced": 2}, "by_state": {}}
-    summary = _summary(_record("a", cost_report_version=6, unreported_usage=[]), unpriced)
+    summary = _summary(_v8_model("a"), unpriced)
     assert summary.unknown_cost == ["x"]
 
 
@@ -347,7 +354,7 @@ def test_machine_s_from_a_version_with_no_rule_is_refused() -> None:
 def test_the_known_versions_come_from_the_machine_s_rules() -> None:
     assert bench.KNOWN_VERSIONS == (3, *bench.MACHINE_S_RULE)
     rules = bench.MACHINE_S_RULE
-    assert rules[5] == rules[6] == rules[7] != rules[4]
+    assert rules[5] == rules[6] == rules[7] == rules[8] != rules[4]
 
 
 # The auditor is part of the setup (#171 review)
@@ -355,7 +362,7 @@ def test_the_known_versions_come_from_the_machine_s_rules() -> None:
 
 def test_a_fake_auditor_run_beside_a_model_backed_one_is_refused() -> None:
     fake = _record("f", cost_report_version=6, auditor=dict(FAKE_AUDITOR))
-    model = _record("m", cost_report_version=6, auditor=dict(MODEL_AUDITOR))  # Rest the same.
+    model = _record("m", cost_report_version=6, auditor=dict(OLD_MODEL_AUDITOR))  # Rest the same.
     with pytest.raises(ValueError, match="not one setup.*auditor_kind"):
         _summary(model, fake)
 
@@ -364,13 +371,13 @@ def test_a_fake_auditor_run_beside_a_model_backed_one_is_refused() -> None:
     "change", [{"model": "Qwen/Qwen3-14B"}, {"max_steps": 10}, {"max_tokens": 1024}]
 )
 def test_model_backed_runs_with_another_auditor_setting_are_refused(change: dict) -> None:
-    other = _record("o", cost_report_version=6, auditor=MODEL_AUDITOR | change)
-    same = _record("a", cost_report_version=6, auditor=dict(MODEL_AUDITOR))
+    other = _record("o", cost_report_version=6, auditor=OLD_MODEL_AUDITOR | change)
+    same = _record("a", cost_report_version=6, auditor=dict(OLD_MODEL_AUDITOR))
     with pytest.raises(ValueError, match="not one setup.*auditor_"):
         _summary(same, other)
 
 
-@pytest.mark.parametrize("auditor", [FAKE_AUDITOR, MODEL_AUDITOR])
+@pytest.mark.parametrize("auditor", [FAKE_AUDITOR, OLD_MODEL_AUDITOR])
 def test_runs_with_the_same_auditor_pool_and_the_setup_names_it(auditor: dict) -> None:
     runs = [_record(name, cost_report_version=6, auditor=dict(auditor)) for name in "ab"]
     summary = _summary(*runs)
@@ -472,9 +479,8 @@ def test_runs_whose_agents_ran_elsewhere_or_at_another_rate_are_refused(
 @pytest.mark.parametrize("version", [6, 7])
 def test_a_model_backed_run_before_version_8_counts_for_time_not_dollars(version: int) -> None:
     # Before 8 the rate was never saved, so two such runs may have used different rates.
-    old = {"instance": None, "gpu_usd_per_hour": None}
     runs = [
-        _record(name, cost_report_version=version, unreported_usage=[], auditor=MODEL_AUDITOR | old)
+        _record(name, cost_report_version=version, unreported_usage=[], auditor=OLD_MODEL_AUDITOR)
         for name in "ab"
     ]
     summary = _summary(*runs)
@@ -495,7 +501,7 @@ def test_a_model_backed_run_with_unknown_spend_is_listed_once_as_unknown() -> No
         "x",
         cost_report_version=7,
         unreported_usage=["INVESTIGATE"],
-        auditor=MODEL_AUDITOR | {"instance": None, "gpu_usd_per_hour": None},
+        auditor=dict(OLD_MODEL_AUDITOR),
     )
     summary = _summary(old)
     assert summary.unknown_cost == ["x"] and summary.agents_rate_not_recorded == []
@@ -504,3 +510,66 @@ def test_a_model_backed_run_with_unknown_spend_is_listed_once_as_unknown() -> No
 def test_version_8_measures_machine_s_as_5_does() -> None:
     summary = _summary(_record("a", cost_report_version=5), _record("b", cost_report_version=8))
     assert summary.latency_n == 2
+
+
+# #222 review follow-ups
+
+
+@pytest.mark.parametrize("old_version", [6, 7])
+def test_model_backed_runs_from_before_and_after_version_8_are_refused_naming_why(
+    old_version: int,
+) -> None:
+    old = _record("old", cost_report_version=old_version, auditor=dict(OLD_MODEL_AUDITOR))
+    with pytest.raises(ValueError, match="not saved before version 8") as refused:
+        _summary(_v8_model("new"), old)
+    assert f"[{old_version}] and [8]" in str(refused.value)
+    assert "summarize the newer runs on their own" in str(refused.value)
+
+
+def test_fake_auditor_runs_from_before_and_after_version_8_pool_with_their_dollars() -> None:
+    old = _record("old", cost_report_version=6, unreported_usage=[])
+    old["auditor"] = {
+        k: v for k, v in FAKE_AUDITOR.items() if k not in ("instance", "gpu_usd_per_hour")
+    }
+    new = _record("new", cost_report_version=8, unreported_usage=[])
+    summary = _summary(old, new)
+    assert summary.reports == 2 and summary.agents_rate_not_recorded == []
+    assert summary.cost_n == 1 and summary.older_cost_rule == ["old"]  # Preflight rule only.
+
+
+def test_a_version_8_model_backed_run_with_no_rate_set_keeps_time_not_dollars() -> None:
+    runs = [_v8_model(name, gpu_usd_per_hour=None) for name in "ab"]
+    summary = _summary(*runs)
+    assert summary.reports == 2 and summary.latency_n == 2
+    assert summary.cost_n == 0 and summary.agents_rate_not_recorded == ["a", "b"]
+    assert any("or the rate was not set" in line for line in notes(summary))
+
+
+def test_every_reported_run_is_in_exactly_one_dollar_list() -> None:
+    runs = [
+        _record("older", cost_report_version=6, unreported_usage=[]),
+        _record("priced", cost_report_version=8, unreported_usage=[]),
+        _record("unknown", cost_report_version=8, unreported_usage=["AUDIT_RUN"]),
+    ]
+    summary = _summary(*runs)
+    assert summary.cost_n == 1 and summary.older_cost_rule == ["older"]
+    assert summary.unknown_cost == ["unknown"] and summary.agents_rate_not_recorded == []
+    left_out = summary.unknown_cost + summary.older_cost_rule + summary.agents_rate_not_recorded
+    assert summary.cost_n + len(left_out) == summary.reports == 3
+    assert len(set(left_out)) == len(left_out)  # Nothing counted twice.
+
+
+def test_a_unit_must_say_whether_its_agents_rate_was_recorded() -> None:
+    fields = {f.name: f for f in dataclasses.fields(bench.Unit)}
+    for name in ("model_backed", "agents_rate_recorded"):
+        assert fields[name].default is dataclasses.MISSING  # No default that fails open.
+
+
+def test_the_fake_auditor_is_matched_by_the_shared_constant() -> None:
+    from tunecheck.platform.served_run import FAKE_AUDITOR_MODE
+
+    assert FAKE_AUDITOR["kind"] == FAKE_AUDITOR_MODE
+    assert not to_unit(_record("f", cost_report_version=6)).model_backed
+    assert to_unit(
+        _record("m", cost_report_version=6, auditor=dict(OLD_MODEL_AUDITOR))
+    ).model_backed
