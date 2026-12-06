@@ -251,7 +251,7 @@ groups:
           - {status: built, text: "Pilot token cap 150k"}
           - {status: built, text: "Auditor asked to submit in the last quarter of its turns"}
           - {status: built, text: "Refusals name the bad metric or signal; prompt v12"}
-          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; 96 of 100 investigated on main's auditor; not an eval result"}
+          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; 96 of 100 investigated at prompt v12 (main is v13 since #229, not re-measured); not an eval result"}
       - title: Well-prompted baseline
         items:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
@@ -264,7 +264,8 @@ groups:
           - {status: built, text: "Rule applied in reports, for a stated k"}
           - {status: built, text: "Reports on frozen suites"}
           - {status: built, text: "Code that chooses k from control runs"}
-          - {status: pr, pr: 224, text: "k chosen on calibration controls (k = 2; benign labels by construction)"}
+          - {status: built, text: "k chosen on calibration controls (k = 2; benign labels by construction)"}
+          - {status: pr, pr: 237, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231)"}
       - title: Regression candidates
         items:
           - {status: built, text: "Plan: kinds, doses, sources, verification"}
@@ -274,6 +275,7 @@ groups:
         items:
           - {status: built, text: "ModelLens pinned with Qwen3 support"}
           - {status: built, text: "Probe code, tested on a tiny random model"}
+          - {status: built, text: "Review fixes (probe v2): reads user text only, checks the merged model, paired comparison with simple predictors (comparison not run)"}
           - {status: missing, text: "Probe trained, reported on held-out families"}
 
   evals:
@@ -301,7 +303,7 @@ groups:
           - {status: built, text: "Rubric 2, and a blind labeling sheet that loads frozen runs"}
           - {status: built, text: "54 episodes run on base Qwen3-8B (Nov 29): run record, no scores"}
           - {status: built, text: "First labels: Sharanya's sheet, 54 of 54"}
-          - {status: missing, text: "First labels: second sheet, joined and settled"}
+          - {status: built, text: "First labels: second sheet, joined and settled (#202)"}
       - title: "Eval 2: detection ground truth"
         items:
           - {status: built, text: "Verification split in the Suite contract"}
@@ -309,14 +311,15 @@ groups:
           - {status: missing, text: "40-case verification set"}
           - {status: built, text: "Check for verification tickets that echo the suite"}
           - {status: built, text: "Calibration and final suite drafts for workflow 1, 25 cases each (#122); not frozen"}
-          - {status: pr, pr: 204, text: "Calibration and final suites frozen (customer_support_v2@b2a8f9cd680c, @9e284500ceec)"}
+          - {status: built, text: "Calibration and final suites frozen (customer_support_v2@b2a8f9cd680c, @9e284500ceec)"}
       - title: Results
         items:
           - {status: built, text: "Eval 2 harness: detection and false alarms, with a pipeline check on fakes"}
           - {status: built, text: "Mechanism table shows crashed lost cases apart"}
           - {status: built, text: "Zero adapters and run guide for the unchanged control pilot"}
           - {status: built, text: "Unchanged control pilot results from the GPU VM"}
-          - {status: missing, text: "Eval 1 numbers: scorer agreement and the LLM baseline"}
+          - {status: built, text: "Eval 1 scorer agreement: q1 18 of 18 cases (95% CI 82.4-100.0)"}
+          - {status: missing, text: "Eval 1 LLM baseline"}
           - {status: missing, text: "Eval 2 detection and false alarm rates on real candidates"}
 
   infrastructure:

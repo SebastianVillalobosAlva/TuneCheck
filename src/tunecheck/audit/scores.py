@@ -66,12 +66,28 @@ def _run_suite(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
     suites_dir: Path | None,
+    draft_suite: Suite | None,
 ) -> Suite:
-    """The suite a saved run used: the draft, or the frozen file it recorded reading.
+    """The suite a saved run used: its draft, or the frozen file it recorded reading.
+
+    A run on a draft uses draft_suite when given (such as the eval builder's draft),
+    else the workflow's hand-written draft.
 
     Raises:
-        ValueError: If the frozen suite file is not the one the run read.
+        ValueError: If the frozen suite file is not the one the run read, or draft_suite
+            is given for a run on a frozen suite, changed since it was built, or is not
+            the suite the run used.
     """
+    if draft_suite is not None:
+        if run.suite_frozen:
+            raise ValueError(
+                f"the run used the frozen suite {run.suite_ref}; a draft suite is only for "
+                "a run on a draft"
+            )
+        draft_suite.verify()
+        if draft_suite.ref != run.suite_ref:
+            raise ValueError(f"the run used {run.suite_ref}, not the draft {draft_suite.ref}")
+        return draft_suite
     if not run.suite_frozen:
         return load_draft_suite(run.workflow)
     revision = run.suite_ref.split("@", 1)[1]
@@ -85,6 +101,7 @@ def _run_suite(
 def _load_checked(
     run_dir: Path,
     suites_dir: Path | None = None,
+    draft_suite: Suite | None = None,
 ) -> tuple[Comparison, dict[str, str]]:
     """Load a saved comparison, checked against this code, with digests of the bytes loaded.
 
@@ -101,7 +118,7 @@ def _load_checked(
     base_run = SuiteRun.model_validate_json(saved["base"])
     config = load_workflow(base_run.workflow)
     seed_state = load_seed_state(config)
-    suite = _run_suite(base_run, config, seed_state, suites_dir)
+    suite = _run_suite(base_run, config, seed_state, suites_dir, draft_suite)
     comparison = load_comparison(run_dir, config, suite, seed_state)
     for arm, data in saved.items():
         if SuiteRun.model_validate_json(data) != getattr(comparison, arm):
@@ -152,6 +169,7 @@ def build_score_summary(
     sealed_mapping_sha256: str | None,
     k: int | None = None,
     suites_dir: Path | None = None,
+    draft_suite: Suite | None = None,
 ) -> tuple[ScoreSummary, Comparison]:
     """Load one saved comparison and copy it into a ScoreSummary.
 
@@ -169,6 +187,9 @@ def build_score_summary(
             contract refuses for a frozen suite.
         suites_dir: Where a frozen suite's frozen/ folder is. None means
             Sandbox's suites/; mainly for tests.
+        draft_suite: For a run on a draft suite that is not the workflow's
+            hand-written draft, such as the eval builder's: the suite it used. It
+            must be the run's suite_ref. None means the hand-written draft.
 
     Returns:
         The ScoreSummary, with one CaseResult per case, failed episodes included,
@@ -179,7 +200,7 @@ def build_score_summary(
         ValueError: If Sandbox refuses the runs, a file changed while loading, or
             k is not a whole number from 1 to the number of cases.
     """
-    comparison, digests = _load_checked(run_dir, suites_dir)
+    comparison, digests = _load_checked(run_dir, suites_dir, draft_suite)
     base_scores, candidate_scores = comparison.base.scores, comparison.candidate.scores
     metrics = []
     for name in METRICS:
