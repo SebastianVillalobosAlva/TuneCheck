@@ -1,4 +1,4 @@
-"""Build the TuneCheck course slides (editable .pptx) in the poster's olive and beige palette.
+"""Build the TuneCheck course slides (editable .pptx) in seaborn's Blues palette.
 
 Run from the repo root:
     python deliverables/slides/build_slides.py
@@ -28,17 +28,17 @@ OUT = Path(__file__).parent / "tunecheck-slides.pptx"
 FONT = "Calibri"
 REPO_URL = "https://github.com/gu-dsan6725/fall-2026-final-project-team-04"
 
-# Palette taken from the poster.
-DARK = RGBColor(0x3B, 0x47, 0x1A)
-MID = RGBColor(0x6B, 0x7A, 0x3A)
-LIGHT = RGBColor(0xC9, 0xD0, 0xA6)
-PALE = RGBColor(0xE3, 0xE6, 0xCB)
-BEIGE = RGBColor(0xEF, 0xE8, 0xD6)
-BG = RGBColor(0xF6, 0xF2, 0xE4)
-CARD = RGBColor(0xFB, 0xF8, 0xEE)
-INK = RGBColor(0x2B, 0x2F, 0x16)
-MUTED = RGBColor(0x6A, 0x6A, 0x4C)
-BROWN = RGBColor(0x8A, 0x6A, 0x2E)
+# Palette: seaborn "Blues" sequential shades (#f7fbff to #08306b).
+DARK = RGBColor(0x08, 0x30, 0x6B)
+MID = RGBColor(0x21, 0x71, 0xB5)
+LIGHT = RGBColor(0x9E, 0xCA, 0xE1)
+PALE = RGBColor(0xDE, 0xEB, 0xF7)
+BEIGE = RGBColor(0xEA, 0xF2, 0xFA)
+BG = RGBColor(0xF7, 0xFB, 0xFF)
+CARD = RGBColor(0xFF, 0xFF, 0xFF)
+INK = RGBColor(0x0B, 0x1F, 0x3A)
+MUTED = RGBColor(0x45, 0x5F, 0x80)
+BROWN = RGBColor(0x08, 0x51, 0x9C)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 
 SLIDE_W = 13.333
@@ -364,13 +364,13 @@ def bar_chart(
 
 
 def make_qr(path_out: Path) -> None:
-    """Draw the repository QR code in olive on beige."""
+    """Draw the repository QR code in blue on beige."""
     img = qrcode.make(REPO_URL, box_size=10, border=2)
     img = img.convert("RGB")
     px = img.load()
     for yy in range(img.height):
         for xx in range(img.width):
-            px[xx, yy] = (0x3B, 0x47, 0x1A) if px[xx, yy][0] < 128 else (0xFB, 0xF8, 0xEE)
+            px[xx, yy] = (0x08, 0x30, 0x6B) if px[xx, yy][0] < 128 else (0xFF, 0xFF, 0xFF)
     img.save(path_out)
 
 
