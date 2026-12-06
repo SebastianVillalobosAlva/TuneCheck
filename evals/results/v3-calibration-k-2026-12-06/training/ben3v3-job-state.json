@@ -1,0 +1,28 @@
+{
+  "spec": {
+    "job_id": "job",
+    "base_model": "Qwen/Qwen3-8B",
+    "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "dataset_digest": "sha256:8bc0042f08f892a6f74e0267c2d8566b272b88f7af4beea1f9cb052c944f98c6",
+    "recipe": "qlora_checked_v3+tools:be3a90a4829e",
+    "seed": 42,
+    "total_steps": 1200
+  },
+  "status": "done",
+  "failure_kind": null,
+  "reason": "trained 1200 steps",
+  "attempts": 1,
+  "steps_done": 1200,
+  "training_s": 3007.2686419779993,
+  "checkpoint": "/home/exouser/v3-cal-2026-12-06/ben3v3/job/checkpoints/step-001200",
+  "attempt_log": [
+    {
+      "attempt": 1,
+      "from_step": 0,
+      "to_step": 1200,
+      "seconds": 3007.2686419779993,
+      "outcome": "done"
+    }
+  ],
+  "state_version": 1
+}

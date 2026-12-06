@@ -1,0 +1,34 @@
+2026-12-06 20:28:51,240,p51777,{comparison.py:1028},INFO,pilot-regressed-1 base: 25 episodes, 0 model errors
+2026-12-06 20:28:51,257,p51777,{comparison.py:1028},INFO,pilot-regressed-1 candidate: 25 episodes, 0 model errors
+2026-12-06 20:28:51,479,p51777,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+Traceback (most recent call last):
+  File "/home/exouser/tunecheck-pilot-v13/experiments/auditor_pilot_results/2026-12-01-sampled/scripts/sampled_pilot.py", line 64, in <module>
+    summary = pilot.run_pilot(
+              ^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/experiments/auditor_pilot.py", line 204, in run_pilot
+    audits.append(_audit_one(run_dir, kind, model_for, max_steps, max_tokens, k))
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/experiments/auditor_pilot_results/2026-12-01-sampled/scripts/sampled_pilot.py", line 54, in _audit_one
+    return _orig_audit_one(run_dir, kind, model_for, max_steps, max_tokens, k)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/experiments/auditor_pilot.py", line 68, in _audit_one
+    write_report(
+  File "/home/exouser/tunecheck-pilot-v13/src/tunecheck/audit/fake_auditor.py", line 407, in write_report
+    report, run = _report_and_run(summary, comparison, None, auditor)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/src/tunecheck/audit/fake_auditor.py", line 191, in _report_and_run
+    run = auditor(summary, comparison)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/src/tunecheck/audit/auditor.py", line 905, in build
+    run = investigate(
+          ^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/src/tunecheck/audit/auditor.py", line 858, in investigate
+    findings, added_chars = _answer_turn(
+                            ^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/src/tunecheck/audit/auditor.py", line 689, in _answer_turn
+    answer = _answer(summary, comparison, view, model_name, call)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-pilot-v13/experiments/auditor_pilot_results/2026-12-01-sampled/scripts/sampled_pilot.py", line 41, in _answer
+    findings, result = _orig_answer(summary, comparison, view, model_name, call)
+    ^^^^^^^^^^^^^^^^
+ValueError: too many values to unpack (expected 2)
