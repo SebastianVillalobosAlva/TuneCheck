@@ -504,7 +504,7 @@
 <rect x="30.0" y="2614.0" width="915.6" height="971.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
 <text x="44.0" y="2640.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Audit</text>
 <text x="44.0" y="2660.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">src/tunecheck/audit/, experiments/ · owner: Sharanya Atluri</text>
-<rect x="44.0" y="2672.0" width="286.5" height="395.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="44.0" y="2672.0" width="286.5" height="412.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
 <text x="56.0" y="2694.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Auditor agent</text>
 <text x="56.0" y="2712.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
 <text x="320.5" y="2712.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
@@ -531,9 +531,10 @@
 <circle cx="63.0" cy="2994.0" r="7" fill="#1A7F37"/><path d="M59.5 2994.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
 <text x="76.0" y="2998.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Sampled pilot repeats (100 audits per</text>
 <text x="76.0" y="3015.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">setting) and a run index; 96 of 100</text>
-<text x="76.0" y="3032.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">investigated on main&#x27;s auditor; not</text>
-<text x="76.0" y="3049.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">an eval result</text>
-<rect x="344.5" y="2672.0" width="286.5" height="395.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
+<text x="76.0" y="3032.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">investigated at prompt v12 (main is</text>
+<text x="76.0" y="3049.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">v13 since #229, not re-measured); not</text>
+<text x="76.0" y="3066.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">an eval result</text>
+<rect x="344.5" y="2672.0" width="286.5" height="412.0" rx="8" fill="#EEF7EE" stroke="#1A7F37" stroke-width="1.3" stroke-dasharray=""/>
 <text x="356.5" y="2694.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Well-prompted baseline</text>
 <text x="356.5" y="2712.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
 <text x="621.1" y="2712.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#1A7F37" text-anchor="end" font-weight="bold">Built</text>
@@ -549,7 +550,7 @@
 <text x="376.5" y="2838.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Run on a real model (3 runs, final</text>
 <text x="376.5" y="2855.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">suite) and prompt hash frozen; no dev</text>
 <text x="376.5" y="2872.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">pilot</text>
-<rect x="645.1" y="2672.0" width="286.5" height="395.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
+<rect x="645.1" y="2672.0" width="286.5" height="412.0" rx="8" fill="#EEF4FC" stroke="#0969DA" stroke-width="1.3" stroke-dasharray=""/>
 <text x="657.1" y="2694.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Flag rule</text>
 <text x="657.1" y="2712.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
 <text x="921.6" y="2712.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#0969DA" text-anchor="end" font-weight="bold">In review</text>
@@ -567,31 +568,31 @@
 <text x="701.1" y="2861.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">k chosen on calibration controls</text>
 <text x="701.1" y="2878.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">(k = 2; benign labels by</text>
 <text x="701.1" y="2895.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">construction)</text>
-<rect x="44.0" y="3081.0" width="286.5" height="178.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
-<text x="56.0" y="3103.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Regression candidates</text>
-<text x="56.0" y="3121.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
-<text x="320.5" y="3121.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<circle cx="63.0" cy="3140.0" r="7" fill="#1A7F37"/><path d="M59.5 3140.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="76.0" y="3144.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Plan: kinds, doses, sources,</text>
-<text x="76.0" y="3161.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">verification</text>
-<circle cx="63.0" cy="3180.0" r="7" fill="#1A7F37"/><path d="M59.5 3180.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="76.0" y="3184.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Plan updated: target families, carry-</text>
-<text x="76.0" y="3201.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">over, small_refund out of training</text>
-<circle cx="63.0" cy="3220.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="76.0" y="3224.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Candidates trained and verified (with</text>
-<text x="76.0" y="3241.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training)</text>
-<rect x="344.5" y="3081.0" width="286.5" height="178.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
-<text x="356.5" y="3103.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">ModelLens probe</text>
-<text x="356.5" y="3121.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
-<text x="621.1" y="3121.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
-<circle cx="363.53333333333336" cy="3140.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 3140.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="376.5" y="3144.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ModelLens pinned with Qwen3 support</text>
-<circle cx="363.53333333333336" cy="3163.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 3163.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
-<text x="376.5" y="3167.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Probe code, tested on a tiny random</text>
-<text x="376.5" y="3184.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">model</text>
-<circle cx="363.53333333333336" cy="3203.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
-<text x="376.5" y="3207.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Probe trained, reported on held-out</text>
-<text x="376.5" y="3224.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">families</text>
+<rect x="44.0" y="3098.0" width="286.5" height="178.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="56.0" y="3120.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Regression candidates</text>
+<text x="56.0" y="3138.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="320.5" y="3138.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="63.0" cy="3157.0" r="7" fill="#1A7F37"/><path d="M59.5 3157.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="3161.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Plan: kinds, doses, sources,</text>
+<text x="76.0" y="3178.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">verification</text>
+<circle cx="63.0" cy="3197.0" r="7" fill="#1A7F37"/><path d="M59.5 3197.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="76.0" y="3201.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Plan updated: target families, carry-</text>
+<text x="76.0" y="3218.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">over, small_refund out of training</text>
+<circle cx="63.0" cy="3237.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="76.0" y="3241.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Candidates trained and verified (with</text>
+<text x="76.0" y="3258.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Training)</text>
+<rect x="344.5" y="3098.0" width="286.5" height="178.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
+<text x="356.5" y="3120.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">ModelLens probe</text>
+<text x="356.5" y="3138.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sharanya Atluri</text>
+<text x="621.1" y="3138.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#BF8700" text-anchor="end" font-weight="bold">Partly built</text>
+<circle cx="363.53333333333336" cy="3157.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 3157.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="376.5" y="3161.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">ModelLens pinned with Qwen3 support</text>
+<circle cx="363.53333333333336" cy="3180.0" r="7" fill="#1A7F37"/><path d="M360.03333333333336 3180.0l2.5 2.6l4.6-5" fill="none" stroke="#fff" stroke-width="1.8"/>
+<text x="376.5" y="3184.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Probe code, tested on a tiny random</text>
+<text x="376.5" y="3201.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">model</text>
+<circle cx="363.53333333333336" cy="3220.0" r="6" fill="none" stroke="#8C959F" stroke-width="1.3"/>
+<text x="376.5" y="3224.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">Probe trained, reported on held-out</text>
+<text x="376.5" y="3241.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">families</text>
 <rect x="959.6" y="2614.0" width="610.4" height="971.0" rx="12" fill="#F6F8FA" stroke="#8C959F" stroke-width="1" stroke-dasharray="6 4"/>
 <text x="973.6" y="2640.0" font-size="19" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Course evals</text>
 <text x="973.6" y="2660.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#57606a">evals/, the highest-weighted deliverable · owner: Sandbox and Audit</text>

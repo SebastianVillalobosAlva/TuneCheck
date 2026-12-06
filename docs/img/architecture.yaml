@@ -251,7 +251,7 @@ groups:
           - {status: built, text: "Pilot token cap 150k"}
           - {status: built, text: "Auditor asked to submit in the last quarter of its turns"}
           - {status: built, text: "Refusals name the bad metric or signal; prompt v12"}
-          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; 96 of 100 investigated on main's auditor; not an eval result"}
+          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; 96 of 100 investigated at prompt v12 (main is v13 since #229, not re-measured); not an eval result"}
       - title: Well-prompted baseline
         items:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
