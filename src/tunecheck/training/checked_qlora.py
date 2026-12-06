@@ -23,6 +23,7 @@ from tunecheck.training.provenance import BASE_REVISION, adapter_digest
 from tunecheck.training.smoke_qlora import (
     BASE_MODEL,
     RECIPE,
+    RECIPE_V3,
     _batch,
     _model_and_optimizer,
     _token_ids,
@@ -34,6 +35,13 @@ logger = logging.getLogger(__name__)
 # loss on every assistant turn, 2,048-token limit, string tool-call arguments
 # parsed as vLLM does (v1: no tools, last reply, 512). Thinking stays off.
 TRAINING_RECIPE = "qlora_checked_v2"
+# v3 (#241): v2's data handling with LoRA on all seven projections, rank 16, and
+# two passes over the data. v2 stays the default; results from the two recipes
+# are never pooled, and v3 needs its own calibration controls and k (#241).
+TRAINING_RECIPE_V3 = "qlora_checked_v3"
+RECIPES = {TRAINING_RECIPE: RECIPE, TRAINING_RECIPE_V3: RECIPE_V3}
+# Passes over the records; one optimizer step per record per pass.
+EPOCHS = {TRAINING_RECIPE: 1, TRAINING_RECIPE_V3: 2}
 
 
 def _tools_digest(
@@ -191,9 +199,11 @@ class _QLoRATrainer:
         self,
         records: list[Any],
         tools: list[dict[str, Any]],
+        recipe: Any = RECIPE,
     ) -> None:
         self.records = records
         self.tools = tools
+        self.recipe = recipe
 
     def load(self, checkpoint: Path | None) -> None:
         import torch
@@ -209,7 +219,7 @@ class _QLoRATrainer:
             except Exception as error:
                 raise NotRetryableError(f"record at index {index}: {error!r}") from error
         adapter = None if checkpoint is None else checkpoint / "adapter"
-        self.model, self.optimizer = _model_and_optimizer(adapter)
+        self.model, self.optimizer = _model_and_optimizer(adapter, self.recipe)
         if checkpoint is not None:
             state = torch.load(checkpoint / "optimizer.pt", map_location="cpu", weights_only=True)
             self.optimizer.load_state_dict(state["optimizer"])
@@ -219,10 +229,13 @@ class _QLoRATrainer:
     def step(self, index: int) -> float:
         """One optimizer step on every assistant turn of one record.
 
+        Step index i trains record i modulo the record count, so a recipe with
+        several passes sees every record once per pass, in the same order.
         Each turn's mean loss is weighted by its share of the record's target
         tokens, so the step equals the mean loss over all assistant tokens.
         """
-        batches = [_batch(self.tokenizer, turn, self.tools) for turn in self.turns[index]]
+        turns = self.turns[index % len(self.turns)]
+        batches = [_batch(self.tokenizer, turn, self.tools) for turn in turns]
         sizes = [int((batch["labels"] != -100).sum()) for batch in batches]
         total = sum(sizes)
         self.optimizer.zero_grad(set_to_none=True)
@@ -342,6 +355,7 @@ def _run(args: argparse.Namespace) -> int:
     tools = to_openai_tools(load_workflow(heldout.workflow).tools)
     if _refused_records(records, tools):
         return 2
+    recipe = RECIPES[args.recipe]
 
     job_dir = args.job_dir.resolve()
     spec = JobSpec(
@@ -349,9 +363,9 @@ def _run(args: argparse.Namespace) -> int:
         BASE_MODEL,
         BASE_REVISION,
         report.content_digest,
-        f"{TRAINING_RECIPE}+tools:{_tools_digest(tools)}",
-        RECIPE.seed,
-        len(records),
+        f"{args.recipe}+tools:{_tools_digest(tools)}",
+        recipe.seed,
+        len(records) * EPOCHS[args.recipe],
     )
     job_dir.mkdir(parents=True, exist_ok=True)
     with (job_dir / ".training.lock").open("a") as lock:
@@ -372,7 +386,11 @@ def _attempt(
 ) -> int:
     try:
         result = run_training_job(
-            spec, _QLoRATrainer(records, tools), job_dir, args.checkpoint_every, args.max_attempts
+            spec,
+            _QLoRATrainer(records, tools, RECIPES[args.recipe]),
+            job_dir,
+            args.checkpoint_every,
+            args.max_attempts,
         )
     except ValueError as error:
         # A JobFolderError (another job's folder) or a bad limit. main() sets
@@ -385,7 +403,11 @@ def _attempt(
         base_revision=spec.base_revision,
         dataset_digest=spec.dataset_digest,
         recipe=spec.recipe,
-        max_tokens=RECIPE.max_tokens,
+        max_tokens=RECIPES[args.recipe].max_tokens,
+        lora_r=RECIPES[args.recipe].lora_r,
+        lora_alpha=RECIPES[args.recipe].lora_alpha,
+        target_modules=list(RECIPES[args.recipe].target_modules),
+        epochs=EPOCHS[args.recipe],
         thinking_mode=False,
         tool_names=[tool["function"]["name"] for tool in tools],
     )
@@ -416,6 +438,12 @@ def main() -> None:
     parser.add_argument("--checkpoint-every", type=int, required=True)
     parser.add_argument("--max-attempts", type=int, required=True)
     parser.add_argument("--gpu-hourly-usd", type=float)
+    parser.add_argument(
+        "--recipe",
+        choices=sorted(RECIPES),
+        default=TRAINING_RECIPE,
+        help="Training recipe; qlora_checked_v3 is the #241 proposal (default: v2)",
+    )
     args = parser.parse_args()
     if args.gpu_hourly_usd is not None and (
         not math.isfinite(args.gpu_hourly_usd) or args.gpu_hourly_usd < 0

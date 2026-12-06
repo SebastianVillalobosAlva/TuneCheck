@@ -31,7 +31,7 @@ The rules, so every figure means what the row says:
   summarizes fake runs only. Their numbers time Python, not a model.
 - Latency is machine_s (cost report version 4 or later): the run's time without the
   stretches it waited for a person. A record without it is left out of every time
-  figure and named; end_to_end_s is never pooled with machine_s. Versions 5 to 7
+  figure and named; end_to_end_s is never pooled with machine_s. Version 5 and later
   count a person's-step handler as machine time, where 4 counted it as waiting, so
   a batch whose machine_s mixes 4 with a later version is refused (MACHINE_S_RULE).
 - Percentiles use the nearest-rank method; each figure prints the n behind it.
@@ -51,7 +51,10 @@ The rules, so every figure means what the row says:
 - A model-backed auditor's seconds are priced at the agents' GPU rate, which the cost
   report saves only from version 8 (AGENTS_RATE_FROM). Before that, two such runs may
   have been priced at different rates, so their dollars and tokens are left out and
-  named in agents_rate_not_recorded. Their time still counts.
+  named in agents_rate_not_recorded. Their time still counts. The same holds for a
+  version 8 model-backed run whose rate was left unset. A batch that mixes model-backed
+  runs from before and after version 8 is refused: the older ones never saved the
+  instance or rate, so they cannot be shown to be one setup with the newer ones.
 """
 
 import argparse
@@ -65,11 +68,12 @@ from typing import Any
 
 from tunecheck.platform.cost_report import AUDITOR_FIELDS, COST_REPORT_FILE, EVAL_BUILDER_FIELDS
 from tunecheck.platform.integration import FAKE_COMMIT
+from tunecheck.platform.served_run import FAKE_AUDITOR_MODE
 
 logger = logging.getLogger(__name__)
 
 # How each version measures machine_s. A new version also needs PREFLIGHT_PRICED_FROM
-# checked, which says what its dollars count.
+# and AGENTS_RATE_FROM checked, which say what its dollars count.
 # 6 added agent_calls but kept 5's rule, so 5 and 6 pool; 4 counted a person's-step
 # handler as waiting, so it does not. Version 3 has no machine_s at all.
 MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5", 7: "v5", 8: "v5", 9: "v5"}
@@ -125,15 +129,29 @@ def _prices_preflight(
     return _is_number(version) and version >= PREFLIGHT_PRICED_FROM
 
 
+def _model_backed(
+    record: dict[str, Any],
+) -> bool:
+    """Whether the run's auditor was a model, whose seconds are priced at the agents' rate."""
+    auditor = record.get("auditor")
+    return isinstance(auditor, dict) and auditor.get("kind") not in (None, FAKE_AUDITOR_MODE)
+
+
+def _saves_agents_rate(
+    version: Any,
+) -> bool:
+    """Whether a cost report version saves the agents' instance and rate (8 on)."""
+    return _is_number(version) and version >= AGENTS_RATE_FROM
+
+
 def _agents_rate_recorded(
     record: dict[str, Any],
 ) -> bool:
-    """False for a model-backed auditor run whose cost report predates the saved rate."""
-    auditor = record.get("auditor")
-    if not isinstance(auditor, dict) or auditor.get("kind") in (None, "fake"):
+    """False for a model-backed run with no saved rate: before version 8, or left unset."""
+    if not _model_backed(record):
         return True  # No agent seconds were priced, so there is no rate to check.
-    version = record.get("cost_report_version")
-    return _is_number(version) and version >= AGENTS_RATE_FROM
+    rate = record["auditor"].get("gpu_usd_per_hour")
+    return _saves_agents_rate(record.get("cost_report_version")) and _is_number(rate)
 
 
 def _spend(
@@ -206,7 +224,8 @@ class Unit:
     machine_s: float | None
     usd: float | None
     tokens: int | None
-    agents_rate_recorded: bool = True
+    model_backed: bool
+    agents_rate_recorded: bool
 
 
 def _setup(
@@ -236,6 +255,7 @@ def to_unit(
         machine_s=float(machine) if _is_number(machine) else None,
         usd=usd,
         tokens=tokens,
+        model_backed=_model_backed(record),
         agents_rate_recorded=_agents_rate_recorded(record),
     )
 
@@ -325,21 +345,42 @@ def _one_setup(
     return dict(units[0].setup or {})
 
 
+def _one_agents_rate_rule(
+    units: list[Unit],
+) -> None:
+    """Refuse model-backed runs from before and after version 8 in one batch.
+
+    The older ones never saved the agents' instance or rate, so whether they ran on
+    the same agents setup as the newer ones cannot be checked.
+    """
+    backed = [unit for unit in units if unit.model_backed]
+    old = sorted({unit.version for unit in backed if not _saves_agents_rate(unit.version)})
+    new = sorted({unit.version for unit in backed if _saves_agents_rate(unit.version)})
+    if old and new:
+        raise ValueError(
+            f"model-backed auditor runs from cost report versions {old} and {new}: the agents' "
+            f"instance and rate are not saved before version {AGENTS_RATE_FROM}, so these "
+            "cannot be shown to be one setup; summarize the newer runs on their own"
+        )
+
+
 def _one_cost_rule(
     units: list[Unit],
-) -> tuple[list[Unit], list[str]]:
-    """The runs whose known dollars count the newest way, and the older ones' ids.
+) -> tuple[list[Unit], list[str], list[str]]:
+    """Split the runs with known dollars: priced, older cost rule, agents' rate unchecked.
 
-    Version 7 dollars include preflight and older ones do not, so they are never
-    pooled. The older runs still count for time; only their dollars and tokens
-    are left out, and named. Runs without a recorded agents' rate are not here
-    (agents_rate_not_recorded names them).
+    Every run with known dollars lands in exactly one list. Runs without a recorded
+    agents' rate come first: their dollars cannot be shown to share a rate. Of the
+    rest, version 7 dollars include preflight and older ones do not, so they are never
+    pooled. Both kinds left out still count for time, and are named.
     """
-    known = [unit for unit in units if unit.usd is not None and unit.agents_rate_recorded]
-    newest = any(_prices_preflight(unit.version) for unit in known)
-    priced = [unit for unit in known if _prices_preflight(unit.version) == newest]
-    older = [unit.run_id for unit in known if _prices_preflight(unit.version) != newest]
-    return priced, older
+    known = [unit for unit in units if unit.usd is not None]
+    unchecked = [unit.run_id for unit in known if not unit.agents_rate_recorded]
+    checked = [unit for unit in known if unit.agents_rate_recorded]
+    newest = any(_prices_preflight(unit.version) for unit in checked)
+    priced = [unit for unit in checked if _prices_preflight(unit.version) == newest]
+    older = [unit.run_id for unit in checked if _prices_preflight(unit.version) != newest]
+    return priced, older, unchecked
 
 
 @dataclass(frozen=True)
@@ -382,7 +423,8 @@ def summarize(
 
     Raises:
         ValueError: If concurrency is below 1, no run counts, the runs are not one
-            setup, no counted run has machine_s, machine_s comes from cost
+            setup (including model-backed runs from before and after cost report
+            version 8), no counted run has machine_s, machine_s comes from cost
             report version 4 beside a later one, or from a version with no rule.
     """
     if type(concurrency) is not int or concurrency < 1:
@@ -391,6 +433,7 @@ def summarize(
     chosen, left_out = _select(batch.units, include_fake, kind)
     if not chosen:
         raise ValueError(f"no run counts as a report of this kind (left out: {dict(left_out)})")
+    _one_agents_rate_rule(chosen)
     setup = _one_setup(chosen)
     timed = [unit.machine_s for unit in chosen if unit.machine_s is not None]
     if not timed:
@@ -408,7 +451,7 @@ def summarize(
             f"machine_s was measured two ways (cost report versions {measured_by}); "
             "version 4 cannot be pooled with a later one"
         )
-    priced, older = _one_cost_rule(chosen)
+    priced, older, unchecked = _one_cost_rule(chosen)
     sequential = concurrency == 1
     costs = [unit.usd for unit in priced] if sequential else []
     tokens = [float(unit.tokens) for unit in priced if unit.tokens is not None]
@@ -431,9 +474,7 @@ def summarize(
         no_machine_s=[unit.run_id for unit in chosen if unit.machine_s is None],
         unknown_cost=[unit.run_id for unit in chosen if unit.usd is None],
         older_cost_rule=older,
-        agents_rate_not_recorded=[
-            unit.run_id for unit in chosen if unit.usd is not None and not unit.agents_rate_recorded
-        ],
+        agents_rate_not_recorded=unchecked,
         left_out=dict(left_out),
         unreadable=list(batch.unreadable),
         runs=[asdict(unit) for unit in chosen],
@@ -500,7 +541,7 @@ def notes(
     if summary.agents_rate_not_recorded:
         lines.append(
             "model-backed auditor with no saved agents' GPU rate (cost report before "
-            "version 8), left out of dollars and tokens: "
+            "version 8, or the rate was not set), left out of dollars and tokens: "
             f"{len(summary.agents_rate_not_recorded)} of {summary.reports}: "
             f"{', '.join(summary.agents_rate_not_recorded)}"
         )

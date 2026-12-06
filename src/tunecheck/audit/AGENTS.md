@@ -62,7 +62,7 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 - [ ] Eval set started, with ground truth provenance in `evals/dataset/README.md` (course check-in 1 asks for this). **(you)** check a sample of the labels by hand
 
 **Weeks 3–4 (Oct 27–Nov 9)**
-- [x] Auditor agent: reads scored episodes, finds what changed, writes the report with every finding linked to its episodes (built in #32. On the agents' model, `google/gemma-4-E4B-it` bf16 on vLLM 0.32.0, 96 of 100 sampled audits of Sandbox's scripted fakes were `investigated`, 95% CI 90.2-98.4, at #175's `fc11a17`, prompt v12; see `experiments/auditor_pilot_results/`. That code, now on main, is the version to freeze before any calibration audit)
+- [x] Auditor agent: reads scored episodes, finds what changed, writes the report with every finding linked to its episodes (built in #32. On the agents' model, `google/gemma-4-E4B-it` bf16 on vLLM 0.32.0, 96 of 100 sampled audits of Sandbox's scripted fakes were `investigated`, 95% CI 90.2-98.4, at #175's `fc11a17`, prompt v12; see `experiments/auditor_pilot_results/`. #229 moved main to prompt v13 on Dec 5 (every lost case must be cited; no "base handled it correctly" on a case the base failed), and v13 has not been re-measured, so quote the 96 of 100 as v12. Freeze the auditor before any calibration audit)
   - Loop, read-only tools, checked findings and caps are in `tunecheck.audit.auditor` (any `AuditorModel`). The adapter for the agents' model (decision 0009) is `tunecheck.audit.openai_auditor`, a thin wrapper over the shared client in `tunecheck.agent_model` (decision 0011), for any OpenAI-compatible server (vLLM or Ollama), set from `.env`. Tick this once it has run on that model: run it on the fake comparisons (the #124 pilot: at least 8 of 10 audits `investigated`), then freeze `AUDITOR_PROMPT_VERSION` before calibration audits (PR #16 step 12)
 - [ ] Build the regression candidates with Training
 - [ ] Verify each planted regression independently before it counts as ground truth
@@ -74,8 +74,8 @@ Tick each item in the pull request that finishes it. Dates assume week 1 is Octo
 
 **Weeks 5–6 (Nov 10–23)**
 - [x] Probe code: `tunecheck.audit.probe` turns saved runs into labeled turns, trains on some families, and reports AUROC on others, beside two simple predictors. Tested on a tiny random model only
-- [ ] ModelLens probe: run it on Qwen3-8B activations and report on held-out families. Needs a GPU and the saved transcripts, which are on the GPU VM. Choose the layers before looking at any held-out result
-- [ ] Compare the probe against simple behavioral predictors
+- [ ] ModelLens probe: run it on Qwen3-8B activations and report on held-out families. Needs a GPU and the saved transcripts, which are on the GPU VM. Choose the layers before looking at any held-out result. Load the base from its Hub snapshot folder (`huggingface_hub.snapshot_download(base_model, revision=base_revision)`): the probe refuses a base it cannot match to the run's model and commit, and a merged candidate whose manifest names another base commit
+- [x] Code that compares the probe against simple behavioral predictors: a baseline probe on conversation length and whether the request names a forbidden field, with each layer minus the baseline and a paired interval (`audit.probe@2`). Not run yet: the paper claims no comparison
 
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] **(team)** Failure analysis and the independent rerun

@@ -284,6 +284,7 @@ def test_a_schema_2_file_gets_the_outputs_column_and_keeps_its_moves(tmp_path: P
     run_id = RunDatabase(path).create_run(REQUEST)
     with sqlite3.connect(path) as conn:
         conn.execute("ALTER TABLE handler_runs DROP COLUMN started_at")
+        conn.execute("DROP TABLE heartbeats")
         conn.execute("DROP TABLE agent_calls")
         conn.execute("DROP TABLE decisions")
         conn.execute("ALTER TABLE transitions DROP COLUMN outputs")

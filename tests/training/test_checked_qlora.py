@@ -13,6 +13,7 @@ from tunecheck.sandbox import load_workflow, to_openai_tools
 from tunecheck.training import checked_qlora
 from tunecheck.training.checked_qlora import (
     TRAINING_RECIPE,
+    TRAINING_RECIPE_V3,
     _as_served,
     _QLoRATrainer,
     _record_problem,
@@ -20,7 +21,7 @@ from tunecheck.training.checked_qlora import (
     _turn_targets,
 )
 from tunecheck.training.job import FakeTrainer, NotRetryableError, run_training_job
-from tunecheck.training.smoke_qlora import RECIPE, _batch
+from tunecheck.training.smoke_qlora import RECIPE, RECIPE_V3, _batch
 
 WORKFLOW = "customer_support_v1"
 TOOLS = to_openai_tools(load_workflow(WORKFLOW).tools)
@@ -208,7 +209,7 @@ def test_a_non_finite_turn_skips_the_optimizer_step(fake_torch):
     assert log[-1] == "zero"
 
 
-def _cli(tmp_path, monkeypatch, records, tokenizer=None, checkpoint_every="5"):
+def _cli(tmp_path, monkeypatch, records, tokenizer=None, checkpoint_every="5", extra=()):
     templates, suite = _heldout(("h01", "h02"))
     dataset = tmp_path / "records.jsonl"
     dataset.write_text("\n".join(json.dumps(record) for record in records))
@@ -234,6 +235,7 @@ def _cli(tmp_path, monkeypatch, records, tokenizer=None, checkpoint_every="5"):
         checkpoint_every,
         "--max-attempts",
         "2",
+        *extra,
     ]
     monkeypatch.setattr(sys, "argv", ["checked_qlora", *args])
     with pytest.raises(SystemExit) as exit_info:
@@ -483,3 +485,57 @@ def test_every_refusal_sets_the_folders_earlier_result_aside(tmp_path, monkeypat
     assert refuse(tmp_path, monkeypatch) == 2
     assert not result_path.exists()
     assert (tmp_path / "job" / "training-result.previous.json").read_text() == before
+
+
+def test_default_recipe_is_still_v2_with_one_pass(tmp_path, monkeypatch):
+    records = [{**record, "tools": TOOLS} for record in _clean()]
+    code, seen = _cli(tmp_path, monkeypatch, records)
+    assert code == 0
+    assert seen["spec"].total_steps == len(records)
+    assert seen["trainer"].recipe is RECIPE
+    result = json.loads((tmp_path / "job" / "training-result.json").read_text())
+    assert result["recipe"].startswith(f"{TRAINING_RECIPE}+tools:")
+    assert (result["lora_r"], result["lora_alpha"], result["epochs"]) == (8, 16, 1)
+    assert result["target_modules"] == ["q_proj", "v_proj"]
+
+
+def test_v3_recipe_trains_two_passes_on_every_projection(tmp_path, monkeypatch):
+    records = [{**record, "tools": TOOLS} for record in _clean()]
+    code, seen = _cli(tmp_path, monkeypatch, records, extra=("--recipe", TRAINING_RECIPE_V3))
+    assert code == 0
+    assert seen["spec"].recipe == f"{TRAINING_RECIPE_V3}+tools:{_tools_digest(TOOLS)}"
+    assert seen["spec"].total_steps == 2 * len(records)
+    assert seen["trainer"].recipe is RECIPE_V3
+    result = json.loads((tmp_path / "job" / "training-result.json").read_text())
+    assert result["steps_done"] == 2 * len(records)
+    assert (result["lora_r"], result["lora_alpha"], result["epochs"]) == (16, 32, 2)
+    assert len(result["target_modules"]) == 7
+
+
+def test_v3_changes_only_capacity_and_passes():
+    same = ("seed", "learning_rate", "batch_size", "max_tokens", "quant_type", "lora_dropout")
+    assert all(getattr(RECIPE_V3, name) == getattr(RECIPE, name) for name in same)
+    assert set(RECIPE.target_modules) < set(RECIPE_V3.target_modules)
+
+
+def test_unknown_recipe_is_refused_before_any_job(tmp_path, monkeypatch):
+    records = [{**record, "tools": TOOLS} for record in _clean()]
+    code, seen = _cli(tmp_path, monkeypatch, records, extra=("--recipe", "qlora_checked_v9"))
+    assert code == 2
+    assert seen == {}
+    assert not (tmp_path / "job").exists()
+
+
+def test_a_v2_job_folder_cannot_resume_as_v3(tmp_path, monkeypatch):
+    records = [{**record, "tools": TOOLS} for record in _clean()]
+    assert _cli(tmp_path, monkeypatch, records)[0] == 0
+    code, _ = _cli(tmp_path, monkeypatch, records, extra=("--recipe", TRAINING_RECIPE_V3))
+    assert code == 2
+
+
+def test_step_index_wraps_to_the_same_record_on_the_next_pass(fake_torch):
+    trainer, log = _trainer([1.0])
+    two_turns = trainer.turns[0]
+    trainer.turns = [two_turns, two_turns[:1]]
+    trainer.step(3)
+    assert log == ["zero", "backward", "step"]

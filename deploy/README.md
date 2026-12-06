@@ -196,8 +196,8 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    shared `TUNECHECK_AGENT_*`) variables. It runs only when the config names no frozen
    suite. Caps default to 60 turns and 600,000 tokens (`eval_builder_max_steps`,
    `eval_builder_max_tokens`). The draft is saved as `runs/<run_id>/eval_draft/suite.json`;
-   read it before you approve. Until Audit's report can read that file, the run fails at
-   INVESTIGATE after the comparison (see the pull request that added this).
+   read it before you approve, and do not edit it: the audit and the report both use that
+   file, and a changed one fails the run.
 
 **On your laptop, once:**
 

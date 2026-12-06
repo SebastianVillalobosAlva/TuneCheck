@@ -52,6 +52,11 @@ class RunContext:
     record_agent_call saves one call an agent made to its model in the run's own
     database (agent_calls.py wraps the model to call it). The graph always sets
     it; it is None only in a RunContext a test builds by hand.
+
+    max_budget_usd is the run's budget ceiling and spent_usd what it has spent
+    before this handler started (the graph sets both; they are None and 0 in a
+    RunContext a test builds by hand). A handler about to start a costly step uses
+    them to refuse it when the step would cross the ceiling.
     """
 
     run_id: str
@@ -60,6 +65,8 @@ class RunContext:
     config: RunConfig | None = None
     decision: Decision | None = None
     record_agent_call: Callable[[AgentCall], None] | None = None
+    max_budget_usd: float | None = None
+    spent_usd: float = 0.0
 
 
 @dataclass(frozen=True)

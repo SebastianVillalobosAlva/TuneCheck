@@ -41,6 +41,7 @@ from tunecheck.contracts import (
     Report,
     ScoreSummary,
     SignalName,
+    Suite,
     is_better,
     is_worse,
 )
@@ -245,6 +246,7 @@ def build_report(
     auditor: FindingsBuilder = _fake,
     k: int | None = None,
     suites_dir: Path | None = None,
+    draft_suite: Suite | None = None,
 ) -> Report:
     """Build a Report for a comparison saved on disk, with the fake auditor by default.
 
@@ -265,14 +267,19 @@ def build_report(
         k: Lost cases needed to flag the candidate. None builds no flag.
         suites_dir: Where a frozen suite's frozen/ folder is. None means
             Sandbox's suites/.
+        draft_suite: For a run on a draft other than the workflow's hand-written one,
+            such as the eval builder's: the suite it used, checked against the runs.
 
     Returns:
         The validated Report.
 
     Raises:
         FileNotFoundError: If the folder lacks a run.
-        ValueError: If Sandbox refuses the runs, or k is not a whole number from 1
-            to the number of cases.
+        ValueError: If Sandbox refuses the runs, k is not a whole number from 1 to
+            the number of cases, or a draft_suite is given for a run on a frozen
+            suite, the run's draft is not the one given (or, with none given, not
+            the hand-written one), the draft changed since it was built, or its
+            expected outcomes are not the ones code computes.
     """
     summary, comparison = build_score_summary(
         run_dir,
@@ -281,6 +288,7 @@ def build_report(
         sealed_mapping_sha256=sealed_mapping_sha256,
         k=k,
         suites_dir=suites_dir,
+        draft_suite=draft_suite,
     )
     report, _ = _report_and_run(summary, comparison, report_id, auditor)
     return report
@@ -336,6 +344,7 @@ def write_report(
     auditor: FindingsBuilder = _fake,
     k: int | None = None,
     suites_dir: Path | None = None,
+    draft_suite: Suite | None = None,
 ) -> Path:
     """Build the report for a saved comparison and save it beside the runs.
 
@@ -357,6 +366,8 @@ def write_report(
             contract refuses for a frozen suite.
         suites_dir: Where a frozen suite's frozen/ folder is. None means
             Sandbox's suites/.
+        draft_suite: For a run on a draft other than the workflow's hand-written one,
+            such as the eval builder's: the suite it used, checked against the runs.
 
     Returns:
         The path of the saved report.
@@ -364,8 +375,12 @@ def write_report(
     Raises:
         FileNotFoundError: If the folder lacks base.json or candidate.json.
         ValueError: If Sandbox refuses the runs, a file changed while loading, k is
-            not a whole number from 1 to the number of cases, or the arguments do
-            not fit candidate_source (a pydantic ValidationError).
+            not a whole number from 1 to the number of cases, the arguments do
+            not fit candidate_source (a pydantic ValidationError), or
+            a draft_suite is given for a run on a frozen suite, the run's draft is
+            not the one given (or, with none given, not the hand-written one), the
+            draft changed since it was built, or its expected outcomes are not the
+            ones code computes.
         FileExistsError: If the folder already has a report or an audit record;
             neither is overwritten.
         OSError: If the folder's filesystem cannot hard-link files.
@@ -387,6 +402,7 @@ def write_report(
         sealed_mapping_sha256=sealed_mapping_sha256,
         k=k,
         suites_dir=suites_dir,
+        draft_suite=draft_suite,
     )
     report, run = _report_and_run(summary, comparison, None, auditor)
     # The record is built and checked against the report before either file is
