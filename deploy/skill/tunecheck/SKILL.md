@@ -55,8 +55,11 @@ or on the GPU VM), and stop there.
    - which auditor writes the report, from `auditor`. If it is `fake`, the report restates
      the metrics and investigates nothing; say so before they spend GPU time on it.
    - the budget, honestly. `limits.max_budget_usd` is not a hard cap: it is checked before
-     each step, and the step that crosses it still finishes, so the GPU audit step can
-     spend past it. If `spend.gpu_spend_counted` is false, GPU time is not priced and never
+     each step, and the step that crosses it still finishes. The GPU audit estimates its
+     cost from the recorded benchmark first and does not start if the estimate would cross
+     the budget (the run then ends `FAILED` with the estimate in its reason, and a new run
+     needs a higher budget), but an estimate is not a measurement, so it can still spend
+     past it. If `spend.gpu_spend_counted` is false, GPU time is not priced and never
      counts toward the budget at all; say so. A GPU run can take many minutes.
    - if `mode` says **fake**: the run uses scripted stand-ins, and nothing in it is a result.
    - what will wait for them. If `config.config.eval.suite` names a suite, it is already
@@ -91,7 +94,8 @@ The result's `status` is one of:
     thinking setting the server's config does not hold; quote the reason, and do not
     retry with the request reworded to hide it.
   - `BLOCKED`: one of three things. Preflight stopped the run (read that move's `checks` and
-    `retryable` outputs: a server that was down is not the model failing); a person
+    `retryable` and `preflight_attempts` outputs: a server that was down is not the model
+    failing, and preflight already retried it that many times before blocking); a person
     rejected the suite; or a person stopped a flagged dataset.
   - `FAILED`: something broke; the reason says what.
 
@@ -99,9 +103,12 @@ The result's `status` is one of:
 - **`waiting`**: the run is paused for a person. See the next section.
 - **`running`**: no end is saved yet. That usually means a branch is still working, but a run
   whose process was stopped (a closed terminal, a dropped SSH connection) also stays
-  `running`. Report when it last moved (the `at` of the last move in `get_run`). Check again
-  once or twice; if nothing has moved for a long time, tell the developer instead of
-  waiting more.
+  `running`. The result says `stalled`: false while the run's process still beats (a
+  heartbeat every 30 seconds while a step works), true once nothing has moved or beaten
+  for `stall_after_s` seconds. Report `last_heartbeat` and `silent_s`. If `stalled` is
+  true, tell the developer the run's process is probably gone and that they decide what
+  to do (a new run starts from the beginning); never start one yourself. If `stalled` is
+  false, check again once or twice and then tell the developer instead of waiting more.
 
 ## When a run waits for a person
 

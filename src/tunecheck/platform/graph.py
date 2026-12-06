@@ -55,6 +55,7 @@ from tunecheck.platform.handlers import (
     Step,
     stub_handlers,
 )
+from tunecheck.platform.heartbeat import HEARTBEAT_INTERVAL_S, beating
 from tunecheck.platform.request_reader import read_then_check
 from tunecheck.platform.states import (
     BRANCHES_JOINED,
@@ -92,6 +93,7 @@ def _context(
     run_id: str,
     request: str,
     state: State | None = None,
+    max_budget_usd: float | None = None,
 ) -> RunContext:
     """Build what a handler is told, from the saved moves.
 
@@ -105,6 +107,8 @@ def _context(
     stays in the saved moves.
 
     For a waiting state, the person's decision for the current visit is included.
+    max_budget_usd and what the run has spent so far go in too, so a handler about
+    to start an expensive step can check the budget first.
     """
     outputs: dict[State, dict[str, Any]] = {}
     config = None
@@ -116,7 +120,16 @@ def _context(
         if CONFIG_KEY in row.outputs:
             config = RunConfig.model_validate(row.outputs[CONFIG_KEY])
     decision = db.decision_for(run_id, state) if state in WAITING_STATES else None
-    return RunContext(run_id, request, outputs, config, decision, db.record_agent_call)
+    return RunContext(
+        run_id,
+        request,
+        outputs,
+        config,
+        decision,
+        db.record_agent_call,
+        max_budget_usd,
+        db.spent_usd(run_id),
+    )
 
 
 # For an existing adapter there is no dataset to check and nothing to train. The run
@@ -256,8 +269,11 @@ def _advance(
     handler: Handler,
     run: RunContext,
     max_budget_usd: float,
+    heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
 ) -> str:
     """Do one state's work: check the budget, run the handler, save what happened.
+
+    The run's heartbeat is saved while the handler works (heartbeat.py).
 
     Returns:
         The node to route to, or END to stop this branch.
@@ -273,7 +289,8 @@ def _advance(
         return _save(db, run.run_id, state, skipped)
     started_at = datetime.now(UTC)  # The wall clock moves are stamped on, for person_wait_s.
     started = time.perf_counter()
-    step = _run_handler(state, handler, run)
+    with beating(db, run.run_id, heartbeat_interval_s):
+        step = _run_handler(state, handler, run)
     elapsed_s = time.perf_counter() - started
     # Saved before the move: the time and money were spent even if it is refused.
     db.record_handler_run(run.run_id, state, elapsed_s, step.usage, started_at=started_at)
@@ -307,6 +324,7 @@ def _make_node(
     db: RunDatabase,
     handler: Handler,
     max_budget_usd: float,
+    heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
 ) -> Any:
     """Build the graph node for one state."""
 
@@ -317,8 +335,9 @@ def _make_node(
         try:
             if not _should_run(db, run_id, state):
                 return {"next": {state.value: END}}
-            run = _context(db, run_id, graph_state["request"], state)
-            return {"next": {state.value: _advance(state, db, handler, run, max_budget_usd)}}
+            run = _context(db, run_id, graph_state["request"], state, max_budget_usd)
+            moved = _advance(state, db, handler, run, max_budget_usd, heartbeat_interval_s)
+            return {"next": {state.value: moved}}
         except Exception as exc:
             _record_platform_error(db, run_id, exc, from_state=state)
             raise
@@ -366,6 +385,7 @@ def build_graph(
     handlers: dict[State, Handler],
     max_budget_usd: float = MAX_BUDGET_USD,
     entry_states: list[State] | None = None,
+    heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
 ) -> Any:
     """Build the compiled graph for the state machine.
 
@@ -375,6 +395,7 @@ def build_graph(
         max_budget_usd: No handler starts once the run has spent this much.
         entry_states: Where the graph starts. None means REQUEST, for a new run.
             To resume, pass the states the run is in now: each one starts a branch.
+        heartbeat_interval_s: Seconds between the heartbeats saved while a handler works.
 
     Returns:
         The compiled LangGraph graph. get_graph().draw_mermaid() draws it.
@@ -389,7 +410,7 @@ def build_graph(
         # The join waits for every branch, then runs once (plan section 4).
         graph.add_node(
             state.value,
-            _make_node(state, db, handler, max_budget_usd),
+            _make_node(state, db, handler, max_budget_usd, heartbeat_interval_s),
             defer=state in BRANCHES_JOINED,
         )
 
@@ -499,6 +520,7 @@ def run_request(
     max_budget_usd: float = MAX_BUDGET_USD,
     guardrail: Guardrail = rule_guardrail,
     runs_dir: Path | None = None,
+    heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
 ) -> Transition:
     """Take one request through the state machine until it ends or needs a person.
 
@@ -528,6 +550,8 @@ def run_request(
             file is overwritten when the run later stops again). It is also
             written after a platform error. A failure to write it is logged,
             and the run still ends the same way. If None, no file is written.
+        heartbeat_interval_s: Seconds between the heartbeats saved while a handler
+            works, so a run whose process died can be told from one still working.
 
     Returns:
         The move that ended the run, or, if the run is waiting for a person,
@@ -542,7 +566,7 @@ def run_request(
     if State.REQUEST in handlers:
         checked = read_then_check(handlers[State.REQUEST])
         handlers[State.REQUEST] = guard_request(checked, guardrail)
-    graph = build_graph(db, handlers, max_budget_usd)
+    graph = build_graph(db, handlers, max_budget_usd, heartbeat_interval_s=heartbeat_interval_s)
     run_id = db.create_run(request)
     start: _GraphState = {"run_id": run_id, "request": request, "next": {}}
     return _drive(graph, start, db, max_steps, runs_dir)
@@ -569,6 +593,7 @@ def resume_run(
     max_steps: int = MAX_STEPS,
     max_budget_usd: float = MAX_BUDGET_USD,
     runs_dir: Path | None = None,
+    heartbeat_interval_s: float = HEARTBEAT_INTERVAL_S,
 ) -> Transition:
     """Continue a run that stopped at a person's step, after a decision was saved.
 
@@ -585,6 +610,7 @@ def resume_run(
         max_steps: Hard ceiling on graph steps in this call.
         max_budget_usd: Hard ceiling on the run's total spend so far and from now on.
         runs_dir: Where to write the cost file, as in run_request.
+        heartbeat_interval_s: Seconds between heartbeats, as in run_request.
 
     Returns:
         As run_request: the move that ended the run, or its latest move into a
@@ -599,7 +625,13 @@ def resume_run(
     _check_limits(max_steps, max_budget_usd)
     _check_resumable(db, run_id)
     handlers = dict(stub_handlers() if handlers is None else handlers)
-    graph = build_graph(db, handlers, max_budget_usd, entry_states=db.active_states(run_id))
+    graph = build_graph(
+        db,
+        handlers,
+        max_budget_usd,
+        entry_states=db.active_states(run_id),
+        heartbeat_interval_s=heartbeat_interval_s,
+    )
     request = db.request_for(run_id)
     start: _GraphState = {"run_id": run_id, "request": request, "next": {}}
     return _drive(graph, start, db, max_steps, runs_dir)

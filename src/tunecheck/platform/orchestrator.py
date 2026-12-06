@@ -14,11 +14,16 @@ When a training job fails, the orchestrator picks one legal next step:
 
 Code works out which options are open, and why each closed one is closed; a
 chooser picks one of the open ones. The default chooser, rule_choice, is a
-fixed rule. The orchestrator agent's model plugs in as another chooser once the
-team picks the hosted model (an open decision in AGENTS.md). A choice that is
-not one of the open options ends the run in FAILED, so no chooser can go past
-the retry limit or pick a move the state machine does not allow. The database
-checks the switch again: smaller, trained candidate, on the way to PREFLIGHT.
+fixed rule. With an agent model (training_failed_handler's agent argument), the
+agents' self-hosted model (decision 0009) is asked first: it is shown the facts
+and answers with one option. Any model error, an answer that is not exactly one
+of the three options, or a missing server sends the choice back to the rule, and
+the handler saves who chose and why (chosen_by, chooser_detail). A choice that is
+not one of the open options ends the run in FAILED, so no chooser, the model
+included, can go past the retry limit or pick a move the state machine does not
+allow. The database checks the switch again: smaller, trained candidate, on the
+way to PREFLIGHT. Every call to the model is saved in agent_calls, and the
+model's words choose among the open options only: they never reach a score.
 
 Training attempts are bounded: at most max_retries + 1 per model, on at most
 len(MODELS_BY_SIZE) models. The run's step limit (max_steps) also applies.
@@ -56,11 +61,12 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, TypeVar
 
 from tunecheck.contracts import RunConfig
-from tunecheck.platform.database import MODEL_REVISIONS, MODELS_BY_SIZE, Usage
+from tunecheck.platform.agent_calls import AgentModel, RecordedAgentModel, calls_usage
+from tunecheck.platform.database import MODEL_REVISIONS, MODELS_BY_SIZE, AgentCall, Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step
 from tunecheck.platform.states import State
 from tunecheck.sandbox import ModelServerError, ServerErrorLimitReached
@@ -234,6 +240,75 @@ def rule_choice(
     return "stop"
 
 
+ORCHESTRATOR_AGENT = "orchestrator"
+
+_SYSTEM_PROMPT = (
+    "You are the orchestrator of a model-auditing pipeline. A training job failed. Pick the "
+    "next step from the open options and nothing else. Answer with exactly one of the open "
+    "option names, in lowercase, and no other words."
+)
+
+_OPTION_HELP: dict[Option, str] = {
+    "retry": "train again on the same model",
+    "smaller_model": "switch to the next smaller supported model and run preflight again",
+    "stop": "end the run in FAILED",
+}
+
+
+def failure_prompt(
+    failure: TrainingFailure,
+) -> list[dict[str, str]]:
+    """The messages that ask the model to choose, built only from facts code worked out."""
+    lines = [
+        f"The training job failed on {failure.base_model}.",
+        f"Failure kind: {failure.failure_kind}.",
+        f"Retries used on this model: {failure.retries_used} of {failure.max_retries}.",
+        "Open options:",
+        *(f"- {option}: {_OPTION_HELP[option]}" for option in failure.open_options),
+    ]
+    if failure.smaller_model is not None:
+        lines.append(f"A smaller model would be {failure.smaller_model}.")
+    lines += [f"Closed: {name} ({why})." for name, why in failure.closed.items()]
+    lines.append(f"Answer with one of: {', '.join(failure.open_options)}.")
+    return [
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+
+def parse_choice(
+    text: Any,
+) -> Option | None:
+    """The option a reply names, or None unless the whole reply is exactly one option name.
+
+    Case, spaces, quotes, backticks and a final full stop are ignored. A reply that
+    names several options, or adds anything else, is not an answer.
+    """
+    if not isinstance(text, str):
+        return None
+    word = text.strip().strip("`\"'").rstrip(".").strip().lower()
+    return word if word in _NEXT_STATE else None  # type: ignore[return-value]
+
+
+def _ask_model(
+    model: AgentModel,
+    failure: TrainingFailure,
+) -> tuple[Option | None, str]:
+    """What the model chose, or None, and a line saying why there is no choice."""
+    try:
+        turn = model.respond(failure_prompt(failure), [])
+    except Exception as exc:
+        return None, f"model error {type(exc).__name__}: {str(exc)[:200]}"
+    problem = getattr(turn, "problem", None)
+    if problem:
+        return None, f"unusable model reply: {str(problem)[:200]}"
+    text = getattr(turn, "text", None)
+    choice = parse_choice(text)
+    if choice is None:
+        return None, f"reply was not exactly one option: {str(text)[:120]!r}"
+    return choice, "model chose"
+
+
 def _stop_reason(
     failure: TrainingFailure,
 ) -> str:
@@ -286,15 +361,65 @@ def _step_for(
     return Step(_NEXT_STATE[choice], reason, Usage(), outputs)
 
 
+def _choose_with_model(
+    run: RunContext,
+    failure: TrainingFailure,
+    choose: Chooser,
+    agent: Callable[[], AgentModel],
+    instance: str,
+) -> tuple[Option, dict[str, Any], list[AgentCall]]:
+    """Ask the agent's model; fall back to the rule chooser on any trouble.
+
+    Returns:
+        The choice, what to save about who chose (chosen_by, chooser_detail), and
+        the model calls made, which are also saved in agent_calls.
+    """
+    calls: list[AgentCall] = []
+
+    def save(
+        call: AgentCall,
+    ) -> None:
+        calls.append(call)
+        if run.record_agent_call is not None:
+            run.record_agent_call(call)
+
+    try:
+        model = RecordedAgentModel(
+            agent(),
+            save=save,
+            run_id=run.run_id,
+            state=State.TRAINING_FAILED,
+            agent=ORCHESTRATOR_AGENT,
+            instance=instance,
+        )
+        picked, detail = _ask_model(model, failure)
+    except Exception as exc:  # The model could not even be built (a bad .env).
+        picked, detail = None, f"model unavailable {type(exc).__name__}: {str(exc)[:200]}"
+    if picked is not None:
+        return picked, {"chosen_by": "model", "chooser_detail": detail}, calls
+    logger.warning(f"run {run.run_id}: {detail}; the rule chooses")
+    return choose(failure), {"chosen_by": "rule_fallback", "chooser_detail": detail}, calls
+
+
 def training_failed_handler(
     max_retries: int = MAX_TRAINING_RETRIES,
     choose: Chooser = rule_choice,
+    agent: Callable[[], AgentModel] | None = None,
+    agent_instance: str = "agents",
+    agent_gpu_usd_per_hour: float | None = None,
 ) -> Handler:
     """Build the TRAINING_FAILED handler.
 
     Args:
         max_retries: Most retries allowed per model. 0 means never retry.
-        choose: Picks one of the open options. Defaults to rule_choice.
+        choose: Picks one of the open options. Defaults to rule_choice. With an
+            agent it is the fallback when the model gives no usable answer.
+        agent: Builds the agents' model, or None to use choose alone. A model
+            that cannot be built, errors, or answers anything but one option name
+            is replaced by choose for that decision.
+        agent_instance: The machine that serves the model, as logged with each call.
+        agent_gpu_usd_per_hour: What that machine costs, to price the calls. None
+            makes the handler's spend unknown when the model was called.
 
     Returns:
         A handler that moves to TRAINING, PREFLIGHT, or FAILED.
@@ -311,15 +436,22 @@ def training_failed_handler(
         if run.config is None:
             return Step(State.FAILED, "TRAINING_FAILED reached with no run config", Usage())
         failure = describe_failure(run, max_retries)
-        choice = choose(failure)
+        who: dict[str, Any] = {}
+        usage: Usage | None = Usage()
+        if agent is None:
+            choice = choose(failure)
+        else:
+            choice, who, calls = _choose_with_model(run, failure, choose, agent, agent_instance)
+            usage = calls_usage(calls, agent_gpu_usd_per_hour)
         if choice not in failure.open_options:
             chosen = repr(choice)[:200]
             reason = f"orchestrator chose {chosen}, not one of {list(failure.open_options)}"
             logger.warning(f"run {run.run_id}: {reason}")
-            outputs = {"decision": "refused", "chosen": chosen, **_facts(failure)}
-            return Step(State.FAILED, reason, Usage(), outputs)
+            outputs = {"decision": "refused", "chosen": chosen, **_facts(failure), **who}
+            return Step(State.FAILED, reason, usage, outputs)
         logger.info(f"run {run.run_id}: TRAINING_FAILED chose {choice}")
-        return _step_for(run.config, failure, choice)
+        step = _step_for(run.config, failure, choice)
+        return replace(step, usage=usage, outputs={**step.outputs, **who})
 
     return handler
 

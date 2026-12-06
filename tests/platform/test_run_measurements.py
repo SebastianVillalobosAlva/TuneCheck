@@ -367,6 +367,7 @@ def test_a_schema_1_file_gets_the_new_table_and_keeps_its_runs(tmp_path: Path) -
     path = tmp_path / "runs.db"
     run_id = RunDatabase(path).create_run(REQUEST)
     with sqlite3.connect(path) as conn:
+        conn.execute("DROP TABLE heartbeats")
         conn.execute("DROP TABLE agent_calls")
         conn.execute("DROP TABLE decisions")
         conn.execute("DROP TABLE handler_runs")

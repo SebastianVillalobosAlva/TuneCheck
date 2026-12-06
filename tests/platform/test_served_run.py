@@ -2047,3 +2047,176 @@ def test_a_preflight_cut_short_by_a_server_error_saves_unknown_spend(
     assert db.terminal_state(run_id).to_state == State.BLOCKED
     assert db.measurements(run_id).unreported_usage == [State.PREFLIGHT]
     assert build_cost_report(db, run_id)["spend_is_complete"] is False
+
+
+# PREFLIGHT retries a server that was out of reach
+
+
+def _preflight_files(runs_dir: Path, run_id: str) -> list[Path]:
+    return sorted((runs_dir / run_id).glob("preflight-*.json"))
+
+
+def test_a_preflight_blocked_by_a_server_that_was_down_is_retried_and_passes(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+
+    def wait(seconds: float) -> None:
+        sleeps.append(seconds)
+        server.down = False  # Back up after the first wait.
+
+    server.down = True
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleep=wait)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    assert move.to_state == State.AWAITING_APPROVAL  # Past PREFLIGHT, to the person's step.
+    assert sleeps == [30.0]
+    preflight = _outputs(db, move.run_id, State.PREFLIGHT)
+    assert preflight["preflight_attempts"] == 2
+    assert len(_preflight_files(runs_dir, move.run_id)) == 2  # The failed attempt is kept.
+    assert not any(m.to_state == State.BLOCKED for m in db.transitions(move.run_id))
+
+
+def test_a_server_that_stays_down_at_preflight_blocks_after_the_attempts_run_out(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    server.down = True
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, max_preflight_attempts=3)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    end = db.terminal_state(move.run_id)
+    assert end.to_state == State.BLOCKED and end.from_state == State.PREFLIGHT
+    assert end.outputs["retryable"] is True and end.outputs["preflight_attempts"] == 3
+    assert sleeps == [30.0, 60.0]
+    assert len(_preflight_files(runs_dir, move.run_id)) == 3
+    assert server.chat_models == []  # The serving check failed first: no episode ran.
+
+
+def test_a_preflight_the_setup_failed_is_never_retried(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    """A server at the wrong precision is the run's fault, not an outage: one attempt."""
+    server.dtype = "torch.float16"
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+
+    end = db.terminal_state(move.run_id)
+    assert end.to_state == State.BLOCKED
+    assert end.outputs["retryable"] is False and end.outputs["preflight_attempts"] == 1
+    assert sleeps == [] and len(_preflight_files(runs_dir, move.run_id)) == 1
+
+
+def test_one_preflight_attempt_means_no_retry(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    sleeps: list[float] = []
+    server.down = True
+    handlers = _handlers(server, adapter_dir, runs_dir, None, sleeps, max_preflight_attempts=1)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert db.terminal_state(move.run_id).to_state == State.BLOCKED
+    assert sleeps == [] and len(_preflight_files(runs_dir, move.run_id)) == 1
+
+
+def test_the_new_serving_fields_are_checked(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+) -> None:
+    for bad in (
+        {"max_preflight_attempts": 0},
+        {"max_preflight_attempts": 2.0},
+        {"preflight_retry_wait_s": -1},
+        {"audit_seconds_per_case": 0},
+        {"audit_seconds_per_case": float("nan")},
+    ):
+        with pytest.raises(ValueError, match="bad serving target"):
+            _target(server, adapter_dir, **bad)
+
+
+def test_the_unit_for_a_spend_with_an_unknown_attempt_is_unknown() -> None:
+    assert served_run._total_usage([Usage(gpu_usd=1.0), None]) is None
+    total = served_run._total_usage([Usage(gpu_usd=1.0, input_tokens=2), Usage(gpu_usd=0.5)])
+    assert total == Usage(gpu_usd=1.5, input_tokens=2)
+
+
+# AUDIT_RUN estimates its cost first
+
+
+def test_the_estimate_is_cases_times_seconds_at_the_rate_and_unknown_without_one() -> None:
+    assert served_run.audit_cost_estimate(25, 15.4, 2.0) == pytest.approx(25 * 15.4 / 3600 * 2.0)
+    assert served_run.audit_cost_estimate(25, 15.4, None) is None
+    assert served_run.audit_cost_estimate(0, 15.4, 2.0) == 0.0
+
+
+def test_an_audit_that_would_cross_the_budget_is_not_started(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir)
+    move, sent = _to_audit(server, db, handlers, runs_dir)
+    db.record_decision(move.run_id, move.to_state, "approve", PERSON)
+    # 25 cases x 15.4 s at $2/h is about $0.21; the preflight so far cost a few cents.
+    move = resume_run(move.run_id, db, handlers, max_budget_usd=0.2, runs_dir=runs_dir)
+
+    assert move.to_state == State.FAILED and move.from_state == State.AUDIT_RUN
+    assert move.outputs["failure_kind"] == "budget_estimate"
+    assert move.outputs["audit_estimate_usd"] == pytest.approx(25 * 15.4 / 3600 * 2.0)
+    assert move.outputs["max_budget_usd"] == 0.2 and move.outputs["spent_usd"] > 0
+    assert "estimated to cost" in move.reason and "Nothing was run on the GPU" in move.reason
+    assert len(server.chat_models) == sent  # Not one episode ran.
+    assert not (runs_dir / move.run_id / AUDIT_DIR / SERVING_CHECK_FILE).exists()
+
+
+def test_an_audit_that_fits_the_budget_runs_and_saves_its_estimate(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    handlers = _handlers(server, adapter_dir, runs_dir)
+    move, _ = _to_audit(server, db, handlers, runs_dir)
+    db.record_decision(move.run_id, move.to_state, "approve", PERSON)
+    move = resume_run(move.run_id, db, handlers, max_budget_usd=5.0, runs_dir=runs_dir)
+
+    assert move.to_state == State.REPORT_READY
+    audit = _outputs(db, move.run_id, State.AUDIT_RUN)
+    assert audit["audit_estimate_usd"] == pytest.approx(25 * 15.4 / 3600 * 2.0)
+
+
+def test_an_estimate_just_under_the_budget_is_allowed_and_just_over_is_not() -> None:
+    run = RunContext("r", "q", max_budget_usd=1.0, spent_usd=0.6)
+    assert served_run._over_budget_step(run, 0.4) is None  # Reaches the budget, does not cross.
+    step = served_run._over_budget_step(run, 0.4001)
+    assert step is not None and step.next_state == State.FAILED
+    assert step.usage == Usage()  # Nothing was spent by refusing.
+
+
+def test_a_run_with_no_budget_in_its_context_is_never_refused() -> None:
+    assert served_run._over_budget_step(RunContext("r", "q"), 1e9) is None
