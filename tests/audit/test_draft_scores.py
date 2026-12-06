@@ -86,7 +86,7 @@ def _write(
 def test_a_run_on_the_builders_draft_is_reported_against_that_draft(tmp_path: Path) -> None:
     draft = _builders_draft()
     run_dir = _run(tmp_path / "run", draft)
-    with pytest.raises(ValueError, match="different conditions"):
+    with pytest.raises(ValueError, match="pass the run's own draft as draft_suite"):
         _write(run_dir, None)  # The hand-written draft is not what the run used.
     _write(run_dir, draft)
     report = load_report(run_dir)
@@ -123,3 +123,19 @@ def test_a_draft_is_refused_for_a_run_on_a_frozen_suite(tmp_path: Path) -> None:
     run_dir = _run(tmp_path / "run", frozen, config, seed, digest)
     with pytest.raises(ValueError, match="only for a run on a draft"):
         _write(run_dir, frozen)
+
+
+def test_a_draft_with_hand_edited_expected_outcomes_is_refused(tmp_path: Path) -> None:
+    """Hard rule 3: expected outcomes come from code, even in a draft the caller passes."""
+    draft = _builders_draft()
+    first = draft.cases[0]
+    flipped = first.expected.model_copy(
+        update={"escalation_required": not first.expected.escalation_required}
+    )
+    cases = [first.model_copy(update={"expected": flipped}), *draft.cases[1:]]
+    edited = Suite(workflow=draft.workflow, cases=cases, revision=content_hash(cases))
+    edited.verify()  # The revision is honest; only the outcome was typed by hand.
+    run_dir = _run(tmp_path / "run", edited)
+    with pytest.raises(ValueError, match=first.case_id):
+        _write(run_dir, edited)
+    assert not (run_dir / "report.json").exists()
