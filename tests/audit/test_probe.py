@@ -18,6 +18,7 @@ from tunecheck.audit.probe import (
     ExampleSet,
     _activations,
     _check_model,
+    _hub_commit,
     _train_and_score,
     auroc,
     probe_examples,
@@ -326,6 +327,7 @@ def test_bad_inputs_are_refused(tiny: Any) -> None:
 
 
 REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
+HUB_REVISION = f"hub:{REVISION}"  # How a real run records it (Sandbox's RunSettings).
 
 
 def _loaded_from(
@@ -346,7 +348,8 @@ def test_the_base_model_must_be_the_one_that_made_the_turns(tiny: Any) -> None:
         .model_copy(update={"precision": "fp32", "base_model": "Qwen/Qwen3-8B"})
     )
     snapshot = _loaded_from(model, f"/cache/hub/models--Qwen--Qwen3-8B/snapshots/{REVISION}")
-    assert _check_model(snapshot, first, REVISION, None, allow_fake=False) is None
+    commit = _hub_commit(HUB_REVISION, allow_fake=False)
+    assert _check_model(snapshot, first, commit, None, allow_fake=False) is None
     with pytest.raises(ValueError, match="loaded as torch.float32"):
         bf16 = first.model_copy(update={"precision": "bf16"})
         _check_model(snapshot, bf16, REVISION, None, False)
@@ -409,7 +412,7 @@ def test_a_candidate_merged_into_another_base_revision_is_refused(
     model, _ = tiny
     folder = tmp_path / "merged"
     manifest = fake_merged_checkpoint(folder)
-    real = {**manifest, "fake": False, "base_revision": REVISION}
+    real = {**manifest, "fake": False, "base_revision": REVISION}  # Training writes it bare.
     (folder / "merge-manifest.json").write_text(json.dumps(real), encoding="utf-8")
     first = (
         _examples(FINAL)
@@ -422,6 +425,28 @@ def test_a_candidate_merged_into_another_base_revision_is_refused(
             }
         )
     )
-    assert _check_model(model, first, REVISION, folder, allow_fake=False) == real["merged_digest"]
+    commit = _hub_commit(HUB_REVISION, allow_fake=False)
+    assert _check_model(model, first, commit, folder, allow_fake=False) == real["merged_digest"]
     with pytest.raises(ValueError, match="merged into revision"):
         _check_model(model, first, "0" * 40, folder, allow_fake=False)
+
+
+def test_the_runs_hub_revision_is_read_as_its_bare_commit() -> None:
+    assert _hub_commit(HUB_REVISION, allow_fake=False) == REVISION
+    assert _hub_commit("fake:scripted", allow_fake=True) == "fake:scripted"
+
+
+@pytest.mark.parametrize(
+    "revision",
+    [
+        REVISION,  # bare: no real run records it this way
+        f"ollama:{'a' * 64}",  # a laptop model: no Hub snapshot to load
+        "fake:scripted",
+        f"hub:{REVISION.upper()}",
+        f"hub:{REVISION[:-1]}",
+        "",
+    ],
+)
+def test_a_run_revision_that_is_not_a_hub_commit_is_refused(revision: str) -> None:
+    with pytest.raises(ValueError, match="is not a Hub commit"):
+        _hub_commit(revision, allow_fake=False)

@@ -79,6 +79,7 @@ _STEPS = 500
 _LEARNING_RATE = 0.01
 _WEIGHT_DECAY = 0.01
 _RESAMPLES = 2000
+_HUB_REVISION = re.compile(r"hub:([0-9a-f]{40})")
 
 
 class ProbeExample(BaseModel):
@@ -480,6 +481,26 @@ def _check_runs(
         raise ValueError(f"a run is given twice: {sorted(ids)}")
 
 
+def _hub_commit(
+    base_revision: str,
+    allow_fake: bool,
+) -> str:
+    """The bare Hub commit from a run's recorded base revision, "hub:<40 hex>".
+
+    Runs record the commit with a "hub:" prefix (Sandbox's RunSettings); the Hub
+    snapshot folder and Training's merge manifest name it without one.
+    """
+    match = _HUB_REVISION.fullmatch(base_revision)
+    if match:
+        return match.group(1)
+    if allow_fake:
+        return base_revision
+    raise ValueError(
+        f"the runs' base revision {base_revision!r} is not a Hub commit (hub:<40 hex>); "
+        "the probe needs the Hub model the runs were served from"
+    )
+
+
 def _hub_snapshot(
     name: str,
 ) -> tuple[str, str] | None:
@@ -521,6 +542,7 @@ def _check_model(
     A candidate is checked against the manifest Training's merge saved next to it: the
     adapter, the base model, its revision and the precision. The base model is checked by
     the Hub snapshot folder it was loaded from, which names the model and the commit.
+    base_revision is the bare commit, as _hub_commit returns it.
     """
     dtype = str(next(model.parameters()).dtype)
     if first.adapter_revision is None:
@@ -670,7 +692,8 @@ def run_probe(
     held_rows = [example for found in held_out for example in found.examples]
     _check_examples(train_rows, held_rows)
     first = held_rows[0]
-    digest = _check_model(model, first, train[0].base_revision, checkpoint, allow_fake)
+    commit = _hub_commit(train[0].base_revision, allow_fake)
+    digest = _check_model(model, first, commit, checkpoint, allow_fake)
     lens = ModelLens(model)
     _check_layers(lens, layers)
     rows = _activations(lens, tokenizer, [*train_rows, *held_rows], train[0].tools, layers)
