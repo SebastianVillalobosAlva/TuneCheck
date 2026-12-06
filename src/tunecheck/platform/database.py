@@ -176,6 +176,15 @@ _MIGRATIONS: list[list[str]] = [
         # rows saved before this column; those fall back to created_at - elapsed_s.
         "ALTER TABLE handler_runs ADD COLUMN started_at TEXT",
     ],
+    [
+        # The last time a process said it was still working on a run. One row per
+        # run, overwritten on each beat; it is a liveness signal, not a record of
+        # what happened (the transitions are). Read only, to report a stalled run.
+        """CREATE TABLE heartbeats (
+            run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
+            beat_at TEXT NOT NULL
+        )""",
+    ],
 ]
 
 
@@ -1088,6 +1097,42 @@ class RunDatabase:
                 (run_id,),
             ).fetchall()
         return [AgentCall(row[0], State(row[1]), *row[2:]) for row in rows]
+
+    def record_heartbeat(
+        self,
+        run_id: str,
+    ) -> None:
+        """Save that a process is still working on the run, now. Overwrites the last beat.
+
+        Args:
+            run_id: The run being worked on.
+
+        Raises:
+            RunNotFoundError: If the run does not exist.
+        """
+        with self._connect(write=True) as conn:
+            if conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone() is None:
+                raise RunNotFoundError(run_id)
+            conn.execute(
+                "INSERT INTO heartbeats (run_id, beat_at) VALUES (?, ?)"
+                " ON CONFLICT(run_id) DO UPDATE SET beat_at = excluded.beat_at",
+                (run_id, _now()),
+            )
+
+    def last_heartbeat(
+        self,
+        run_id: str,
+    ) -> str | None:
+        """When a process last said it was working on the run (ISO 8601), or None if never.
+
+        Args:
+            run_id: The run to read.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT beat_at FROM heartbeats WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        return None if row is None else row[0]
 
     def spent_usd(
         self,

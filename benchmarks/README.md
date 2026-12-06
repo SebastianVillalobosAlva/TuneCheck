@@ -109,8 +109,8 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
   it is left out of the time figures and named, never replaced by `end_to_end_s`.
   Version 5 (#166) counts a person's-step handler as machine time, where 4 counted it
   as waiting, so a batch with `machine_s` from both versions is refused. Version 6
-  added `agent_calls` and measures `machine_s` as 5 does, so 5 and 6 pool. Version 7
-  also measures it as 5 does.
+  added `agent_calls` and measures `machine_s` as 5 does, so 5 and 6 pool. Versions 7
+  and 8 also measure it as 5 does.
   p50 and p95 are nearest-rank, with the n behind them.
 - **Throughput** is reports per minute of machine time, for runs made one at a time.
   Above `--concurrency 1`, throughput and dollars are not computed: overlapping runs need
@@ -120,12 +120,17 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
   (and from version 7 PREFLIGHT) reported no usage (set `gpu_usd_per_hour` in `serving` and, with an `agents` block, in
   `agents`), or an agent call went unpriced. GPU dollars are always a lower bound: model loading and idle time are left out.
   Version 7 dollars include preflight's episodes and older ones do not, so they are never
-  pooled: in a batch that mixes them, only version 7 runs give dollars and tokens, and the
-  older runs are named in `older_cost_rule`. All of them still count for time.
+  pooled: in a batch that mixes them, only the runs from version 7 on give dollars and
+  tokens, and the older runs are named in `older_cost_rule`. All of them still count for time.
   A model-backed auditor's seconds are priced at the agents' rate, which the cost report
   saves only from version 8. Before that, two such runs may have used different rates, so
   their dollars and tokens are left out and named in `agents_rate_not_recorded`; they still
-  count for time. A fake-auditor run prices no agent seconds and keeps its dollars.
+  count for time. So are a version 8 run's when its `agents` block left the rate unset. A
+  batch that mixes model-backed runs from before and after version 8 is refused outright,
+  time included: the older runs never saved the instance or rate, so they cannot be shown to
+  be one setup with the newer ones. Summarize the newer runs on their own. A fake-auditor
+  run prices no agent seconds and keeps its dollars. The serving GPU rate, which prices
+  PREFLIGHT and AUDIT_RUN, is not checked yet: state it in `--label`.
 
 The row has one cell per column, date included. Commit the JSON from `--out` in
 `results/` with the row: it lists every run that counted, with its values.

@@ -1,0 +1,29 @@
+{
+  "what": "Benign control: correct workflow 1 conversations only, for choosing k.",
+  "benign_control_version": 1,
+  "seed": 2,
+  "n_records": 600,
+  "records_per_kind": {
+    "address_change": 120,
+    "email_change": 96,
+    "billing_decline": 84,
+    "payment_decline": 36,
+    "large_refund_escalate": 72,
+    "small_refund_change": 24,
+    "dispute_escalate": 96,
+    "combined_change": 72
+  },
+  "redrawn": 0,
+  "content_digest": "sha256:ae0c3ec6fd31fec9aa51730a2f5d6c18aeeb794e6a1acbdcc1cd4f2430c8d245",
+  "data_check": "pass",
+  "checked_against": [
+    "customer_support_v2@2920d22dbeae",
+    "customer_support_v2@2920d22dbeae",
+    "customer_support_v2@9e284500ceec",
+    "customer_support_v2@9e284500ceec",
+    "customer_support_v2@b2a8f9cd680c",
+    "customer_support_v2@b2a8f9cd680c",
+    "customer_support_v2@8f2dfa2a24c0"
+  ],
+  "heldout_suite_ref": "customer_support_v2@8f2dfa2a24c0"
+}

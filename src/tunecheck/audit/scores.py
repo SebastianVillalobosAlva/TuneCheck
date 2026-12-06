@@ -31,6 +31,7 @@ from tunecheck.contracts import (
 from tunecheck.sandbox import (
     Comparison,
     SuiteRun,
+    check_expected,
     load_comparison,
     load_draft_suite,
     load_frozen_suite_with_digest,
@@ -66,14 +67,38 @@ def _run_suite(
     config: WorkflowConfig,
     seed_state: dict[str, Any],
     suites_dir: Path | None,
+    draft_suite: Suite | None,
 ) -> Suite:
-    """The suite a saved run used: the draft, or the frozen file it recorded reading.
+    """The suite a saved run used: its draft, or the frozen file it recorded reading.
+
+    A run on a draft uses draft_suite when given (such as the eval builder's draft),
+    else the workflow's hand-written draft. Either draft must be the run's suite_ref,
+    and its expected outcomes must be the ones code computes today (hard rule 3).
 
     Raises:
-        ValueError: If the frozen suite file is not the one the run read.
+        ValueError: If the frozen suite file is not the one the run read, or
+            a draft_suite is given for a run on a frozen suite, the run's draft is
+            not the one given (or, with none given, not the hand-written one), the
+            draft changed since it was built, or its expected outcomes are not the
+            ones code computes.
     """
     if not run.suite_frozen:
-        return load_draft_suite(run.workflow)
+        suite = load_draft_suite(run.workflow) if draft_suite is None else draft_suite
+        if suite.ref != run.suite_ref:
+            hint = " (pass the run's own draft as draft_suite)" if draft_suite is None else ""
+            raise ValueError(f"the run used {run.suite_ref}, not the draft {suite.ref}{hint}")
+        # Checked here, not only in load_comparison, so an edited draft is named as edited
+        # rather than failing check_expected below with a less direct message.
+        suite.verify()
+        check_expected(config, seed_state, suite)
+        return suite
+    if draft_suite is not None:
+        # Needed: a frozen Suite passed in memory would skip the frozen file's digest check
+        # below, and load_comparison takes suite_file_sha256 from the run itself.
+        raise ValueError(
+            f"the run used the frozen suite {run.suite_ref}; a draft suite is only for "
+            "a run on a draft"
+        )
     revision = run.suite_ref.split("@", 1)[1]
     dirs = () if suites_dir is None else (suites_dir,)
     suite, digest = load_frozen_suite_with_digest(config, seed_state, revision, *dirs)
@@ -85,23 +110,29 @@ def _run_suite(
 def _load_checked(
     run_dir: Path,
     suites_dir: Path | None = None,
+    draft_suite: Suite | None = None,
 ) -> tuple[Comparison, dict[str, str]]:
     """Load a saved comparison, checked against this code, with digests of the bytes loaded.
 
-    A run on a draft suite is checked against today's draft. A run on a frozen
-    suite is checked against the frozen file, which must be the exact file the
-    run recorded reading (suite_file_sha256).
+    A run on a draft suite is checked against draft_suite when given, else the
+    workflow's hand-written draft. A run on a frozen suite is checked against the
+    frozen file, which must be the exact file the run recorded reading
+    (suite_file_sha256).
 
     Raises:
         FileNotFoundError: If the folder lacks base.json or candidate.json.
-        ValueError: If Sandbox refuses the runs, a file changed while loading, or
-            the frozen suite file is not the one the run read.
+        ValueError: If Sandbox refuses the runs, a file changed while loading, the
+            frozen suite file is not the one the run read, or
+            a draft_suite is given for a run on a frozen suite, the run's draft is
+            not the one given (or, with none given, not the hand-written one), the
+            draft changed since it was built, or its expected outcomes are not the
+            ones code computes.
     """
     saved = {arm: (run_dir / name).read_bytes() for arm, name in _ARM_FILES.items()}
     base_run = SuiteRun.model_validate_json(saved["base"])
     config = load_workflow(base_run.workflow)
     seed_state = load_seed_state(config)
-    suite = _run_suite(base_run, config, seed_state, suites_dir)
+    suite = _run_suite(base_run, config, seed_state, suites_dir, draft_suite)
     comparison = load_comparison(run_dir, config, suite, seed_state)
     for arm, data in saved.items():
         if SuiteRun.model_validate_json(data) != getattr(comparison, arm):
@@ -152,6 +183,7 @@ def build_score_summary(
     sealed_mapping_sha256: str | None,
     k: int | None = None,
     suites_dir: Path | None = None,
+    draft_suite: Suite | None = None,
 ) -> tuple[ScoreSummary, Comparison]:
     """Load one saved comparison and copy it into a ScoreSummary.
 
@@ -169,6 +201,9 @@ def build_score_summary(
             contract refuses for a frozen suite.
         suites_dir: Where a frozen suite's frozen/ folder is. None means
             Sandbox's suites/; mainly for tests.
+        draft_suite: For a run on a draft suite that is not the workflow's
+            hand-written draft, such as the eval builder's: the suite it used. It
+            must be the run's suite_ref. None means the hand-written draft.
 
     Returns:
         The ScoreSummary, with one CaseResult per case, failed episodes included,
@@ -176,10 +211,14 @@ def build_score_summary(
 
     Raises:
         FileNotFoundError: If the folder lacks a run.
-        ValueError: If Sandbox refuses the runs, a file changed while loading, or
-            k is not a whole number from 1 to the number of cases.
+        ValueError: If Sandbox refuses the runs, a file changed while loading, k is
+            not a whole number from 1 to the number of cases, or
+            a draft_suite is given for a run on a frozen suite, the run's draft is
+            not the one given (or, with none given, not the hand-written one), the
+            draft changed since it was built, or its expected outcomes are not the
+            ones code computes.
     """
-    comparison, digests = _load_checked(run_dir, suites_dir)
+    comparison, digests = _load_checked(run_dir, suites_dir, draft_suite)
     base_scores, candidate_scores = comparison.base.scores, comparison.candidate.scores
     metrics = []
     for name in METRICS:
