@@ -9,6 +9,10 @@ call. Labels come from the scorer, through Sandbox's decision points, never from
     result = run_probe(model, tokenizer, [train], [held_out], layers=["model.layers.18"],
                        checkpoint=merged_dir)  # None for the base model
 
+For the base model, load it from its Hub snapshot folder,
+snapshot_download(base_model, revision=base_revision): a model loaded by its Hub name does
+not record which commit it came from, so the probe refuses it.
+
 The choices Sandbox left to Audit (tunecheck.sandbox.decision_points):
 
 - One example per turn, not per call: calls issued together share one prefix. The turn is
@@ -476,24 +480,54 @@ def _check_runs(
         raise ValueError(f"a run is given twice: {sorted(ids)}")
 
 
+def _hub_snapshot(
+    name: str,
+) -> tuple[str, str] | None:
+    """The (repo, commit) of a Hub cache folder .../models--org--name/snapshots/<commit>."""
+    parts = Path(name).parts
+    if len(parts) < 3 or parts[-2] != "snapshots" or not parts[-3].startswith("models--"):
+        return None
+    return parts[-3].removeprefix("models--").replace("--", "/"), parts[-1]
+
+
+def _check_base(
+    model: Any,
+    first: ProbeExample,
+    base_revision: str,
+) -> None:
+    """Refuse a base model not loaded from the Hub snapshot of the run's base and revision.
+
+    A model loaded by its Hub name does not record which commit it came from, so the base
+    is loaded from its snapshot folder instead, which names both:
+    huggingface_hub.snapshot_download(base_model, revision=base_revision).
+    """
+    name = str(getattr(model.config, "_name_or_path", ""))
+    if _hub_snapshot(name) != (first.base_model, base_revision):
+        raise ValueError(
+            f"the turns were made by {first.base_model} at {base_revision}; load the model "
+            f"from that Hub snapshot folder, not {name!r}"
+        )
+
+
 def _check_model(
     model: Any,
     first: ProbeExample,
+    base_revision: str,
     checkpoint: Path | None,
     allow_fake: bool,
 ) -> str | None:
     """Refuse a model that is not the one that made the turns. Returns the checkpoint digest.
 
     A candidate is checked against the manifest Training's merge saved next to it: the
-    adapter, the base model and the precision. The base model is checked by its name.
+    adapter, the base model, its revision and the precision. The base model is checked by
+    the Hub snapshot folder it was loaded from, which names the model and the commit.
     """
     dtype = str(next(model.parameters()).dtype)
     if first.adapter_revision is None:
         if checkpoint is not None:
             raise ValueError("the turns are from the base model, so there is no checkpoint")
-        name = getattr(model.config, "_name_or_path", None)
-        if not allow_fake and name != first.base_model:
-            raise ValueError(f"the turns were made by {first.base_model}, the model is {name}")
+        if not allow_fake:
+            _check_base(model, first, base_revision)
         digest = None
     else:
         if checkpoint is None:
@@ -510,6 +544,11 @@ def _check_model(
             raise ValueError(
                 f"the turns were made on {first.base_model}, the checkpoint merged into "
                 f"{manifest['base_model']}"
+            )
+        if not allow_fake and manifest["base_revision"] != base_revision:
+            raise ValueError(
+                f"the turns were made on revision {base_revision}, the checkpoint merged into "
+                f"revision {manifest['base_revision']}"
             )
         digest = manifest["merged_digest"]
     if not allow_fake and _DTYPES.get(first.precision) != dtype:
@@ -631,7 +670,7 @@ def run_probe(
     held_rows = [example for found in held_out for example in found.examples]
     _check_examples(train_rows, held_rows)
     first = held_rows[0]
-    digest = _check_model(model, first, checkpoint, allow_fake)
+    digest = _check_model(model, first, train[0].base_revision, checkpoint, allow_fake)
     lens = ModelLens(model)
     _check_layers(lens, layers)
     rows = _activations(lens, tokenizer, [*train_rows, *held_rows], train[0].tools, layers)

@@ -325,16 +325,55 @@ def test_bad_inputs_are_refused(tiny: Any) -> None:
         run_probe(*tiny, [train], [repeated], layers=LAYERS, checkpoint=None, allow_fake=True)
 
 
+REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
+
+
+def _loaded_from(
+    model: Any,
+    name: str,
+) -> Any:
+    """The tiny model, as if loaded from `name` (a Hub name or a local folder)."""
+    copy = model.__class__(model.config.__class__(**model.config.to_dict())).eval()
+    copy.config._name_or_path = name
+    return copy
+
+
 def test_the_base_model_must_be_the_one_that_made_the_turns(tiny: Any) -> None:
     model, _ = tiny
-    first = _examples(FINAL).examples[0].model_copy(update={"precision": "fp32"})
-    assert _check_model(model, first, None, allow_fake=False) is None
+    first = (
+        _examples(FINAL)
+        .examples[0]
+        .model_copy(update={"precision": "fp32", "base_model": "Qwen/Qwen3-8B"})
+    )
+    snapshot = _loaded_from(model, f"/cache/hub/models--Qwen--Qwen3-8B/snapshots/{REVISION}")
+    assert _check_model(snapshot, first, REVISION, None, allow_fake=False) is None
     with pytest.raises(ValueError, match="loaded as torch.float32"):
-        _check_model(model, first.model_copy(update={"precision": "bf16"}), None, False)
-    with pytest.raises(ValueError, match="the model is"):
-        _check_model(model, first.model_copy(update={"base_model": "Qwen/Qwen3-8B"}), None, False)
+        bf16 = first.model_copy(update={"precision": "bf16"})
+        _check_model(snapshot, bf16, REVISION, None, False)
     with pytest.raises(ValueError, match="no checkpoint"):
-        _check_model(model, first, Path("merged"), False)
+        _check_model(snapshot, first, REVISION, Path("merged"), False)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Qwen/Qwen3-8B",  # by Hub name: the commit is not recorded
+        "/home/exouser/qwen3-8b",  # a copy saved elsewhere: nothing names the commit
+        f"/cache/hub/models--Qwen--Qwen3-8B/snapshots/{'0' * 40}",  # another commit
+        f"/cache/hub/models--Qwen--Qwen3-4B/snapshots/{REVISION}",  # another model
+        f"/cache/hub/models--Qwen--Qwen3-8B/{REVISION}",  # not a snapshot folder
+        "",
+    ],
+)
+def test_a_base_model_that_cannot_be_shown_to_match_is_refused(tiny: Any, name: str) -> None:
+    model, _ = tiny
+    first = (
+        _examples(FINAL)
+        .examples[0]
+        .model_copy(update={"precision": "fp32", "base_model": "Qwen/Qwen3-8B"})
+    )
+    with pytest.raises(ValueError, match="load the model from that Hub snapshot folder"):
+        _check_model(_loaded_from(model, name), first, REVISION, None, allow_fake=False)
 
 
 def test_a_candidate_is_checked_against_its_merge_manifest(tiny: Any, tmp_path: Path) -> None:
@@ -352,11 +391,37 @@ def test_a_candidate_is_checked_against_its_merge_manifest(tiny: Any, tmp_path: 
             }
         )
     )
-    assert _check_model(model, first, folder, allow_fake=True) == manifest["merged_digest"]
+    digest = _check_model(model, first, REVISION, folder, allow_fake=True)
+    assert digest == manifest["merged_digest"]
     with pytest.raises(ValueError, match="fake checkpoint"):
-        _check_model(model, first, folder, allow_fake=False)
+        _check_model(model, first, REVISION, folder, allow_fake=False)
     other = first.model_copy(update={"adapter_revision": "sha256:" + "0" * 64})
     with pytest.raises(ValueError, match="but the checkpoint merged"):
-        _check_model(model, other, folder, allow_fake=True)
+        _check_model(model, other, REVISION, folder, allow_fake=True)
     with pytest.raises(ValueError, match="need its merged checkpoint"):
-        _check_model(model, first, None, allow_fake=True)
+        _check_model(model, first, REVISION, None, allow_fake=True)
+
+
+def test_a_candidate_merged_into_another_base_revision_is_refused(
+    tiny: Any,
+    tmp_path: Path,
+) -> None:
+    model, _ = tiny
+    folder = tmp_path / "merged"
+    manifest = fake_merged_checkpoint(folder)
+    real = {**manifest, "fake": False, "base_revision": REVISION}
+    (folder / "merge-manifest.json").write_text(json.dumps(real), encoding="utf-8")
+    first = (
+        _examples(FINAL)
+        .examples[0]
+        .model_copy(
+            update={
+                "adapter_revision": manifest["adapter_digest"],
+                "base_model": manifest["base_model"],
+                "precision": "fp32",
+            }
+        )
+    )
+    assert _check_model(model, first, REVISION, folder, allow_fake=False) == real["merged_digest"]
+    with pytest.raises(ValueError, match="merged into revision"):
+        _check_model(model, first, "0" * 40, folder, allow_fake=False)
