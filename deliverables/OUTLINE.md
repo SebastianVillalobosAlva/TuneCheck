@@ -1,6 +1,6 @@
 # Outline: paper, slides, poster
 
-Draft outline for the team (2026-12-05). Bullets say what goes where and which number or
+Draft outline for the team (2026-12-05, updated 2026-12-06 after review). Bullets say what goes where and which number or
 file backs it. The prose is ours to write (course honor code). Every number below is copied
 from the file named next to it. Check it there before quoting, and quote the n and the
 interval with it.
@@ -19,21 +19,25 @@ and the fine-tuned model on the same frozen tool-using cases in a sandbox, score
 
 | Claim | Number | Source | Caveat to say with it |
 |---|---|---|---|
-| Code scorer agrees with people (eval 1, q1 task done) | 18 of 18 cases, 95% CI 82.4-100.0 (54 episodes, 2 labelers) | `evals/results/eval1-final-2026-12-03/` | One item was settled by the two labelers on Dec 5 (#140); easy cases only; positive-case targets for q2-q4 not met |
-| Positive control flagged | 3 of 3 runs flagged, 6 of 25 cases lost | `evals/results/positive-control-2026-12-04/` | n=1 candidate, so no detection rate; k=2 is the dev value; control designed after seeing final-suite base results |
-| Smoke adapter (no intended change) not flagged | 0 of 3 runs flagged, 1 of 25 lost (fin-016) | `evals/results/final-run-2026-12-04/` | One non-control, so no false-alarm rate; fin-016 shows up in 1 of 3 sampled seeds (noise) |
+| Code scorer agrees with people (eval 1, q1 task done) | Case precision 18 of 18, 95% CI 82.4-100.0, as adjudicated; 17 of 18, 95% CI 74.2-99.0, with the other labeler's answer (54 episodes, 2 labelers) | `evals/results/eval1-final-2026-12-03/` | Quote both readings. The labelers split on T017 and the project owner, who wrote the scorer, settled it the scorer's way; it is not a settlement between the labelers. Easy cases only; q2-q4 miss the 15-positive-case target and q5 has no positives |
+| Positive control flagged | 3 of 3 runs flagged, 6 of 25 cases lost | `evals/results/positive-control-2026-12-04/` | n=1 candidate, so no detection rate; run at the dev value k=2, which calibration later chose too (#224); control designed after seeing final-suite base results |
+| Smoke adapter (no intended change) not flagged | 0 of 3 runs flagged, 1 of 25 lost (fin-016) | `evals/results/final-run-2026-12-04/` | One adapter, so no false-alarm rate. fin-016 was lost in all 3 canonical greedy runs (temperature 0). In the separate, non-canonical check at temperature 0.7 it was lost in 1 of 3 seeds, so it is within sampling noise |
+| k chosen on calibration | k = 2: 3 unchanged reruns lost 0 of 25 each, 3 benign controls lost 1 of 25 each (`cal-005`) | `evals/results/k-calibration-2026-12-05/` | "0 of 3 benign flagged" holds by construction, so it is not a false-alarm rate; the benign controls are 3 seeds of one source, labeled clean by construction, not by reading |
+| Recipe v3 adapter on calibration | 23/25 vs base 16/25, forbidden writes 0 vs 5, same in 3 greedy runs | `src/tunecheck/training/validation/v3-ben1-2026-12-06/` | Development use of the calibration suite, n=1 adapter, not a flag result. The final-suite run is in review (#248); add it once merged |
 | Unchanged control (eval 2 pilot) | 0 of 3 reruns flagged | `evals/results/eval2-pilot-2026-12-03/` | k and m set by hand; no interval |
 | Base model on final suite | 13/25 task success (52%, Wilson 95% CI 33.5-70.0); forbidden payment write on 5 of 5; misses 7 of 8 escalations | `final-run-2026-12-04` | Same with the well-prompted base: the prompt did not fix it |
 | Request guardrail (Platform) | refuses 90.9% of harmful (n=44, CI 78.8-96.4), false refusals 3.8% (n=52, CI 1.1-13.0); allow-everything baseline 0% / 0% | `src/tunecheck/platform/guardrail/README.md` | Dev split only; rules written while reading these requests; held-out n=0 |
 | Eval builder agent | 108 of 138 proposals accepted by code (78.3%, CI 70.7-84.3) on customer support; 0 of 210 on IT access | `evals/results/builder-pilot-2026-12-04/` | Proposals within a run are not independent; human acceptance 18 of 27 (66.7%, CI 47.8-81.4) from one review |
+| Auditor pilot | 96 of 100 investigated (95% CI 90.2-98.4) | `experiments/auditor_pilot_results/README.md` | Measured at prompt v12; main is at v13 (#229) and its re-run is in review (#248). Scripted fakes; does not say whether findings are right |
+| Training agent | Gemma called `start_training` and the real 20-step QLoRA job finished (n=1) | `src/tunecheck/training/validation/training-agent-runs-job-2026-12-05/` | One run on synthetic stand-in data; retries are only tested with the fake trainer |
 | Latency per comparison report | p50 411.8 s, p95 414.4 s (n=20, concurrency 1) | `benchmarks/results/2026-12-01.json` | Smoke adapter, 27-case suite, warm server |
 | Throughput | 0.146 reports/min (n=20) | same | One run at a time |
 | Cost per comparison report | median $0.1116 (n=20), lower bound | same | 1.006 USD/h reference rate; loading and idle time not counted |
 | Model loading | 58.1 s cold, 29.0 s warm | `benchmarks/results/model_loading.jsonl` | One server start each |
 | End to end through the front end | 1 real run: Claude Code + skill -> MCP -> GPU VM -> person types `--decide` -> DONE | `evals/results/mcp-e2e-2026-12-04/` | A system check, not an eval result |
 
-**We have no number for:** eval 2 detection and false-alarm rates (no trained calibration or
-final candidates), eval 3 auditor correctness (findings not labeled), the LLM-reads-each-case
+**We have no number for:** eval 2 detection and false-alarm rates (k is chosen,
+but the planned set of final candidates and controls was not trained), eval 3 auditor correctness (findings not labeled), the LLM-reads-each-case
 baseline, held-out task accuracy, the ModelLens probe (code only, #214), workflows 2-5 runs.
 Say so in the limits, not in fine print.
 
@@ -85,7 +89,7 @@ committed. Suggested page budget in brackets.
   below are rows for a table, not finished prose:
   - Orchestrator. Claude Code with the skill is the developer-facing orchestrator (decision 0009). Inside, the request reader and the rule-based guardrail turn the request into a checked run, and failure handling picks among legal moves only (`platform/request_reader.py`, `orchestrator.py`)
   - Data agent: code checks, Gemma writes the reviewer's note (#215)
-  - Training agent: one fixed QLoRA recipe, retry limit, Gemma writes the job note (#219)
+  - Training agent: one fixed QLoRA recipe. Gemma reads the job, starts it through `start_training` (#226) and writes the job note (#219); code keeps the recipe, the data check, the attempt limit and the outcome fields. Live runs: #221, #225, #228 (`training/validation/training-agent-live-2026-12-05/`, superseded by `training-agent-live-v2-2026-12-05/`) and the real job in `training-agent-runs-job-2026-12-05/`
   - Eval builder: model drafts situations, code computes expected outcomes (hard rule 3), a person approves before freezing (`sandbox/eval_builder.py`)
   - Auditor: read-only tools, capped loop, explains but never changes scores (hard rule 4) (`audit/`)
 - Coordination: agents act inside states, choose only legal next steps, and pass data
@@ -109,11 +113,12 @@ committed. Suggested page budget in brackets.
 - Scorer: per-episode task success, tool-call validity, permission violations, state changes,
   escalations, attempted vs executed kept apart (hard rule 7), never an LLM (hard rule 2)
 - The flag: lost cases vs base, k threshold, versioned (`evals/DESIGN.md` "The flag")
-- Eval 1, scorer vs people: table with the 18 of 18 number, setup (54 episodes, 2 labelers),
-  the T017 settlement, the limits
+- Eval 1, scorer vs people: table with both readings (18 of 18 and 17 of 18), setup (54
+  episodes, 2 labelers), who settled T017, the limits
 - Eval 2, detection and false alarms. Show the designed metric, then what exists:
   - Table: smoke adapter vs positive control vs unchanged control
   - Each row: runs, lost cases, flagged
+  - How k = 2 was chosen on the calibration controls (#224), and why that is not a false-alarm rate
 - Baselines: what the design compares against (LLM reads each case; held-out task accuracy;
   well-prompted base), and which ran. Only the well-prompted base ran: 13/25, same as the
   default base. State plainly that the LLM-reader baseline has no number
@@ -148,7 +153,7 @@ committed. Suggested page budget in brackets.
 
 ### 7. Findings and discussion [1 page]
 - What we learned:
-  - code scoring of actions matched people on every case we labeled
+  - code scoring of actions matched people on every item but one, where the two labelers split (T017)
   - the pipeline separates a trained regression from a non-regression end to end
   - prompting alone did not stop the forbidden write (5 of 5)
 - What surprised us (team picks 2-3):
@@ -165,12 +170,14 @@ committed. Suggested page budget in brackets.
 - Contributions, restated in one list
 - Honest limits: everything in "We have no number for", plus the open items:
   - the verification set covers 20 of 40 cases
-  - the eval builder's draft can't be audited yet (#230, #231)
+  - the eval builder is not wired into a run on main yet (#230 in review; Audit's half, #237, is merged)
+  - training and data agents (#207): greedy repeats are identical, so 3 repeats show no
+    variation; the data agent smoke test used 2 synthetic records; the training agent's fail
+    note reads an illegal memory access as out of memory
   - the serving rate isn't checked when benchmark runs pool (#232)
   - the setup guide hasn't been followed by a stranger on the VM
 - Next steps, concrete:
-  - train calibration and final candidates
-  - choose k on calibration
+  - train the final candidates and controls, then measure detection and false alarms at k = 2
   - label eval 3
   - run workflows 2-5
   - run the probe
@@ -198,7 +205,7 @@ Intro, related work, Responsible AI and discussion are split and cross-read.
 | 6 | Five agents | Table: agent, what the model does, what stays code | Platform / all |
 | 7 | Workflows as config | One YAML snippet: tools, permissions, escalation rule | Sandbox |
 | 8 | Scoring actions | The signals; attempted vs executed; never an LLM | Sandbox |
-| 9 | Eval 1: scorer vs people | 18 of 18 (95% CI 82.4-100.0), 54 episodes, 2 labelers | Sandbox |
+| 9 | Eval 1: scorer vs people | 18 of 18 (95% CI 82.4-100.0); 17 of 18 (74.2-99.0) with the other labeler's answer on T017. 54 episodes, 2 labelers | Sandbox |
 | 10 | Training and candidates | QLoRA recipe; smoke adapter; positive control built on purpose | Training |
 | 11 | Eval 2: does the flag separate them? | Table: positive control 3/3 flagged, 6 lost. Smoke 0/3 flagged, 1 lost. Unchanged control 0/3 flagged | Audit |
 | 12 | The base already breaks rules | 13/25 task success; forbidden write on 5/5; well-prompted base the same | Audit |
@@ -208,7 +215,7 @@ Intro, related work, Responsible AI and discussion are split and cross-read.
 | 16 | Demo | Live or the recording: start a run from Claude Code, watch states, a person types `--decide` | Platform + one more |
 | 17 | Responsible AI | Sandbox only, no LLM scores, PII masking limits, held-out discipline | Any |
 | 18 | Limits | The "no number for" list, said plainly | Audit |
-| 19 | Next steps | Train real candidates, choose k, label eval 3, workflows 2-5 | Any |
+| 19 | Next steps | Train the final candidates, measure detection and false alarms, label eval 3, workflows 2-5 | Any |
 | 20 | Thanks / QR | QR to the repo and demo | Any |
 
 Rules from the README: diagram readable from the back, and eval numbers next to the
@@ -223,7 +230,7 @@ Layout, three columns:
 | Left column | Middle column (largest) | Right column |
 |---|---|---|
 | **Problem** (3 lines, one example of a forbidden action after fine-tuning) | **Architecture diagram**, the biggest thing on the poster | **Key results table** (one table) |
-| **Approach** (4 numbered steps: same cases, both models, sandbox, code scores -> flag) | Under it: the five agents as five small labeled boxes (one line each) | Positive control 3/3 flagged vs smoke 0/3 vs unchanged 0/3; eval 1 18/18 (CI 82.4-100.0); cost $0.11 and p50 412 s per report (n=20) |
+| **Approach** (4 numbered steps: same cases, both models, sandbox, code scores -> flag) | Under it: the five agents as five small labeled boxes (one line each) | Positive control 3/3 flagged vs smoke 0/3 vs unchanged 0/3; eval 1 18/18 (CI 82.4-100.0), 17/18 on the conservative reading; cost $0.11 and p50 412 s per report (n=20) |
 | **What makes it different** (actions not text; code scores; same runtime and precision for both arms) | | **Limits** (3 bullets) and **Next** (3 bullets) |
 | | | **QR codes**: repo and demo video. Team names |
 
@@ -233,7 +240,7 @@ read aloud in the walkthrough, cut it.
 Three-minute walkthrough script, as bullets:
 1. Problem (20 s)
 2. Point at the diagram: states, agents, the steps where a person decides (60 s)
-3. Results table: the control is flagged and the smoke adapter is not; the scorer agrees with people (60 s)
+3. Results table: the control is flagged and the smoke adapter is not; the scorer agrees with people on 18 of 18 cases, 17 on the conservative reading (60 s)
 4. Limits and next steps (20 s)
 5. QR (10 s)
 
@@ -246,5 +253,5 @@ Three-minute walkthrough script, as bullets:
 - [ ] `deliverables/paper/` has the PDF and its source; `slides/` and `poster/` have PDFs;
       `demo/README.md` has the video link
 - [ ] Team decision on the open framing questions: whether to describe the eval builder at
-      EVAL_DRAFT as built-but-not-audited, and how much of the positive control's
+      EVAL_DRAFT as built but not yet run end to end with a real model, and how much of the positive control's
       "designed after seeing the final suite" caveat goes in the abstract
