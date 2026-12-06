@@ -77,6 +77,9 @@ groups:
         items:
           - {status: built, text: "Turns a request into a run config: checked against the previewed config"}
           - {status: built, text: "On failure: retry, propose a smaller model, or stop"}
+          - {status: pr, pr: 243, text: "Agents' model picks the move at a failed training job, rule as fallback"}
+          - {status: pr, pr: 243, text: "Preflight retried when the server was down; audit refused if its estimated cost crosses the budget"}
+          - {status: pr, pr: 243, text: "Stalled runs reported from a heartbeat (read-only)"}
           - {status: built, text: "Request guardrail, with refusal rates measured"}
       - title: MCP server and skill
         items:
