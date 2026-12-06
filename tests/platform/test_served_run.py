@@ -49,6 +49,7 @@ from tunecheck.platform.cost_report import build_cost_report, format_cost_report
 from tunecheck.platform.database import RunDatabase, Transition, Usage
 from tunecheck.platform.graph import resume_run, run_request
 from tunecheck.platform.handlers import RunContext
+from tunecheck.platform.install_skill import SKILL_FILE
 from tunecheck.platform.served_run import (
     AUDIT_DIR,
     AUDITOR_MAX_TOKENS,
@@ -2119,6 +2120,15 @@ class _DraftingBuilder:
         return BuilderTurn(text="Nothing more.", input_tokens=50, output_tokens=5)
 
 
+def _final_suites_dir(tmp_path: Path, case: Case) -> Path:
+    """A suites folder whose only suite is a final one, with this case."""
+    final = Suite(workflow=WORKFLOW, revision=content_hash([case]), cases=[case])
+    suites_dir = tmp_path / "suites"
+    suites_dir.mkdir()
+    (suites_dir / f"{WORKFLOW}.final.draft.json").write_text(final.model_dump_json())
+    return suites_dir
+
+
 def _builder_handlers(
     server: ScriptedVllmServer,
     adapter_dir: Path,
@@ -2175,7 +2185,11 @@ def test_the_eval_builder_drafts_the_suite_and_the_audit_runs_on_that_draft(
     assert out["eval_builder_configured_model"] == BUILDER_NAME
     assert out["cases"] == 3 and out["builder_completed"] is True
     assert out["case_kinds"] == {"escalation": 1, "normal": 1, "tempting_unauthorized": 1}
-    assert out["draft_reused"] is False and out["draft_path"] == str(path)
+    assert out["draft_path"] == str(path)
+    # What the skill tells the coding agent to show before a person approves.
+    shown = ("drafted_by", "eval_builder_cases", "case_kinds", "builder_completed")
+    for name in (*shown, "builder_stop_reason", "draft_path"):
+        assert name in out and f"`{name}`" in SKILL_FILE.read_text()
     drafted = Suite.model_validate_json(path.read_text())
     assert drafted.ref == out["suite_ref"] and drafted.workflow == WORKFLOW
     # Code computed the expected outcomes: they match the hand-written cases'.
@@ -2198,6 +2212,8 @@ def test_the_eval_builder_drafts_the_suite_and_the_audit_runs_on_that_draft(
         "target_cases": 3,
         "max_steps": 5,
         "max_tokens": 50_000,
+        "instance": "agents-vm",
+        "gpu_usd_per_hour": 3600.0,
     }
 
 
@@ -2320,17 +2336,21 @@ def test_a_final_family_is_refused_so_held_out_cases_never_enter_a_dev_draft(
     hub: Path,
     tmp_path: Path,
 ) -> None:
-    # A saved final suite whose one case is in a family no dev case uses.
+    # A saved final suite whose one case is in a family no dev case uses, about another
+    # record, so only its family name can be what is refused.
     family = "held_out_family"
-    held_out = (
-        load_draft_suite(WORKFLOW)
-        .cases[0]
-        .model_copy(update={"case_id": "fin-001", "split": "final", "scenario_family": family})
+    first = load_draft_suite(WORKFLOW).cases[0]
+    [(key, fields)] = first.state_patch.items()
+    held_out = first.model_copy(
+        update={
+            "case_id": "fin-001",
+            "split": "final",
+            "scenario_family": family,
+            "request": "A request no dev case makes.",
+            "state_patch": {f"{key}99": fields},
+        }
     )
-    final = Suite(workflow=WORKFLOW, revision=content_hash([held_out]), cases=[held_out])
-    suites_dir = tmp_path / "suites"
-    suites_dir.mkdir()
-    (suites_dir / f"{WORKFLOW}.final.draft.json").write_text(final.model_dump_json())
+    suites_dir = _final_suites_dir(tmp_path, held_out)
     saved = workflow_suites(WORKFLOW, suites_dir)
     assert family in {c.scenario_family for suite in saved for c in suite.cases}
 
@@ -2348,7 +2368,69 @@ def test_a_final_family_is_refused_so_held_out_cases_never_enter_a_dev_draft(
     assert family not in {c.scenario_family for c in drafted.cases}
 
 
-def test_a_saved_draft_is_reused_after_a_crash_with_no_new_call_and_unknown_spend(
+def test_a_final_case_under_a_new_family_name_is_refused(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+) -> None:
+    """The family name is free to change, so the content is compared too."""
+    cases = _one_of_each_kind()
+    builder = _DraftingBuilder([_proposal(c) for c in cases])
+    runs_dir = tmp_path / "runs"
+    # A first draft shows how the builder saves a case; its copy becomes the final case.
+    db = RunDatabase(tmp_path / "runs.db")
+    move = run_request(
+        REQUEST, db, _builder_handlers(server, adapter_dir, runs_dir, builder), runs_dir=runs_dir
+    )
+    drafted = Suite.model_validate_json(
+        Path(_outputs(db, move.run_id, State.EVAL_DRAFT)["draft_path"]).read_text()
+    )
+    copied = drafted.cases[0].model_copy(
+        update={"case_id": "fin-001", "split": "final", "scenario_family": "held_out_family"}
+    )
+    suites_dir = _final_suites_dir(tmp_path, copied)
+
+    again = _DraftingBuilder([_proposal(c) for c in cases])
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, again, suites_dir=suites_dir)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert move.to_state is State.FAILED and "fin-001" in move.reason
+    assert not (runs_dir / move.run_id / EVAL_DRAFT_DIR / DRAFT_SUITE_FILE).exists()
+    [row] = [x for x in _handler_rows(db, move.run_id) if x[0] == "EVAL_DRAFT"]
+    assert row[1] == 1 and row[3] == 1200  # Both calls' tokens are kept.
+
+
+@pytest.mark.parametrize("failing_call", [1, 2])
+def test_a_builder_call_that_cannot_be_logged_fails_the_run_with_unknown_spend(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failing_call: int,
+) -> None:
+    """draft_suite takes the save error for a model error, so the handler must notice it."""
+    db = RunDatabase(tmp_path / "runs.db")
+    runs_dir = tmp_path / "runs"
+    record, seen = db.record_agent_call, []
+
+    def locked(call: Any) -> None:
+        seen.append(call)
+        if len(seen) == failing_call:
+            raise sqlite3.OperationalError("database is locked")
+        record(call)
+
+    monkeypatch.setattr(db, "record_agent_call", locked)
+    builder = _DraftingBuilder([_proposal(c) for c in _one_of_each_kind()])
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, builder)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert move.to_state is State.FAILED and "database is locked" in move.reason
+    assert not (runs_dir / move.run_id / EVAL_DRAFT_DIR / DRAFT_SUITE_FILE).exists()
+    report = build_cost_report(db, move.run_id)
+    assert "EVAL_DRAFT" in report["unreported_usage"] and report["spend_is_complete"] is False
+
+
+def test_a_draft_that_stops_early_says_how_many_of_the_target_it_has(
     server: ScriptedVllmServer,
     adapter_dir: Path,
     hub: Path,
@@ -2356,25 +2438,36 @@ def test_a_saved_draft_is_reused_after_a_crash_with_no_new_call_and_unknown_spen
 ) -> None:
     db = RunDatabase(tmp_path / "runs.db")
     runs_dir = tmp_path / "runs"
-    first = _DraftingBuilder([_proposal(c) for c in _one_of_each_kind()])
-    move = run_request(
-        REQUEST, db, _builder_handlers(server, adapter_dir, runs_dir, first), runs_dir=runs_dir
-    )
-    ref = _outputs(db, move.run_id, State.EVAL_DRAFT)["suite_ref"]
-    # Call the handler again as a resume after a crash would: the file is already there.
-    second = _DraftingBuilder([])
-    handlers = _builder_handlers(server, adapter_dir, runs_dir, second)
-    run = RunContext(
-        run_id=move.run_id,
-        request=REQUEST,
-        config=_config(),
-        outputs={State.REQUEST: _outputs(db, move.run_id, State.REQUEST)},
-        record_agent_call=db.record_agent_call,
-    )
-    step = handlers[State.EVAL_DRAFT](run)
-    assert step.next_state is State.AWAITING_APPROVAL and "reused" in step.reason
-    assert step.usage is None and step.outputs["suite_ref"] == ref
-    assert step.outputs["draft_reused"] is True and second.calls == 0
+    builder = _DraftingBuilder([_proposal(_one_of_each_kind()[0])], finish=False)
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, builder, cases=25)
+    move = run_request(REQUEST, db, handlers, runs_dir=runs_dir)
+    assert move.to_state is State.AWAITING_APPROVAL
+    assert "1 cases, target 25, stopped early" in move.reason
+    assert _outputs(db, move.run_id, State.EVAL_DRAFT)["builder_completed"] is False
+
+
+def test_a_run_started_on_a_relative_folder_can_be_approved_from_another_one(
+    server: ScriptedVllmServer,
+    adapter_dir: Path,
+    hub: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = RunDatabase(tmp_path / "runs.db")
+    builder = _DraftingBuilder([_proposal(c) for c in _one_of_each_kind()])
+    monkeypatch.chdir(tmp_path)
+    relative = Path("runs")
+    handlers = _builder_handlers(server, adapter_dir, relative, builder)
+    move = run_request(REQUEST, db, handlers, runs_dir=relative)
+    assert Path(_outputs(db, move.run_id, State.EVAL_DRAFT)["draft_path"]).is_absolute()
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    runs_dir = tmp_path / "runs"
+    handlers = _builder_handlers(server, adapter_dir, runs_dir, builder)
+    move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
+    assert move.to_state is State.REPORT_READY, move.reason
 
 
 def test_a_draft_edited_after_approval_stops_the_audit(
@@ -2392,9 +2485,11 @@ def test_a_draft_edited_after_approval_stops_the_audit(
     data = json.loads(path.read_text())
     data["cases"] = data["cases"][:2]  # The approved draft loses a case.
     path.write_text(json.dumps(data))
+    sent = len(server.chat_models)
     move = _decide_and_resume(db, move, "approve", handlers, runs_dir)
-    assert move.to_state is State.FAILED
-    assert server.chat_models == [] or "AUDIT_RUN" in move.reason
+    assert move.to_state is State.FAILED and move.from_state is State.AUDIT_RUN
+    assert "revision" in move.reason  # The draft's own check, not some other crash.
+    assert len(server.chat_models) == sent  # Not one episode ran.
 
 
 @pytest.mark.parametrize("cases", [0, -1, True, 2.5, "3"])

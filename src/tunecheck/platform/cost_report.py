@@ -116,9 +116,11 @@ tokens are ints):
   auditor differs did different INVESTIGATE work, so their seconds and dollars
   are not one setup
 - eval_builder: who drafted the suite at EVAL_DRAFT (version 9): kind
-  ("hand-written", "agents' model", or None when EVAL_DRAFT never ran, as with a
-  frozen suite), model (the builder's configured model), target_cases, max_steps
-  and max_tokens (None for the hand-written draft)
+  ("hand-written", "agents' model", or None when the run saved none: EVAL_DRAFT never
+  ran, as with a frozen suite, or a --fake-run), model (the builder's configured
+  model), target_cases, max_steps and max_tokens, instance and gpu_usd_per_hour
+  (where the builder ran and the rate its call seconds are priced at). All but
+  kind are None for the hand-written draft
 - setup_and_model_loading_s: None. The model servers start before a run, so a
   run cannot see their loading time; benchmarks/ measures it once per server
   start. None means "not measured in this run", never 0
@@ -207,6 +209,8 @@ EVAL_BUILDER_FIELDS: dict[str, str] = {
     "target_cases": "eval_builder_cases",
     "max_steps": "eval_builder_max_steps",
     "max_tokens": "eval_builder_max_tokens",
+    "instance": "agents_instance",
+    "gpu_usd_per_hour": "agents_gpu_usd_per_hour",
 }
 _TRAINED = "Includes training. Compare only with other runs that include training."
 _IMPORTED = (

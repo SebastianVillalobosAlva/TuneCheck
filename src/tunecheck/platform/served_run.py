@@ -36,7 +36,8 @@ answers for, Sandbox's engine, oracle and scorer, and Audit's report writer:
 - EVAL_DRAFT, when the agents block sets eval_builder_cases, lets Sandbox's eval
   builder draft the suite on the agents' model (draft_suite). Code computes
   every expected outcome (hard rule 3); final-split families of the workflow's
-  saved suites are blocked. Every call is saved like the auditor's, and its
+  saved suites are blocked, and a draft that copies a final case is refused.
+  Every call is saved like the auditor's, and its
   tokens and GPU time are EVAL_DRAFT's spend. The draft is saved as
   runs/<run_id>/eval_draft/suite.json and goes to a person at
   AWAITING_APPROVAL; AUDIT_RUN audits that file, checked against the approved
@@ -81,9 +82,9 @@ from typing import Any
 import httpx
 
 from tunecheck.contracts import RunConfig, Suite
-from tunecheck.platform.agent_calls import AgentModel, RecordedAgentModel, calls_usage
+from tunecheck.platform.agent_calls import AgentCallLog, AgentModel
 from tunecheck.platform.cost_report import GPU_BASIS_EPISODE_SECONDS, GPU_BASIS_KEY
-from tunecheck.platform.database import AgentCall, Usage
+from tunecheck.platform.database import Usage
 from tunecheck.platform.handlers import CONFIG_KEY, Handler, RunContext, Step, stub_handlers
 from tunecheck.platform.orchestrator import (
     AUDIT_RETRY_WAIT_S,
@@ -95,9 +96,11 @@ from tunecheck.platform.orchestrator import (
 from tunecheck.platform.states import State
 from tunecheck.sandbox import (
     Comparison,
+    DraftRun,
     ModelServerError,
     ServerErrorLimitReached,
     check_expected,
+    check_final_families,
     draft_suite,
     frozen_suite_revisions,
     load_draft_suite,
@@ -676,11 +679,9 @@ def _model_name(
 
 
 def _held_out_families(
-    workflow: str,
-    suites_dir: Path | None,
+    suites: list[Suite],
 ) -> set[str]:
-    """Scenario families of the workflow's final cases, which a dev draft must not use."""
-    suites = workflow_suites(workflow, *_dir(suites_dir))
+    """Scenario families of the suites' final cases, which a dev draft must not use."""
     return {
         case.scenario_family for suite in suites for case in suite.cases if case.split == "final"
     }
@@ -1049,54 +1050,48 @@ def served_run_handlers(
             State.AWAITING_APPROVAL, f"draft suite {suite.ref} waits for a person", Usage(), outputs
         )
 
+    def _draft_path(run: RunContext) -> Path:
+        # Built from runs_dir each time, never read back from the saved outputs: the person
+        # may approve from another folder, where a relative path would not be found.
+        return runs_dir / run.run_id / EVAL_DRAFT_DIR / DRAFT_SUITE_FILE
+
     def _builder_draft(run: RunContext, agents: AgentsTarget) -> Step:
-        path = runs_dir / run.run_id / EVAL_DRAFT_DIR / DRAFT_SUITE_FILE
-        if path.exists():
-            return _reused_draft(run, path)
-        record_call = run.record_agent_call
-        if record_call is None:
-            raise ValueError("the eval builder needs RunContext.record_agent_call")
-        calls: list[AgentCall] = []
-
-        def save(call: AgentCall) -> None:
-            record_call(call)  # Saved first: a call is never counted that was not logged.
-            calls.append(call)
-
+        log = AgentCallLog(
+            run.record_agent_call,
+            run_id=run.run_id,
+            state=State.EVAL_DRAFT,
+            agent="eval_builder",
+            instance=agents.instance,
+            gpu_usd_per_hour=agents.gpu_usd_per_hour,
+        )
         try:
-            model = RecordedAgentModel(
-                agents.eval_builder_model(),
-                save=save,
-                run_id=run.run_id,
-                state=State.EVAL_DRAFT,
-                agent="eval_builder",
-                instance=agents.instance,
-            )
             workflow = load_workflow(run.config.workflow)
+            saved = workflow_suites(workflow.workflow, *_dir(suites_dir))
             draft = draft_suite(
                 workflow,
                 load_seed_state(workflow),
-                model,
+                log.wrap(agents.eval_builder_model()),
                 target_cases=agents.eval_builder_cases,
                 max_steps=agents.eval_builder_max_steps,
                 max_tokens=agents.eval_builder_max_tokens,
-                blocked_families=_held_out_families(workflow.workflow, suites_dir),
+                blocked_families=_held_out_families(saved),
             )
+            log.check_saved()  # draft_suite takes an unsaved call for a model error.
             if draft.suite is not None:
-                _write_draft(path, draft.suite)
+                # A final case under a new family name passes blocked_families, not this.
+                check_final_families([*saved, draft.suite])
+                _write_draft(_draft_path(run), draft.suite)
         except Exception as exc:
             # Failed here, not in the graph, so the calls' known spend is kept.
-            logger.exception(f"run {run.run_id}: EVAL_DRAFT failed after {len(calls)} calls")
-            outputs = {"agent_calls": len(calls), **builder_setup}
-            reason = (
-                f"EVAL_DRAFT failed after {len(calls)} agent calls: {type(exc).__name__}: {exc}"
-            )
-            return Step(State.FAILED, reason, calls_usage(calls, agents.gpu_usd_per_hour), outputs)
-        return _drafted_step(draft, path, calls, agents)
+            logger.exception(f"run {run.run_id}: EVAL_DRAFT failed after {len(log)} calls")
+            outputs = {"agent_calls": len(log), **builder_setup}
+            reason = f"EVAL_DRAFT failed after {len(log)} agent calls: {type(exc).__name__}: {exc}"
+            return Step(State.FAILED, reason, log.usage(), outputs)
+        return _drafted_step(draft, _draft_path(run).absolute(), log, agents)
 
-    def _drafted_step(draft: Any, path: Path, calls: list[AgentCall], agents: AgentsTarget) -> Step:
-        usage = calls_usage(calls, agents.gpu_usd_per_hour)
+    def _drafted_step(draft: DraftRun, path: Path, log: AgentCallLog, agents: AgentsTarget) -> Step:
         outputs: dict[str, Any] = {
-            "agent_calls": len(calls),
+            "agent_calls": len(log),
             "drafted_by": draft.drafted_by,
             "builder_completed": draft.completed,
             "builder_stop_reason": draft.stop_reason,
@@ -1107,38 +1102,20 @@ def served_run_handlers(
         }
         if draft.suite is None:
             reason = f"the eval builder accepted no case: {draft.stop_reason}"
-            return Step(State.FAILED, reason, usage, outputs)
+            return Step(State.FAILED, reason, log.usage(), outputs)
+        cases = len(draft.suite.cases)
         outputs |= {
             "suite_ref": draft.suite.ref,
-            "cases": len(draft.suite.cases),
+            "cases": cases,
             "case_kinds": dict(sorted(Counter(draft.kinds.values()).items())),
             "draft_path": str(path),
-            "draft_reused": False,
         }
         how = "finished" if draft.completed else f"stopped early: {draft.stop_reason}"
         reason = (
-            f"eval builder draft {draft.suite.ref} ({len(draft.suite.cases)} cases, {how}) "
-            f"waits for a person; read {path} before approving"
+            f"eval builder draft {draft.suite.ref} ({cases} cases, target "
+            f"{agents.eval_builder_cases}, {how}) waits for a person; read {path} before approving"
         )
-        return Step(State.AWAITING_APPROVAL, reason, usage, outputs)
-
-    def _reused_draft(run: RunContext, path: Path) -> Step:
-        """EVAL_DRAFT when an earlier attempt already saved the draft: no model call now."""
-        suite = read_draft(path, run.config.workflow)
-        outputs = {
-            "suite_ref": suite.ref,
-            "cases": len(suite.cases),
-            "draft_path": str(path),
-            "draft_reused": True,
-            "agent_calls": 0,
-            **builder_setup,
-        }
-        reason = (
-            f"eval builder draft {suite.ref} reused from an earlier attempt; no builder call "
-            f"in this attempt, and whether the earlier attempt's spend was saved is unknown; "
-            f"read {path} before approving"
-        )
-        return Step(State.AWAITING_APPROVAL, reason, None, outputs)
+        return Step(State.AWAITING_APPROVAL, reason, log.usage(), outputs)
 
     def suite_frozen(run: RunContext) -> Step:
         if run.config.eval.suite is not None:
@@ -1199,13 +1176,17 @@ def served_run_handlers(
         usage = _audit_usage(comparison, target.gpu_usd_per_hour)
         return Step(State.INVESTIGATE, "both arms served, run and scored", usage, outputs)
 
+    def _builder_drafted(run: RunContext) -> bool:
+        """Whether this run's suite is the eval builder's draft, as EVAL_DRAFT saved it."""
+        mode = run.outputs.get(State.EVAL_DRAFT, {}).get("eval_builder_mode")
+        return mode == AGENTS_AUDITOR_MODE
+
     def _audit_suite(run: RunContext) -> tuple[Suite, str | None]:
         """The suite to audit, checked against what SUITE_FROZEN recorded."""
         recorded = run.outputs[State.SUITE_FROZEN]
         if not recorded["suite_frozen"]:
-            drafted = run.outputs.get(State.EVAL_DRAFT, {}).get("draft_path")
-            if drafted is not None:
-                suite = read_draft(Path(drafted), run.config.workflow)
+            if _builder_drafted(run):
+                suite = read_draft(_draft_path(run), run.config.workflow)
             else:
                 suite = load_draft_suite(run.config.workflow)
             if suite.ref != recorded["suite_ref"]:
@@ -1220,9 +1201,7 @@ def served_run_handlers(
 
     def _builder_suite(run: RunContext) -> Suite | None:
         """The eval builder's draft this run audited, or None if it used another suite."""
-        if run.outputs.get(State.EVAL_DRAFT, {}).get("draft_path") is None:
-            return None
-        return _audit_suite(run)[0]
+        return _audit_suite(run)[0] if _builder_drafted(run) else None
 
     def _run_audit(run: RunContext, audit_dir: Path) -> Comparison:
         workflow = load_workflow(run.config.workflow)
@@ -1261,42 +1240,31 @@ def served_run_handlers(
     ) -> Step:
         from tunecheck.audit import llm_auditor, load_audit_run
 
-        record_call = run.record_agent_call
-        if record_call is None:
-            raise ValueError("the auditor agent needs RunContext.record_agent_call")
-        calls: list[AgentCall] = []
-
-        def save(call: AgentCall) -> None:
-            record_call(call)  # Saved first: a call is never counted that was not logged.
-            calls.append(call)
-
-        def model_for() -> RecordedAgentModel:
-            return RecordedAgentModel(
-                agents.auditor_model(),
-                save=save,
-                run_id=run.run_id,
-                state=State.INVESTIGATE,
-                agent="auditor",
-                instance=agents.instance,
-            )
-
+        log = AgentCallLog(
+            run.record_agent_call,
+            run_id=run.run_id,
+            state=State.INVESTIGATE,
+            agent="auditor",
+            instance=agents.instance,
+            gpu_usd_per_hour=agents.gpu_usd_per_hour,
+        )
         auditor = llm_auditor(
-            model_for, max_steps=agents.auditor_max_steps, max_tokens=agents.auditor_max_tokens
+            lambda: log.wrap(agents.auditor_model()),
+            max_steps=agents.auditor_max_steps,
+            max_tokens=agents.auditor_max_tokens,
         )
         try:
             path, reused = write_report(audit_dir, auditor, k, _builder_suite(run))
             if reused:
-                return _reused_step(path, audit_dir, agents, len(calls))
+                return _reused_step(path, audit_dir, agents, len(log))
             record = load_audit_run(audit_dir)
         except Exception as exc:
             # Failed here, not in the graph, so the calls' known spend is kept: the
             # graph would save a crash's spend as unknown even when every call reported.
-            logger.exception(f"run {run.run_id}: INVESTIGATE failed after {len(calls)} calls")
-            outputs = {"agent_calls": len(calls), **auditor_setup}
-            reason = (
-                f"INVESTIGATE failed after {len(calls)} agent calls: {type(exc).__name__}: {exc}"
-            )
-            return Step(State.FAILED, reason, calls_usage(calls, agents.gpu_usd_per_hour), outputs)
+            logger.exception(f"run {run.run_id}: INVESTIGATE failed after {len(log)} calls")
+            outputs = {"agent_calls": len(log), **auditor_setup}
+            reason = f"INVESTIGATE failed after {len(log)} agent calls: {type(exc).__name__}: {exc}"
+            return Step(State.FAILED, reason, log.usage(), outputs)
         outputs = {
             "report_path": str(path),
             "report_reused": False,
@@ -1304,13 +1272,13 @@ def served_run_handlers(
             "auditor_model": record.auditor_model,
             "auditor_completed": record.completed,
             "auditor_stop_reason": record.stop_reason,
-            "agent_calls": len(calls),
+            "agent_calls": len(log),
             **auditor_setup,
         }
         reason = "report saved; auditor agent " + (
             "finished" if record.completed else f"stopped: {record.stop_reason}"
         )
-        usage = calls_usage(calls, agents.gpu_usd_per_hour)
+        usage = log.usage()
         return Step(State.REPORT_READY, reason, usage, outputs)
 
     def _reused_step(path: Path, audit_dir: Path, agents: AgentsTarget, calls: int) -> Step:

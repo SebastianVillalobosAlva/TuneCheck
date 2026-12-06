@@ -192,7 +192,7 @@ its agents run there; your laptop only runs the coding agent, which reaches the 
    `.env` (see `.env.example`). Without the block, the fake auditor writes the findings. A
    missing setting stops the run at the start, before any GPU work.
    To have the eval builder agent draft the suite too, add `"eval_builder_cases": 25` (the
-   fewest cases it must get accepted) to that block and set the `TUNECHECK_BUILDER_*` (or
+   number of cases it aims for; one that stops early can send you fewer) to that block and set the `TUNECHECK_BUILDER_*` (or
    shared `TUNECHECK_AGENT_*`) variables. It runs only when the config names no frozen
    suite. Caps default to 60 turns and 600,000 tokens (`eval_builder_max_steps`,
    `eval_builder_max_tokens`). The draft is saved as `runs/<run_id>/eval_draft/suite.json`;

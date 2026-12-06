@@ -130,7 +130,11 @@ Show the developer:
 1. Which state the run waits in, and what they are deciding.
 2. What they are deciding on, from the run (`get_run`):
    - `AWAITING_APPROVAL`: the suite, from the `EVAL_DRAFT` move's outputs (`suite_ref` and
-     `cases`, the number of test cases).
+     `cases`, the number of test cases). If `eval_builder_mode` there is `agents' model`, a
+     model wrote the cases. Say so first, then show `drafted_by`, `cases` against the target
+     `eval_builder_cases`, `case_kinds`, and, if `builder_completed` is false, that it
+     stopped early and `builder_stop_reason`. Give them `draft_path`, a file on the machine
+     TuneCheck runs on, and ask them to read it, unedited, before they decide.
    - `NEEDS_REVIEW`: why the dataset was flagged, from the reason of the move into it.
    - `REPORT_READY`: a short summary of the report (call `get_report`; see below).
 3. Each command from `person_types_one_of`, exactly as given, in a code block. Say they
