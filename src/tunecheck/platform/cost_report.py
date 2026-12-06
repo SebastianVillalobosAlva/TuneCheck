@@ -104,7 +104,8 @@ tokens are ints):
   configured model's name), max_steps and max_tokens, instance and
   gpu_usd_per_hour (the agents instance and the rate its call seconds are priced
   at, from version 8; all None for the fake, which runs no model and has no
-  caps). It is the setup, not the outcome: a model that stopped early and fell
+  caps; gpu_usd_per_hour is also None for a model-backed run whose agents
+  block left the rate unset). It is the setup, not the outcome: a model that stopped early and fell
   back to the fake's findings still has kind "agents' model". Runs whose
   auditor differs did different INVESTIGATE work, so their seconds and dollars
   are not one setup
@@ -314,7 +315,7 @@ def _suite(
 def _auditor(
     outputs: dict[str, Any],
 ) -> dict[str, Any]:
-    """Which auditor wrote the report, with its model and caps; None where not saved."""
+    """Which auditor wrote the report: model, caps, agents instance and rate; None if unsaved."""
     return {name: outputs.get(key) for name, key in AUDITOR_FIELDS.items()}
 
 
