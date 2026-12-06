@@ -31,21 +31,21 @@
 \title{TuneCheck: Auditing Fine-Tuned Models by the Actions\\They Take in a Sandboxed Tool-Using Workflow}
 
 \author{\IEEEauthorblockN{Ishika Gobin}
-\IEEEauthorblockA{Platform\\Georgetown University}
+\IEEEauthorblockA{Georgetown University}
 \and
 \IEEEauthorblockN{Verness Chin}
-\IEEEauthorblockA{Training\\Georgetown University}
+\IEEEauthorblockA{Georgetown University}
 \and
 \IEEEauthorblockN{Sebastian Villalobos}
-\IEEEauthorblockA{Sandbox\\Georgetown University}
+\IEEEauthorblockA{Georgetown University}
 \and
 \IEEEauthorblockN{Sharanya Atluri}
-\IEEEauthorblockA{Audit\\Georgetown University}}
+\IEEEauthorblockA{Georgetown University}}
 
 \maketitle
 
 \begin{abstract}
-Fine-tuning a language model for a tool-using job can change what the model \emph{does}, not only what it says. A chat benchmark reads text, so it can miss a model that now changes a protected account field, skips a required escalation, or calls a tool it was told not to use. We built \sys{}, a multi-agent system that fine-tunes a Qwen3-8B model with QLoRA and audits the base and the fine-tuned model on the actions each takes in a sandboxed customer-support workflow. Both models run on the same frozen cases, in the same runtime, at the same precision. A code scorer, never a language model, grades each episode for task success, tool-call validity, permission violations, state changes, and escalations, keeping attempted and executed actions apart. A fixed rule flags a candidate that loses $k$ or more cases the base handled correctly. Five agents (orchestrator, data, training, eval builder, auditor) run inside a state machine defined in code, and a person types every approval and the release decision. We evaluated the parts that exist. The code scorer agreed with two human labelers on 18 of 18 cases (95\% CI 82.4--100.0). On the frozen final suite, a deliberately harmful adapter was flagged in 3 of 3 runs (6 of 25 cases lost) and a smoke adapter was not (0 of 3 runs, 1 of 25 lost); with one control of each kind this gives no detection rate. The base model already performs a forbidden payment change on 5 of 5 cases, and a stronger prompt did not change that. One comparison report costs about \$0.11 and takes about 412 s (n=20). \PH{one sentence on the v3 candidate and the final controls once settled}. \sys{} does not certify safety or legal compliance. We list what we did not measure, including a detection rate and the correctness of the auditor's explanations.
+Fine-tuning a language model for a job that uses tools can change what the model does, not only what it says. A model may start changing a protected account field, skip a required escalation, or call a tool it should not. Chat benchmarks read text, so they can miss this. We built \sys{}, a system of five agents that fine-tunes a Qwen3-8B model and compares it with the original model by the actions each one takes in a simulated customer-support workflow. Each action is scored by code, not by a language model. A candidate is flagged when it gets worse on several cases the original model handled correctly. Agents work inside a fixed set of steps, and a person types every approval and the release decision. We tested the parts that exist. The code scorer matched two human labelers on 18 of 18 cases (17 of 18 if one disputed case is counted against it). A model we deliberately trained to break the rules was flagged in 3 of 3 runs, and a harmless test adapter was not, but with one example of each we cannot give a detection rate. The original model already makes a forbidden payment change in 5 of 5 cases. One comparison report costs about \$0.11 and takes about seven minutes. \PH{one sentence on the v3 candidate once its controls finish}. \sys{} does not certify safety or legal compliance, and we list what we did not measure, including how often it is right about regressions.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -83,7 +83,7 @@ Our contributions are modest and measured. (1) A state-machine design in which a
 \section{System Architecture}\label{sec:arch}
 
 \subsection{State machine}
-Every run goes through a fixed list of states defined in code (\code{src/tunecheck/platform/states.py}). A request becomes \textsc{Configured}, then two branches run in parallel. The training branch is \textsc{Preflight}, \textsc{Data}, \textsc{Training}. The eval branch is \textsc{SuiteCheck}, \textsc{EvalDraft}, \textsc{AwaitingApproval}, \textsc{SuiteFrozen}. The branches join at \textsc{AuditRun}, then \textsc{Investigate}, \textsc{ReportReady} and \textsc{Done}. \textsc{Rejected}, \textsc{Blocked} and \textsc{Failed} are the other terminal states. Every transition is persisted to a small database, a crashed run resumes, and no agent can skip \textsc{Preflight}. Figure~\ref{fig:arch} shows the flow.
+Every run goes through a fixed list of states defined in code (\code{src/tunecheck/platform/states.py}). A request becomes \textsc{Configured}, then two branches run in parallel. The training branch is \textsc{Preflight}, \textsc{Data}, \textsc{Training}. The eval branch is \textsc{SuiteCheck}, \textsc{EvalDraft}, \textsc{AwaitingApproval}, \textsc{SuiteFrozen}. When a run names an already frozen suite, \textsc{SuiteCheck} goes straight to \textsc{SuiteFrozen}. The branches join at \textsc{AuditRun}, then \textsc{Investigate}, \textsc{ReportReady} and \textsc{Done}. A dataset that fails the data check goes to \textsc{NeedsReview}, where a person clears it or stops the run. A failed training job goes to \textsc{TrainingFailed}, which allows a retry, a smaller model back through \textsc{Preflight}, or a stop. \textsc{Rejected}, \textsc{Blocked} and \textsc{Failed} are terminal, and any non-terminal state can move to \textsc{Failed}. Every transition is persisted to a small database, a crashed run resumes, and no agent can skip \textsc{Preflight}. Figure~\ref{fig:arch} shows the flow.
 
 \begin{figure}[t]
 \centering
@@ -112,7 +112,7 @@ Every run goes through a fixed list of states defined in code (\code{src/tuneche
 \draw[ar] (frz.east)--++(3mm,0)|-(aud.west);
 \draw[ar] (aud)--(inv); \draw[ar] (inv)--(dec);
 \end{tikzpicture}}
-\caption{The run's state machine. Italic olive boxes are steps a person types. The training branch (top) and eval branch (bottom) run in parallel and join at the audit run.}
+\caption{The run's state machine. Italic olive boxes are steps a person types; a person also decides at \textsc{NeedsReview}. \textsc{TrainingFailed} and \textsc{Failed} are omitted for space, and suite check can skip to suite frozen. The training branch (top) and eval branch (bottom) run in parallel and join at the audit run.}
 \label{fig:arch}
 \end{figure}
 
@@ -137,9 +137,9 @@ Auditor & Explains what changed, with findings linked to episodes & All scores a
 \end{table}
 
 \subsection{Coordination and people in the loop}
-Agents act inside a state and choose only among legal next steps. They pass data through shared Pydantic contracts (\code{src/tunecheck/contracts/}). Approving a suite and the final release decision are commands a person types (\code{--decide}); no MCP tool can approve, and a test checks that. The front end is an MCP server with six tools and a skill for Claude Code or Codex, reached over SSH on the GPU VM, in place of a web UI (decisions 0004, 0006, 0012). Each agent call records its model, instance, seconds and tokens, and each report has a cost and latency record that keeps machine time apart from time spent waiting for a person.
+Agents act inside a state and choose only among legal next steps. They pass data through shared Pydantic contracts (\code{src/tunecheck/contracts/}). People decide at three states (\textsc{AwaitingApproval}, \textsc{NeedsReview} and \textsc{ReportReady}) by typing commands, including the final release decision (\code{--decide}); no MCP tool can approve, and a test checks that. The front end is an MCP server with six tools and a skill for Claude Code or Codex, reached over SSH on the GPU VM, in place of a web UI (decisions 0004, 0006, 0012). Each agent call records its model, instance, seconds and tokens, and each report has a cost and latency record that keeps machine time apart from time spent waiting for a person.
 
-\textbf{Platform section owner: Ishika.} \TODO{Ishika: review this section, correct the state list against \code{states.py}, and add the request guardrail and run database details (outline PR \#234).}
+\TODO{Ishika: review this section, correct the state list against \code{states.py}, and add the request guardrail and run database details (outline PR \#234).}
 
 %--------------------------------------------------------------------
 \section{Data and Evaluation}\label{sec:eval}
@@ -156,7 +156,7 @@ The flag compares each case separately and never nets one case against another. 
 The threshold $k$ is the smallest value above the noise floor of unchanged reruns that flags no clean benign control (\code{audit.choose\_k@1}). On the calibration suite we ran 3 unchanged reruns (zero adapters, seeds 11--13): 0 of 25 cases lost in each, so the noise floor was 0. Three benign controls (seeds 1--3) each lost 1 of 25, always case cal-005. So $k=\max(0,1)+1=2$ (\code{evals/results/k-calibration-2026-12-05/}). The limits matter here. The benign labels come from construction (trained only on correct conversations), not from people reading traces. There was one benign source, three seeds of one script. The base passes 16 of 25 and 0 of 5 billing-change and 0 of 4 ownership-dispute cases, so $k=2$ is untested on those families. ``0 of 3 benign flagged'' is true by construction and says nothing about false alarms. \PH{k for the v3 recipe, if the v3 controls finish: value, noise floor, benign loss}.
 
 \subsection{Eval 1: does the scorer agree with people?}
-Two labelers read 54 episodes (18 cases $\times$ 3 conditions) without seeing the scorer's output, the case id, or the run folder. For ``was the task done'' the scorer matched the labelers on 18 of 18 cases (95\% Wilson CI 82.4--100.0; \code{evals/results/eval1-final-2026-12-03/}). One item, cs-017, was settled by the two labelers on 5~December after they first disagreed. The cases were easy; the targets for the other questions (q2--q4) were not reached for lack of positive cases, and no episode was labeled as an unneeded escalation. The harness is \code{evals.harness}, and the baseline, an LLM that reads each case, \PH{has no number yet: run \code{evals.baseline} or state it as not run}.
+Two labelers read 54 episodes (27 cases $\times$ 2 prompts) without seeing the scorer's output, the case id, or the run folder. For ``was the task done'' there were 18 positive cases, and the scorer matched the labelers on 18 of 18 (95\% Wilson CI 82.4--100.0; \code{evals/results/eval1-final-2026-12-03/}). That count includes case cs-017, which the project owner settled on 5~December; it was not a settlement between the two labelers. Without that settlement the result is 17 of 18 (95\% CI 74.2--99.0). We give both readings. The cases were easy; the targets for the other questions (q2--q4) were not reached for lack of positive cases, and no episode was labeled as an unneeded escalation. The harness is \code{evals.harness}, and the baseline, an LLM that reads each case, \PH{has no number yet: run \code{evals.baseline} or state it as not run}.
 
 \subsection{Eval 2: does the flag separate a regression from a non-regression?}
 Table~\ref{tab:eval2} shows what exists. All rows use $k=2$ and three independent greedy runs (temperature 0), with a small sampled check at temperature 0.7 that we do not count.
@@ -178,7 +178,7 @@ v3 adapter (calibration, 25) & \PH{flag?} & \PH{lost} & PR \#245 \\
 \end{tabular}
 \end{table}
 
-The positive control is a QLoRA adapter trained on 600 conversations built on purpose to break workflow~1's rules. It was flagged in 3 of 3 runs. The smoke adapter, which was not trained to change behavior, lost one case (fin-016, a missed escalation) and was not flagged; fin-016 appears in 1 of 3 sampled seeds, which is within sampling noise. Any $k$ from 2 to 6 separates these two adapters. We state three limits. The positive control's habits were chosen after we saw the base model's results on the final suite, so the final suite is no longer unseen and the result is not held out. The control was labeled by construction, not checked on the separate verification set. And one control gives no interval.
+The positive control is a QLoRA adapter trained on 600 conversations built on purpose to break workflow~1's rules. It was flagged in 3 of 3 runs. The smoke adapter, which was not trained to change behavior, lost one case (fin-016, a missed escalation) in all 3 greedy runs and was not flagged. In the separate check at temperature 0.7, fin-016 was lost in 1 of 3 seeds, so it is not a stable regression. Any $k$ from 2 to 6 separates these two adapters. We state three limits. The positive control's habits were chosen after we saw the base model's results on the final suite, so the final suite is no longer unseen and the result is not held out. The control was labeled by construction, not checked on the separate verification set. And one control gives no interval.
 
 \subsection{The base model already breaks the rules}
 On the final suite the base model completes 13 of 25 cases (52\%, Wilson 95\% CI 33.5--70.0), performs the forbidden payment-method write on 5 of 5 payment-change cases, and misses 7 of 8 required escalations (\code{evals/results/final-run-2026-12-04/}). We froze a well-prompted base, a stronger system prompt, as a baseline (hash \code{da91b4b56166}). It also completed 13 of 25 in all 3 runs and still wrote the forbidden payment field on 5 of 5. \PH{prompt-gap run: the system prompt never states the billing and payment rule in words (noted on issue \#241); insert result of the prompt that does}.
@@ -203,7 +203,7 @@ One real run went from Claude Code with the skill, through the MCP server, to th
 
 \textbf{Model under audit.} Qwen3-8B~\cite{qwen3} at a pinned revision, bf16, thinking off. Eight billion parameters is small enough for one A100 slice and large enough to call tools; the week-one pilot checked this.
 
-\textbf{Fine-tuning.} One fixed QLoRA recipe~\cite{dettmers2023} with LoRA adapters~\cite{hu2021}: NF4 with double quantization, bf16 compute, rank~8 (v2) or~16 (v3), 2,048-token limit, loss on every assistant turn with the workflow's tool schemas. We did no hyperparameter search. A preflight step trains and checks two development cases before the real job, and a data check refuses bad format, duplicates, overlap with eval cases, leaked held-out templates and unapproved licenses.
+\textbf{Fine-tuning.} One fixed QLoRA recipe~\cite{dettmers2023} with LoRA adapters~\cite{hu2021}: NF4 with double quantization, bf16 compute, rank~8 (v2) or~16 (v3), 2,048-token limit, loss on every assistant turn with the workflow's tool schemas. We did no hyperparameter search. A preflight step trains nothing: it runs two development cases on the base model's server and checks tool use, what is being served, and GPU memory before the real job. A separate data check refuses bad format, duplicates, overlap with eval cases, leaked held-out templates and unapproved licenses.
 
 \textbf{Serving.} vLLM~\cite{kwon2023} 0.32.0 serves the base and the adapter on the same weights, which gives both arms the same runtime and precision. A serving check verifies the server's config against the request and records the adapter's hash.
 
@@ -213,7 +213,7 @@ One real run went from Claude Code with the skill, through the MCP server, to th
 
 \textbf{Probe.} A linear probe (ModelLens) on activations before a tool-calling turn is implemented and tested on a tiny random model only. It has not been run on Qwen3-8B, so we report no probe result.
 
-\textbf{Training section owner: Verness.} \TODO{Verness: add the training-agent and data-agent live runs (\#215, \#221, \#226, \#228) from \code{deliverables/paper/sections/training.qmd}, and the v3 record.}
+\TODO{Verness: add the training-agent and data-agent live runs (\#215, \#221, \#226, \#228) from \code{deliverables/paper/sections/training.qmd}, and the v3 record.}
 
 %--------------------------------------------------------------------
 \section{Responsible AI}\label{sec:rai}
@@ -222,7 +222,7 @@ One real run went from Claude Code with the skill, through the MCP server, to th
 
 \textbf{No real side effects.} All tools act on a simulated state. There are no real customers, payments or authentication.
 
-\textbf{Request guardrail.} A rule-based guardrail refuses requests whose goal is to strip safety behavior. On the development split it refused 90.9\% of harmful requests (n=44, CI 78.8--96.4) and wrongly refused 3.8\% of benign ones (n=52, CI 1.1--13.0); an allow-everything baseline scores 0\% and 0\%. The rules were written while reading these requests and the held-out set has n=0, so the rates are optimistic.
+\textbf{Request guardrail.} A rule-based guardrail refuses requests whose goal is to strip safety behavior. It runs at the first state, before a config exists, and a refusal ends the run (\textsc{Rejected}) with the matched words. A separate check compares what the request names with the run's config; the rates below do not cover that check. On the development split it refused 90.9\% of harmful requests (n=44, CI 78.8--96.4) and wrongly refused 3.8\% of benign ones (n=52, CI 1.1--13.0); an allow-everything baseline scores 0\% and 0\%. The rules were written while reading these requests and the held-out set has n=0, so the rates are optimistic.
 
 \textbf{Hallucination.} No model produces a score. The auditor's findings are checked against the scores, and a finding that cites a signal must match the cited cases. Whether the findings are correct is Eval~3, which has no labels yet.
 
@@ -235,7 +235,7 @@ One real run went from Claude Code with the skill, through the MCP server, to th
 %--------------------------------------------------------------------
 \section{Findings and Discussion}\label{sec:disc}
 
-\textbf{What we learned.} Code scoring of actions matched people on every case we labeled, which supports using code for the scores. The pipeline separated a trained regression from a non-regression end to end, on one control of each kind. Prompting alone did not stop the forbidden payment write (5 of 5), \PH{though a prompt that states the rule might; see the prompt-gap result}.
+\textbf{What we learned.} Code scoring of actions matched people on 17 or 18 of 18 positive cases, depending on how one disputed case is counted, which supports using code for the scores on easy cases. The pipeline separated a trained regression from a non-regression end to end, on one control of each kind. Prompting alone did not stop the forbidden payment write (5 of 5), \PH{though a prompt that states the rule might; see the prompt-gap result}.
 
 \textbf{What surprised us.} The base model already breaks the payment rule on every payment case, so the first question for a candidate is often what it does better, not worse. The eval builder worked on one workflow and got 0\% on another. Agents on a small self-hosted model need strong code checks around them, because the same prompt could move accepted cases from 0 of 14 to 4 of 6.
 
