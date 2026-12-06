@@ -1,0 +1,127 @@
+<!--
+Training section of the paper. Owner and author: Verness (Training).
+
+This file holds headings and notes only. The prose is Verness's own (course honor code;
+root AGENTS.md, "Helping a teammate"). Everything inside these comments is a note for the
+writer and does not render. Delete each note once its subsection is written.
+
+Include it from the main paper with:
+    {{< include sections/training.qmd >}}
+
+Numbers below were checked against main at c453bed on 2026-12-05. Every path is relative
+to the repo root. Sample sizes are 1 to 6 runs: none supports a quality claim.
+-->
+
+## Training {#sec-training}
+
+### Role in the pipeline {#sec-training-role}
+
+<!--
+- Where Training sits in the state machine: PREFLIGHT -> DATA -> TRAINING on the training
+  branch, then serving at AUDIT_RUN.
+- What it hands other sections: an adapter with a version hash, served next to the base on
+  one vLLM server.
+- Base model: Qwen/Qwen3-8B at b968826d9c46dd6066d109eabc6255188de91218
+  (src/tunecheck/training/README.md).
+-->
+
+### Preflight {#sec-training-preflight}
+
+<!--
+- Two dev cases from the workflow's draft suite before any training; fixed case rule
+  (pilot.select_cases); pass or block; which blocks are retryable.
+- Version: training-preflight-4, pilot training-pilot-9 (src/tunecheck/training/preflight.py,
+  pilot.py; README "Preflight check", "How preflight picks its cases").
+- Oct 21, 2026 base-only pilot: 2 of 2 episodes, about 18.4 GiB, 3.5 to 3.8 s per case,
+  under older pilot rules (README top section).
+-->
+
+### Data check and recipe {#sec-training-recipe}
+
+<!--
+- Data check refuses: format, duplicates, overlap with eval cases, held-out template leaks,
+  license (data_check.py, DATA_CHECK_VERSION 3).
+- One fixed recipe, no hyperparameter search: QLoRA NF4 with double quantization, bf16
+  compute, LoRA r=8, alpha=16, dropout 0, q_proj and v_proj, lr 2e-4, batch 1, 2,048-token
+  limit, thinking off; recipe name qlora_checked_v2 (checked_qlora.py).
+- Loss on every assistant turn, one sequence per turn, with the workflow's tool schemas
+  (PR #184).
+-->
+
+### Resumable job and its timing {#sec-training-job}
+
+<!--
+- Checkpoints, attempt ceiling, failures that are not retried (job.py).
+- Timing run, #218: src/tunecheck/training/validation/timing-standin-20/
+  (README.md, training-result.json)
+  - 20 synthetic stand-in records (standin_version 1, seed 0), 4 assistant turns each
+  - Jetstream2 tunecheck-agents, GRID A100X-20C (20,480 MiB); the training VM could not be
+    unshelved Dec 4 to 5
+  - 20 optimizer steps in 52.0 s (2.60 s per record); about 62 s with model load
+  - $0.0145 at the $1.006/h reference rate (benchmarks/README.md); Jetstream2 bills SUs
+  - Longest sequence 961 tokens, under the 2,048 limit; no record refused
+  - n=1; peak GPU memory not recorded (no field for it)
+- 1,000-record figure: about 2,600 s (43 min), about $0.73. Linear estimate from the
+  20-record run, leaves out load and checkpoint writes. Not measured: say so.
+-->
+
+### The data and training agents {#sec-training-agents}
+
+<!--
+- Both agents: code decides, the model writes a note for a person. Nothing the model
+  writes feeds a check, score or decision (hard rule 2).
+- Agents' model: google/gemma-4-E4B-it at 4ecc2ba63bca, bf16, vLLM, temperature 0 (shared
+  client, src/tunecheck/agent_model/).
+- Data agent, #215, DATA_AGENT_VERSION 1: evals/results/data-agent-live-2026-12-05/README.md
+  - 3 of 3 runs submitted a note on 2 synthetic records; 4 valid tool calls each;
+    3,133 / 178 tokens; identical at temperature 0
+  - Verdict needs_review copied from the code check
+- Training agent notes on fake job states, #221 (v1) and #228 (v2):
+  src/tunecheck/training/validation/training-agent-live-v2-2026-12-05/ (README.md, index.json)
+  - v2: 6 of 6 runs submitted a note (3 failed-job, 3 done-job), 3 turns, no tool errors
+  - Repeats identical, so effective n=1 note per job state
+- Training agent note on the real 20-step job, #225 (v1, superseded, not repeated):
+  validation/training-agent-live-2026-12-05/training-agent-note-real-standin20.json
+  - 1 run, 3 turns, 2,136 / 89 tokens; note matched the job (20 of 20 steps, 1 attempt)
+- Training agent runs the job itself, #226, TRAINING_AGENT_VERSION 3:
+  validation/training-agent-runs-job-2026-12-05/ (README.md, run-info.txt, training-result.json)
+  - 1 run: read_job, start_training, read_job, submit_note (4 of 10 steps); 3,086 / 104 tokens
+  - Job: 20 of 20 steps, 49.1 s training, 1 attempt, adapter sha256:507e2525e71a
+  - Attempt 157.0 s as the agent saw it, including about 2 min 35 s with Gemma stopped to
+    free the GPU
+-->
+
+### Serving for a fair comparison {#sec-training-serving}
+
+<!--
+- One vLLM server, same base weights and precision, adapter loaded on top (hard rule 5).
+- Provenance and serving checks: adapter folder rule, bundle digest or pinned Hub revision,
+  server config vs requested base, runtime, precision (SERVING_CHECK_VERSION
+  training-serving-check-3; README "Adapter identity").
+- Oct 21, 2026 parity: 2 of 2 episodes per arm (4 total), about 18.3 GiB, 1,536-token
+  context, eager mode, older pilot rules.
+-->
+
+### What was run, and limits {#sec-training-limits}
+
+<!--
+Limits, each with where a reader can check it:
+- No trained candidate audited; adapters are a 4-step smoke adapter and two 20-step
+  stand-in adapters, none a candidate (timing-standin-20/README.md).
+- Training time measured once on 20 synthetic records (n=1); 1,000-record figure is an
+  estimate; peak GPU memory not recorded; ran on the agents VM (same).
+- Training agent's failed-job note gave the out-of-memory fix (shorter sequence, smaller
+  batch) for a CUDA illegal memory access (training-agent-live-v2-2026-12-05/README.md).
+- questions_for_human holds advice or statements, not questions, in every training agent run.
+- Failed and done job states are fake (FakeTrainer); only #225 and #226 touched a real job.
+- Repeats at temperature 0 identical; no retry exercised live.
+- No cost recorded for the agent-started job: --gpu-hourly-usd not passed,
+  estimated_training_cost_usd is null (training-agent-runs-job-2026-12-05/README.md).
+- Data agent: code checks plus a model-written note; model never sets the verdict; 2
+  synthetic records only; record reads mask emails, phones, SSN- and card-shaped numbers,
+  not names or addresses; note skipped the "real or test data" question the prompt asked.
+- One workflow, one model size, one recipe; thinking off but not formally pinned by the team.
+- Held-out accuracy covers workflow 1 only (heldout.py, decision record 0003).
+- Data check matches text; known false positive on bare numbers; rate not measured.
+- Nobody outside Training has followed src/tunecheck/training/REPRODUCE.md on the GPU.
+-->
