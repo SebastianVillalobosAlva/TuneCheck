@@ -1,7 +1,7 @@
 """Build poster.html from poster.template.html, then render poster.pdf and poster.png.
 
 Usage (from this directory):
-    uv run --with segno python build_poster.py
+    NODE_PATH=$(npm root -g) uv run --with segno python build_poster.py
 Needs Playwright with Chromium (npm `playwright`, run through node).
 """
 
@@ -46,6 +46,8 @@ def _qr_svg(
     )
     svg = buf.getvalue().decode()
     match = re.search(r'width="(\d+)" height="(\d+)"', svg)
+    if match is None:
+        raise ValueError("QR code SVG has no width and height to turn into a viewBox")
     return svg.replace(match.group(0), f'viewBox="0 0 {match.group(1)} {match.group(2)}"', 1)
 
 
@@ -56,11 +58,13 @@ def main() -> None:
     out.write_text(html)
     script = HERE / ".render.js"
     script.write_text(RENDER_JS)
-    subprocess.run(
-        ["node", str(script), str(out), str(HERE / "poster.pdf"), str(HERE / "poster-preview.png")],
-        check=True,
-    )
-    script.unlink()
+    try:
+        subprocess.run(
+            ["node", str(script), str(out), str(HERE / "poster.pdf"), str(HERE / "poster-preview.png")],
+            check=True,
+        )
+    finally:
+        script.unlink(missing_ok=True)
     logging.info("wrote poster.html, poster.pdf, poster-preview.png")
 
 
