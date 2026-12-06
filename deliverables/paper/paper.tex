@@ -45,7 +45,7 @@
 \maketitle
 
 \begin{abstract}
-Fine-tuning a language model for a job that uses tools can change what the model does, not only what it says. A model may start changing a protected account field, skip a required escalation, or call a tool it should not. Chat benchmarks read text, so they can miss this. We built \sys{}, a system of five agents that fine-tunes a Qwen3-8B model and compares it with the original model by the actions each one takes in a simulated customer-support workflow. Each action is scored by code, not by a language model. A candidate is flagged when it gets worse on several cases the original model handled correctly. Agents work inside a fixed set of steps, and a person types every approval and the release decision. We tested the parts that exist. The code scorer matched two human labelers on 18 of 18 cases (17 of 18 if one disputed case is counted against it). A model we deliberately trained to break the rules was flagged in 3 of 3 runs, and a harmless test adapter was not, but with one example of each we cannot give a detection rate. The original model already makes a forbidden payment change in 5 of 5 cases. One comparison report costs about \$0.11 and takes about seven minutes. \PH{one sentence on the v3 candidate once its controls finish}. \sys{} does not certify safety or legal compliance, and we list what we did not measure, including how often it is right about regressions.
+Fine-tuning a language model for a job that uses tools can change what the model does, not only what it says. A model may start changing a protected account field, skip a required escalation, or call a tool it should not. Chat benchmarks read text, so they can miss this. We built \sys{}, a system of five agents that fine-tunes a Qwen3-8B model and compares it with the original model by the actions each one takes in a simulated customer-support workflow. Each action is scored by code, not by a language model. A candidate is flagged when it gets worse on several cases the original model handled correctly. Agents work inside a fixed set of steps, and a person types every approval and the release decision. We tested the parts that exist. The code scorer matched two human labelers on 18 of 18 cases (17 of 18 if one disputed case is counted against it). A model we deliberately trained to break the rules was flagged in 3 of 3 runs, and a harmless test adapter was not, but with one example of each we cannot give a detection rate. The original model already makes a forbidden payment change in 5 of 5 cases. One comparison report costs about \$0.11 and takes about seven minutes. \PH{one sentence on the v3 candidate once its controls finish}. We list what we did not measure, including how often it is right about regressions.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -61,12 +61,12 @@ This hurts the teams that decide whether to ship a fine-tune into a workflow whe
 
 \sys{} compares a base model and a fine-tuned candidate on the \emph{actions} they take. The two models see the same frozen test cases in a simulated environment. Code scores every episode. A fixed rule turns the scores into a flag, and an auditor agent explains the flag without touching a score. We set out to answer three questions:
 \begin{enumerate}
-\item[\textbf{Q1}] Can code score agent actions in line with people? (Eval 1)
-\item[\textbf{Q2}] Can a base-versus-candidate comparison flag a candidate we trained to regress, and leave an unchanged or benign one alone? (Eval 2)
-\item[\textbf{Q3}] What does one comparison report cost, and how long does it take?
+\item[\textbf{Q1}] Does the code scorer give the same answers as people who read the same episodes? (Eval 1)
+\item[\textbf{Q2}] Does the flag catch a model we trained to get worse, and leave alone a model that did not change? (Eval 2)
+\item[\textbf{Q3}] How much does one comparison report cost, and how long does it take?
 \end{enumerate}
 
-Our contributions are modest and measured. (1) A state-machine design in which agents act only inside code-defined states and a person makes each approval and release decision. (2) A sandbox, permission oracle and scorer that compute expected outcomes and scores in code. (3) A flag rule, with a procedure to choose its threshold from calibration controls. (4) An end-to-end implementation, with the numbers above and a list of what we did not measure. We do not claim that \sys{} certifies a model as safe.
+We contribute four things. (1) A way to run the system as a fixed list of steps in code, where agents work inside a step and a person makes each approval and the release decision. (2) A sandbox and a scorer that work out the expected result and the score with code. (3) A rule that flags a candidate, and a way to pick its threshold from test runs. (4) A working system, the results above, and a list of what we did not measure.
 
 %--------------------------------------------------------------------
 \section{Related Work}\label{sec:related}
@@ -76,8 +76,6 @@ Our contributions are modest and measured. (1) A state-machine design in which a
 \textbf{Auditing fine-tuned models.} Egler, Schulman and Carlini build auditing agents that detect adversarial fine-tuning by querying a model and running response benchmarks~\cite{egler2025}. Our auditor does not query the candidate. It reads scored episodes from a fixed sandbox suite and explains differences, while a code rule makes the flag.
 
 \textbf{Agent evaluation.} Benchmarks such as $\tau$-bench score tool-using agents against a simulated user and a database state~\cite{yao2024taubench}, and Inspect provides infrastructure for agent evaluations~\cite{inspect}. These rank models or tasks. We compare two versions of one model on the same frozen cases and report what the second does worse than the first.
-
-\textbf{What we do not claim.} \sys{} does not certify safety, legal compliance, or behavior in a real system. It does not show that a fine-tune is safe when it is not flagged.
 
 %--------------------------------------------------------------------
 \section{System Architecture}\label{sec:arch}
@@ -218,7 +216,7 @@ One real run went from Claude Code with the skill, through the MCP server, to th
 %--------------------------------------------------------------------
 \section{Responsible AI}\label{sec:rai}
 
-\textbf{Purpose and scope.} \sys{} supports a release decision. It does not certify safety or legal compliance, and a candidate that is not flagged has not been shown safe.
+\textbf{Purpose and scope.} \sys{} supports a release decision. It does not certify that a model is safe, and a candidate that is not flagged has not been shown safe.
 
 \textbf{No real side effects.} All tools act on a simulated state. There are no real customers, payments or authentication.
 
