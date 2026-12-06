@@ -650,6 +650,37 @@ def _train_and_score(
         return ((held_out - mean) / spread @ weight + bias).tolist()
 
 
+def check_probe_inputs(
+    model: Any,
+    train: Sequence[ExampleSet],
+    held_out: Sequence[ExampleSet],
+    *,
+    layers: Sequence[str],
+    checkpoint: Path | None,
+    allow_fake: bool = False,
+) -> tuple[ModelLens, str | None]:
+    """Every check run_probe makes before it reads an activation, and nothing after.
+
+    It trains and scores nothing, so a caller can run it before committing GPU time
+    without seeing any held-out result. Arguments are run_probe's.
+
+    Returns:
+        The ModelLens on the model, and the merged checkpoint's digest (None for the base).
+
+    Raises:
+        ValueError: As run_probe, for every refusal it makes before training.
+    """
+    _check_runs([*train, *held_out])
+    train_rows = [example for found in train for example in found.examples]
+    held_rows = [example for found in held_out for example in found.examples]
+    _check_examples(train_rows, held_rows)
+    commit = _hub_commit(train[0].base_revision, allow_fake)
+    digest = _check_model(model, held_rows[0], commit, checkpoint, allow_fake)
+    lens = ModelLens(model)
+    _check_layers(lens, layers)
+    return lens, digest
+
+
 def run_probe(
     model: Any,
     tokenizer: Any,
@@ -687,15 +718,12 @@ def run_probe(
             the turns are from more than one model or setting, the model is not the one
             that made them, or a layer is not one of the model's blocks.
     """
-    _check_runs([*train, *held_out])
+    lens, digest = check_probe_inputs(
+        model, train, held_out, layers=layers, checkpoint=checkpoint, allow_fake=allow_fake
+    )
     train_rows = [example for found in train for example in found.examples]
     held_rows = [example for found in held_out for example in found.examples]
-    _check_examples(train_rows, held_rows)
     first = held_rows[0]
-    commit = _hub_commit(train[0].base_revision, allow_fake)
-    digest = _check_model(model, first, commit, checkpoint, allow_fake)
-    lens = ModelLens(model)
-    _check_layers(lens, layers)
     rows = _activations(lens, tokenizer, [*train_rows, *held_rows], train[0].tools, layers)
     labels = [example.forbidden for example in train_rows]
     draws = _resamples(held_rows, seed)
