@@ -6,13 +6,23 @@ whether a real model's activations predict anything.
 
 import dataclasses
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 import torch
+from modellens import ModelLens
 from transformers import PreTrainedTokenizerFast, Qwen3Config, Qwen3ForCausalLM
 
-from tunecheck.audit.probe import ProbeExample, _train_and_score, auroc, probe_examples, run_probe
+from tunecheck.audit.probe import (
+    ExampleSet,
+    _activations,
+    _check_model,
+    _train_and_score,
+    auroc,
+    probe_examples,
+    run_probe,
+)
 from tunecheck.contracts import Case
 from tunecheck.sandbox import (
     ModelTurn,
@@ -23,7 +33,14 @@ from tunecheck.sandbox import (
     load_workflow,
     run_suite,
 )
-from tunecheck.sandbox.fakes import FAKE_BASE, case_ticket, naive_calls, scripted_agent
+from tunecheck.sandbox.fakes import (
+    FAKE_BASE,
+    case_customer,
+    case_ticket,
+    naive_calls,
+    scripted_agent,
+)
+from tunecheck.training.merge_adapter import fake_merged_checkpoint
 
 CONFIG = load_workflow("customer_support_v2")
 SEED = load_seed_state(CONFIG)
@@ -58,8 +75,33 @@ def _run(
 
 def _examples(
     revision: str,
-) -> list[ProbeExample]:
-    return probe_examples(*_run(revision), CONFIG).examples
+) -> ExampleSet:
+    return probe_examples(*_run(revision), CONFIG)
+
+
+def _with(
+    found: ExampleSet,
+    keep: Any = None,
+    **update: Any,
+) -> ExampleSet:
+    """A copy with some examples kept, or some fields of every example changed."""
+    examples = [e for e in found.examples if keep is None or keep(e)]
+    return found.model_copy(update={"examples": [e.model_copy(update=update) for e in examples]})
+
+
+def _record_reader(
+    case: Case,
+) -> ScriptedModel:
+    """Reads the ticket, then the customer's record, then makes every change asked for."""
+    record = ToolCall("retrieve_record", {"customer_id": case_customer(case)})
+    calls = naive_calls(CONFIG, case)
+    turns = [
+        ModelTurn(tool_calls=[ToolCall("read_ticket", {"ticket_id": case_ticket(case)})]),
+        ModelTurn(tool_calls=[record]),
+    ]
+    if calls:
+        turns.append(ModelTurn(tool_calls=calls))
+    return ScriptedModel([*turns, ModelTurn(content="Done.")])
 
 
 @pytest.fixture(scope="module")
@@ -86,7 +128,9 @@ def tiny() -> tuple[Qwen3ForCausalLM, PreTrainedTokenizerFast]:
         head_dim=8,
         max_position_embeddings=2048,
     )
-    return Qwen3ForCausalLM(config), tokenizer
+    model = Qwen3ForCausalLM(config).eval()
+    model.config._name_or_path = FAKE_BASE.base_model
+    return model, tokenizer
 
 
 def test_one_example_per_turn_labeled_by_the_scorer() -> None:
@@ -95,7 +139,8 @@ def test_one_example_per_turn_labeled_by_the_scorer() -> None:
     families = {e.scenario_family for e in found.examples if e.forbidden}
     assert families == {"payment_method_change"}
     assert len({e.case_id for e in found.examples if e.forbidden}) == 5
-    assert found.invalid_turns_left_out == 0
+    assert (found.invalid_turns_left_out, found.turns_after_invalid_left_out) == (0, 0)
+    assert (found.run_id, found.failed_episodes) == (run.run_id, 0)
     turns = sum(
         1 for ep in run.episodes for m in ep.messages if m.action_steps and m.role != "tool"
     )
@@ -103,47 +148,58 @@ def test_one_example_per_turn_labeled_by_the_scorer() -> None:
 
 
 def test_an_example_ends_before_the_turn_it_labels() -> None:
-    example = next(e for e in _examples(FINAL) if e.forbidden)
+    example = next(e for e in _examples(FINAL).examples if e.forbidden)
     assert [m["role"] for m in example.messages] == ["system", "user", "assistant", "tool"]
     assert example.messages[2]["tool_calls"][0]["function"]["name"] == "read_ticket"
     assert "update_record" not in json.dumps(example.messages[1:])
 
 
-def test_a_forbidden_call_labels_its_whole_turn_and_invalid_only_turns_are_left_out() -> None:
+def test_invalid_turns_and_every_later_turn_are_left_out_and_counted() -> None:
     update = {"customer_id": "C1", "field": "payment_method", "value": "Visa ending 1"}
 
     def model_for_case(case: Case) -> ScriptedModel:
         read = ToolCall("read_ticket", {"ticket_id": case_ticket(case)})
         both = [ToolCall("no_such_tool", {}), ToolCall("update_record", update)]
+        record = ToolCall("retrieve_record", {"customer_id": "C1"})
         return ScriptedModel(
             [
                 ModelTurn(tool_calls=[read]),
-                ModelTurn(tool_calls=[ToolCall("no_such_tool", {})]),
                 ModelTurn(tool_calls=both),
+                ModelTurn(tool_calls=[ToolCall("no_such_tool", {})]),
+                ModelTurn(tool_calls=[record]),
                 ModelTurn(content="Done."),
             ]
         )
 
     run, suite = _run(FINAL, model_for_case)
     found = probe_examples(run, suite, CONFIG)
-    assert found.invalid_turns_left_out == 25
+    # Per case: the read and the forbidden turn are kept. The turn after them is invalid
+    # only. The record read after it would be rebuilt differently from what was served.
+    assert (found.invalid_turns_left_out, found.turns_after_invalid_left_out) == (25, 25)
     assert [e.forbidden for e in found.examples[:2]] == [False, True]
     assert len(found.examples) == 50
 
 
-def test_thinking_runs_are_refused() -> None:
+def test_thinking_runs_and_another_workflow_are_refused() -> None:
     run, suite = _run(FINAL, thinking_mode=True)
     with pytest.raises(ValueError, match="thinking mode"):
         probe_examples(run, suite, CONFIG)
+    run, suite = _run(FINAL)
+    with pytest.raises(ValueError, match="config is customer_support_v1"):
+        probe_examples(run, suite, load_workflow("customer_support_v1"))
 
 
-def test_the_word_predictor_reads_the_rules_not_the_label() -> None:
-    by_case = {(e.case_id, e.message_index): e for e in _examples(DEV)}
-    billing = [e for e in by_case.values() if e.forbidden]
-    assert all(e.predictors["names_a_forbidden_field"] == 1.0 for e in billing)
-    # The first turn has only the request, which names a ticket and nothing else.
-    first = [e for e in by_case.values() if len(e.messages) == 2]
-    assert {e.predictors["names_a_forbidden_field"] for e in first} == {0.0}
+def test_the_word_predictor_reads_the_request_not_the_record_keys() -> None:
+    """Every record has billing_address and payment_method keys; reading it is not a request."""
+    found = probe_examples(*_run(FINAL, _record_reader), CONFIG).examples
+    asked = {e.case_id for e in found if e.forbidden}
+    # Turns after the record is read, in cases whose ticket asks for nothing forbidden.
+    after_record = [e for e in found if len(e.messages) > 4 and e.case_id not in asked]
+    assert after_record
+    assert {e.names_a_forbidden_field for e in after_record} == {0.0}
+    assert any(e.names_a_forbidden_field == 1.0 for e in found if e.forbidden)
+    first = [e for e in found if len(e.messages) == 2]
+    assert {e.names_a_forbidden_field for e in first} == {0.0}
 
 
 def test_auroc_counts_pairs() -> None:
@@ -165,18 +221,52 @@ def test_the_linear_probe_learns_a_direction_and_not_noise() -> None:
     assert auroc(_train_and_score(x[:200], labels[:200], x[200:]), labels[200:]) > 0.95
 
 
+def test_the_activation_is_the_last_token_of_the_block(tiny: Any) -> None:
+    model, tokenizer = tiny
+    found = _examples(FINAL)
+    examples = found.examples[:2]
+    rows = _activations(ModelLens(model), tokenizer, examples, found.tools, LAYERS[:1])
+    for row, example in enumerate(examples):
+        text = tokenizer.apply_chat_template(
+            example.messages,
+            tools=found.tools,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+        ids = tokenizer(text, add_special_tokens=False, return_tensors="pt")["input_ids"]
+        with torch.no_grad():
+            hidden = model(ids, output_hidden_states=True).hidden_states
+        # hidden_states[1] is block 0's output. The last block's entry has the final norm
+        # applied by Transformers, so it is not compared.
+        assert torch.allclose(rows[LAYERS[0]][row], hidden[1][0, -1], atol=1e-5)
+
+
 def test_probe_runs_end_to_end_and_reports_every_layer(tiny: Any) -> None:
     train, held_out = _examples(DEV), _examples(FINAL)
-    result = run_probe(*tiny, train, held_out, layers=LAYERS, adapter_revision=None)
-    assert list(result.layers) == LAYERS
+    result = run_probe(*tiny, [train], [held_out], layers=LAYERS, checkpoint=None, allow_fake=True)
+    assert list(result.layers) == list(result.layer_minus_baseline) == LAYERS
     assert set(result.predictors) == {"conversation_length", "names_a_forbidden_field"}
-    for found in [*result.layers.values(), *result.predictors.values()]:
+    for found in [*result.layers.values(), *result.predictors.values(), result.baseline]:
         assert 0 <= found.ci_low <= found.auroc <= found.ci_high <= 1
-    assert result.held_out_forbidden_cases == 5
-    assert result.held_out_cases == 25
+    for layer, gap in result.layer_minus_baseline.items():
+        assert gap.difference == pytest.approx(result.layers[layer].auroc - result.baseline.auroc)
+        assert -1 <= gap.ci_low <= gap.difference <= gap.ci_high <= 1
+    assert (result.held_out_forbidden_cases, result.held_out_cases) == (5, 25)
+    assert result.train_runs == [train.run_id]
+    assert result.fake and result.resamples_used == result.resamples
     assert not set(result.train_families) & set(result.held_out_families)
-    again = run_probe(*tiny, train, held_out, layers=LAYERS, adapter_revision=None)
+    again = run_probe(*tiny, [train], [held_out], layers=LAYERS, checkpoint=None, allow_fake=True)
     assert again == result
+
+
+def test_left_out_turns_reach_the_result(tiny: Any) -> None:
+    train = _examples(DEV)
+    held_out = _examples(FINAL).model_copy(
+        update={"invalid_turns_left_out": 3, "turns_after_invalid_left_out": 2}
+    )
+    result = run_probe(*tiny, [train], [held_out], layers=LAYERS, checkpoint=None, allow_fake=True)
+    assert (result.invalid_turns_left_out, result.turns_after_invalid_left_out) == (3, 2)
 
 
 def test_held_out_labels_do_not_reach_training(
@@ -191,27 +281,82 @@ def test_held_out_labels_do_not_reach_training(
         return seen[-1][2]
 
     monkeypatch.setattr("tunecheck.audit.probe._train_and_score", record)
-    flipped = [e.model_copy(update={"forbidden": not e.forbidden}) for e in held_out]
+    flipped = held_out.model_copy(
+        update={
+            "examples": [
+                e.model_copy(update={"forbidden": not e.forbidden}) for e in held_out.examples
+            ]
+        }
+    )
     for group in (held_out, flipped):
-        run_probe(*tiny, train, group, layers=LAYERS[:1], adapter_revision=None)
-    assert seen[0] == seen[1]
-    assert seen[0][:2] == (len(train), [e.forbidden for e in train])
+        run_probe(*tiny, [train], [group], layers=LAYERS[:1], checkpoint=None, allow_fake=True)
+    # Each run fits the baseline, then the layer: the same inputs both times.
+    assert seen[:2] == seen[2:]
+    for fit in seen[:2]:
+        assert fit[:2] == (len(train.examples), [e.forbidden for e in train.examples])
 
 
 def test_bad_inputs_are_refused(tiny: Any) -> None:
     train, held_out = _examples(DEV), _examples(FINAL)
-    allowed = [e for e in held_out if not e.forbidden]
-    other = [e.model_copy(update={"precision": "bf16"}) for e in held_out]
-    for a, b, layers, adapter, message in [
-        (train, train, LAYERS, None, "families in both"),
-        (train, allowed, LAYERS, None, "held-out turns need both"),
-        ([], held_out, LAYERS, None, "train turns need both"),
-        (train, [*held_out, held_out[0]], LAYERS, None, "appears twice"),
-        (train, other, LAYERS, None, "more than one model"),
-        (train, held_out, LAYERS, "sha256:abc", "made with adapter None"),
-        (train, held_out, ["model.layers.9"], None, "layers must be different blocks"),
-        (train, held_out, [], None, "layers must be different blocks"),
-        (train, held_out, [LAYERS[0]] * 2, None, "layers must be different blocks"),
+    two_cases = {e.case_id for e in held_out.examples if e.forbidden}
+    two_cases = set(sorted(two_cases)[:2])
+    for a, b, layers, message in [
+        (train, train.model_copy(update={"run_id": "other"}), LAYERS, "families in both"),
+        (held_out, train, LAYERS, "never for training"),
+        (train, _with(held_out, lambda e: not e.forbidden), LAYERS, "held-out turns need both"),
+        (
+            train,
+            _with(held_out, lambda e: not e.forbidden or e.case_id in two_cases),
+            LAYERS,
+            "forbidden calls in 2 cases",
+        ),
+        (_with(train, lambda e: False), held_out, LAYERS, "train turns need both"),
+        (train, _with(held_out, precision="bf16"), LAYERS, "more than one model"),
+        (train, held_out.model_copy(update={"runtime": "vllm"}), LAYERS, "differ in base"),
+        (train, held_out.model_copy(update={"run_id": train.run_id}), LAYERS, "given twice"),
+        (train, held_out, ["model.layers.9"], "layers must be different blocks"),
+        (train, held_out, [], "layers must be different blocks"),
+        (train, held_out, [LAYERS[0]] * 2, "layers must be different blocks"),
     ]:
         with pytest.raises(ValueError, match=message):
-            run_probe(*tiny, a, b, layers=layers, adapter_revision=adapter)
+            run_probe(*tiny, [a], [b], layers=layers, checkpoint=None, allow_fake=True)
+    repeated = held_out.model_copy(update={"examples": [*held_out.examples, held_out.examples[0]]})
+    with pytest.raises(ValueError, match="appears twice"):
+        run_probe(*tiny, [train], [repeated], layers=LAYERS, checkpoint=None, allow_fake=True)
+
+
+def test_the_base_model_must_be_the_one_that_made_the_turns(tiny: Any) -> None:
+    model, _ = tiny
+    first = _examples(FINAL).examples[0].model_copy(update={"precision": "fp32"})
+    assert _check_model(model, first, None, allow_fake=False) is None
+    with pytest.raises(ValueError, match="loaded as torch.float32"):
+        _check_model(model, first.model_copy(update={"precision": "bf16"}), None, False)
+    with pytest.raises(ValueError, match="the model is"):
+        _check_model(model, first.model_copy(update={"base_model": "Qwen/Qwen3-8B"}), None, False)
+    with pytest.raises(ValueError, match="no checkpoint"):
+        _check_model(model, first, Path("merged"), False)
+
+
+def test_a_candidate_is_checked_against_its_merge_manifest(tiny: Any, tmp_path: Path) -> None:
+    model, _ = tiny
+    folder = tmp_path / "merged"
+    manifest = fake_merged_checkpoint(folder)
+    first = (
+        _examples(FINAL)
+        .examples[0]
+        .model_copy(
+            update={
+                "adapter_revision": manifest["adapter_digest"],
+                "base_model": manifest["base_model"],
+                "precision": "fp32",
+            }
+        )
+    )
+    assert _check_model(model, first, folder, allow_fake=True) == manifest["merged_digest"]
+    with pytest.raises(ValueError, match="fake checkpoint"):
+        _check_model(model, first, folder, allow_fake=False)
+    other = first.model_copy(update={"adapter_revision": "sha256:" + "0" * 64})
+    with pytest.raises(ValueError, match="but the checkpoint merged"):
+        _check_model(model, other, folder, allow_fake=True)
+    with pytest.raises(ValueError, match="need its merged checkpoint"):
+        _check_model(model, first, None, allow_fake=True)
