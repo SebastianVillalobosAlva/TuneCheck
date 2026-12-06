@@ -1,0 +1,24 @@
+{
+  "check_version": "training-serving-check-3",
+  "errors": [],
+  "evidence": {
+    "adapter_bundle_sha256": "e00ba2647173dcfb652aa820c83d7618942c3f597b0d943c32e98348853c416e",
+    "adapter_files_sha256": {
+      "adapter_config.json": "13d6084e400d8a956a659a6da1c79225d890fdb6dd96d927e4f3ff34842d4260",
+      "adapter_model.safetensors": "e74d40a6347e68956b179a6a520d3541696bf9dc40655ec0d6f0d9585fcba497"
+    },
+    "adapter_merged": false,
+    "adapter_training_base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "adapter_training_metadata": {
+      "status": "missing",
+      "verified": false
+    },
+    "adapter_training_quantization": null,
+    "base_model": "Qwen/Qwen3-8B",
+    "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "precision": "torch.bfloat16",
+    "quantization": null,
+    "runtime": "vllm-0.32.0"
+  },
+  "status": "passed"
+}
