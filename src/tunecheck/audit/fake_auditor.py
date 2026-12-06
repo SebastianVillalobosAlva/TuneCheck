@@ -247,6 +247,7 @@ def build_report(
     k: int | None = None,
     suites_dir: Path | None = None,
     draft_suite: Suite | None = None,
+    well_prompted_run: Path | None = None,
 ) -> Report:
     """Build a Report for a comparison saved on disk, with the fake auditor by default.
 
@@ -269,6 +270,8 @@ def build_report(
             Sandbox's suites/.
         draft_suite: For a run on a draft other than the workflow's hand-written one,
             such as the eval builder's: the suite it used, checked against the runs.
+        well_prompted_run: The well-prompted base run's file, the optional third
+            arm, checked against the candidate (see build_score_summary).
 
     Returns:
         The validated Report.
@@ -289,6 +292,7 @@ def build_report(
         k=k,
         suites_dir=suites_dir,
         draft_suite=draft_suite,
+        well_prompted_run=well_prompted_run,
     )
     report, _ = _report_and_run(summary, comparison, report_id, auditor)
     return report
@@ -345,6 +349,7 @@ def write_report(
     k: int | None = None,
     suites_dir: Path | None = None,
     draft_suite: Suite | None = None,
+    well_prompted_run: Path | None = None,
 ) -> Path:
     """Build the report for a saved comparison and save it beside the runs.
 
@@ -368,6 +373,8 @@ def write_report(
             Sandbox's suites/.
         draft_suite: For a run on a draft other than the workflow's hand-written one,
             such as the eval builder's: the suite it used, checked against the runs.
+        well_prompted_run: The well-prompted base run's file, the optional third
+            arm, checked against the candidate (see build_score_summary).
 
     Returns:
         The path of the saved report.
@@ -403,6 +410,7 @@ def write_report(
         k=k,
         suites_dir=suites_dir,
         draft_suite=draft_suite,
+        well_prompted_run=well_prompted_run,
     )
     report, run = _report_and_run(summary, comparison, None, auditor)
     # The record is built and checked against the report before either file is
