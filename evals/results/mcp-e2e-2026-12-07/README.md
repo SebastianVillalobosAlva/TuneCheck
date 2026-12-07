@@ -64,8 +64,11 @@ auditor's text, as the report's `untested` list says.
 
 ## The decision
 
-Pending when this was written: the owner types the `--decide` command himself on the GPU VM. The run
-is left at `REPORT_READY` until then.
+**Decision: ship**, by Sebastian Villalobos, given in the project chat on December 7, 2026 at 12:03 PM ET.
+It was not typed through `--decide`: his Jetstream2 access was lost that day (no allocations listed, and the
+GPU VM's host key changed), so the VM could not be reached. The run database therefore has no decision row,
+and the run stays at `REPORT_READY` in that database. This record is the only place the decision is written
+down. Nothing was deployed. The `ship` option only records the choice.
 
 ## Limits
 
