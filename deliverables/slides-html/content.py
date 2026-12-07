@@ -163,7 +163,9 @@ def s_k() -> str:
 def s_auditor() -> str:
     """Audit: auditor pilot numbers."""
     g = Grid(W, 30)
-    _big_row(g, 1, "98/100", "orchid", ["auditor investigations", "prompt v13, with sampling"], cx=78)
+    _big_row(
+        g, 1, "98/100", "orchid", ["auditor investigations", "prompt v13, with sampling"], cx=78
+    )
     _big_row(g, 12, "30/30", "orchid", ["at temperature 0", "three repeats"], cx=78)
     g.put(
         2, 23, "scripted fakes: it completes an investigation, not that findings are right", "amber"

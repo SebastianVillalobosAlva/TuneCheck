@@ -76,9 +76,8 @@ def render(
             html += f'<span class="{cls}">{escape(ch)}</span>' if ch != " " else " "
         out.append(html)
     return (
-        f'<pre class="tun rv" style="font-size:{size}px;line-height:{size}px;font-weight:700;{style}">'
-        + "\n".join(out)
-        + "</pre>"
+        f'<pre class="tun rv" style="font-size:{size}px;line-height:{size}px;'
+        f'font-weight:700;{style}">' + "\n".join(out) + "</pre>"
     )
 
 
