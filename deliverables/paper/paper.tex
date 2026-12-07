@@ -170,7 +170,7 @@ Candidate (suite) & Runs flagged & Cases lost & Source \\
 Positive control (final, 25) & 3 of 3 & 6 of 25 & PR \#206 \\
 Smoke adapter (final, 25) & 0 of 3 & 1 of 25 & PR \#205 \\
 Unchanged control (dev, 27) & 0 of 3 & 0 & eval2-pilot \\
-v3 adapter (calibration, 25) & not run at $k$ & 1 of 25 (cal-005) & v3 calib. \\
+v3 adapter (calibration, 25) & 0 of 3 (k check, not a flag result) & 1 of 25 (cal-005) & v3 calib. \\
 v3 adapter (final, 25) & 0 of 3 & 1 of 25 (fin-005) & v3-final-run \\
 \bottomrule
 \end{tabular}
@@ -247,7 +247,7 @@ One real run went from Claude Code with the skill, through the MCP server, to th
 
 We built a multi-agent system that fine-tunes a model and audits it on its actions, and we measured the parts that exist: scorer agreement with people (Q1), flag behavior on one control of each kind (Q2), and cost and latency per report (Q3).
 
-\textbf{We have no number for:} a detection rate or false-alarm rate (no trained calibration or final candidate set); auditor correctness (Eval~3; findings are not labeled); the LLM-reads-each-case baseline; held-out task accuracy for a trained candidate; the ModelLens probe on a real model; correctness of the auditor's findings at any prompt version; workflows 2--5 with a real model. Further limits: the verification set covers 20 of 40 cases, the eval builder's drafts cannot yet be audited, the request guardrail has no held-out split, one person acted as reviewer and scorer author, and nobody outside Training has followed the setup guide on the VM.
+\textbf{We have no number for:} a detection rate or false-alarm rate (no trained calibration or final candidate set); auditor correctness (Eval~3; findings are not labeled); the LLM-reads-each-case baseline; held-out accuracy for more than one trained candidate; the ModelLens probe on a real model; correctness of the auditor's findings at any prompt version; workflows 2--5 with a real model. Further limits: the verification set covers 20 of 40 cases, the eval builder's drafts cannot yet be audited, the request guardrail has no held-out split, one person acted as reviewer and scorer author, and nobody outside Training has followed the setup guide on the VM.
 
 \textbf{Next steps.} Train calibration and final candidates and report a detection rate with an interval; check $k$ with each recipe's controls; label Eval~3; run workflows 2--5; run the probe on Qwen3-8B.
 
@@ -256,7 +256,7 @@ We built a multi-agent system that fine-tunes a model and audits it on its actio
 %--------------------------------------------------------------------
 \begin{thebibliography}{99}
 \bibitem{qi2023} X. Qi et al., ``Fine-tuning aligned language models compromises safety, even when users do not intend to!,'' arXiv:2310.03693, 2023.
-\bibitem{egler2025} Egler, Schulman, Carlini, ``Detecting adversarial fine-tuning with auditing agents,'' arXiv:2510.16255, 2025.
+\bibitem{egler2025} S. Egler, J. Schulman, and N. Carlini, ``Detecting adversarial fine-tuning with auditing agents,'' arXiv:2510.16255, 2025.
 \bibitem{arditi2024} A. Arditi et al., ``Refusal in language models is mediated by a single direction,'' arXiv:2406.11717, 2024.
 \bibitem{yao2024taubench} S. Yao et al., ``$\tau$-bench: A benchmark for tool-agent-user interaction in real-world domains,'' arXiv:2406.12045, 2024.
 \bibitem{inspect} UK AI Security Institute, ``Inspect AI: Framework for large language model evaluations,'' \url{https://inspect.aisi.org.uk}.
