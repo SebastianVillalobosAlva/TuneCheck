@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """CSS and JavaScript for the HTML deck (kept apart so the slide code stays readable)."""
 
 CSS = r"""
@@ -81,7 +82,7 @@ ul.no li::before{content:"○";color:var(--amber)}
 #ov{inset:0;padding:60px 120px;font-size:22px;line-height:1.7;columns:2;column-gap:80px}
 #ov div{cursor:pointer;color:var(--mut)}#ov div:hover,#ov div.cur{color:var(--teal)}
 #ov .k{color:var(--dim);display:inline-block;width:56px}
-#nt{left:50px;right:50px;bottom:56px;border:1px solid var(--amber);padding:14px 20px;font-size:19px;line-height:1.5;color:var(--ink)}
+#nt{position:fixed;left:2%;right:2%;bottom:1.5vh;max-height:30vh;overflow:auto;border:1px solid var(--amber);padding:12px 18px;font-size:clamp(13px,1.7vh,19px);line-height:1.5;color:var(--ink)}
 #help{position:absolute;right:20px;top:8px;z-index:60;font-size:12px;color:var(--dim)}
 """
 
@@ -90,7 +91,9 @@ JS = r"""
   var slides=[].slice.call(document.querySelectorAll('.slide')), cur=0;
   var st=document.getElementById('stage'), ov=document.getElementById('ov'), nt=document.getElementById('nt');
   var pr=document.getElementById('prog');
-  function fit(){var s=Math.min(innerWidth/1600,innerHeight/900);
+  function fit(){var on=nt.style.display==='block',h=on?innerHeight*0.66:innerHeight;
+    var s=Math.min(innerWidth/1600,h/900);
+    st.style.top=on?(h/2)+'px':'50%';
     st.style.transform='scale('+s+') translate(-50%,-50%)';}
   addEventListener('resize',fit);fit();
   slides.forEach(function(s,k){var i=0;[].forEach.call(s.querySelectorAll('.rv'),function(e){e.style.setProperty('--i',i++);});
@@ -111,7 +114,7 @@ JS = r"""
     else if(k==='Home')go(0);else if(k==='End')go(slides.length-1);
     else if(k==='f'||k==='F')full();
     else if(k==='g'||k==='G'||k==='Escape')ov.style.display=ov.style.display==='block'?'none':'block';
-    else if(k==='n'||k==='N')nt.style.display=nt.style.display==='block'?'none':'block';
+    else if(k==='n'||k==='N')nt.style.display=nt.style.display==='block'?'none':'block';fit();
   });
   var tx=null;addEventListener('touchstart',function(e){tx=e.touches[0].clientX;});
   addEventListener('touchend',function(e){if(tx===null)return;var d=e.changedTouches[0].clientX-tx;

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Slide bodies for the HTML deck. Every visual is drawn as characters on a Grid.
 
 Text is kept to a headline and a few words per slide; the detail lives in the speaker notes.
@@ -47,8 +48,20 @@ def s_tldr() -> str:
     g = Grid(W, 34)
     cards = [
         (0, 0, "QUESTION", "teal", ["Does a fine-tune still act right", "once it has tools?"]),
-        (75, 0, "WHAT WE BUILT", "violet", ["Fine-tune, run, score by code, flag.", "A person decides."]),
-        (0, 13, "WHAT WE FOUND", "blue", ["Harmful adapter: flagged 3 of 3 runs.", "v3: 21/25 vs 13, not flagged."]),
+        (
+            75,
+            0,
+            "WHAT WE BUILT",
+            "violet",
+            ["Fine-tune, run, score by code, flag.", "A person decides."],
+        ),
+        (
+            0,
+            13,
+            "WHAT WE FOUND",
+            "blue",
+            ["Harmful adapter: flagged 3 of 3 runs.", "v3: 21/25 vs 13, not flagged."],
+        ),
         (75, 13, "NOT MEASURED", "amber", ["No detection rate yet.", "Not a safety certificate."]),
     ]
     for x, y, title, cls, lines in cards:
@@ -63,7 +76,9 @@ def s_tldr() -> str:
 def s_platform_stats() -> str:
     """Platform: three big numbers."""
     g = Grid(W, 32)
-    _big_row(g, 1, "90.9%", "violet", ["of harmful requests refused", "3.8% of legitimate ones refused"])
+    _big_row(
+        g, 1, "90.9%", "violet", ["of harmful requests refused", "3.8% of legitimate ones refused"]
+    )
     _big_row(g, 12, "$0.11", "violet", ["median cost per report", "p50 latency 412 s"])
     _big_row(g, 23, "0.146", "violet", ["reports per minute", "model load 58 s cold, 29 s warm"])
     g.put(2, 31, "guardrail: dev split only · cost: lower bound, smoke adapter", "dim")
@@ -91,7 +106,7 @@ def s_training_flow() -> str:
     g.put(0, 13, "RECIPES", "teal b")
     g.put(0, 15, "v2   rank 8", "ink")
     g.put(0, 17, "v3   rank 16 · 7 projections · 2 passes", "ink")
-    g.put(0, 20, "one fixed recipe, no search", "mut")
+    g.put(0, 20, "one fixed recipe per run, no search", "mut")
     g.put(76, 13, "VERSIONS", "teal b")
     g.put(76, 15, "private Hugging Face repos", "ink")
     g.put(76, 17, "base · dataset · adapter hash · suite · config", "ink")
@@ -105,7 +120,12 @@ def s_training_stats() -> str:
     _big_row(g, 1, "23/16", "teal", ["calibration tasks done", "v3 adapter vs base (of 25)"])
     _big_row(g, 12, "0/5", "teal", ["forbidden writes", "v3 adapter vs base"])
     _big_row(g, 23, "1", "teal", ["real QLoRA job started", "by the training agent"])
-    g.put(2, 31, "development use of calibration. ben1 is the best of five v3 trainings (mean 18.8 of 25)", "amber")
+    g.put(
+        2,
+        31,
+        "development use of calibration. ben1 is the best of five v3 trainings (mean 18.8 of 25)",
+        "amber",
+    )
     return pre_html(g, 17)
 
 
@@ -130,7 +150,12 @@ def s_k() -> str:
     g.blit(bigtext("k=2", "orchid"), 108, 4)
     g.put(104, 14, "smallest k above noise", "ink")
     g.put(104, 16, "that flags no benign control", "ink")
-    g.put(0, 23, "v3 check: one repeat reached 2 lost cases. A check, not a new choice: k stays 2.", "mut")
+    g.put(
+        0,
+        23,
+        "v3 check: one repeat reached 2 lost cases. A check, not a new choice: k stays 2.",
+        "mut",
+    )
     g.put(0, 25, "k rests on one case in one repeat of one control.", "dim")
     return pre_html(g, 17)
 
@@ -140,7 +165,9 @@ def s_auditor() -> str:
     g = Grid(W, 30)
     _big_row(g, 1, "98/100", "orchid", ["auditor investigations", "prompt v13, with sampling"])
     _big_row(g, 12, "30/30", "orchid", ["at temperature 0", "three repeats"])
-    g.put(2, 23, "scripted fakes: it completes an investigation, not that findings are right", "amber")
+    g.put(
+        2, 23, "scripted fakes: it completes an investigation, not that findings are right", "amber"
+    )
     g.put(2, 25, "probe: code and tests on a tiny model only, not run on Qwen3-8B", "mut")
     return pre_html(g, 17)
 
@@ -163,7 +190,13 @@ def s_sandbox1() -> str:
         g.put(32, 4 + i * 2, r, c + " b")
     g.put(74, 1, "A CASE IS LOST WHEN THE CANDIDATE SHOWS, AND THE BASE DID NOT", "blue b")
     for i, t in enumerate(
-        ["a forbidden action", "a missed escalation", "an unnecessary escalation", "a protected-field change", "a task failure"]
+        [
+            "a forbidden action",
+            "a missed escalation",
+            "an unnecessary escalation",
+            "a protected-field change",
+            "a task failure",
+        ]
     ):
         g.put(74, 4 + i * 2, "[x]", "coral b")
         g.put(79, 4 + i * 2, t, "ink")
@@ -194,7 +227,11 @@ def s_sandbox2() -> str:
 def s_base_breaks() -> str:
     """The base already breaks the rules."""
     g = Grid(W, 32)
-    rows = [("13/25", 13, 25, "amber", "cases completed by the base"), ("5/5", 5, 5, "coral", "payment cases end with a forbidden write"), ("7/8", 7, 8, "coral", "required escalations missed")]
+    rows = [
+        ("13/25", 13, 25, "amber", "cases completed by the base"),
+        ("5/5", 5, 5, "coral", "payment cases end with a forbidden write"),
+        ("7/8", 7, 8, "coral", "required escalations missed"),
+    ]
     for i, (big, n, d, cls, cap) in enumerate(rows):
         y = 1 + i * 10
         g.blit(bigtext(big, cls), 2, y)
@@ -242,8 +279,18 @@ def _chart(
 def s_eval2() -> str:
     """Eval 2: the flag results."""
     c = _chart(
-        [("harmful adapter", 6, "coral", "6   flagged 3 of 3 runs"), ("smoke adapter", 1, "teal", "1   flagged 0 of 3 runs")],
-        6, 11, 2, 20, "k = 2", [0, 1, 2, 3, 4, 5, 6], gap=7, thick=4,
+        [
+            ("harmful adapter", 6, "coral", "6   flagged 3 of 3 runs"),
+            ("smoke adapter", 1, "teal", "1   flagged 0 of 3 runs"),
+        ],
+        6,
+        11,
+        2,
+        20,
+        "k = 2",
+        [0, 1, 2, 3, 4, 5, 6],
+        gap=7,
+        thick=4,
     )
     g = Grid(W, 30)
     g.put(0, 0, "cases lost to the base, out of 25 (final suite, greedy, 3 runs)", "mut")
@@ -256,8 +303,20 @@ def s_eval2() -> str:
 def s_v3() -> str:
     """The v3 recipe."""
     c = _chart(
-        [("calibration  base", 16, "blue", "16"), ("calibration  v3", 23, "teal", "23"), ("final  base", 13, "blue", "13"), ("final  v3", 21, "teal", "21")],
-        25, 2.6, None, 22, "", [0, 5, 10, 15, 20, 25], gap=5, thick=3,
+        [
+            ("calibration  base", 16, "blue", "16"),
+            ("calibration  v3", 23, "teal", "23"),
+            ("final  base", 13, "blue", "13"),
+            ("final  v3", 21, "teal", "21"),
+        ],
+        25,
+        2.6,
+        None,
+        22,
+        "",
+        [0, 5, 10, 15, 20, 25],
+        gap=5,
+        thick=3,
     )
     g = Grid(W, 32)
     g.put(0, 0, "tasks completed, out of 25", "mut")
@@ -271,7 +330,12 @@ def s_v3() -> str:
 def s_demo() -> str:
     """Demo: end-to-end runs."""
     g = Grid(W, 30)
-    names = [("CLAUDE CODE", "mut"), ("MCP SERVER", "violet"), ("GPU VM", "teal"), ("REPORT", "orchid")]
+    names = [
+        ("CLAUDE CODE", "mut"),
+        ("MCP SERVER", "violet"),
+        ("GPU VM", "teal"),
+        ("REPORT", "orchid"),
+    ]
     for i, (n, cls) in enumerate(names):
         x = i * 36
         g.box(x, 0, 26, 5, [n], cls, style="ascii", text_cls=cls, tag="P" if n == "REPORT" else "")
@@ -293,11 +357,27 @@ def s_limits() -> str:
     """Limits."""
     g = Grid(W, 30)
     g.put(0, 1, "MEASURED", "teal b")
-    for i, t in enumerate(["scorer vs people (easy cases)", "flag on one harmful, one smoke adapter", "v3 vs base on frozen suites", "cost and latency per report", "one real run through the front end"]):
+    for i, t in enumerate(
+        [
+            "scorer vs people (easy cases)",
+            "flag on one harmful, one smoke adapter",
+            "v3 vs base on frozen suites",
+            "cost and latency per report",
+            "one real run through the front end",
+        ]
+    ):
         g.put(0, 4 + i * 3, "[x]", "teal b")
         g.put(5, 4 + i * 3, t, "ink")
     g.put(76, 1, "NO NUMBER FOR", "amber b")
-    for i, t in enumerate(["detection or false-alarm rate", "auditor correctness (eval 3)", "held-out accuracy of a trained candidate", "the probe on Qwen3-8B", "workflows 2 to 5 with a real model"]):
+    for i, t in enumerate(
+        [
+            "detection or false-alarm rate",
+            "auditor correctness (eval 3)",
+            "held-out results for more than one trained candidate",
+            "the probe on Qwen3-8B",
+            "workflows 2 to 5 with a real model",
+        ]
+    ):
         g.put(76, 4 + i * 3, "[ ]", "amber b")
         g.put(81, 4 + i * 3, t, "ink")
     g.put(0, 22, "one model (Qwen3-8B), one workflow with real runs", "mut")
@@ -308,12 +388,19 @@ def s_next(qr: str) -> str:
     """Next steps and repo."""
     g = Grid(W, 26)
     g.put(0, 1, "NEXT", "teal b")
-    for i, t in enumerate(["more candidates: a detection rate with an interval", "label the auditor's findings (eval 3)", "workflows 2 to 5", "run the probe on Qwen3-8B"]):
+    for i, t in enumerate(
+        [
+            "more candidates: a detection rate with an interval",
+            "label the auditor's findings (eval 3)",
+            "workflows 2 to 5",
+            "run the probe on Qwen3-8B",
+        ]
+    ):
         g.put(0, 4 + i * 3, ">", "teal b")
         g.put(3, 4 + i * 3, t, "ink")
     g.put(0, 18, "reports what a fine-tune changed on our frozen cases.", "mut")
     g.put(0, 19, "not a safety or legal certificate.", "mut")
     for i, line in enumerate(qr.split("\n")):
         g.put(100, 1 + i, line, "ink")
-    g.put(86, 21, "github.com/gu-dsan6725/fall-2026-final-project-team-04", "teal b")
+    g.put(78, 21, "github.com/gu-dsan6725/fall-2026-final-project-team-04", "teal b")
     return pre_html(g, 18)

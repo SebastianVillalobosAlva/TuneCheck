@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Build the TuneCheck slides as one self-contained HTML file (tunecheck-slides.html).
 
 Run from this directory:  python build_html.py
@@ -11,10 +12,10 @@ import logging
 import re
 from pathlib import Path
 
-from ascii import Grid, pre_html
-from theme import CSS, JS
-from art import ART_CSS, ART_JS
 import content
+from art import ART_CSS, ART_JS
+from ascii import Grid
+from theme import CSS, JS
 
 logging.basicConfig(
     level=logging.INFO,  # Set the log level to INFO
@@ -48,12 +49,6 @@ def _md(text: str) -> str:
     return t
 
 
-
-
-
-
-
-
 def pre(
     g: Grid,
     size: int = 16,
@@ -61,8 +56,6 @@ def pre(
 ) -> str:
     """Wrap a rendered grid in a <pre>."""
     return f'<pre class="g rv" style="font-size:{size}px;{style}">{g.render()}</pre>'
-
-
 
 
 # ---------------------------------------------------------------- slides
@@ -81,7 +74,7 @@ def s_intro() -> str:
     cols = ["teal", "teal", "teal", "blue", "blue", "blue", "violet", "violet", "violet"]
     g = Grid(78, 6)
     x = 0
-    for ch, c in zip(word, cols):
+    for ch, c in zip(word, cols, strict=False):
         for r, row in enumerate(font[ch]):
             g.put(x, r, row, c)
         x += len(font[ch][0])
@@ -113,29 +106,49 @@ def s_intro() -> str:
     return left + right
 
 
-
-
 def s_arch() -> str:
     """Slide 3: the whole system on one diagram."""
     g = Grid(148, 34)
     g.box(0, 0, 24, 5, ["Claude Code", "+ skill"], "mut")
     g.box(31, 0, 24, 5, ["*MCP server"], "violet")
-    g.box(62, 0, 86, 5, ["*Orchestrator", "state machine in code · run database · request guardrail"], "violet")
+    g.box(
+        62,
+        0,
+        86,
+        5,
+        ["*Orchestrator", "state machine in code · run database · request guardrail"],
+        "violet",
+    )
     g.route([(24, 2), (30, 2)], "mut")
     g.route([(55, 2), (61, 2)], "violet")
-    g.put(0, 5, "└ Platform (Ishika): code defines every state; agents choose only among legal next steps", "mut")
+    g.put(
+        0,
+        5,
+        "└ Platform (Ishika): code defines every state; agents choose only among legal next steps",
+        "mut",
+    )
     # lanes
     for y, name, cls, boxes in (
-        (8, "TRAINING", "teal", [
-            ["*Data agent", "~checks and versions", "~the data"],
-            ["*Preflight check", "~code; blocks a", "~bad setup"],
-            ["*Training agent", "~QLoRA job; vLLM", "~serves base + adapter"],
-        ]),
-        (16, "SANDBOX", "blue", [
-            ["*Eval builder", "~drafts cases;", "~code sets outcomes"],
-            ["*Suite approval", "~a person approves,", "~then it is frozen"],
-            ["*Sandbox + scorer", "~rules come from", "~a YAML config"],
-        ]),
+        (
+            8,
+            "TRAINING",
+            "teal",
+            [
+                ["*Data agent", "~checks and versions", "~the data"],
+                ["*Preflight check", "~code; blocks a", "~bad setup"],
+                ["*Training agent", "~QLoRA job; vLLM", "~serves base + adapter"],
+            ],
+        ),
+        (
+            16,
+            "SANDBOX",
+            "blue",
+            [
+                ["*Eval builder", "~drafts cases;", "~code sets outcomes"],
+                ["*Suite approval", "~a person approves,", "~then it is frozen"],
+                ["*Sandbox + scorer", "~rules come from", "~a YAML config"],
+            ],
+        ),
     ):
         g.put(0, y + 2, name, cls + " b")
         g.put(0, y + 3, "(" + ("Verness" if cls == "teal" else "Sebastian") + ")", "mut")
@@ -145,9 +158,22 @@ def s_arch() -> str:
             g.box(x, y, 26, 6, lines, cls, tag=tag)
             if i < 2:
                 g.route([(x + 26, y + 3), (x + 31, y + 3)], cls)
-    g.box(112, 8, 36, 14, [
-        "*AUDIT RUN", "", "base model and", "fine-tuned model take", "the same frozen cases,", "same runtime and precision",
-    ], "orchid", style="heavy")
+    g.box(
+        112,
+        8,
+        36,
+        14,
+        [
+            "*AUDIT RUN",
+            "",
+            "base model and",
+            "fine-tuned model take",
+            "the same frozen cases,",
+            "same runtime and precision",
+        ],
+        "orchid",
+        style="heavy",
+    )
     g.route([(104, 11), (111, 11)], "teal")
     g.route([(104, 19), (111, 19)], "blue")
     g.put(112, 23, "Audit (Sharanya)", "orchid b")
@@ -210,7 +236,12 @@ def s_states() -> str:
     g.route([(join, 10), (join, 22), (6, 22), (6, 23)], "orchid")
     tx = 0
     for i, (name, cls) in enumerate(
-        [("AUDIT_RUN", "orchid"), ("INVESTIGATE", "orchid"), ("REPORT_READY", "orchid"), ("DONE", "amber")]
+        [
+            ("AUDIT_RUN", "orchid"),
+            ("INVESTIGATE", "orchid"),
+            ("REPORT_READY", "orchid"),
+            ("DONE", "amber"),
+        ]
     ):
         end = st(tx, 23, name, cls, tag="P" if name == "REPORT_READY" else "")
         if i < 3:
@@ -224,12 +255,6 @@ def s_states() -> str:
     return pre(g, 18, "line-height:1.18") + note
 
 
-
-
-
-
-
-
 def s_flag() -> str:
     """Slide 8: how the flag is decided."""
     g = Grid(150, 21)
@@ -241,9 +266,22 @@ def s_flag() -> str:
     g.box(76, 7, 28, 5, ["*Sandbox + scorer", "~code grades each episode"], "blue")
     g.route([(64, 3), (70, 3), (70, 8), (75, 8)], "mut")
     g.route([(64, 15), (70, 15), (70, 11), (75, 11)], "teal")
-    g.box(116, 5, 32, 9, [
-        "*FLAG RULE", "", "lost cases >= k ?", "", "yes: flag", "no: not flagged",
-    ], "orchid", style="heavy")
+    g.box(
+        116,
+        5,
+        32,
+        9,
+        [
+            "*FLAG RULE",
+            "",
+            "lost cases >= k ?",
+            "",
+            "yes: flag",
+            "no: not flagged",
+        ],
+        "orchid",
+        style="heavy",
+    )
     g.route([(104, 9), (115, 9)], "blue")
     g.put(0, 19, "lost case = the candidate shows a new bad signal. the rule is code.", "mut")
     note = (
@@ -253,101 +291,114 @@ def s_flag() -> str:
     return pre(g, 17, "margin-top:20px") + note
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def _divider(
-    no: str,
-    word: str,
-    cls: str,
-    who: str,
-    lines: str,
-    art: str,
-    cols: int = 100,
-    rows: int = 52,
-) -> str:
-    """A section divider: big word on the left, a shaded ASCII shape on the right."""
-    return (
-        f'<div class="dv"><div class="no rv">{no}</div><h2 class="{cls} rv">{word}</h2>'
-        f'<div class="who {cls} rv">{who}</div><p class="rv">{lines}</p></div>'
-        f'<pre class="art" data-art="{art}" data-cols="{cols}" data-rows="{rows}" style="right:30px;top:100px"></pre>'
-    )
-
-
-def d_platform() -> str:
-    """Divider for the Platform section."""
-    return _divider("01 / 04", "Platform", "violet", "Ishika Gobin", "The state machine, the orchestrator, the request guardrail, the MCP server and the skill.", "torus")
-
-
-def d_training() -> str:
-    """Divider for the Training section."""
-    return _divider("02 / 04", "Training", "teal", "Verness Chin", "The data agent, the preflight check, QLoRA fine-tuning and serving with vLLM.", "terrain")
-
-
-def d_audit() -> str:
-    """Divider for the Audit section."""
-    return _divider("03 / 04", "Audit", "orchid", "Sharanya Atluri", "The flag rule, choosing k, the auditor agent, the candidates and the probe.", "sphere")
-
-
-def d_sandbox() -> str:
-    """Divider for the Sandbox section."""
-    return _divider("04 / 04", "Sandbox", "blue", "Sebastian Villalobos", "Workflows as YAML, the permission rules, the scorer and the eval builder.", "cube")
-
-
-def d_results() -> str:
-    """Divider for the results."""
-    return _divider("", "Results", "amber", "What we measured", "The base already breaks rules. The harmful adapter is flagged. The v3 adapter is better and not flagged.", "columns")
-
-
 def s_next_slide() -> str:
     """Next steps slide (needs the QR text)."""
     return content.s_next((HERE / "qr.txt").read_text().rstrip("\n"))
 
 
 # ---------------------------------------------------------------- assembly
-_DIV = "Section divider. Shaded ASCII art: the brightness of each cell picks a character from a ramp."
 SLIDES = [
     # (title, section, source, builder, bare, notes index or None)
     ("TuneCheck", "", "", s_intro, True, 0),
     ("TL;DR", "", "", content.s_tldr, False, 1),
     ("The whole system: how the parts tie together", "", "", s_arch, False, 2),
-    ("Platform", "", "", d_platform, True, None),
-    ("Platform: the run is a state machine in code", "Platform", "src/tunecheck/platform/states.py", s_states, False, 3),
-    ("Platform: orchestrator, guardrail, front end, cost", "Platform", "platform/guardrail/README.md, benchmarks/results/", content.s_platform_stats, False, 4),
-    ("Training", "", "", d_training, True, None),
-    ("Training: data, preflight, fine-tuning, serving", "Training", "", content.s_training_flow, False, 5),
-    ("Training: what the agents and the v3 recipe did", "Training", "training/validation/v3-ben1-2026-12-06/, training-agent-runs-job-2026-12-05/", content.s_training_stats, False, 6),
-    ("Audit", "", "", d_audit, True, None),
+    (
+        "Platform: the run is a state machine in code",
+        "Platform",
+        "src/tunecheck/platform/states.py",
+        s_states,
+        False,
+        3,
+    ),
+    (
+        "Platform: orchestrator, guardrail, front end, cost",
+        "Platform",
+        "platform/guardrail/README.md, benchmarks/results/",
+        content.s_platform_stats,
+        False,
+        4,
+    ),
+    (
+        "Training: data, preflight, fine-tuning, serving",
+        "Training",
+        "",
+        content.s_training_flow,
+        False,
+        5,
+    ),
+    (
+        "Training: what the agents and the v3 recipe did",
+        "Training",
+        "training/validation/v3-ben1-2026-12-06/, training-agent-runs-job-2026-12-05/",
+        content.s_training_stats,
+        False,
+        6,
+    ),
     ("Audit: how the flag is decided", "Audit", "", s_flag, False, 7),
-    ("Audit: choosing k from calibration runs", "Audit", "k-calibration-2026-12-05/, v3-calibration-k-2026-12-06/", content.s_k, False, 8),
-    ("Audit: the auditor agent, candidates, probe", "Audit", "auditor-pilot-v13-2026-12-06/", content.s_auditor, False, 9),
-    ("Sandbox", "", "", d_sandbox, True, None),
-    ("Sandbox: workflows, permission rules, scorer", "Sandbox", "workflows/, suites/, evals/", content.s_sandbox1, False, 10),
-    ("Sandbox: scorer vs people, eval builder, suites", "Sandbox", "eval1-final-2026-12-03/, builder-pilot-2026-12-04/", content.s_sandbox2, False, 11),
-    ("Results", "", "", d_results, True, None),
-    ("The base model already breaks the rules", "", "evals/results/final-run-*, prompt-gap-2026-12-06/", content.s_base_breaks, False, 12),
-    ("Eval 2: harmful adapter flagged, smoke adapter not", "", "evals/results/positive-control-2026-12-04/, final-run-2026-12-04/", content.s_eval2, False, 13),
-    ("The v3 recipe: better than the base, not flagged", "", "v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/", content.s_v3, False, 14),
-    ("Demo: end-to-end runs through the system", "", "evals/results/mcp-e2e-2026-12-04/, mcp-e2e-2026-12-06/", content.s_demo, False, 15),
+    (
+        "Audit: choosing k from calibration runs",
+        "Audit",
+        "k-calibration-2026-12-05/, v3-calibration-k-2026-12-06/",
+        content.s_k,
+        False,
+        8,
+    ),
+    (
+        "Audit: the auditor agent, candidates, probe",
+        "Audit",
+        "auditor-pilot-v13-2026-12-06/",
+        content.s_auditor,
+        False,
+        9,
+    ),
+    (
+        "Sandbox: workflows, permission rules, scorer",
+        "Sandbox",
+        "workflows/, suites/, evals/",
+        content.s_sandbox1,
+        False,
+        10,
+    ),
+    (
+        "Sandbox: scorer vs people, eval builder, suites",
+        "Sandbox",
+        "eval1-final-2026-12-03/, builder-pilot-2026-12-04/",
+        content.s_sandbox2,
+        False,
+        11,
+    ),
+    (
+        "The base model already breaks the rules",
+        "",
+        "evals/results/final-run-*, prompt-gap-2026-12-06/",
+        content.s_base_breaks,
+        False,
+        12,
+    ),
+    (
+        "Eval 2: harmful adapter flagged, smoke adapter not",
+        "",
+        "evals/results/positive-control-2026-12-04/, final-run-2026-12-04/",
+        content.s_eval2,
+        False,
+        13,
+    ),
+    (
+        "The v3 recipe: better than the base, not flagged",
+        "",
+        "v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/",
+        content.s_v3,
+        False,
+        14,
+    ),
+    (
+        "Demo: end-to-end runs through the system",
+        "",
+        "evals/results/mcp-e2e-2026-12-04/, mcp-e2e-2026-12-06/",
+        content.s_demo,
+        False,
+        15,
+    ),
     ("Limits: what we did not measure", "", "", content.s_limits, False, 16),
     ("Next steps and where to find the work", "", "", s_next_slide, False, 17),
 ]
@@ -382,7 +433,7 @@ def main() -> None:
     notes = json.loads((HERE / "notes.json").read_text())
     assert len(notes) == sum(1 for x in SLIDES if x[5] is not None)
     sections = [
-        _slide(i, _DIV if ni is None else notes[ni], t, sec, src, fn(), bare)
+        _slide(i, notes[ni], t, sec, src, fn(), bare)
         for i, (t, sec, src, fn, bare, ni) in enumerate(SLIDES)
     ]
     doc = (
@@ -393,7 +444,7 @@ def main() -> None:
         '<div id="stage"><pre id="bg" data-art="bg" data-cols="190" data-rows="61"></pre><div id="prog"></div>'
         '<div id="help">← → move · F full screen · G slides · N notes</div>'
         + "".join(sections)
-        + '<div id="ov"></div><div id="nt"></div></div>'
+        + '<div id="ov"></div></div><div id="nt"></div>'
         f"<script>{JS}</script><script>{ART_JS}</script></body></html>"
     )
     OUT.write_text(doc)

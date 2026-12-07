@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Character-grid drawing helpers for the ASCII diagrams in the HTML deck.
 
 A Grid is a 2D array of (character, css class). Boxes, arrows and text are placed by
@@ -111,7 +112,7 @@ class Grid:
     ) -> None:
         """Draw a line through the points (axis-aligned), with an arrowhead at the end."""
         h, v = ("┄", "┆") if dashed else ("─", "│")
-        for a, b in zip(pts, pts[1:]):
+        for a, b in zip(pts, pts[1:], strict=False):
             (x1, y1), (x2, y2) = a, b
             if y1 == y2:
                 for x in range(min(x1, x2), max(x1, x2) + 1):

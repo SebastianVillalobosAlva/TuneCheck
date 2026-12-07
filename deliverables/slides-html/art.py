@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """JavaScript for the shaded ASCII art (tone fields): a brightness value per cell is mapped
 to a character from a ramp (" .:-=+*#%@"), so shapes read as shaded, sculptural text.
 
