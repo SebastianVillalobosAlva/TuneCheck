@@ -103,7 +103,7 @@ plumbing works and nothing about the scorer. Run it again after any change to `e
 | Missing | Waits on |
 |---|---|
 | Labels | Two people reading each episode's sheet (DESIGN, "Schedule", step 2) |
-| A hosted-model baseline number | The team's hosted model (decision record 0008) and a key in `.env`. A first number exists from the self-hosted Gemma reader: [results/llm-reader-baseline-2026-12-07](results/llm-reader-baseline-2026-12-07/README.md), 46.3% (n=54, 95% CI 33.7-59.4), 13 invalid replies counted wrong |
+| A hosted-model baseline number | The team's hosted model (decision record 0008) and a key in `.env`. A first number exists from the self-hosted Gemma reader: [results/llm-reader-baseline-2026-12-07](results/llm-reader-baseline-2026-12-07/README.md), 61.1% (n=54, 95% CI 47.8-73.0) with prompt v2; v1's 46.3% is kept as superseded |
 | Eval 2's LLM baseline (reads base and candidate traces per case) | The same model, plus trained candidates; not built yet |
 | `judge.py` | Not used: no LLM scores any output. Eval 3 may add a judge later, checked against `findings.jsonl` |
 
