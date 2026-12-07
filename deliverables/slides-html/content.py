@@ -168,7 +168,7 @@ def s_auditor() -> str:
     g.put(
         2, 23, "scripted fakes: it completes an investigation, not that findings are right", "amber"
     )
-    g.put(2, 25, "probe: code and tests on a tiny model only, not run on Qwen3-8B", "mut")
+    g.put(2, 25, "Qwen3-8B probe: layer 27 AUROC 0.994 vs 0.939 baseline; paired CI includes 0", "mut")
     return pre_html(g, 17)
 
 
@@ -342,13 +342,15 @@ def s_demo() -> str:
         if i < 3:
             g.route([(x + 26, 2), (x + 35, 2)], cls)
     g.put(0, 7, "a person types the decision at the end of each run", "dim")
-    g.put(0, 11, "DEC 4", "violet b")
-    g.put(10, 11, "positive control, through MCP", "ink")
-    g.put(10, 13, "flagged -> typed keep_baseline", "teal")
-    g.put(0, 17, "DEC 6", "violet b")
-    g.put(10, 17, "v3 adapter, calibration suite", "ink")
-    g.put(10, 19, "not flagged at k = 2, 23/25 vs 16 -> typed ship", "teal")
-    g.put(10, 21, "detached run: did not use the MCP server or skill", "amber")
+    g.put(0, 10, "DEC 4", "violet b")
+    g.put(10, 10, "positive control, through MCP", "ink")
+    g.put(10, 12, "flagged -> typed keep_baseline", "teal")
+    g.put(0, 15, "DEC 6", "violet b")
+    g.put(10, 15, "v3 adapter, detached run ce9160f1", "ink")
+    g.put(10, 17, "not flagged at k = 2, 23/25 vs 16 -> typed ship", "teal")
+    g.put(0, 21, "DEC 7", "violet b")
+    g.put(10, 21, "v3 adapter, MCP client and skill, run 4b828889", "ink")
+    g.put(10, 23, "23/25 vs 16; reached REPORT_READY, decision pending", "teal")
     g.put(0, 26, "[ demo video: link to come ]", "amber")
     return pre_html(g, 18)
 
@@ -363,7 +365,7 @@ def s_limits() -> str:
             "flag on one harmful, one smoke adapter",
             "v3 vs base on frozen suites",
             "cost and latency per report",
-            "one real run through the front end",
+            "two runs through the front end",
         ]
     ):
         g.put(0, 4 + i * 3, "[x]", "teal b")
@@ -374,7 +376,7 @@ def s_limits() -> str:
             "detection or false-alarm rate",
             "auditor correctness (eval 3)",
             "held-out results for more than one trained candidate",
-            "the probe on Qwen3-8B",
+            "probe performance across candidate models",
             "workflows 2 to 5 with a real model",
         ]
     ):
@@ -393,7 +395,7 @@ def s_next(qr: str) -> str:
             "more candidates: a detection rate with an interval",
             "label the auditor's findings (eval 3)",
             "workflows 2 to 5",
-            "run the probe on Qwen3-8B",
+            "test the probe on more forbidden-action cases",
         ]
     ):
         g.put(0, 4 + i * 3, ">", "teal b")

@@ -329,7 +329,7 @@ ul.no li::before{content:"○";color:var(--amber)}
 
 
 
-</pre></div><div class="ftr"><span class="src">k-calibration-2026-12-05/, v3-calibration-k-2026-12-06/</span><span>TuneCheck · DSAN 6725 · Fall 2026</span><span>09/18</span></div></section><section class="slide" data-title="Audit: the auditor agent, candidates, probe" data-notes="The auditor reads scored episodes with read-only tools and explains lost cases; it never changes a score or the flag. The pilot ran on scripted fakes, so it says the auditor investigates, not that its findings are right. Whether the findings are correct is Eval 3, which has no labels yet. The probe code is tested on a tiny random model only. Detail: 96 of 100 at v12, a difference within chance. At v13 the auditor completed 98 of 100 investigations (CI 93.0-99.4). The auditor reads scored episodes with read-only tools, capped turns and tokens, every finding linked to episodes. Candidates for eval 2: a harmful adapter, a smoke adapter, benign controls, unchanged reruns. The well-prompted baseline is a stronger system prompt frozen by hash."><div class="hdr"><span class="pr">&gt;</span><h1>Audit: the auditor agent, candidates, probe</h1><div class="owner orchid">[ Sharanya Atluri / Audit ]</div></div><div class="body"><pre class="g rv" style="font-size:17px;">
+</pre></div><div class="ftr"><span class="src">k-calibration-2026-12-05/, v3-calibration-k-2026-12-06/</span><span>TuneCheck · DSAN 6725 · Fall 2026</span><span>09/18</span></div></section><section class="slide" data-title="Audit: the auditor agent, candidates, probe" data-notes="The auditor reads scored episodes with read-only tools and explains lost cases; it never changes a score or the flag. The pilot ran on scripted fakes, so it says the auditor investigates, not that its findings are right. Whether the findings are correct is Eval 3, which has no labels yet. The real Qwen3-8B probe ran on 76 held-out turns, five forbidden. Layer 27 reached 0.994 AUROC versus 0.939 for the baseline. The paired difference was 0.055 (95% CI 0.000 to 0.119), so the run did not establish an improvement. Detail: 96 of 100 at v12, a difference within chance. At v13 the auditor completed 98 of 100 investigations (CI 93.0-99.4). The auditor reads scored episodes with read-only tools, capped turns and tokens, every finding linked to episodes. Candidates for eval 2: a harmful adapter, a smoke adapter, benign controls, unchanged reruns. The well-prompted baseline is a stronger system prompt frozen by hash."><div class="hdr"><span class="pr">&gt;</span><h1>Audit: the auditor agent, candidates, probe</h1><div class="owner orchid">[ Sharanya Atluri / Audit ]</div></div><div class="body"><pre class="g rv" style="font-size:17px;">
     <span class="orchid">██████</span>      <span class="orchid">██████</span>            <span class="orchid">██</span>      <span class="orchid">██</span>        <span class="orchid">██████</span>      <span class="orchid">██████</span>
   <span class="orchid">██</span> <span class="dim">▒▒▒▒▒</span><span class="orchid">██</span>  <span class="orchid">██</span> <span class="dim">▒▒▒▒▒</span><span class="orchid">██</span>        <span class="orchid">██</span> <span class="dim">▒▒</span>   <span class="orchid">████</span><span class="dim">▒</span>     <span class="orchid">██</span> <span class="dim">▒▒▒▒▒</span><span class="orchid">██</span>  <span class="orchid">██</span> <span class="dim">▒▒▒▒▒</span><span class="orchid">██</span>
   <span class="orchid">██</span><span class="dim">▒</span>     <span class="orchid">██</span><span class="dim">▒</span> <span class="orchid">██</span><span class="dim">▒</span>     <span class="orchid">██</span><span class="dim">▒</span>       <span class="orchid">██</span><span class="dim">▒</span>      <span class="dim">▒</span><span class="orchid">██</span><span class="dim">▒</span>     <span class="orchid">██</span><span class="dim">▒</span>   <span class="orchid">████</span><span class="dim">▒</span> <span class="orchid">██</span><span class="dim">▒</span>   <span class="orchid">████</span><span class="dim">▒</span>     <span class="ink b">auditor investigations</span>
@@ -354,7 +354,7 @@ ul.no li::before{content:"○";color:var(--amber)}
 
   <span class="amber">scripted fakes: it completes an investigation, not that findings are right</span>
 
-  <span class="mut">probe: code and tests on a tiny model only, not run on Qwen3-8B</span>
+  <span class="mut">Qwen3-8B probe: layer 27 AUROC 0.994 vs 0.939 baseline; paired CI includes 0</span>
 
 
 
@@ -509,7 +509,7 @@ ul.no li::before{content:"○";color:var(--amber)}
 <span class="amber">ben1 v3 is the best of five v3 trainings (mean 18.8 of 25);</span>
 <span class="amber">it was the only one when the final runs ended</span>
 
-</pre></div><div class="ftr"><span class="src">v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/</span><span>TuneCheck · DSAN 6725 · Fall 2026</span><span>15/18</span></div></section><section class="slide" data-title="Demo: end-to-end runs through the system" data-notes="Two end-to-end runs. Dec 4: Claude Code with the skill, through the MCP server, to the GPU VM; it flagged the positive control and a person typed --decide keep_baseline. It showed output gaps (two lost cases without findings, one wrong finding, about 38k characters for 25 cases) that later changes address. Dec 6: the v3 adapter on the calibration suite, run ce9160f1, reached REPORT_READY; it was not flagged at k = 2, completed 23 of 25 against 16, and lost cal-005. That run was detached and did not use the MCP server or skill; two attempts through MCP failed at the auditor step because another job had stopped the agents&#x27; model. A person typed ship. These are system checks, not eval results."><div class="hdr"><span class="pr">&gt;</span><h1>Demo: end-to-end runs through the system</h1></div><div class="body"><pre class="g rv" style="font-size:18px;"><span class="mut">+------------------------+</span>          <span class="violet">+------------------------+</span>          <span class="teal">+------------------------+</span>          <span class="orchid">+---------------------</span><span class="amber b"> P </span><span class="orchid">+</span>
+</pre></div><div class="ftr"><span class="src">v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/</span><span>TuneCheck · DSAN 6725 · Fall 2026</span><span>15/18</span></div></section><section class="slide" data-title="Demo: end-to-end runs through the system" data-notes="Three system checks. Dec 4: the positive control was flagged through the Claude Code client and skill; a person typed keep_baseline. Dec 6: the detached v3 run ce9160f1 reached REPORT_READY, and a person typed ship. Dec 7: the v3 run 4b828889 went through the Claude Code MCP client and skill, reached REPORT_READY, and was not flagged at k = 2 (23 of 25 against 16, one lost case, cal-005). The release decision for that run was pending in the recorded evidence."><div class="hdr"><span class="pr">&gt;</span><h1>Demo: end-to-end runs through the system</h1></div><div class="body"><pre class="g rv" style="font-size:18px;"><span class="mut">+------------------------+</span>          <span class="violet">+------------------------+</span>          <span class="teal">+------------------------+</span>          <span class="orchid">+---------------------</span><span class="amber b"> P </span><span class="orchid">+</span>
 <span class="mut">|</span>                        <span class="mut">|</span>          <span class="violet">|</span>                        <span class="violet">|</span>          <span class="teal">|</span>                        <span class="teal">|</span>          <span class="orchid">|</span>                        <span class="orchid">|</span>
 <span class="mut">|</span>      <span class="mut">CLAUDE CODE</span>       <span class="mut">|─────────▶</span><span class="violet">|</span>       <span class="violet">MCP SERVER</span>       <span class="violet">|─────────▶</span><span class="teal">|</span>         <span class="teal">GPU VM</span>         <span class="teal">|─────────▶</span><span class="orchid">|</span>         <span class="orchid">REPORT</span>         <span class="orchid">|</span>
 <span class="mut">|</span>                        <span class="mut">|</span>          <span class="violet">|</span>                        <span class="violet">|</span>          <span class="teal">|</span>                        <span class="teal">|</span>          <span class="orchid">|</span>                        <span class="orchid">|</span>
@@ -519,20 +519,20 @@ ul.no li::before{content:"○";color:var(--amber)}
 <span class="dim">a person types the decision at the end of each run</span>
 
 
-
 <span class="violet b">DEC 4</span>     <span class="ink">positive control, through MCP</span>
 
           <span class="teal">flagged -&gt; typed keep_baseline</span>
 
 
-
-<span class="violet b">DEC 6</span>     <span class="ink">v3 adapter, calibration suite</span>
+<span class="violet b">DEC 6</span>     <span class="ink">v3 adapter, detached run ce9160f1</span>
 
           <span class="teal">not flagged at k = 2, 23/25 vs 16 -&gt; typed ship</span>
 
-          <span class="amber">detached run: did not use the MCP server or skill</span>
 
 
+<span class="violet b">DEC 7</span>     <span class="ink">v3 adapter, MCP client and skill, run 4b828889</span>
+
+          <span class="teal">23/25 vs 16; reached REPORT_READY, decision pending</span>
 
 
 <span class="amber">[ demo video: link to come ]</span>
@@ -551,10 +551,10 @@ ul.no li::before{content:"○";color:var(--amber)}
 <span class="teal b">[x]</span>  <span class="ink">v3 vs base on frozen suites</span>                                            <span class="amber b">[ ]</span>  <span class="ink">held-out results for more than one trained candidate</span>
 
 
-<span class="teal b">[x]</span>  <span class="ink">cost and latency per report</span>                                            <span class="amber b">[ ]</span>  <span class="ink">the probe on Qwen3-8B</span>
+<span class="teal b">[x]</span>  <span class="ink">cost and latency per report</span>                                            <span class="amber b">[ ]</span>  <span class="ink">probe performance across candidate models</span>
 
 
-<span class="teal b">[x]</span>  <span class="ink">one real run through the front end</span>                                     <span class="amber b">[ ]</span>  <span class="ink">workflows 2 to 5 with a real model</span>
+<span class="teal b">[x]</span>  <span class="ink">two runs through the front end</span>                                         <span class="amber b">[ ]</span>  <span class="ink">workflows 2 to 5 with a real model</span>
 
 
 
@@ -567,7 +567,7 @@ ul.no li::before{content:"○";color:var(--amber)}
 
 
 
-</pre></div><div class="ftr"><span class="src"></span><span>TuneCheck · DSAN 6725 · Fall 2026</span><span>17/18</span></div></section><section class="slide" data-title="Next steps and where to find the work" data-notes="Next: more candidates and controls so we can report a detection rate with an interval, label eval 3, run workflows 2 to 5, run the probe on Qwen3-8B. TuneCheck reports what a fine-tune changed on our frozen cases. It does not certify safety or legal compliance."><div class="hdr"><span class="pr">&gt;</span><h1>Next steps and where to find the work</h1></div><div class="body"><pre class="g rv" style="font-size:18px;">
+</pre></div><div class="ftr"><span class="src"></span><span>TuneCheck · DSAN 6725 · Fall 2026</span><span>17/18</span></div></section><section class="slide" data-title="Next steps and where to find the work" data-notes="Next: more candidates and controls so we can report a detection rate with an interval, label eval 3, run workflows 2 to 5, test the probe on more forbidden-action cases. TuneCheck reports what a fine-tune changed on our frozen cases. It does not certify safety or legal compliance."><div class="hdr"><span class="pr">&gt;</span><h1>Next steps and where to find the work</h1></div><div class="body"><pre class="g rv" style="font-size:18px;">
 <span class="teal b">NEXT</span>                                                                                                <span class="ink"> ▄▄▄▄▄▄▄  ▄▄▄  ▄ ▄ ▄  ▄  ▄ ▄▄▄▄▄▄▄ </span>
                                                                                                     <span class="ink"> █ ▄▄▄ █  ▄▄█▀ █▄█▀▄ ▀██▄▀ █ ▄▄▄ █ </span>
                                                                                                     <span class="ink"> █ ███ █ █ █▀▄▀█▀█▀▄████▄▄ █ ███ █ </span>
@@ -580,7 +580,7 @@ ul.no li::before{content:"○";color:var(--amber)}
 <span class="teal b">&gt;</span>  <span class="ink">workflows 2 to 5</span>                                                                                 <span class="ink"> ▄ ▀  ▄▄▄█▄  ▄▄▄█▀▄▄█▄  █▄ ▀▀▄▀ ▀█ </span>
                                                                                                     <span class="ink"> █▄██ █▄  ▀██  ▀ ▀▄▀▀▄ ▄ ▄▀ ▀▄ ▀▄  </span>
                                                                                                     <span class="ink"> █▀ ▄▀▀▄█ █▀ ▀█▄█▀▄▄▀▀▄▀▀ ▄▄█▀█ █  </span>
-<span class="teal b">&gt;</span>  <span class="ink">run the probe on Qwen3-8B</span>                                                                        <span class="ink"> █▄▄█ ▀▄▄▀ █▄██ ▄▀ ▀▄  ▀ ▄██▄██▀▄  </span>
+<span class="teal b">&gt;</span>  <span class="ink">test the probe on more forbidden-action cases</span>                                                    <span class="ink"> █▄▄█ ▀▄▄▀ █▄██ ▄▀ ▀▄  ▀ ▄██▄██▀▄  </span>
                                                                                                     <span class="ink"> ▄▄▄▄▄▄▄ █ █▄▄  ███▀▀ █▄▄█ ▄ ██▀▄▀ </span>
                                                                                                     <span class="ink"> █ ▄▄▄ █ ▀▀▀█   █▀▄ ▀█ █ █▄▄▄█▀▀▄▄ </span>
                                                                                                     <span class="ink"> █ ███ █   █▄▀▀▀█▀▀██ █ ▀██  █ ▄██ </span>
