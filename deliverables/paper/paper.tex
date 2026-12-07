@@ -249,7 +249,7 @@ We built a multi-agent system that fine-tunes a model and audits it on its actio
 
 \textbf{We have no number for:} a detection rate or false-alarm rate (no trained calibration or final candidate set); auditor correctness (Eval~3; findings are not labeled); held-out accuracy for more than one trained candidate; a confirmed probe result (one run, 5 forbidden turns); correctness of the auditor's findings at any prompt version; workflows 2--5 with a real model. Further limits: the verification set covers 20 of 40 cases, the eval builder's drafts cannot yet be audited, the request guardrail has no held-out split, one person acted as reviewer and scorer author, and nobody outside Training has followed the setup guide on the VM.
 
-\textbf{Next steps.} Train calibration and final candidates and report a detection rate with an interval; check $k$ with each recipe's controls; label Eval~3; run workflows 2--5; run the probe on Qwen3-8B.
+\textbf{Next steps.} Train calibration and final candidates and report a detection rate with an interval; check $k$ with each recipe's controls; label Eval~3; run workflows 2--5; repeat the probe with more forbidden turns.
 
 \textbf{Code and data.} The repository \url{https://github.com/gu-dsan6725/fall-2026-final-project-team-04} holds the system, \code{evals/} (harness and results) and \code{docs/decisions/}. \PH{final commit hash and tag}.
 
