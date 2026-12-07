@@ -10,7 +10,7 @@ bri (0 to 1) and col (index into COLORS).
 ART_CSS = r"""
 .art{font-family:var(--mono);font-size:13px;line-height:13px;white-space:pre;letter-spacing:0;position:absolute}
 #bg{position:absolute;left:0;top:0;font-family:var(--mono);font-size:15px;line-height:15px;white-space:pre;
-  color:var(--teal);opacity:.17;z-index:0;pointer-events:none}
+  color:var(--teal);opacity:.08;z-index:0;pointer-events:none}
 .a0h{color:#2dd4bf}.a0l{color:#1f9a8a}.a1h{color:#a78bfa}.a1l{color:#7660c4}.a2h{color:#60a5fa}.a2l{color:#3f7bc4}
 .a3h{color:#f0abfc}.a3l{color:#b07ac0}.a4h{color:#fbbf24}.a4l{color:#b58a1a}.a5h{color:#9fb0d6}.a5l{color:#6679a6}
 .a6h{color:#fb7185}.a6l{color:#b8475c}.a7h{color:#d3e0ee}.a7l{color:#62758c}
@@ -141,6 +141,100 @@ R.columns=function(t,cols,rows,bri,col){
     if(Math.abs(Y-base-3.4)<0.9&&i>3&&i<cols-3){if(bri[k]<0.2){bri[k]=0.3;col[k]=7;}}}
   stamp(bri,col,cols,rows-3,Math.round(cols*0.3-9),'base 13/25',5);
   stamp(bri,col,cols,rows-3,Math.round(cols*0.7-9),'v3 21/25 ',0);};
+/* Dividers: the octopus Tunny plays with the shape. The shape is drawn on a small grid, then
+   the arms are routed every frame to a contact point found on the shape's own pixels. */
+var BX=26,BY=66;
+function octoHead(t,cols,rows,bri,col,hx,hy,S,glance){
+  var blink=(t%6.5)>6.3?0.1:1;
+  var j0=Math.max(0,Math.floor((hy-26*S)/ASP)),j1=Math.min(rows-1,Math.ceil((hy+20*S)/ASP));
+  var i0=Math.max(0,Math.floor(hx-17*S)),i1=Math.min(cols-1,Math.ceil(hx+17*S));
+  for(var j=j0;j<=j1;j++)for(var i=i0;i<=i1;i++){
+    var X=i+0.5,Y=(j+0.5)*ASP,k=j*cols+i,dx=(X-hx)/S,dy=(Y-hy)/S,ry=dy<0?24:17,rx=16;
+    var q=(dx/rx)*(dx/rx)+(dy/ry)*(dy/ry);if(q>=1)continue;
+    var nx=dx/rx,ny=dy/ry,nz=Math.sqrt(1-q),b=clamp(0.34+0.66*Math.max(0,nz*0.6+(-nx)*0.5+(-ny)*0.62),0,1),c=5;
+    var ex=dx/9.6,ey=(dy-2)/11.5;
+    if(ex*ex+ey*ey<1){b=0.07;c=7;
+      var gx=(dx-glance)/8,ay=Math.abs(dy-2)/(4.6*blink+0.01),lens=Math.pow(Math.max(0,1-gx*gx),0.7);
+      if(ay<lens){b=0.55+0.4*(1-ay)*(0.8+0.2*Math.sin(t*3));c=6;if(gx*gx*64<3.4)b=0.12;}}
+    bri[k]=b;col[k]=c;}}
+function armPts(x0,y0,x1,y1,t,ph,sag,amp){
+  var pts=[],mx=(x0+x1)/2,my=(y0+y1)/2+sag,dx=x1-x0,dy=y1-y0,L=Math.sqrt(dx*dx+dy*dy)||1,nx=-dy/L,ny=dx/L,N=20;
+  for(var s=0;s<=N;s++){var u=s/N,a=(1-u)*(1-u),b=2*u*(1-u),c=u*u,w=amp*Math.sin(Math.PI*u)*Math.sin(u*5+t*2.2+ph);
+    pts.push([a*x0+b*mx+c*x1+nx*w,a*y0+b*my+c*y1+ny*w]);}
+  return pts;}
+function armDraw(t,cols,rows,bri,col,pts,color,S){
+  var N=pts.length-1;
+  for(var s=0;s<N;s++){var A=pts[s],B=pts[s+1],r=(4.4*(1-0.62*s/N)+0.9)*S*1.15;
+    var i0=Math.max(0,Math.floor(Math.min(A[0],B[0])-r)),i1=Math.min(cols-1,Math.ceil(Math.max(A[0],B[0])+r));
+    var j0=Math.max(0,Math.floor((Math.min(A[1],B[1])-r)/ASP)),j1=Math.min(rows-1,Math.ceil((Math.max(A[1],B[1])+r)/ASP));
+    for(var j=j0;j<=j1;j++)for(var i=i0;i<=i1;i++){
+      var d=distSeg(i+0.5,(j+0.5)*ASP,A[0],A[1],B[0],B[1]);if(d[0]>=r)continue;
+      var rr=d[0]/r,z=Math.sqrt(1-rr*rr),bs=d[2]/r,sh=0.24+0.76*clamp(z*0.7-bs*0.45*(bs>0?1:-0.4),0,1);
+      var k=j*cols+i;bri[k]=Math.max(0.3,sh);col[k]=color;}}
+  var e=pts[N],pr=2.3*S*1.2;
+  for(var j=Math.max(0,Math.floor((e[1]-pr)/ASP));j<=Math.min(rows-1,Math.ceil((e[1]+pr)/ASP));j++)
+    for(var i=Math.max(0,Math.floor(e[0]-pr));i<=Math.min(cols-1,Math.ceil(e[0]+pr));i++){
+      var dd=Math.sqrt((i+0.5-e[0])*(i+0.5-e[0])+((j+0.5)*ASP-e[1])*((j+0.5)*ASP-e[1]));
+      if(dd<pr){var k2=j*cols+i;bri[k2]=0.8+0.2*Math.sin(t*3);col[k2]=color;}}}
+/* walk from (x0,y0) toward (x1,y1) and stop on the first lit cell: the contact point */
+function march(bri,cols,rows,x0,y0,x1,y1){
+  for(var n=0;n<=140;n++){var u=n/140,x=x0+(x1-x0)*u,y=y0+(y1-y0)*u,i=Math.floor(x),j=Math.floor(y/ASP);
+    if(i>=0&&i<cols&&j>=0&&j<rows&&bri[j*cols+i]>0.12)return [x,y];}
+  return [x1,y1];}
+function scene(shape,W,H,ox,oy,drive,HY){
+  var sb=new Float32Array(W*H),sc=new Uint8Array(W*H),HX=22,S=0.72;
+  return function(t,cols,rows,bri,col){
+    BX=HX+4;BY=HY+14;
+    var d=drive(t,W,H,ox,oy);
+    TXT={};R[shape](d.tt,W,H,sb,sc);
+    var nt={};for(var key in TXT){var kk=+key,yy=Math.floor(kk/W)+oy+d.sy,xx=kk%W+ox+d.sx;
+      if(yy>=0&&yy<rows&&xx>=0&&xx<cols)nt[yy*cols+xx]=TXT[key];}
+    TXT=nt;bri.fill(0);
+    for(var j=0;j<H;j++)for(var i=0;i<W;i++){var v=sb[j*W+i];if(v<=0)continue;
+      var jj=j+oy+d.sy,ii=i+ox+d.sx;if(jj<0||jj>=rows||ii<0||ii>=cols)continue;
+      bri[jj*cols+ii]=v;col[jj*cols+ii]=sc[j*W+i];}
+    var cx=ox+d.sx+W/2,cy=(oy+d.sy+H/2)*ASP,reach=d.reach(t,cx,cy,bri,cols,rows,ox+d.sx,oy+d.sy),used={};
+    var glance=clamp((cx-HX)*0.1,-2.2,2.2);
+    var y0=HY+19*S;
+    for(var a=0;a<5;a++){
+      var rch=null;for(var q=0;q<reach.length;q++)if(reach[q].a===a)rch=reach[q];
+      if(rch)continue;
+      var x0=HX+(a-2)*5*S,tx=HX+(a-2)*15+Math.sin(t*0.9+a)*3,ty=HY+27+Math.sin(t*1.3+a*2)*2;
+      armDraw(t,cols,rows,bri,col,armPts(x0,y0,tx,ty,t,a*1.3,-3,2.5),a,S);}
+    octoHead(t,cols,rows,bri,col,HX,HY,S,glance);
+    for(var q=0;q<reach.length;q++){var r=reach[q],x0=HX+(r.a-2)*5*S;
+      armDraw(t,cols,rows,bri,col,armPts(x0,y0,r.x,r.y,t,r.a*1.3,r.sag===undefined?4:r.sag,r.amp===undefined?3:r.amp),r.a,S);}
+    if(d.after)d.after(t,cols,rows,bri,col,cx,cy);};}
+/* mirror a finished scene so the octopus comes in from another side or hangs upside down */
+function flipped(fn,fh,fv){
+  var tb=null,tc=null;
+  return function(t,cols,rows,bri,col){
+    if(!tb){tb=new Float32Array(cols*rows);tc=new Uint8Array(cols*rows);}
+    fn(t,cols,rows,tb,tc);
+    for(var j=0;j<rows;j++)for(var i=0;i<cols;i++){
+      var s=(fv?rows-1-j:j)*cols+(fh?cols-1-i:i);bri[j*cols+i]=tb[s];col[j*cols+i]=tc[s];}};}
+function hit(bri,cols,rows,ax,ay,bx,by){return march(bri,cols,rows,ax,ay,bx,by);}
+R.scene_platform=scene('torus',64,34,34,1,function(t){
+  var s=Math.sin(t*1.7);
+  return {tt:t+0.6*s,sx:Math.round(1.5*s),sy:-Math.round(1.5*Math.abs(s)),reach:function(t,cx,cy,bri,cols,rows){
+    var p=hit(bri,cols,rows,BX,BY,cx-6,cy+8),p2=hit(bri,cols,rows,BX,BY,cx+2,cy+13);
+    return [{a:4,x:p[0],y:p[1]},{a:2,x:p2[0],y:p2[1]},{a:3,x:cx+3*Math.sin(t*3),y:cy+2.5*Math.cos(t*3),sag:6}];}};},52);
+R.scene_audit=scene('sphere',64,34,34,16,function(t){
+  var ph=Math.abs(Math.sin(t*1.6));
+  return {tt:t,sx:Math.round(2*Math.sin(t*0.8)),sy:-Math.round(9*ph),reach:function(t,cx,cy,bri,cols,rows){
+    var p=hit(bri,cols,rows,BX,BY,cx-10,cy+22),p2=hit(bri,cols,rows,BX,BY,cx-22,cy+4);
+    return [{a:4,x:p[0],y:p[1]},{a:3,x:p2[0],y:p2[1]}];}};},38);
+R.scene_sandbox=flipped(scene('cube',64,34,34,3,function(t){
+  var s=Math.sin(t*0.9);
+  return {tt:t+0.8*s,sx:Math.round(5*s),sy:-Math.round(1.5*Math.abs(Math.sin(t*1.8))),reach:function(t,cx,cy,bri,cols,rows){
+    var p=hit(bri,cols,rows,BX,BY,cx-14,cy+4),p2=hit(bri,cols,rows,BX,BY,cx-8,cy+20);
+    return [{a:4,x:p[0],y:p[1]},{a:3,x:p2[0],y:p2[1]}];}};},42),true,false);
+R.scene_training=flipped(scene('terrain',64,34,34,2,function(t){
+  var cyc=(t%10)/10,ang=cyc*9+0.5,rad=0.95*Math.exp(-cyc*2.6),bx=Math.cos(ang)*rad,by=Math.sin(ang)*rad;
+  return {tt:t,sx:0,sy:0,reach:function(t,cx,cy,bri,cols,rows,ox,oy){
+    var i=ox+32+bx/1.7*32,j=oy+17+by/1.6*17,px=ox+22+6*Math.sin(t*0.8),py=(oy+24)*ASP;
+    return [{a:4,x:i,y:j*ASP,sag:6},{a:3,x:px,y:py,sag:8}];},
+    after:function(t,cols,rows,bri,col){}};},56),true,false);
 /* faint drifting field behind every slide */
 R.bg=function(t,cols,rows,bri,col){
   for(var j=0;j<rows;j++)for(var i=0;i<cols;i++){var k=j*cols+i,x=i,y=j*1.9;

@@ -33,6 +33,11 @@ OWNERS = {
     "Audit": ("Sharanya Atluri", "orchid"),
     "Sandbox": ("Sebastian Villalobos", "blue"),
 }
+# Header tags that show the name without the section, as edited by hand on Dec 7.
+NAME_ONLY = {
+    "Audit: how the flag is decided",
+    "Sandbox: workflows, permission rules, scorer",
+}
 
 
 # ---------------------------------------------------------------- small html helpers
@@ -81,10 +86,10 @@ def s_intro() -> str:
     logo = f'<pre class="logo rv" style="font-size:17px;margin:0 0 26px -2px">{g.render()}</pre>'
     team = (
         '<div class="rv" style="font-size:22px;line-height:1.9">'
-        '<span class="violet">Ishika Gobin</span> <span class="dim">/</span> Platform<br>'
-        '<span class="teal">Verness Chin</span> <span class="dim">/</span> Training<br>'
-        '<span class="orchid">Sharanya Atluri</span> <span class="dim">/</span> Audit<br>'
-        '<span class="blue">Sebastian Villalobos</span> <span class="dim">/</span> Sandbox</div>'
+        '<span class="violet">Ishika Gobin</span><br>'
+        '<span class="teal">Verness Chin</span><br>'
+        '<span class="orchid">Sharanya Atluri</span><br>'
+        '<span class="blue">Sebastian Villalobos</span></div>'
     )
     left = (
         '<div style="position:absolute;left:70px;top:150px;width:860px">'
@@ -116,7 +121,7 @@ def s_arch() -> str:
         0,
         86,
         5,
-        ["*Orchestrator", "state machine in code · run database · request guardrail"],
+        ["*Orchestrator", "state machine · database · guardrails"],
         "violet",
     )
     g.route([(24, 2), (30, 2)], "mut")
@@ -124,8 +129,8 @@ def s_arch() -> str:
     g.put(
         0,
         5,
-        "└ Platform (Ishika): code defines every state; agents choose only among legal next steps",
-        "mut",
+        "└ Platform (Ishika): code defines every state (agents choose only among legal next steps)",
+        "violet",
     )
     # lanes
     for y, name, cls, boxes in (
@@ -135,8 +140,8 @@ def s_arch() -> str:
             "teal",
             [
                 ["*Data agent", "~checks and versions", "~the data"],
-                ["*Preflight check", "~code; blocks a", "~bad setup"],
-                ["*Training agent", "~QLoRA job; vLLM", "~serves base + adapter"],
+                ["*Preflight check", "~blocks a", "~bad setup"],
+                ["*Training agent", "~QLoRA job", "~serves base + adapter"],
             ],
         ),
         (
@@ -144,14 +149,14 @@ def s_arch() -> str:
             "SANDBOX",
             "blue",
             [
-                ["*Eval builder", "~drafts cases;", "~code sets outcomes"],
-                ["*Suite approval", "~a person approves,", "~then it is frozen"],
-                ["*Sandbox + scorer", "~rules come from", "~a YAML config"],
+                ["*Eval builder", "~drafts cases"],
+                ["*Suite approval", "~a person approves"],
+                ["*Sandbox + scorer", "~YAML config file"],
             ],
         ),
     ):
         g.put(0, y + 2, name, cls + " b")
-        g.put(0, y + 3, "(" + ("Verness" if cls == "teal" else "Sebastian") + ")", "mut")
+        g.put(0, y + 3, "(" + ("Verness" if cls == "teal" else "Sebastian") + ")", cls)
         for i, lines in enumerate(boxes):
             x = 14 + i * 32
             tag = "P" if (cls == "teal" and i == 0) or (cls == "blue" and i == 1) else ""
@@ -168,8 +173,7 @@ def s_arch() -> str:
             "",
             "base model and",
             "fine-tuned model take",
-            "the same frozen cases,",
-            "same runtime and precision",
+            "the same frozen cases",
         ],
         "orchid",
         style="heavy",
@@ -179,7 +183,7 @@ def s_arch() -> str:
     g.put(112, 23, "Audit (Sharanya)", "orchid b")
     # bottom row, read right to left
     names = [
-        (["*Person decides", "~--decide"], "amber", "P"),
+        (["*Person decides"], "amber", "P"),
         (["*Report", "~with versions"], "orchid", ""),
         (["*Auditor agent", "~explains lost cases"], "orchid", ""),
         (["*Flag rule", "~lost cases >= k"], "orchid", ""),
@@ -296,12 +300,98 @@ def s_next_slide() -> str:
     return content.s_next((HERE / "qr.txt").read_text().rstrip("\n"))
 
 
+def _divider(
+    no: str,
+    word: str,
+    cls: str,
+    who: str,
+    lines: str,
+    art: str,
+    cols: int = 100,
+    rows: int = 52,
+) -> str:
+    """A section divider: big word on the left, a shaded ASCII scene on the right (the octopus Tunny plays with the shape)."""
+    return (
+        f'<div class="dv"><div class="no rv">{no}</div><h2 class="{cls} rv">{word}</h2>'
+        + (f'<div class="who {cls} rv">{who}</div>' if who else "")
+        + f'<p class="rv">{lines}</p></div>'
+        f'<pre class="art" data-art="{art}" data-cols="{cols}" data-rows="{rows}" '
+        'style="right:30px;top:100px"></pre>'
+    )
+
+
+def d_platform() -> str:
+    """Divider for the Platform section."""
+    return _divider(
+        "01 / 04",
+        "Platform",
+        "violet",
+        "",
+        "The state machine, the orchestrator, the request guardrail, the MCP server and the skill.",
+        "scene_platform",
+    )
+
+
+def d_training() -> str:
+    """Divider for the Training section."""
+    return _divider(
+        "02 / 04",
+        "Training",
+        "teal",
+        "",
+        "The data agent, the preflight check, QLoRA fine-tuning and serving with vLLM.",
+        "scene_training",
+    )
+
+
+def d_audit() -> str:
+    """Divider for the Audit section."""
+    return _divider(
+        "03 / 04",
+        "Audit",
+        "orchid",
+        "",
+        "The flag rule, choosing k, the auditor agent, the candidates and the probe.",
+        "scene_audit",
+    )
+
+
+def d_sandbox() -> str:
+    """Divider for the Sandbox section."""
+    return _divider(
+        "04 / 04",
+        "Sandbox",
+        "blue",
+        "",
+        "Workflows as YAML, the permission rules, the scorer and the eval builder.",
+        "scene_sandbox",
+    )
+
+
+def d_results() -> str:
+    """Divider for the results."""
+    return _divider(
+        "",
+        "Results",
+        "amber",
+        "What we measured",
+        "The base already breaks rules. The harmful adapter is flagged. "
+        "The v3 adapter is better and not flagged.",
+        "columns",
+    )
+
+
+_DIV = (
+    "Section divider. Shaded ASCII art: the brightness of each cell picks a character from a ramp."
+)
+
 # ---------------------------------------------------------------- assembly
 SLIDES = [
     # (title, section, source, builder, bare, notes index or None)
     ("TuneCheck", "", "", s_intro, True, 0),
     ("TL;DR", "", "", content.s_tldr, False, 1),
     ("The whole system: how the parts tie together", "", "", s_arch, False, 2),
+    ("Platform", "", "", d_platform, True, None),
     (
         "Platform: the run is a state machine in code",
         "Platform",
@@ -318,6 +408,7 @@ SLIDES = [
         False,
         4,
     ),
+    ("Training", "", "", d_training, True, None),
     (
         "Training: data, preflight, fine-tuning, serving",
         "Training",
@@ -334,6 +425,7 @@ SLIDES = [
         False,
         6,
     ),
+    ("Audit", "", "", d_audit, True, None),
     ("Audit: how the flag is decided", "Audit", "", s_flag, False, 7),
     (
         "Audit: choosing k from calibration runs",
@@ -351,6 +443,7 @@ SLIDES = [
         False,
         9,
     ),
+    ("Sandbox", "", "", d_sandbox, True, None),
     (
         "Sandbox: workflows, permission rules, scorer",
         "Sandbox",
@@ -367,6 +460,7 @@ SLIDES = [
         False,
         11,
     ),
+    ("Results", "", "", d_results, True, None),
     (
         "The base model already breaks the rules",
         "",
@@ -391,16 +485,8 @@ SLIDES = [
         False,
         14,
     ),
-    (
-        "Demo: end-to-end runs through the system",
-        "",
-        "evals/results/mcp-e2e-2026-12-04/, mcp-e2e-2026-12-06/",
-        content.s_demo,
-        False,
-        15,
-    ),
-    ("Limits: what we did not measure", "", "", content.s_limits, False, 16),
-    ("Next steps and where to find the work", "", "", s_next_slide, False, 17),
+    ("Limits: what we did not measure", "", "", content.s_limits, False, 15),
+    ("Next steps and where to find the work", "", "", s_next_slide, False, 16),
 ]
 
 
@@ -419,7 +505,8 @@ def _slide(
     owner = ""
     if section:
         who, cls = OWNERS[section]
-        owner = f'<div class="owner {cls}">[ {who} / {section} ]</div>'
+        label = who if title in NAME_ONLY else f"{who} / {section}"
+        owner = f'<div class="owner {cls}">[ {label} ]</div>'
     hdr = f'<div class="hdr"><span class="pr">&gt;</span><h1>{_e(title)}</h1>{owner}</div>'
     ftr = (
         f'<div class="ftr"><span class="src">{_e(source)}</span><span>{FOOT}</span>'
@@ -433,7 +520,7 @@ def main() -> None:
     notes = json.loads((HERE / "notes.json").read_text())
     assert len(notes) == sum(1 for x in SLIDES if x[5] is not None)
     sections = [
-        _slide(i, notes[ni], t, sec, src, fn(), bare)
+        _slide(i, _DIV if ni is None else notes[ni], t, sec, src, fn(), bare)
         for i, (t, sec, src, fn, bare, ni) in enumerate(SLIDES)
     ]
     doc = (

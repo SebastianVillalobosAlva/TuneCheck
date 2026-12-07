@@ -208,7 +208,7 @@ def bigtext(
         for r, row in enumerate(rows):
             for c, bit in enumerate(row):
                 if bit == "1":
-                    g.put(i * gw + c * px + 1, r + 1, "▒" * px, "dim")
+                    g.put(i * gw + c * px + 1, r + 1, "▒" * px, "shade")
     for i, ch in enumerate(text):
         rows = _FONT[ch].split()
         for r, row in enumerate(rows):
@@ -230,7 +230,7 @@ def pbar(
     """Draw a shaded progress bar: filled blocks in `cls`, the rest as light shade."""
     k = round(width * n / total)
     g.put(x, y, "█" * k, cls)
-    g.put(x + k, y, "░" * (width - k), "dim")
+    g.put(x + k, y, "░" * (width - k), "shade")
 
 
 def pre_html(
