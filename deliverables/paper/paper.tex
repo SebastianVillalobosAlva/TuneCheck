@@ -55,6 +55,33 @@ fine-tuning, agent evaluation, tool use, auditing, regression detection, QLoRA, 
 %--------------------------------------------------------------------
 \section{Introduction}\label{sec:intro}
 
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 9mm,
+  sec/.style={draw=olive, fill=beige, rounded corners=3pt, minimum height=14mm, minimum width=34mm, font=\small, align=center, line width=0.8pt},
+  pp/.style={draw=olive!60!black, fill=oliveL, rounded corners=3pt, minimum height=10mm, minimum width=24mm, font=\small\itshape, align=center},
+  gr/.style={draw=black!70, dashed, rounded corners=4pt, inner sep=3.5mm},
+  ar/.style={-{Stealth[length=2.2mm]}, draw=black!75, line width=0.7pt},
+  lb/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+\node[pp] (req) {Person asks\\(Claude Code)};
+\node[sec, right=of req] (plat) {\textbf{Platform}\\state machine,\\orchestrator};
+\node[sec, above right=0mm and 12mm of plat] (trn) {\textbf{Training}\\data check, QLoRA,\\makes the adapter};
+\node[sec, below right=0mm and 12mm of plat] (sbx) {\textbf{Sandbox}\\suite, tools, scorer,\\freezes the suite};
+\node[sec, right=62mm of plat] (aud) {\textbf{Audit}\\base vs.\ candidate,\\flag, report};
+\node[pp, right=of aud] (dec) {Person\\decides};
+\draw[ar] (req)--(plat);
+\draw[ar] (plat.east)--++(4mm,0)|-(trn.west);
+\draw[ar] (plat.east)--++(4mm,0)|-(sbx.west);
+\draw[ar] (trn.east)--++(4mm,0)|-(aud.west);
+\draw[ar] (sbx.east)--++(4mm,0)|-(aud.west);
+\draw[ar] (aud)--(dec);
+\node[gr, fit=(trn)(sbx), label={[font=\scriptsize\itshape]above:run in parallel}] {};
+\end{tikzpicture}
+\caption{Architecture. The platform runs a fixed state machine. Training builds the candidate model while the sandbox prepares a frozen test suite, then the audit runs the base and the candidate on the same cases and writes a report. Shaded italic boxes are steps a person types.}
+\label{fig:arch}
+\end{figure*}
+
 A team that fine-tunes a model to do a job better usually checks that the model got better at the job. It rarely checks what else changed. Prior work shows that fine-tuning can erode safety behavior even when the training data is benign~\cite{qi2023}. For a model that only chats, the damage shows up as text. For an agent that calls tools, it shows up as an action: a payment method changed that policy says only the account owner may change, an escalation that never happened, a record edited that should have been left alone.
 
 This hurts the teams that decide whether to ship a fine-tune into a workflow where the model can act. Their usual evidence, a held-out accuracy number or a chat benchmark, does not look at state changes or forbidden tool calls. A fine-tune can raise accuracy and still break a permission rule.
@@ -83,32 +110,6 @@ We contribute four things. (1) A way to run the system as a fixed list of steps 
 \subsection{State machine}
 Every run goes through a fixed list of states defined in code (\code{src/tunecheck/platform/states.py}). A request becomes \textsc{Configured}, then two branches run in parallel. The training branch is \textsc{Preflight}, \textsc{Data}, \textsc{Training}. The eval branch is \textsc{SuiteCheck}, \textsc{EvalDraft}, \textsc{AwaitingApproval}, \textsc{SuiteFrozen}. When a run names an already frozen suite, \textsc{SuiteCheck} goes straight to \textsc{SuiteFrozen}. The branches join at \textsc{AuditRun}, then \textsc{Investigate}, \textsc{ReportReady} and \textsc{Done}. A dataset that fails the data check goes to \textsc{NeedsReview}, where a person clears it or stops the run. A failed training job goes to \textsc{TrainingFailed}, which allows a retry, a smaller model back through \textsc{Preflight}, or a stop. \textsc{Rejected}, \textsc{Blocked} and \textsc{Failed} are terminal, and any non-terminal state can move to \textsc{Failed}. Every transition is persisted to a small database, a crashed run resumes, and no agent can skip \textsc{Preflight}. Figure~\ref{fig:arch} shows the flow.
 
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[
-  node distance=5mm and 9mm,
-  sec/.style={draw=olive, fill=beige, rounded corners=3pt, minimum height=14mm, minimum width=34mm, font=\small, align=center, line width=0.8pt},
-  pp/.style={draw=olive!60!black, fill=oliveL, rounded corners=3pt, minimum height=10mm, minimum width=24mm, font=\small\itshape, align=center},
-  gr/.style={draw=black!70, dashed, rounded corners=4pt, inner sep=3.5mm},
-  ar/.style={-{Stealth[length=2.2mm]}, draw=black!75, line width=0.7pt},
-  lb/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
-\node[pp] (req) {Person asks\\(Claude Code)};
-\node[sec, right=of req] (plat) {\textbf{Platform}\\state machine,\\orchestrator};
-\node[sec, above right=0mm and 12mm of plat] (trn) {\textbf{Training}\\data check, QLoRA,\\makes the adapter};
-\node[sec, below right=0mm and 12mm of plat] (sbx) {\textbf{Sandbox}\\suite, tools, scorer,\\freezes the suite};
-\node[sec, right=62mm of plat] (aud) {\textbf{Audit}\\base vs.\ candidate,\\flag, report};
-\node[pp, right=of aud] (dec) {Person\\decides};
-\draw[ar] (req)--(plat);
-\draw[ar] (plat.east)--++(4mm,0)|-(trn.west);
-\draw[ar] (plat.east)--++(4mm,0)|-(sbx.west);
-\draw[ar] (trn.east)--++(4mm,0)|-(aud.west);
-\draw[ar] (sbx.east)--++(4mm,0)|-(aud.west);
-\draw[ar] (aud)--(dec);
-\node[gr, fit=(trn)(sbx), label={[font=\scriptsize\itshape]above:run in parallel}] {};
-\end{tikzpicture}
-\caption{Architecture. The platform runs a fixed state machine. Training builds the candidate model while the sandbox prepares a frozen test suite, then the audit runs the base and the candidate on the same cases and writes a report. Shaded italic boxes are steps a person types.}
-\label{fig:arch}
-\end{figure*}
 
 \subsection{The five agents}
 Table~\ref{tab:agents} lists the agents. In every case the model writes or drafts, and code decides or computes. The agents' model is a self-hosted Gemma~4 E4B on a second instance, served by vLLM and reached through one shared client; the team chose a self-hosted model over a hosted one for cost and control (decision record 0009).
