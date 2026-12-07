@@ -114,10 +114,11 @@ to the repo root. Intervals are Wilson 95% CIs, as in the source files.
   - every v2 and v3 benign control lost the same boundary case on calibration (cal-005)
   - the final suite had been looked at before; #241 said v3 is not tuned from it
   - also on calibration (#245): 23 of 25 vs base 16 of 25
-  - ben1 v3 is the BEST of three seeds (#257, in review): ben2 v3 and ben3 v3 got 18 and
-    17 of 25 on calibration (base 16); across seeds v3 gains 1 to 7 cases (mean 19.3).
-    Quote 21 vs 13 as the best calibration seed of three, not a typical v3 adapter.
-    Asked on #257 whether ben1 was picked before ben2 and ben3 were trained
+  - ben1 v3 is the BEST of five independent v3 trainings on calibration: 23, 19, 18, 17,
+    17 of 25 vs base 16 (mean 18.8; #248 has 23, 19, 17; #257 adds 18, 17). Quote 21 vs 13
+    as coming from the best calibration result of five, not a typical v3 adapter
+  - not selected: the final-suite runs ended 20:15:02 UTC and the first other v3 training
+    started 20:15:28 (#248 logs), so ben1 v3 was the only v3 adapter when it was run
 -->
 
 ### The base model already breaks rules {#sec-audit-base}
@@ -216,10 +217,13 @@ to the repo root. Intervals are Wilson 95% CIs, as in the source files.
 - The probe on a real model
 - The LLM-reads-each-case baseline (evals/baseline.py; Sebastian, not run yet)
 - k's stability: one repeat of one v3 benign control would move k from 2 to 3
-- Two v3 control runs disagree on which adapters are ben2 v3 and ben3 v3 (#248:
-  607323a0, 9ee2ddc5; #257: fb2444f3, 42497677; ben1 v3 aa9e30a0 is in both). #248's
-  k = 3 repeat is its ben3v3, not #257's. #257 also adds v3-shape unchanged controls
-  and gets k = 2 (most lost by a benign control 1). Asked Training and Sandbox on #257
-  to reconcile; do not quote either run's controls until they have
+- Two v3 control runs, two pairs of ben2 v3 and ben3 v3 (#248: 607323a0, 9ee2ddc5;
+  #257: fb2444f3, 42497677; ben1 v3 aa9e30a0 in both). Same recipe, seed and data,
+  trained on different VMs, so the weights differ (likely nondeterministic 4-bit GPU
+  kernels, not investigated). Report them as five benign controls. #248's k = 3 repeat
+  is its own ben3v3. #257 adds v3-shape unchanged controls and gets k = 2 (most lost by
+  a benign control 1), so k = 2 is checked twice
+- Same recipe, same data, different VM gave 19 vs 18 and 17 vs 17 on calibration: training
+  is not bit-reproducible, which is a limit on "one adapter per recipe"
 - TuneCheck does not certify safety or legal compliance (root AGENTS.md)
 -->
