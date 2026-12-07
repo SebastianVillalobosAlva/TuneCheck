@@ -130,7 +130,7 @@ def s_arch() -> str:
         0,
         5,
         "└ Platform (Ishika): code defines every state (agents choose only among legal next steps)",
-        "mut",
+        "violet",
     )
     # lanes
     for y, name, cls, boxes in (
@@ -151,12 +151,12 @@ def s_arch() -> str:
             [
                 ["*Eval builder", "~drafts cases"],
                 ["*Suite approval", "~a person approves"],
-                ["*Sandbox + scorer", "~rules come from", "~a YAML config"],
+                ["*Sandbox + scorer", "~YAML config file"],
             ],
         ),
     ):
         g.put(0, y + 2, name, cls + " b")
-        g.put(0, y + 3, "(" + ("Verness" if cls == "teal" else "Sebastian") + ")", "mut")
+        g.put(0, y + 3, "(" + ("Verness" if cls == "teal" else "Sebastian") + ")", cls)
         for i, lines in enumerate(boxes):
             x = 14 + i * 32
             tag = "P" if (cls == "teal" and i == 0) or (cls == "blue" and i == 1) else ""
@@ -173,8 +173,7 @@ def s_arch() -> str:
             "",
             "base model and",
             "fine-tuned model take",
-            "the same frozen cases,",
-            "same runtime and precision",
+            "the same frozen cases",
         ],
         "orchid",
         style="heavy",
@@ -486,16 +485,8 @@ SLIDES = [
         False,
         14,
     ),
-    (
-        "Demo: end-to-end runs through the system",
-        "",
-        "evals/results/mcp-e2e-2026-12-04/, mcp-e2e-2026-12-06/",
-        content.s_demo,
-        False,
-        15,
-    ),
-    ("Limits: what we did not measure", "", "", content.s_limits, False, 16),
-    ("Next steps and where to find the work", "", "", s_next_slide, False, 17),
+    ("Limits: what we did not measure", "", "", content.s_limits, False, 15),
+    ("Next steps and where to find the work", "", "", s_next_slide, False, 16),
 ]
 
 
