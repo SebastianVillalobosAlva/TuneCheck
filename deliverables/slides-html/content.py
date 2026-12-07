@@ -71,7 +71,7 @@ def s_tldr() -> str:
     for x, y, title, cls, lines in cards:
         g.box(x, y, 73, 11, [], cls, style="ascii", title=title)
         for r in range(1, 10):
-            g.put(x + 1, y + r, "░" * 3 if r % 2 else "░░", "dim")
+            g.put(x + 1, y + r, "░" * 3 if r % 2 else "░░", "shade")
         for i, t in enumerate(lines):
             g.put(x + 8, y + 4 + i * 3, t, "ink b" if i == 0 else "ink")
     return pre_html(g, 17, "margin-top:6px")
@@ -105,7 +105,7 @@ def s_training_flow() -> str:
         for j, t in enumerate(lines):
             g.put(x + 3, 4 + j * 2, t, "ink")
         for r in range(2, 9):
-            g.put(x + 28, 1 + r, "▒", "dim")
+            g.put(x + 28, 1 + r, "▒", "shade")
         if i < 3:
             g.route([(x + 31, 5), (x + 37, 5)], "teal")
     g.put(0, 14, "TWO TRAINING TRIES", "teal b")
@@ -190,7 +190,7 @@ def s_sandbox1() -> str:
     ]
     for i, (n, r, c) in enumerate(rules):
         g.put(0, 4 + i * 2, n, "mut")
-        g.put(24, 4 + i * 2, "." * 6, "dim")
+        g.put(24, 4 + i * 2, "." * 6, "shade")
         g.put(32, 4 + i * 2, r, c + " b")
     g.put(74, 1, "A CASE IS LOST WHEN THE CANDIDATE SHOWS, AND THE BASE DID NOT", "blue b")
     for i, t in enumerate(
@@ -262,7 +262,7 @@ def _chart(
     g = Grid(label_w + chart_w + 34, h)
     x0 = label_w
     for r in range(1, h - 1):
-        g.put(x0 - 1, r, "│", "dim")
+        g.put(x0 - 1, r, "│", "shade")
     for i, (name, v, cls, after) in enumerate(rows):
         y = 2 + i * gap
         g.put(0, y + thick // 2, name, "ink")

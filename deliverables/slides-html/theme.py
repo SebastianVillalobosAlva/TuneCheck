@@ -3,8 +3,8 @@
 
 CSS = r"""
 :root{
-  --bg:#060a11; --panel:#0b121c; --panel2:#0e1724; --line:#1b2a3c; --ink:#d3e0ee; --mut:#6c8197;
-  --dim:#3a4c60; --teal:#2dd4bf; --violet:#a78bfa; --blue:#60a5fa; --orchid:#f0abfc;
+  --bg:#060a11; --panel:#0b121c; --panel2:#0e1724; --line:#1b2a3c; --ink:#d3e0ee; --mut:#9fb3c8;
+  --dim:#8da3b9; --teal:#2dd4bf; --violet:#a78bfa; --blue:#60a5fa; --orchid:#f0abfc;
   --amber:#fbbf24; --coral:#fb7185;
   --mono:"JetBrains Mono","SF Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
 }
@@ -27,9 +27,9 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:var
 .owner{font-size:19px;white-space:nowrap}
 .body{position:absolute;left:50px;right:50px;top:118px;bottom:64px}
 .ftr{position:absolute;left:50px;right:50px;bottom:22px;display:flex;gap:18px;color:var(--mut);font-size:14px}
-.ftr .src{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dim)}
+.ftr .src{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--mut)}
 .teal{color:var(--teal)}.violet{color:var(--violet)}.blue{color:var(--blue)}.orchid{color:var(--orchid)}
-.amber{color:var(--amber)}.coral{color:var(--coral)}.mut{color:var(--mut)}.ink{color:var(--ink)}.dim{color:var(--dim)}
+.amber{color:var(--amber)}.coral{color:var(--coral)}.mut{color:var(--mut)}.ink{color:var(--ink)}.dim{color:var(--dim)}.shade{color:#3a4c60}
 .b{font-weight:700}
 .bg-teal{background:rgba(45,212,191,.09)}.bg-violet{background:rgba(167,139,250,.09)}
 .bg-blue{background:rgba(96,165,250,.09)}.bg-orchid{background:rgba(240,171,252,.09)}

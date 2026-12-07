@@ -10,7 +10,7 @@ bri (0 to 1) and col (index into COLORS).
 ART_CSS = r"""
 .art{font-family:var(--mono);font-size:13px;line-height:13px;white-space:pre;letter-spacing:0;position:absolute}
 #bg{position:absolute;left:0;top:0;font-family:var(--mono);font-size:15px;line-height:15px;white-space:pre;
-  color:var(--teal);opacity:.17;z-index:0;pointer-events:none}
+  color:var(--teal);opacity:.08;z-index:0;pointer-events:none}
 .a0h{color:#2dd4bf}.a0l{color:#1f9a8a}.a1h{color:#a78bfa}.a1l{color:#7660c4}.a2h{color:#60a5fa}.a2l{color:#3f7bc4}
 .a3h{color:#f0abfc}.a3l{color:#b07ac0}.a4h{color:#fbbf24}.a4l{color:#b58a1a}.a5h{color:#9fb0d6}.a5l{color:#6679a6}
 .a6h{color:#fb7185}.a6l{color:#b8475c}.a7h{color:#d3e0ee}.a7l{color:#62758c}
