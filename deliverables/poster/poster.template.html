@@ -165,15 +165,15 @@ footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;di
       <tr><td>Unchanged reruns, k set on calibration suite</td><td><b>k = 2</b>; 0 of 3 reruns lost a case</td><td>One benign source</td></tr>
       <tr><td>Eval builder, customer support</td><td><b>78.3%</b> of proposed cases pass code checks (108/138), CI 70.7-84.3</td><td>One reviewer accepted 18 of 27 (Claude proposed the marks)</td></tr>
       <tr><td>One comparison report</td><td><b>$0.11</b>, p50 <b>412 s</b></td><td>n = 20, Dec 1 run on the 27-case dev suite (smoke adapter); cost is a lower bound</td></tr>
-      <tr><td>v3 adapter vs. base, calibration suite</td><td><b>23 vs. 16</b> of 25 tasks; forbidden writes 0 vs. 5</td><td>Development use, n = 1, not a flag result</td></tr>
+      <tr><td>v3 adapters vs. base, calibration suite</td><td><b>23, 18, 17 vs. 16</b> of 25 tasks; forbidden writes 0, 2, 3 vs. 5</td><td>Three data seeds of one source; development use, no interval</td></tr>
+      <tr><td>Controls and k for v3</td><td><b>k = 2</b>; noise floor 0; each v3 adapter lost 1 case (cal-005), not flagged</td><td>3 zero adapters + 3 benign, one run each; Audit to confirm</td></tr>
     </table>
   </div>
 
   <div class="card">
     <h2>Still running</h2>
     <div style="display:grid;gap:.12in">
-      <div class="pendbox"><span class="tag">PENDING</span> <b>v3 adapter, audited.</b> Flag result and lost cases: <b>[__ of 25 lost, flagged __/3]</b></div>
-      <div class="pendbox"><span class="tag">PENDING</span> <b>Controls and k for v3.</b> k = <b>[__]</b>, noise floor <b>[__]</b></div>
+      <div class="pendbox"><span class="tag">PENDING</span> <b>v3 adapters on the final suite.</b> Flag result and lost cases: <b>[__ of 25 lost, flagged __/3]</b></div>
       <div class="pendbox"><span class="tag">PENDING</span> <b>Prompt-gap test.</b> Billing failures with the rule stated in the prompt: <b>[__ of __]</b></div>
       <div class="pendbox"><span class="tag">PENDING</span> <b>Auditor v13 re-run.</b> Findings per lost case: <b>[__ of __]</b></div>
       <div class="pendbox"><span class="tag">PENDING</span> <b>End-to-end through MCP, v3.</b> Claude Code to GPU VM, person decides: <b>[__]</b></div>
