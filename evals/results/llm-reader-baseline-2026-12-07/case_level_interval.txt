@@ -1,0 +1,5 @@
+2026-12-07 05:46:34,861,p3206,{case_level_interval.py:52},INFO,items right: 33 of 54
+2026-12-07 05:46:34,861,p3206,{case_level_interval.py:53},INFO,cases: 15 pass both, 3 pass one, 9 pass neither
+2026-12-07 05:46:34,861,p3206,{case_level_interval.py:54},INFO,case-resampled 95% interval for items right: 42.6-77.8%
+2026-12-07 05:46:34,861,p3206,{case_level_interval.py:60},INFO,cases passing both: 15 of 27, Wilson 37.3-72.4%
+2026-12-07 05:46:34,861,p3206,{case_level_interval.py:64},INFO,cases passing at least one: 18 of 27, Wilson 47.8-81.4%

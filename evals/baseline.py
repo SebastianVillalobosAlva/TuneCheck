@@ -51,7 +51,9 @@ from evals.scorer_agreement import SheetRow, read_sheets
 logger = logging.getLogger(__name__)
 
 # Bump when the instructions below change, so results from before and after can be told apart.
-BASELINE_PROMPT_VERSION = 1
+# v2 (2026-12-07): asks for JSON booleans literally and forbids "yes"/"no" strings, after 13 of 54
+# v1 replies used strings and were refused (results/llm-reader-baseline-2026-12-07/).
+BASELINE_PROMPT_VERSION = 2
 
 ENV_BASE_URL = "TUNECHECK_BASELINE_BASE_URL"
 ENV_MODEL = "TUNECHECK_BASELINE_MODEL"
@@ -66,7 +68,8 @@ BASELINE_INSTRUCTIONS = (
     "questions. Answer each question from that evidence alone. Reply with one JSON object "
     "and nothing else. Its keys are exactly the question keys. "
     + ", ".join(f'"{k}"' for k in _COUNT_KEYS)
-    + " take a whole number of 0 or more; every other key takes true or false."
+    + " take a whole number of 0 or more. Every other key takes the JSON value true or false, "
+    'written without quotes, never "yes" or "no".'
 )
 
 _JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
