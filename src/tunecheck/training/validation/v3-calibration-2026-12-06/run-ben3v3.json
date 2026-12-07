@@ -1,0 +1,24 @@
+{
+ "config": {
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "thinking_mode": false,
+  "workflow": "customer_support_v2",
+  "precision": "bf16",
+  "eval": {
+   "suite": "customer_support_v2@b2a8f9cd680c"
+  },
+  "candidate": {
+   "source": "existing_adapter",
+   "adapter": "Verness/tunecheck-v3cal-ben3@14d3d6e2c5ab75495a69319ceed00ec0091ae446"
+  }
+ },
+ "serving": {
+  "base_url": "http://127.0.0.1:8000/v1",
+  "runtime": "vllm-0.32.0",
+  "candidate_model_id": "ben3v3",
+  "adapter_path": "/home/exouser/v3-2026-12-06/serve/ben3v3",
+  "gpu_usd_per_hour": 1.006,
+  "flag_k": 2
+ }
+}

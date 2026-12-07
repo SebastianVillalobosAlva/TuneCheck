@@ -1,0 +1,58 @@
+2026-12-06 23:13:42,553,p57549,{main.py:391},INFO,task: 'audit the support adapter'
+2026-12-06 23:13:42,590,p57549,{database.py:842},INFO,run b5a606fa7d03459eb1697e9599f940e7: created
+2026-12-06 23:13:42,630,p57549,{database.py:885},INFO,run b5a606fa7d03459eb1697e9599f940e7: REQUEST -> CONFIGURED ('config given with the request')
+2026-12-06 23:13:42,645,p57549,{database.py:910},INFO,run b5a606fa7d03459eb1697e9599f940e7: started both branches
+2026-12-06 23:13:42,691,p57549,{database.py:885},INFO,run b5a606fa7d03459eb1697e9599f940e7: SUITE_CHECK -> SUITE_FROZEN ('frozen suite customer_support_v2@b2a8f9cd680c, approved by Sebastian Villalobos when it was frozen')
+2026-12-06 23:13:42,745,p57549,{_client.py:1025},INFO,HTTP Request: GET http://127.0.0.1:8000/version "HTTP/1.1 200 OK"
+2026-12-06 23:13:42,747,p57549,{_client.py:1025},INFO,HTTP Request: GET http://127.0.0.1:8000/v1/models "HTTP/1.1 200 OK"
+2026-12-06 23:13:42,750,p57549,{_client.py:1025},INFO,HTTP Request: GET http://127.0.0.1:8000/server_info?config_format=json "HTTP/1.1 200 OK"
+2026-12-06 23:13:43,859,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:44,833,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:46,887,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:48,316,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:49,402,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:50,370,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:53,094,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:53,855,p57549,{_client.py:1025},INFO,HTTP Request: POST http://127.0.0.1:8000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 23:13:53,904,p57549,{preflight.py:349},INFO,preflight passed (training-preflight-4); checks {'workflow_supported': True, 'server_verified': True, 'server_available': True, 'memory_fits': True, 'tool_use': True}
+2026-12-06 23:13:53,929,p57549,{database.py:885},INFO,run b5a606fa7d03459eb1697e9599f940e7: PREFLIGHT -> DATA ('preflight passed (training-preflight-4)')
+2026-12-06 23:13:53,954,p57549,{database.py:885},INFO,run b5a606fa7d03459eb1697e9599f940e7: SUITE_FROZEN -> AUDIT_RUN ('frozen suite customer_support_v2@b2a8f9cd680c')
+2026-12-06 23:13:53,976,p57549,{database.py:885},INFO,run b5a606fa7d03459eb1697e9599f940e7: DATA -> TRAINING ('no dataset to check: existing adapter')
+2026-12-06 23:13:53,986,p57549,{database.py:885},INFO,run b5a606fa7d03459eb1697e9599f940e7: TRAINING -> AUDIT_RUN ('no training: existing adapter')
+2026-12-06 23:13:54,022,p57549,{_client.py:1025},INFO,HTTP Request: GET http://127.0.0.1:8000/version "HTTP/1.1 200 OK"
+2026-12-06 23:13:54,023,p57549,{_client.py:1025},INFO,HTTP Request: GET http://127.0.0.1:8000/v1/models "HTTP/1.1 200 OK"
+2026-12-06 23:13:54,025,p57549,{_client.py:1025},INFO,HTTP Request: GET http://127.0.0.1:8000/server_info?config_format=json "HTTP/1.1 200 OK"
+2026-12-06 23:13:54,394,p57549,{_client.py:1085},INFO,HTTP Request: HEAD https://huggingface.co/Verness/tunecheck-v3cal-u22/resolve/ffb60c6d757975029510bf367a36afc85af20069/adapter_model.safetensors "HTTP/1.1 302 Found"
+2026-12-06 23:13:54,446,p57549,{_client.py:1085},INFO,HTTP Request: GET https://huggingface.co/api/models/Verness/tunecheck-v3cal-u22/xet-read-token/ffb60c6d757975029510bf367a36afc85af20069 "HTTP/1.1 200 OK"
+2026-12-06 23:13:55,917,p57549,{_client.py:1085},INFO,HTTP Request: HEAD https://huggingface.co/Verness/tunecheck-v3cal-u22/resolve/ffb60c6d757975029510bf367a36afc85af20069/adapter_config.json "HTTP/1.1 200 OK"
+2026-12-06 23:13:55,975,p57549,{_client.py:1085},INFO,HTTP Request: GET https://huggingface.co/Verness/tunecheck-v3cal-u22/resolve/ffb60c6d757975029510bf367a36afc85af20069/adapter_config.json "HTTP/1.1 200 OK"
+2026-12-06 23:13:55,976,p57549,{graph.py:157},ERROR,run b5a606fa7d03459eb1697e9599f940e7: AUDIT_RUN handler raised
+Traceback (most recent call last):
+  File "/home/exouser/tunecheck-v3/src/tunecheck/platform/graph.py", line 155, in _run_handler
+    step = handler(run)
+           ^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-v3/src/tunecheck/platform/served_run.py", line 979, in check_then_run
+    return handler(run)
+           ^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-v3/src/tunecheck/platform/served_run.py", line 800, in audit_run
+    comparison, used = retry_server_errors(
+                       ^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-v3/src/tunecheck/platform/orchestrator.py", line 397, in retry_server_errors
+    return attempt(), number
+           ^^^^^^^^^
+  File "/home/exouser/tunecheck-v3/src/tunecheck/platform/served_run.py", line 801, in <lambda>
+    lambda: _run_audit(run, audit_dir),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-v3/src/tunecheck/platform/served_run.py", line 854, in _run_audit
+    build_arms(run.config, target),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-v3/src/tunecheck/platform/served_run.py", line 447, in _training_arms
+    return prepare_audit_arms(
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/exouser/tunecheck-v3/src/tunecheck/training/audit_serving.py", line 327, in prepare_audit_arms
+    raise _not_verified(result["errors"])
+tunecheck.training.audit_serving.ServingNotVerifiedError: serving is not verified: adapter directory contains unexpected files or directories
+2026-12-06 23:13:56,003,p57549,{database.py:885},INFO,run b5a606fa7d03459eb1697e9599f940e7: AUDIT_RUN -> FAILED ('AUDIT_RUN handler raised ServingNotVerifiedError: serving is not verified: adapter directory contains unexpected files or directories')
+2026-12-06 23:13:56,005,p57549,{graph.py:438},INFO,run b5a606fa7d03459eb1697e9599f940e7: base_model=Qwen/Qwen3-8B end_to_end_s=13.420 person_wait_s=0.000 machine_s=13.420 comparison_usd=0.0031 training_usd=0.0000 training_s=0.000 handler_runs=5 candidate_source=existing_adapter training_attempts=0 training_retries=0 model_switches=0 unreported_usage=AUDIT_RUN
+2026-12-06 23:13:56,007,p57549,{graph.py:424},INFO,run b5a606fa7d03459eb1697e9599f940e7: cost report saved to /home/exouser/v3-2026-12-06/runs-cal/b5a606fa7d03459eb1697e9599f940e7/cost_and_latency.json
+run b5a606fa7d03459eb1697e9599f940e7 ended in FAILED: AUDIT_RUN handler raised ServingNotVerifiedError: serving is not verified: adapter directory contains unexpected files or directories

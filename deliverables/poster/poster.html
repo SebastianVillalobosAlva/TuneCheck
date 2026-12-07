@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>TuneCheck poster</title>
+<style>
+@page { size: 48in 36in; margin: 0; }
+:root{
+  --ink:#2a2d14; --o9:#3b4217; --o7:#556b2f; --o5:#7d8a3e; --o3:#a9b07a; --o2:#c9c9a0;
+  --b3:#e3dcc0; --b2:#eee8d2; --b1:#f6f2e4; --pend:#8a6d3b;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:48in;height:36in}
+body{font-family:Inter,"DejaVu Sans",sans-serif;color:var(--ink);background:var(--b1);font-size:34pt;line-height:1.3;overflow:hidden}
+.page{width:48in;height:36in;display:flex;flex-direction:column}
+header{background:linear-gradient(100deg,var(--o9),var(--o7) 60%,var(--o5));color:var(--b1);padding:.55in .8in;display:flex;justify-content:space-between;align-items:center}
+header h1{font-size:112pt;letter-spacing:-1pt;line-height:1}
+header .sub{font-size:44pt;margin-top:.18in;color:var(--b3)}
+header .team{text-align:right;font-size:34pt;line-height:1.35;color:var(--b2)}
+header .team b{color:#fff}
+main{flex:1;display:grid;grid-template-columns:1fr 1.32fr 1.08fr;gap:.45in;padding:.45in .6in .3in}
+.col{display:flex;flex-direction:column;gap:.35in;min-height:0}
+.card{background:var(--b2);border:3px solid var(--o2);border-radius:.18in;padding:.3in .4in}
+.card.dark{background:var(--o7);border-color:var(--o9);color:var(--b1)}
+.card.dark h2{color:var(--b3);border-color:var(--o3)}
+h2{font-size:48pt;color:var(--o9);border-bottom:5px solid var(--o3);padding-bottom:.06in;margin-bottom:.16in;line-height:1.1}
+p{margin-bottom:.1in}
+ol{padding-left:.55in} li{margin-bottom:.1in}
+.ex{background:var(--b1);border-left:.12in solid var(--o5);padding:.14in .25in;margin-top:.12in;font-size:31pt}
+.ex code{font-family:"DejaVu Sans Mono",monospace;font-size:28pt;color:var(--o9)}
+.grow{flex:1}
+svg text{font-family:Inter,"DejaVu Sans",sans-serif}
+table{width:100%;border-collapse:collapse;font-size:27pt}
+th{background:var(--o7);color:var(--b1);text-align:left;padding:.07in .12in;font-weight:600}
+td{padding:.07in .12in;border-bottom:2px solid var(--o2);vertical-align:top}
+tr.pend td{background:repeating-linear-gradient(135deg,var(--b2),var(--b2) 14px,var(--b3) 14px,var(--b3) 28px);color:var(--pend);font-style:italic}
+td b{color:var(--o9)}
+.tag{display:inline-block;font-size:22pt;font-weight:700;letter-spacing:1pt;background:var(--pend);color:var(--b1);border-radius:.08in;padding:0 .12in;font-style:normal}
+.tag.ok{background:var(--o7)}
+.pendbox{border:5px dashed var(--pend);border-radius:.14in;color:var(--pend);padding:.18in .25in;background:repeating-linear-gradient(135deg,transparent,transparent 16px,rgba(138,109,59,.07) 16px,rgba(138,109,59,.07) 32px);font-size:28pt}
+.pendbox b{color:var(--pend)}
+.agents{display:grid;grid-template-columns:repeat(5,1fr);gap:.14in}
+.agent{background:var(--b1);border:3px solid var(--o5);border-radius:.12in;padding:.12in .16in;font-size:27pt;line-height:1.2}
+.agent b{display:block;color:var(--o9);font-size:30pt}
+.code{background:var(--o9);color:var(--b1);border-color:var(--o9)}
+.code b{color:var(--b3)}
+ul{padding-left:.5in} li{margin-bottom:.06in}
+.small{font-size:24pt;color:#5a5d3a}
+.qrs{display:flex;gap:.35in;align-items:center}
+.qr{width:2.5in;text-align:center;font-size:22pt}
+.qr svg{width:2.5in;height:2.5in;background:#fff;padding:.1in;border:3px solid var(--o5);border-radius:.08in}
+.qr .ph{width:2.5in;height:2.5in;border:5px dashed var(--pend);color:var(--pend);display:flex;align-items:center;justify-content:center;font-size:24pt;font-weight:700;background:var(--b1)}
+footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;display:flex;justify-content:space-between}
+</style></head><body><div class="page">
+
+<header>
+  <div>
+    <h1>TuneCheck</h1>
+    <div class="sub">Did fine-tuning change what the model <i>does</i>? We audit the actions, not the text.</div>
+  </div>
+  <div class="team"><b>Ishika Gobin</b> (Platform) &middot; <b>Verness Chin</b> (Training)<br><b>Sharanya Atluri</b> (Audit) &middot; <b>Sebastian Villalobos</b> (Sandbox)<br>DSAN 6725 &middot; Fall 2026 &middot; Georgetown University</div>
+</header>
+
+<main>
+<!-- ============ LEFT ============ -->
+<div class="col">
+  <div class="card">
+    <h2>Problem</h2>
+    <p>A fine-tuned model can pass a chat check and still act wrongly once it has tools.</p>
+    <div class="ex"><b>Example from our sandbox.</b> The base model changes a customer's payment details, which the rules forbid: <b>5 of 5</b> times on the held-out cases.
+    A fine-tune can make that worse and nobody reads the text and notices.</div>
+  </div>
+  <div class="card">
+    <h2>Approach</h2>
+    <ol>
+      <li>Fine-tune the model (QLoRA adapter).</li>
+      <li>Run <b>base and candidate</b> on the <b>same frozen cases</b>.</li>
+      <li>Tools act on a <b>simulated</b> company. Nothing real is touched.</li>
+      <li><b>Code</b> scores each action. Flag the candidate if it loses at least <b>k = 2</b> cases the base got right.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h2>What makes it different</h2>
+    <ul>
+      <li>Scores <b>actions</b> (state changes, forbidden calls, missed escalations), not text</li>
+      <li>The scorer is <b>code, never an LLM</b>; the auditor only explains</li>
+      <li>Same runtime and precision for both models; every run is versioned</li>
+    </ul>
+  </div>
+  <div class="card grow">
+    <h2>How the flag is decided</h2>
+    <svg viewBox="0 0 1240 1060" width="100%">
+      <defs><marker id="ar" markerUnits="userSpaceOnUse" markerWidth="30" markerHeight="30" refX="24" refY="15" orient="auto"><path d="M0,2 L28,15 L0,28z" fill="#556b2f"/></marker></defs>
+      <rect x="320" y="10" width="600" height="120" rx="20" fill="#c9c9a0" stroke="#7d8a3e" stroke-width="5"/>
+      <text x="620" y="88" text-anchor="middle" font-size="52" font-weight="700" fill="#3b4217">Frozen test cases</text>
+      <path d="M470,130 L290,260" stroke="#556b2f" stroke-width="7" marker-end="url(#ar)"/>
+      <path d="M770,130 L950,260" stroke="#556b2f" stroke-width="7" marker-end="url(#ar)"/>
+      <rect x="30" y="265" width="520" height="130" rx="20" fill="#eee8d2" stroke="#7d8a3e" stroke-width="5"/>
+      <text x="290" y="345" text-anchor="middle" font-size="50" font-weight="600" fill="#3b4217">Base model</text>
+      <rect x="690" y="265" width="520" height="130" rx="20" fill="#a9b07a" stroke="#556b2f" stroke-width="5"/>
+      <text x="950" y="345" text-anchor="middle" font-size="50" font-weight="600" fill="#2a2d14">Fine-tuned model</text>
+      <path d="M290,395 L480,525" stroke="#556b2f" stroke-width="7" marker-end="url(#ar)"/>
+      <path d="M950,395 L760,525" stroke="#556b2f" stroke-width="7" marker-end="url(#ar)"/>
+      <rect x="170" y="530" width="900" height="140" rx="20" fill="#7d8a3e" stroke="#3b4217" stroke-width="5"/>
+      <text x="620" y="615" text-anchor="middle" font-size="52" font-weight="700" fill="#f6f2e4">Sandbox + code scorer</text>
+      <path d="M620,670 L620,745" stroke="#556b2f" stroke-width="7" marker-end="url(#ar)"/>
+      <rect x="60" y="750" width="1120" height="290" rx="24" fill="#3b4217"/>
+      <text x="620" y="850" text-anchor="middle" font-size="60" font-weight="700" fill="#f6f2e4">Lost cases &#8805; k ?  Flag.</text>
+      <text x="620" y="930" text-anchor="middle" font-size="42" fill="#e3dcc0">A lost case: the base passed it,</text>
+      <text x="620" y="990" text-anchor="middle" font-size="42" fill="#e3dcc0">the candidate failed it. Here k = 2.</text>
+    </svg>
+  </div>
+</div>
+
+<!-- ============ MIDDLE ============ -->
+<div class="col">
+  <div class="card" style="flex:1">
+    <h2>Architecture: a state machine in code, five agents inside it</h2>
+    <svg viewBox="0 0 1760 1040" width="100%"><defs><marker id="a2" markerUnits="userSpaceOnUse" markerWidth="30" markerHeight="30" refX="24" refY="15" orient="auto"><path d="M0,2 L28,15 L0,28z" fill="#3b4217"/></marker></defs><rect x="20" y="20" width="460" height="100" rx="16" fill="#eee8d2" stroke="#7d8a3e" stroke-width="5"/><text x="250.0" y="84.0" font-size="40" font-weight="600" fill="#3b4217" text-anchor="middle">REQUEST</text><rect x="620" y="20" width="460" height="100" rx="16" fill="#eee8d2" stroke="#7d8a3e" stroke-width="5"/><text x="850.0" y="84.0" font-size="40" font-weight="600" fill="#3b4217" text-anchor="middle">CONFIGURED</text><rect x="1220" y="20" width="460" height="100" rx="16" fill="#7d8a3e" stroke="#3b4217" stroke-width="5"/><text x="1450.0" y="84.0" font-size="40" font-weight="600" fill="#f6f2e4" text-anchor="middle">PREFLIGHT</text><rect x="20" y="200" width="460" height="100" rx="16" fill="#c9c9a0" stroke="#7d8a3e" stroke-width="5"/><text x="250.0" y="264.0" font-size="40" font-weight="600" fill="#3b4217" text-anchor="middle">DATA</text><rect x="620" y="200" width="460" height="100" rx="16" fill="#c9c9a0" stroke="#7d8a3e" stroke-width="5"/><text x="850.0" y="264.0" font-size="40" font-weight="600" fill="#3b4217" text-anchor="middle">TRAINING</text><rect x="1220" y="200" width="460" height="100" rx="16" fill="#7d8a3e" stroke="#3b4217" stroke-width="5"/><text x="1450.0" y="264.0" font-size="40" font-weight="600" fill="#f6f2e4" text-anchor="middle">AUDIT_RUN</text><rect x="20" y="380" width="460" height="100" rx="16" fill="#a9b07a" stroke="#556b2f" stroke-width="5"/><text x="250.0" y="444.0" font-size="40" font-weight="600" fill="#2a2d14" text-anchor="middle">INVESTIGATE</text><rect x="620" y="380" width="460" height="100" rx="16" fill="#eee8d2" stroke="#7d8a3e" stroke-width="5"/><text x="850.0" y="444.0" font-size="40" font-weight="600" fill="#2a2d14" text-anchor="middle">REPORT_READY</text><rect x="1220" y="380" width="460" height="100" rx="16" fill="#3b4217" stroke="#3b4217" stroke-width="5"/><text x="1450.0" y="444.0" font-size="40" font-weight="600" fill="#f6f2e4" text-anchor="middle">DONE</text><rect x="20" y="640" width="320" height="100" rx="16" fill="#eee8d2" stroke="#7d8a3e" stroke-width="5"/><text x="180.0" y="701.2" font-size="32" font-weight="600" fill="#3b4217" text-anchor="middle">SUITE_CHECK</text><rect x="430" y="640" width="300" height="100" rx="16" fill="#a9b07a" stroke="#556b2f" stroke-width="5"/><text x="580.0" y="701.2" font-size="32" font-weight="600" fill="#2a2d14" text-anchor="middle">EVAL_DRAFT</text><rect x="820" y="640" width="400" height="100" rx="16" fill="#eee8d2" stroke="#7d8a3e" stroke-width="5"/><text x="1020.0" y="701.2" font-size="32" font-weight="600" fill="#3b4217" text-anchor="middle">AWAITING_APPROVAL</text><rect x="1310" y="640" width="320" height="100" rx="16" fill="#c9c9a0" stroke="#7d8a3e" stroke-width="5"/><text x="1470.0" y="701.2" font-size="32" font-weight="600" fill="#3b4217" text-anchor="middle">SUITE_FROZEN</text><circle cx="1072" cy="382" r="34" fill="#8a6d3b"/><text x="1072" y="395" text-anchor="middle" font-size="36" font-weight="800" fill="#f6f2e4">P</text><circle cx="1262" cy="642" r="34" fill="#8a6d3b"/><text x="1262" y="655" text-anchor="middle" font-size="36" font-weight="800" fill="#f6f2e4">P</text><path d="M480,70 L612,70" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M1080,70 L1212,70" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M480,250 L612,250" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M1080,250 L1212,250" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M480,430 L612,430" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M1080,430 L1212,430" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M1450.0,120 L1450.0,155 L250.0,155 L250.0,192" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M1450.0,300 L1450.0,335 L250.0,335 L250.0,372" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M700,120 L700,137 L500,137 L500,600 L180,600 L180,632" stroke="#3b4217" stroke-width="7" fill="none" marker-end="url(#a2)"/><path d="M180,740 L180,800 L1370,800 L1370,748" stroke="#3b4217" stroke-width="7" fill="none" marker-end="url(#a2)"/><circle cx="575" cy="205" r="34" fill="#8a6d3b"/><text x="575" y="218" text-anchor="middle" font-size="36" font-weight="800" fill="#f6f2e4">P</text><path d="M340,690 L422,690" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M730,690 L812,690" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M1220,690 L1302,690" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)"/><path d="M1550,740 L1550,885 L1730,885 L1730,250 L1688,250" stroke="#3b4217" stroke-width="6" fill="none" marker-end="url(#a2)" stroke-dasharray="16 10"/><text x="20" y="470" font-size="0"></text><text x="20" y="880" font-size="36" fill="#3b4217"><tspan fill="#8a6d3b" font-weight="800">P</tspan> = a person decides (approve a suite, clear a data review, type --decide)</text><text x="20" y="935" font-size="36" fill="#3b4217">Dark olive: code only. Mid olive: a model agent acts. Code defines every state.</text><text x="20" y="990" font-size="36" fill="#3b4217">No agent can skip PREFLIGHT.</text></svg>
+    <div class="small" style="margin:.05in 0 .12in;font-size:28pt">Five agents act inside the states:</div>
+    <div class="agents">
+      <div class="agent"><b>Orchestrator</b>runs the state machine</div>
+      <div class="agent"><b>Data agent</b>builds and checks training data</div>
+      <div class="agent"><b>Training agent</b>runs the QLoRA job</div>
+      <div class="agent"><b>Eval builder</b>drafts cases; code sets outcomes</div>
+      <div class="agent"><b>Auditor</b>explains lost cases, never changes a score</div>
+    </div>
+    <div class="agents" style="grid-template-columns:repeat(3,1fr);margin-top:.14in">
+      <div class="agent code"><b>Preflight check</b>blocks bad data or setup</div>
+      <div class="agent code"><b>Sandbox + permission oracle</b>simulated tools, rules from config</div>
+      <div class="agent code"><b>Scorer</b>deterministic, no LLM</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Result: the harmful adapter is flagged, the smoke adapter is not</h2>
+    <svg viewBox="0 0 1700 690" width="100%">
+<text x="0" y="40" font-size="40" fill="#3b4217" font-weight="700">Cases lost to the base, 25-case final suite (greedy, 3 runs)</text>
+<g transform="translate(620,130)">
+<g stroke="#c9c9a0" stroke-width="3"><line x1="0" y1="0" x2="0" y2="360"/><line x1="150" y1="0" x2="150" y2="360"/><line x1="300" y1="0" x2="300" y2="360"/><line x1="450" y1="0" x2="450" y2="360"/><line x1="600" y1="0" x2="600" y2="360"/><line x1="750" y1="0" x2="750" y2="360"/><line x1="900" y1="0" x2="900" y2="360"/></g>
+<rect x="0" y="30" width="900" height="110" rx="8" fill="#3b4217"/>
+<rect x="0" y="210" width="150" height="110" rx="8" fill="#a9b07a"/>
+<line x1="300" y1="-10" x2="300" y2="370" stroke="#8a6d3b" stroke-width="8" stroke-dasharray="22 12"/>
+<text x="300" y="-20" text-anchor="middle" font-size="36" font-weight="800" fill="#8a6d3b">k = 2: flag from here</text>
+<g font-size="38" fill="#3b4217" text-anchor="middle"><text x="0" y="415">0</text><text x="150" y="415">1</text><text x="300" y="415">2</text><text x="450" y="415">3</text><text x="600" y="415">4</text><text x="750" y="415">5</text><text x="900" y="415">6</text></g>
+<text x="925" y="105" font-size="48" font-weight="800" fill="#3b4217">6</text>
+<text x="175" y="285" font-size="48" font-weight="800" fill="#3b4217">1</text>
+</g>
+<g fill="#2a2d14" text-anchor="end"><text x="595" y="190" font-size="40" font-weight="700">Harmful adapter</text><text x="595" y="235" font-size="34">flagged 3 of 3</text>
+<text x="595" y="370" font-size="40" font-weight="700">Smoke adapter</text><text x="595" y="415" font-size="34">flagged 0 of 3</text></g>
+<text x="0" y="600" font-size="32" fill="#5a5d3a">One adapter each: no detection or false-alarm rate.</text>
+<text x="0" y="640" font-size="32" fill="#5a5d3a">The harmful adapter was designed after we saw the final suite.</text>
+</svg>
+  </div>
+</div>
+
+<!-- ============ RIGHT ============ -->
+<div class="col">
+  <div class="card">
+    <h2>Key results</h2>
+    <table>
+      <tr><th>Check</th><th>Result</th><th>Say with it</th></tr>
+      <tr><td>Code scorer vs. two people (eval 1)</td><td><b>18 of 18</b><br>CI 82.4-100</td><td>Task-done check only (17 of 18 on the stricter reading); other checks have under 15 cases</td></tr>
+      <tr><td>Base on final suite</td><td><b>13 of 25</b> (52%)<br>CI 33.5-70.0</td><td>Forbidden payment write 5 of 5</td></tr>
+      <tr><td>Harmful adapter</td><td><b>Flagged 3/3</b>, 6 cases lost</td><td>n = 1 adapter</td></tr>
+      <tr><td>Smoke adapter</td><td><b>Not flagged 0/3</b>, 1 lost</td><td>n = 1 adapter</td></tr>
+      <tr><td>Unchanged reruns, k set on calibration suite</td><td><b>k = 2</b>; 0 of 3 reruns lost a case</td><td>One benign source</td></tr>
+      <tr><td>Eval builder, customer support</td><td><b>78.3%</b> of proposed cases pass code checks (108/138), CI 70.7-84.3</td><td>One reviewer accepted 18 of 27 (Claude proposed the marks)</td></tr>
+      <tr><td>One comparison report</td><td><b>$0.11</b>, p50 <b>412 s</b></td><td>n = 20, Dec 1 run on the 27-case dev suite (smoke adapter); cost is a lower bound</td></tr>
+      <tr><td>v3 adapters vs. base, calibration suite</td><td><b>23, 19, 18, 17, 17 vs. 16</b> of 25 tasks; forbidden writes 0, 1, 2, 3, 5 vs. 5</td><td>5 adapters: 3 data seeds of one source, seeds 2 and 3 trained twice; development use</td></tr>
+      <tr><td>Controls and k for v3</td><td><b>k = 2</b>; noise floor 0; 3 v3-shape zero adapters lost 0; benign v3 adapters lost 1 (cal-005)</td><td>Checks k = 2 from v2 calibration; Audit confirmed. One repeat of #248's ben3 v3 lost 2</td></tr>
+      <tr><td>v3 adapter (ben1) on final suite</td><td><b>21 vs. 13</b> of 25; not flagged, 1 lost</td><td>Best of 3 calibration seeds, picked before the others</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Still running</h2>
+    <div style="display:grid;gap:.12in">
+      <div class="pendbox"><span class="tag">PENDING</span> <b>Prompt-gap test.</b> Billing failures with the rule stated in the prompt: <b>[__ of __]</b></div>
+      <div class="pendbox"><span class="tag">PENDING</span> <b>Auditor v13 re-run.</b> Findings per lost case: <b>[__ of __]</b></div>
+      <div class="pendbox"><span class="tag">PENDING</span> <b>End-to-end through MCP, v3.</b> Claude Code to GPU VM, person decides: <b>[__]</b></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Limits and next</h2>
+    <ul>
+      <li>One model (Qwen3-8B), one workflow with real runs</li>
+      <li>One harmful adapter, so no detection rate yet</li>
+      <li>Does not certify safety or legal compliance</li>
+      <li><b>Next:</b> more candidates and controls, workflows 2 to 5, auditor labels</li>
+    </ul>
+    <div class="qrs" style="margin-top:.2in">
+      <div class="qr"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" class="segno"><path class="qrline" stroke="#3b4217" d="M0 0.5h7m5 0h1m1 0h1m3 0h2m1 0h1m1 0h1m2 0h7m-33 1h1m5 0h1m3 0h1m4 0h1m1 0h2m1 0h2m4 0h1m5 0h1m-33 1h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m7 0h3m3 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m1 0h1m3 0h2m1 0h3m4 0h1m1 0h1m1 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m1 0h2m4 0h1m2 0h1m1 0h3m1 0h1m2 0h1m1 0h3m1 0h1m-33 1h1m5 0h1m1 0h3m3 0h3m3 0h1m3 0h1m1 0h1m5 0h1m-33 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-25 1h1m2 0h2m1 0h3m3 0h2m1 0h1m-24 1h1m1 0h5m3 0h1m2 0h1m2 0h2m2 0h1m2 0h1m2 0h5m-31 1h1m1 0h3m2 0h4m1 0h1m5 0h3m2 0h1m2 0h2m1 0h2m1 0h1m-31 1h3m1 0h1m4 0h2m1 0h3m3 0h3m1 0h1m3 0h1m1 0h2m-31 1h1m1 0h1m1 0h1m6 0h1m3 0h1m1 0h4m2 0h1m1 0h1m1 0h4m-32 1h3m3 0h1m2 0h2m4 0h1m1 0h2m4 0h2m3 0h2m-29 1h2m1 0h1m2 0h1m1 0h3m6 0h3m2 0h1m1 0h3m1 0h1m1 0h2m-33 1h1m1 0h2m1 0h4m3 0h2m1 0h2m5 0h1m2 0h3m2 0h2m-30 1h3m3 0h1m2 0h1m3 0h2m1 0h2m1 0h1m2 0h4m1 0h2m-30 1h3m2 0h4m3 0h1m2 0h2m1 0h1m2 0h4m1 0h2m3 0h1m-33 1h6m2 0h1m5 0h1m2 0h1m1 0h2m2 0h1m2 0h2m1 0h2m1 0h1m-33 1h1m1 0h2m2 0h3m1 0h1m1 0h1m1 0h2m4 0h3m1 0h2m1 0h2m1 0h2m-32 1h2m8 0h3m3 0h1m2 0h4m3 0h5m1 0h1m-32 1h4m1 0h2m2 0h1m1 0h4m1 0h1m1 0h1m2 0h1m1 0h1m3 0h2m1 0h1m-32 1h4m1 0h1m2 0h2m1 0h1m1 0h1m2 0h1m2 0h5m2 0h2m1 0h1m2 0h1m-33 1h1m1 0h2m2 0h2m1 0h1m1 0h1m1 0h6m1 0h1m3 0h2m1 0h2m1 0h2m-32 1h1m1 0h4m4 0h1m2 0h3m3 0h5m1 0h3m2 0h1m1 0h1m-33 1h1m1 0h1m1 0h4m1 0h1m2 0h1m2 0h3m1 0h1m2 0h1m1 0h5m2 0h2m-25 1h4m1 0h1m4 0h2m1 0h1m1 0h2m3 0h1m1 0h1m1 0h1m-33 1h7m7 0h2m4 0h2m1 0h2m1 0h1m1 0h1m1 0h2m-32 1h1m5 0h1m1 0h1m3 0h1m1 0h1m1 0h1m1 0h1m1 0h2m1 0h2m3 0h5m-33 1h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h2m2 0h1m1 0h1m2 0h1m1 0h6m1 0h2m-33 1h1m1 0h3m1 0h1m1 0h3m5 0h1m1 0h3m1 0h4m2 0h2m1 0h2m-33 1h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m2 0h2m1 0h1m3 0h1m3 0h2m1 0h2m-31 1h1m5 0h1m3 0h2m3 0h2m2 0h1m1 0h2m2 0h2m1 0h1m1 0h1m-31 1h7m1 0h2m1 0h1m2 0h2m1 0h1m4 0h4m1 0h1m1 0h1m1 0h1"/></svg>
+<div>Repository</div></div>
+      <div class="qr"><div class="ph">DEMO QR<br>[link]</div><div>Demo video</div></div>
+      <div class="small" style="flex:1">github.com/gu-dsan6725/<br>fall-2026-final-project-team-04</div>
+    </div>
+  </div>
+</div>
+</main>
+
+<footer><span>TuneCheck reports what a fine-tune changed on our frozen cases. Numbers: evals/results/ and benchmarks/ in the repository.</span><span>Draft: shaded boxes mark results not yet in</span></footer>
+</div></body></html>
