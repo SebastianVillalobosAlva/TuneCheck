@@ -18,7 +18,8 @@ logger = logging.getLogger(__name__)
 _LIGHT = {"tl": "┌", "tr": "┐", "bl": "└", "br": "┘", "h": "─", "v": "│"}
 _HEAVY = {"tl": "╔", "tr": "╗", "bl": "╚", "br": "╝", "h": "═", "v": "║"}
 _ROUND = {"tl": "╭", "tr": "╮", "bl": "╰", "br": "╯", "h": "─", "v": "│"}
-_STYLES = {"light": _LIGHT, "heavy": _HEAVY, "round": _ROUND}
+_PLAIN = {"tl": "+", "tr": "+", "bl": "+", "br": "+", "h": "-", "v": "|"}
+_STYLES = {"light": _LIGHT, "heavy": _HEAVY, "round": _ROUND, "ascii": _PLAIN}
 _HEADS = {(1, 0): "▶", (-1, 0): "◀", (0, 1): "▼", (0, -1): "▲"}
 
 
@@ -45,6 +46,18 @@ class Grid:
         for i, ch in enumerate(text):
             if 0 <= x + i < self.width and 0 <= y < self.height:
                 self.cells[y][x + i] = (ch, cls)
+
+    def blit(
+        self,
+        other: "Grid",
+        x: int,
+        y: int,
+    ) -> None:
+        """Copy the non-blank cells of another grid onto this one at (x, y)."""
+        for r, row in enumerate(other.cells):
+            for c, (ch, cls) in enumerate(row):
+                if ch != " " and 0 <= x + c < self.width and 0 <= y + r < self.height:
+                    self.cells[y + r][x + c] = (ch, cls)
 
     def box(
         self,
@@ -156,3 +169,73 @@ def bar(
     full, rest = divmod(eighths, 8)
     partial = " ▏▎▍▌▋▊▉"[rest].strip()
     return "█" * full + partial
+
+
+_FONT = {
+    "0": "01110 10001 10011 10101 11001 10001 01110",
+    "1": "00100 01100 00100 00100 00100 00100 01110",
+    "2": "01110 10001 00001 00010 00100 01000 11111",
+    "3": "11110 00001 00001 01110 00001 00001 11110",
+    "4": "00010 00110 01010 10010 11111 00010 00010",
+    "5": "11111 10000 11110 00001 00001 10001 01110",
+    "6": "00110 01000 10000 11110 10001 10001 01110",
+    "7": "11111 00001 00010 00100 01000 01000 01000",
+    "8": "01110 10001 10001 01110 10001 10001 01110",
+    "9": "01110 10001 10001 01111 00001 00010 01100",
+    ".": "00000 00000 00000 00000 00000 01100 01100",
+    "%": "11001 11010 00010 00100 01000 01011 10011",
+    "/": "00001 00010 00010 00100 01000 01000 10000",
+    "$": "01110 10101 10100 01110 00101 10101 01110",
+    "k": "10000 10000 10010 10100 11000 10100 10010",
+    "=": "00000 11111 00000 11111 00000 00000 00000",
+    "v": "10001 10001 10001 10001 10001 01010 00100",
+    "s": "01111 10000 10000 01110 00001 00001 11110",
+    " ": "00000 00000 00000 00000 00000 00000 00000",
+}
+
+
+def bigtext(
+    text: str,
+    cls: str,
+    px: int = 2,
+) -> Grid:
+    """Render text in a 5x7 block font, with a shaded drop shadow, as a Grid."""
+    gw = 5 * px + 2
+    g = Grid(len(text) * gw + 2, 8)
+    for i, ch in enumerate(text):
+        rows = _FONT[ch].split()
+        for r, row in enumerate(rows):
+            for c, bit in enumerate(row):
+                if bit == "1":
+                    g.put(i * gw + c * px + 1, r + 1, "▒" * px, "dim")
+    for i, ch in enumerate(text):
+        rows = _FONT[ch].split()
+        for r, row in enumerate(rows):
+            for c, bit in enumerate(row):
+                if bit == "1":
+                    g.put(i * gw + c * px, r, "█" * px, cls)
+    return g
+
+
+def pbar(
+    g: Grid,
+    x: int,
+    y: int,
+    n: float,
+    total: float,
+    width: int,
+    cls: str,
+) -> None:
+    """Draw a shaded progress bar: filled blocks in `cls`, the rest as light shade."""
+    k = round(width * n / total)
+    g.put(x, y, "█" * k, cls)
+    g.put(x + k, y, "░" * (width - k), "dim")
+
+
+def pre_html(
+    g: Grid,
+    size: int = 16,
+    style: str = "",
+) -> str:
+    """Wrap a rendered grid in a <pre> that fades in."""
+    return f'<pre class="g rv" style="font-size:{size}px;{style}">{g.render()}</pre>'

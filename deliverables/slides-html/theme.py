@@ -23,7 +23,7 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:var
 .hdr .pr{color:var(--teal);font-size:30px;font-weight:700}
 .hdr h1{font-size:32px;font-weight:700;letter-spacing:-.5px;flex:1;white-space:nowrap}
 .hdr h1::after{content:"_";color:var(--teal);margin-left:6px;animation:blink 1.1s steps(1) infinite}
-.owner{font-size:19px;border:1px solid;padding:6px 14px;border-radius:3px;white-space:nowrap}
+.owner{font-size:19px;white-space:nowrap}
 .body{position:absolute;left:50px;right:50px;top:118px;bottom:64px}
 .ftr{position:absolute;left:50px;right:50px;bottom:22px;display:flex;gap:18px;color:var(--mut);font-size:14px}
 .ftr .src{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dim)}
@@ -33,8 +33,8 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:var
 .bg-teal{background:rgba(45,212,191,.09)}.bg-violet{background:rgba(167,139,250,.09)}
 .bg-blue{background:rgba(96,165,250,.09)}.bg-orchid{background:rgba(240,171,252,.09)}
 .bg-amber{background:rgba(251,191,36,.08)}.bg-coral{background:rgba(251,113,133,.09)}
-.owner.violet{background:rgba(167,139,250,.1)}.owner.teal{background:rgba(45,212,191,.1)}
-.owner.blue{background:rgba(96,165,250,.1)}.owner.orchid{background:rgba(240,171,252,.1)}
+.owner.violet{x:rgba(167,139,250,.1)}.owner.teal{x:rgba(45,212,191,.1)}
+.owner.blue{x:rgba(96,165,250,.1)}.owner.orchid{x:rgba(240,171,252,.1)}
 pre{font-family:var(--mono);line-height:1.16;white-space:pre}
 pre.g{font-size:16px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden;display:flex;flex-direction:column}
