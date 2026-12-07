@@ -165,8 +165,8 @@ footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;di
       <tr><td>Unchanged reruns, k set on calibration suite</td><td><b>k = 2</b>; 0 of 3 reruns lost a case</td><td>One benign source</td></tr>
       <tr><td>Eval builder, customer support</td><td><b>78.3%</b> of proposed cases pass code checks (108/138), CI 70.7-84.3</td><td>One reviewer accepted 18 of 27 (Claude proposed the marks)</td></tr>
       <tr><td>One comparison report</td><td><b>$0.11</b>, p50 <b>412 s</b></td><td>n = 20, Dec 1 run on the 27-case dev suite (smoke adapter); cost is a lower bound</td></tr>
-      <tr><td>v3 adapters vs. base, calibration suite</td><td><b>23, 18, 17 vs. 16</b> of 25 tasks; forbidden writes 0, 2, 3 vs. 5</td><td>Three data seeds of one source; development use, no interval</td></tr>
-      <tr><td>Controls and k for v3</td><td><b>k = 2</b>; noise floor 0; each v3 adapter lost 1 case (cal-005), not flagged</td><td>3 zero adapters + 3 benign, one run each; Audit to confirm</td></tr>
+      <tr><td>v3 adapters vs. base, calibration suite</td><td><b>23, 19, 18, 17, 17 vs. 16</b> of 25 tasks; forbidden writes 0, 1, 2, 3, 5 vs. 5</td><td>5 adapters: 3 data seeds of one source, seeds 2 and 3 trained twice; development use</td></tr>
+      <tr><td>Controls and k for v3</td><td><b>k = 2</b>; noise floor 0; 3 v3-shape zero adapters lost 0; benign v3 adapters lost 1 (cal-005)</td><td>Checks k = 2 from v2 calibration; Audit confirmed. One repeat of #248's ben3 v3 lost 2</td></tr>
     </table>
   </div>
 
