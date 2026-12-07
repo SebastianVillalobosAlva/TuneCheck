@@ -1,0 +1,150 @@
+{
+  "agent_calls": {
+    "by_state": {},
+    "total": {
+      "calls": 0,
+      "failed": 0,
+      "input_tokens": 0,
+      "instances": [],
+      "models": [],
+      "output_tokens": 0,
+      "seconds": 0.0,
+      "unpriced": 0
+    }
+  },
+  "auditor": {
+    "gpu_usd_per_hour": null,
+    "instance": null,
+    "kind": "fake",
+    "max_steps": null,
+    "max_tokens": null,
+    "model": null
+  },
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "by_state": {
+    "AUDIT_RUN": {
+      "elapsed_s": 328.73147577299824,
+      "gpu_usd": 0.09128889307018363,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 140316,
+      "output_tokens": 5844,
+      "spend_is_complete": true,
+      "total_usd": 0.09128889307018363,
+      "unreported_handler_runs": 0
+    },
+    "INVESTIGATE": {
+      "elapsed_s": 0.10546490499837091,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    },
+    "PREFLIGHT": {
+      "elapsed_s": 11.130818056000862,
+      "gpu_usd": 0.0030430845851296463,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 5613,
+      "output_tokens": 254,
+      "spend_is_complete": true,
+      "total_usd": 0.0030430845851296463,
+      "unreported_handler_runs": 0
+    },
+    "REQUEST": {
+      "elapsed_s": 0.026109964994248003,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    },
+    "SUITE_CHECK": {
+      "elapsed_s": 0.051667605999682564,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    },
+    "SUITE_FROZEN": {
+      "elapsed_s": 0.011587572997086681,
+      "gpu_usd": 0.0,
+      "handler_runs": 1,
+      "hosted_api_usd": 0.0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "spend_is_complete": true,
+      "total_usd": 0.0,
+      "unreported_handler_runs": 0
+    }
+  },
+  "candidate_source": "existing_adapter",
+  "comparability": "Imports an existing adapter, so no training cost. Never compare with a run that includes training.",
+  "comparison": {
+    "elapsed_s": 340.0571238779885,
+    "gpu_cost_basis": "episode_seconds_only",
+    "gpu_usd": 0.09433197765531327,
+    "hosted_api_usd": 0.0,
+    "input_tokens": 145929,
+    "output_tokens": 6098,
+    "spend_is_complete": true,
+    "total_usd": 0.09433197765531327,
+    "unreported_handler_runs": 0
+  },
+  "config_revision": "sha256:9315e4b96da1da31185b91b73ee7c18e568a09073eb5362e44b37a5706df313e",
+  "cost_report_version": 8,
+  "end_reason": null,
+  "end_to_end_s": 340.216475,
+  "ended_in": null,
+  "failed_cases_and_retries": {
+    "model_error_episodes": {
+      "base": 0,
+      "candidate": 0
+    },
+    "training_retries": 0
+  },
+  "final_model": "Qwen/Qwen3-8B",
+  "handler_runs": 6,
+  "includes_training": false,
+  "machine_s": 340.216475,
+  "person_wait_s": 0.0,
+  "report_path": "/home/exouser/v3-bench-2026-12-07/batch/38f97fe190a94305934802ae90a2bb2c/audit/report.json",
+  "requested_model": "Qwen/Qwen3-8B",
+  "run_id": "38f97fe190a94305934802ae90a2bb2c",
+  "setup_and_model_loading_note": "Not measured in a run: the model servers start before the run, so it cannot see their loading time. benchmarks/README.md records it once per server start, cold and warm.",
+  "setup_and_model_loading_s": null,
+  "spend_is_complete": true,
+  "spend_meaning": {
+    "gpu_usd": "GPU time a handler reported, at the instance's hourly rate. PREFLIGHT reports the summed seconds of its pilot episodes on the base model, and AUDIT_RUN the summed episode seconds of both audit arms (model requests and the tool calls inside each episode), each times serving.gpu_usd_per_hour. INVESTIGATE, when the run file has an agents block, reports the auditor agent's call seconds (agent_calls) times agents.gpu_usd_per_hour. Model loading, scoring, idle time and requests a server failure threw away are not included, so it is a lower bound. With no hourly rate set, a preflight that lost a case's counts (a server error, or the pilot raising mid-case), a call with no token counts (one failed agent call is enough), or a report reused from an earlier attempt, that state's spend is saved as unknown (unreported_usage), not as 0; agent calls from an attempt that saved nothing are counted as unpriced in agent_calls. Training does not report GPU cost yet.",
+    "hosted_api_usd": "Hosted model API charges a handler reported. Always 0 today: no handler calls a hosted API, and agent calls are billed as GPU time on the agents instance (decision 0009), even if an agent were pointed at a hosted model. The coding agent the person drives (Claude Code or Codex) runs on their own subscription and is not tracked here."
+  },
+  "state_machine_version": "2",
+  "suite_frozen": true,
+  "suite_ref": "customer_support_v2@b2a8f9cd680c",
+  "training": {
+    "elapsed_s": 0.0,
+    "gpu_usd": 0.0,
+    "hosted_api_usd": 0.0,
+    "input_tokens": 0,
+    "model_switches": 0,
+    "output_tokens": 0,
+    "spend_is_complete": true,
+    "total_usd": 0.0,
+    "training_attempts": 0,
+    "training_retries": 0,
+    "unreported_handler_runs": 0
+  },
+  "unit_of_work": "one comparison report",
+  "unreported_usage": []
+}

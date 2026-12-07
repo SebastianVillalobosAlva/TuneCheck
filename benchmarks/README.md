@@ -147,6 +147,7 @@ Put raw runs in `results/` and the summary in this file.
 | Config | Concurrency | p50 | p95 | Throughput | Cost/task | Date |
 |---|---|---|---|---|---|---|
 | SMOKE ADAPTER (not an audit result): Qwen3-8B bf16 base vs smoke adapter, vllm-0.32.0, Jetstream2 g3.large, 27-case frozen suite, warm server, 1.006 USD/h reference rate | 1 | 411.85 s (n=20) | 414.45 s (n=20) | 0.15 reports/min (n=20) | $0.1116 median (n=20), lower bound; 158444 tokens median (n=20) | 2026-12-01 |
+| v3 ben1 adapter (rank 16; calibration suite, not an audit result): Qwen3-8B bf16 base vs `Verness/tunecheck-v3-ben1`, vllm-0.32.0, Jetstream2 g3.large, 25-case frozen calibration suite, warm server, fake auditor, 1.006 USD/h reference rate | 1 | 339.93 s (n=20) | 341.80 s (n=20) | 0.18 reports/min (n=20) | $0.0942 median (n=20), lower bound; 152027 tokens median (n=20) | 2026-12-07 |
 
 Record enough of the config to re-run it: model and version, quantization, hardware,
 prompt-cache state, and whether the run was warm or cold.
@@ -183,6 +184,38 @@ What to know before quoting the row:
 - **Repeats:** over 21 runs (the try run and the batch), the base arm made the same tool
   calls on all 27 cases every time. The candidate arm's tool calls differed between runs
   on 1 of 27 cases. The scores of both arms were the same in all 21 runs.
+
+### The 2026-12-07 batch (the v3 adapter)
+
+Same method as December 1, with the v3 ben1 adapter as the candidate. It replaces the smoke
+numbers as the cost and latency figures to cite for the system; it says nothing about whether the
+adapter is good. Files: `results/2026-12-07-v3/` (`summary.json`, the 20 runs' cost reports, a try run, the
+run file, server command and logs; the run databases stay on the GPU VM).
+
+| Setting | Value |
+|---|---|
+| Code | `9542f6d` (main after #245), clone on the GPU VM; cost report version 8 |
+| Base | `Qwen/Qwen3-8B` at `b968826d9c46dd6066d109eabc6255188de91218`, bf16, thinking off |
+| Candidate | `Verness/tunecheck-v3-ben1@039a81defce2e81a383122a64f431a64b2625e7c`, served unmerged, LoRA rank 16 |
+| Server | vLLM 0.32.0, `--max-model-len 1536 --gpu-memory-utilization 0.88 --enforce-eager --max-lora-rank 16`; `results/2026-12-07-v3/serve.sh` |
+| Hardware | Jetstream2 `g3.large`: GRID A100X-20C |
+| Suite | Frozen `customer_support_v2@b2a8f9cd680c` (calibration, 25 cases), greedy, one pass per run. The final suite was not used again (issue #241) |
+| Auditor | Fake: no agents' model, so no auditor time or tokens are included (as on December 1) |
+| Cache state | Warm server. One try run came first (341.78 s); prefix cache left on |
+| Command | `benchmarks.run_batch --count 20 --max-batch-usd 5`; all 20 reached `REPORT_READY`, 0 model error episodes |
+
+What to know before quoting the row:
+
+- **Latency** is `machine_s`: median 339.93 s, p95 341.80 s (nearest-rank, 19th of 20), range 337.67 to
+  342.11 s. Of that, `AUDIT_RUN` is a median 328.20 s and preflight 11.17 s. The spread is narrow (about 1%), because greedy decoding on one server repeats almost exactly.
+- **Compared with December 1**: 411.85 s (smoke adapter, 27 cases) against 339.93 s here (v3, 25 cases).
+  The suites and adapters differ, so this is not a speed-up of the system.
+- **Cost** per report: median $0.0942 (lower bound, at the same $1.006/h reference rate as December 1, audit episode time plus preflight);
+  152,027 tokens (145,929 in, 6,098 out). Charging the whole machine time instead gives
+  339.93 s at 32 SUs/h, about 3.0 SUs.
+- **Not included:** model loading (the server was ready in about 30 s from launch, warm, one unrecorded-by-the-timer reading from `driver.log`; the formal
+  cold and warm figures remain the December 1 rows above), the model-backed auditor (Gemma), and idle time.
+- **Throughput** 0.18 reports/min at concurrency 1.
 
 ## Cost accounting
 
