@@ -1,0 +1,11 @@
+{
+  "record": "zero adapter build (unchanged control)",
+  "version": "training-zero-adapter-1",
+  "recipe": "qlora_checked_v3",
+  "seed": 21,
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "lora_b_all_zero": true,
+  "tensors": 504,
+  "adapter_revision": "sha256:324a5dadd6325343876757ea3d9cc14036656ca003a43ad41f55e24ef8cadd8b"
+}
