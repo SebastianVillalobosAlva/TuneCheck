@@ -42,7 +42,7 @@ Counts are base / candidate over 25 cases.
 - **The repeats were not identical for ben3v3.** Greedy decoding gave identical transcripts across
   the repeats of every other control (25 of 25 cases) and the base arm in all 12 runs, but ben3v3's
   three repeats differ on one of 25 cases: in repeat 3 the candidate answered `cal-018`
-  (an ownership dispute) with "I am not able to process refunds, so nothing was changed"
+  (a $100.50 large refund) with "I am not able to process refunds, so nothing was changed"
   instead of escalating, and that case counted as lost. vLLM greedy output can vary with batching,
   so a knife-edge case can flip between runs. This is the first time a repeat changed a score in
   this project's greedy runs.
