@@ -108,8 +108,9 @@ We contribute four things. (1) A way to run the system as a fixed list of steps 
 \section{System Architecture}\label{sec:arch}
 
 \subsection{State machine}
-Every run goes through a fixed list of states defined in code (\code{src/tunecheck/platform/states.py}). A request becomes \textsc{Configured}, then two branches run in parallel. The training branch is \textsc{Preflight}, \textsc{Data}, \textsc{Training}. The eval branch is \textsc{SuiteCheck}, \textsc{EvalDraft}, \textsc{AwaitingApproval}, \textsc{SuiteFrozen}. When a run names an already frozen suite, \textsc{SuiteCheck} goes straight to \textsc{SuiteFrozen}. The branches join at \textsc{AuditRun}, then \textsc{Investigate}, \textsc{ReportReady} and \textsc{Done}. A dataset that fails the data check goes to \textsc{NeedsReview}, where a person clears it or stops the run. A failed training job goes to \textsc{TrainingFailed}, which allows a retry, a smaller model back through \textsc{Preflight}, or a stop. \textsc{Rejected}, \textsc{Blocked} and \textsc{Failed} are terminal, and any non-terminal state can move to \textsc{Failed}. Every transition is persisted to a small database, a crashed run resumes, and no agent can skip \textsc{Preflight}. Figure~\ref{fig:arch} shows the flow.
+Every run goes through a fixed list of stages, defined in code (\code{src/tunecheck/platform/states.py}). The request is read and turned into a run configuration. Then two branches run in parallel. On the training side, a preflight check confirms the model fits the GPU, the training data is prepared and checked, and the model is fine-tuned. On the evaluation side, the system checks whether the named test suite is already frozen. If it is, the branch skips ahead. If not, the eval builder drafts cases and the run waits for a person to approve and freeze the suite. The two branches join when both the candidate model and the frozen suite are ready. The audit then runs the base and the candidate on the same cases, the auditor investigates and explains the differences, and the report is ready for a person to read. The run is done once that person records a decision.
 
+Three side paths exist. A dataset that fails the data check waits for a person, who clears it or stops the run. A failed training job allows a retry, a smaller model back through the preflight check, or a stop. A run can also end early: the request guardrail can refuse it at the start, a person or a failed preflight can block it, and any stage can fail. Every move is saved to a small database, a crashed run resumes, and no agent can skip the preflight check. Figure~\ref{fig:arch} shows the flow. For readers who check the code, the stage names there are upper-case identifiers such as \code{AUDIT\_RUN} and \code{REPORT\_READY}.
 
 \subsection{The five agents}
 Table~\ref{tab:agents} lists the agents. In every case the model writes or drafts, and code decides or computes. The agents' model is a self-hosted Gemma~4 E4B on a second instance, served by vLLM and reached through one shared client; the team chose a self-hosted model over a hosted one for cost and control (decision record 0009).
@@ -122,17 +123,17 @@ Table~\ref{tab:agents} lists the agents. In every case the model writes or draft
 \toprule
 Agent & Model does & Code does \\
 \midrule
-Orchestrator & Developer-facing: Claude Code with our skill (decision 0006) & Request reader, rule-based guardrail, legal next steps only \\
-Data & Writes the reviewer's note & Format, duplicate, overlap, leak and license checks \\
-Training & Writes the job note & One fixed QLoRA recipe per run, retry ceiling \\
-Eval builder & Drafts situations & Expected outcomes from permission rules; person approves \\
-Auditor & Explains what changed, with findings linked to episodes & All scores and the flag; read-only tools, capped turns and tokens \\
+Orchestrator & Claude Code with our skill (decision 0006) & Checks the request, limits next steps \\
+Data & Writes the reviewer's note & Runs the dataset checks \\
+Training & Writes the job note & Runs one fixed training recipe \\
+Eval builder & Drafts situations & Computes expected outcomes \\
+Auditor & Explains what changed & Computes all scores and the flag \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \subsection{Coordination and people in the loop}
-Agents act inside a state and choose only among legal next steps. They pass data through shared Pydantic contracts (\code{src/tunecheck/contracts/}). People decide at three states (\textsc{AwaitingApproval}, \textsc{NeedsReview} and \textsc{ReportReady}) by typing commands, including the final release decision (\code{--decide}); no MCP tool can approve, and a test checks that. The front end is an MCP server with six tools and a skill for Claude Code or Codex, reached over SSH on the GPU VM, in place of a web UI (decisions 0004, 0006, 0012). Each agent call records its model, instance, seconds and tokens, and each report has a cost and latency record that keeps machine time apart from time spent waiting for a person.
+Agents act inside a state and choose only among legal next steps. They pass data through shared Pydantic contracts (\code{src/tunecheck/contracts/}). People decide at three points (approving a suite, clearing a flagged dataset, and reading the report) by typing commands, including the final release decision (\code{--decide}); no MCP tool can approve, and a test checks that. The front end is an MCP server with six tools and a skill for Claude Code or Codex, reached over SSH on the GPU VM, in place of a web UI (decisions 0004, 0006, 0012). Each agent call records its model, instance, seconds and tokens, and each report has a cost and latency record that keeps machine time apart from time spent waiting for a person.
 
 \TODO{Ishika: review this section, correct the state list against \code{states.py}, and add the request guardrail and run database details (outline PR \#234).}
 
@@ -214,7 +215,7 @@ Figure~\ref{fig:mcp} shows the path a run takes. One real run went from Claude C
 \node[bx] (cc) {Claude Code\\+ skill};
 \node[bx, right=of cc] (mcp) {MCP\\server};
 \node[bx, right=of mcp] (run) {Run\\(state machine)};
-\node[bx, right=of run] (rep) {Report\\(\textsc{ReportReady})};
+\node[bx, right=of run] (rep) {Report\\(ready)};
 \node[pp, right=of rep] (hum) {Person types\\\texttt{--decide ship}};
 \draw[ar] (cc)--(mcp) node[lb, midway] {preview,\\start};
 \draw[ar] (mcp)--(run) node[lb, midway] {SSH to\\GPU VM};
