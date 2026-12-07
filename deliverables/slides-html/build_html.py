@@ -13,7 +13,6 @@ import re
 from pathlib import Path
 
 import content
-import tunny_sprites
 from art import ART_CSS, ART_JS
 from ascii import Grid
 from theme import CSS, JS
@@ -310,16 +309,20 @@ def _divider(
     art: str,
     cols: int = 100,
     rows: int = 52,
-    tunny: tuple[str, int, int] | None = None,
+    tunny: tuple[int, int, str] | None = None,
 ) -> str:
     """A section divider: big word on the left, a shaded ASCII shape on the right.
 
-    tunny is (pose, left, top): a small ASCII Tunny drawn next to the shape.
+    tunny is (left, top, css): the octopus Tunny from the title slide, scaled down and posed
+    with a CSS transform next to the shape. It uses the same shaded renderer as the title.
     """
     mascot = ""
     if tunny:
-        pose, left, top = tunny
-        mascot = tunny_sprites.render(pose, style=f"left:{left}px;top:{top}px")
+        left, top, css = tunny
+        mascot = (
+            '<pre class="art mini" data-art="tunny" data-cols="86" data-rows="52" '
+            f'style="left:{left}px;top:{top}px;{css}"></pre>'
+        )
     return (
         f'<div class="dv"><div class="no rv">{no}</div><h2 class="{cls} rv">{word}</h2>'
         + (f'<div class="who {cls} rv">{who}</div>' if who else "")
@@ -338,7 +341,7 @@ def d_platform() -> str:
         "",
         "The state machine, the orchestrator, the request guardrail, the MCP server and the skill.",
         "torus",
-        tunny=("platform", 985, 135),
+        tunny=(1040, 30, "transform:scale(.36);transform-origin:0 0"),
     )
 
 
@@ -351,7 +354,7 @@ def d_training() -> str:
         "",
         "The data agent, the preflight check, QLoRA fine-tuning and serving with vLLM.",
         "terrain",
-        tunny=("training", 800, 690),
+        tunny=(760, 560, "transform:rotate(-16deg) scale(.34);transform-origin:0 0"),
     )
 
 
@@ -364,7 +367,7 @@ def d_audit() -> str:
         "",
         "The flag rule, choosing k, the auditor agent, the candidates and the probe.",
         "sphere",
-        tunny=("audit", 470, 640),
+        tunny=(600, 470, "transform:rotate(8deg) scale(.36);transform-origin:0 0"),
     )
 
 
@@ -377,7 +380,7 @@ def d_sandbox() -> str:
         "",
         "Workflows as YAML, the permission rules, the scorer and the eval builder.",
         "cube",
-        tunny=("sandbox", 610, 480),
+        tunny=(790, 400, "transform:rotate(14deg) scale(.36);transform-origin:0 0"),
     )
 
 
@@ -391,7 +394,7 @@ def d_results() -> str:
         "The base already breaks rules. The harmful adapter is flagged. "
         "The v3 adapter is better and not flagged.",
         "columns",
-        tunny=("results", 1150, 50),
+        tunny=(1233, 38, "transform:scale(.3);transform-origin:0 0"),
     )
 
 

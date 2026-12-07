@@ -14,7 +14,7 @@ ART_CSS = r"""
 .a0h{color:#2dd4bf}.a0l{color:#1f9a8a}.a1h{color:#a78bfa}.a1l{color:#7660c4}.a2h{color:#60a5fa}.a2l{color:#3f7bc4}
 .a3h{color:#f0abfc}.a3l{color:#b07ac0}.a4h{color:#fbbf24}.a4l{color:#b58a1a}.a5h{color:#9fb0d6}.a5l{color:#6679a6}
 .a6h{color:#fb7185}.a6l{color:#b8475c}.a7h{color:#d3e0ee}.a7l{color:#62758c}
-.tun{position:absolute;z-index:3;margin:0;white-space:pre;padding:4px 8px;background:rgba(7,12,20,.82);border-radius:4px}
+.mini{z-index:3}
 .dv{position:absolute;left:70px;top:210px;width:620px}
 .dv .no{font-size:22px;color:var(--mut);margin-bottom:12px}
 .dv h2{font-size:84px;line-height:1;letter-spacing:-3px;margin-bottom:22px}
