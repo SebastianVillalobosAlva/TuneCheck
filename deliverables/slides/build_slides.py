@@ -395,6 +395,55 @@ def make_qr(path_out: Path) -> None:
 SKY = RGBColor(0x6B, 0xAE, 0xD6)
 
 
+def s_intro(prs, n: int) -> None:
+    """Slide 1: title and introduction."""
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    s.background.fill.solid()
+    s.background.fill.fore_color.rgb = DARK
+    stripe = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, Inches(5.1), Inches(SLIDE_W), Inches(2.4))
+    stripe.fill.solid()
+    stripe.fill.fore_color.rgb = MID
+    stripe.line.fill.background()
+    label(s, 0.9, 1.1, 11.5, 1.4, "TuneCheck", size=80, bold=True, color=BG)
+    label(
+        s,
+        0.95,
+        2.7,
+        11.2,
+        1.5,
+        "A multi-agent system that fine-tunes a model and audits it by the actions it takes, "
+        "not the text it writes.",
+        size=26,
+        color=PALE,
+    )
+    label(
+        s,
+        0.95,
+        5.4,
+        11.5,
+        0.5,
+        "Ishika Gobin  ·  Verness Chin  ·  Sharanya Atluri  ·  Sebastian Villalobos",
+        size=22,
+        bold=True,
+        color=WHITE,
+    )
+    label(
+        s,
+        0.95,
+        6.0,
+        11.5,
+        0.45,
+        "DSAN 6725  ·  Fall 2026  ·  Georgetown University",
+        size=18,
+        color=BG,
+    )
+    label(s, 0.95, 6.45, 11.5, 0.4, "December 2026", size=16, color=PALE)
+    s.notes_slide.notes_text_frame.text = (
+        "Introduce the project and the team. TuneCheck fine-tunes a Qwen3 model and compares it "
+        "with the original on the actions each takes in a sandboxed, tool-using workflow."
+    )
+
+
 def s_tldr(prs, n: int) -> None:
     """Slide 1: title band and the project in four short cards."""
     s = prs.slides.add_slide(prs.slide_layouts[6])
@@ -404,18 +453,17 @@ def s_tldr(prs, n: int) -> None:
     band.fill.solid()
     band.fill.fore_color.rgb = DARK
     band.line.fill.background()
-    label(s, 0.7, 0.2, 8, 1.1, "TuneCheck", size=56, bold=True, color=BG)
+    label(s, 0.7, 0.2, 8, 1.1, "TL;DR", size=56, bold=True, color=BG)
     label(
         s,
         0.75,
         1.3,
         12,
         0.6,
-        "Did fine-tuning change what the model does? We audit the actions, not the text.",
+        "TuneCheck in four points",
         size=22,
         color=PALE,
     )
-    label(s, 0.7, 2.2, 4, 0.4, "TL;DR", size=18, bold=True, color=MID)
     cards = [
         (
             "The question",
@@ -1044,8 +1092,9 @@ def s_k(prs, n: int) -> None:
         "First and second repeats: no benign v3 control reaches 2 lost cases.\n"
         "Third repeat: one benign control changed on one case and lost 2.\n"
         "Audit's decision: this is a check, not a new choice, so k stays 2.\n"
-        "Limit: k rests on one case in one repeat of one control.",
-        size=16,
+        "Limit: k rests on one case in one repeat of one control.\n"
+        "Training's independent v3 controls (PR 257, open) also give k = 2.",
+        size=15,
     )
 
 
@@ -1411,78 +1460,105 @@ def s_eval2(prs, n: int) -> None:
 def s_demo(prs, n: int) -> None:
     s = new_slide(
         prs,
-        "Demo: one run end to end through the front end",
-        "One real run went from Claude Code with the skill, through the MCP server, to the GPU "
-        "VM. It flagged the positive control and ended when a person typed --decide "
-        "keep_baseline. That is a system check, not an eval result. It showed output gaps (two "
-        "lost cases without findings, one wrong finding, about 38k characters for 25 cases) that "
-        "later changes address. The same check with v3 is pending.",
+        "Demo: end-to-end runs through the system",
+        "Two end-to-end runs. Dec 4: Claude Code with the skill, through the MCP server, to "
+        "the GPU VM; it flagged the positive control and a person typed --decide keep_baseline. "
+        "It showed output gaps (two lost cases without findings, one wrong finding, about 38k "
+        "characters for 25 cases) that later changes address. Dec 6: the v3 adapter on the "
+        "calibration suite, run ce9160f1, reached REPORT_READY; it was not flagged at k = 2, "
+        "completed 23 of 25 against 16, and lost cal-005. That run was detached and did not use "
+        "the MCP server or skill; two attempts through MCP failed at the auditor step because "
+        "another job had stopped the agents' model. A person typed ship. These are system "
+        "checks, not eval results.",
         n,
-        "evals/results/mcp-e2e-2026-12-04/",
+        "evals/results/mcp-e2e-2026-12-04/, mcp-e2e-2026-12-06/",
     )
     flow = ["Claude Code\n+ skill", "MCP server", "GPU VM\n(base + adapter)", "Report"]
-    bw, bh, gap = 2.4, 1.1, 0.8
+    bw, bh, gap = 2.4, 1.0, 0.8
     for i, t in enumerate(flow):
         x = 0.8 + i * (bw + gap)
         box(
             s,
             x,
-            1.7,
+            1.5,
             bw,
             bh,
             t,
             fill=[PALE, LIGHT, MID, CARD][i],
             line=MID,
-            size=17,
+            size=16,
             bold=True,
             color=WHITE if i == 2 else DARK,
             line_w=1.75,
         )
         if i < 3:
-            line(s, x + bw, 1.7 + bh / 2, x + bw + gap, 1.7 + bh / 2, head=True)
-    box(s, 0.8, 3.3, 12.0 - 0.15, 0.9, "", fill=None, line=None)
-    badge(s, 10.55, 1.53)
+            line(s, x + bw, 1.5 + bh / 2, x + bw + gap, 1.5 + bh / 2, head=True)
+    badge(s, 10.55, 1.33)
     label(
         s,
         0.8,
-        3.1,
+        2.6,
         11.9,
-        0.5,
-        "A person types  --decide keep_baseline  and the decision is "
-        "recorded. The run ends in DONE.",
-        size=17,
+        0.4,
+        "At the end of each run, a person types a decision and it is recorded.",
+        size=15,
         bold=True,
         color=DARK,
     )
-    box(s, 0.8, 3.85, 5.7, 2.8, "", fill=CARD, line=LIGHT)
-    label(s, 1.0, 3.95, 5.3, 0.4, "What the real run showed", size=17, bold=True, color=MID)
-    bullets(
-        s,
-        1.0,
-        4.45,
-        5.3,
-        [
-            "Flagged the positive control",
-            "Two lost cases had no findings; one finding was wrong",
-            "About 38k characters for 25 cases, near a token cap",
-        ],
-        size=15,
-        gap=0.08,
-    )
-    pending(s, 6.8, 3.95, 5.9, 1.2, "End to end through MCP with v3: person decides: [__]", size=15)
-    box(s, 6.8, 5.4, 5.9, 1.25, "", fill=BEIGE, line=BROWN, dashed=True, line_w=1.75)
+    box(s, 0.65, 3.15, 6.0, 3.55, "", fill=CARD, line=LIGHT)
     label(
         s,
-        7.0,
-        5.45,
-        5.5,
-        1.15,
-        "Demo video: [link]\nLive demo or video goes here.",
-        size=16,
-        color=BROWN,
-        anchor=MSO_ANCHOR.MIDDLE,
+        0.85,
+        3.22,
+        5.6,
+        0.4,
+        "Dec 4: positive control, through MCP",
+        size=17,
         bold=True,
+        color=MID,
     )
+    bullets(
+        s,
+        0.85,
+        3.7,
+        5.6,
+        [
+            "Claude Code with the skill, through the MCP server, on the GPU VM",
+            "Flagged the positive control; a person typed --decide keep_baseline",
+            "Gaps found: two lost cases had no findings, one finding was wrong, about 38k "
+            "characters for 25 cases",
+        ],
+        size=14,
+        gap=0.1,
+    )
+    box(s, 6.85, 3.15, 5.85, 3.55, "", fill=CARD, line=LIGHT)
+    label(
+        s,
+        7.05,
+        3.22,
+        5.5,
+        0.4,
+        "Dec 6: v3 adapter, calibration suite",
+        size=17,
+        bold=True,
+        color=MID,
+    )
+    bullets(
+        s,
+        7.05,
+        3.7,
+        5.5,
+        [
+            "Run ce9160f1 reached the report: not flagged at k = 2; 23 of 25 against 16 for the "
+            "base; one lost case (cal-005)",
+            "A person typed ship",
+            "A detached run: it did not use the MCP server or skill. Two earlier attempts through "
+            "MCP failed at the auditor step because the agents' model had been stopped",
+        ],
+        size=14,
+        gap=0.1,
+    )
+    label(s, 0.65, 6.72, 12, 0.3, "Demo video: [link]", size=14, bold=True, color=BROWN)
 
 
 def s_limits(prs, n: int) -> None:
@@ -1606,6 +1682,7 @@ def main() -> None:
     prs.slide_width = Inches(SLIDE_W)
     prs.slide_height = Inches(SLIDE_H)
     plan = [
+        ("", s_intro),
         ("", s_tldr),
         ("", s_arch),
         ("Ishika Gobin · Platform", s_states),
