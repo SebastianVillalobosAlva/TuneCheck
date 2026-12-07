@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 0 460 280" width="920" height="560">
+  <title>Tunny, the TuneCheck mascot</title>
+  <!-- sound arcs -->
+  <path d="M -14 112 Q -30 140 -14 168" fill="none" stroke="#FF6B57" stroke-width="5" stroke-linecap="round"/>
+  <path d="M -36 92 Q -62 140 -36 188" fill="none" stroke="#FF6B57" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+  <!-- tuning-fork tail: a C-shaped fork on a stem -->
+  <path d="M 100 140 L 58 140" fill="none" stroke="#FF6B57" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 14 92 L 36 92 Q 58 92 58 140 Q 58 188 36 188 L 14 188" fill="none" stroke="#FF6B57" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- dorsal fin -->
+  <path d="M 150 66 Q 190 6 250 62 Z" fill="#14B8A0"/>
+  <!-- body -->
+  <clipPath id="b"><ellipse cx="215" cy="140" rx="125" ry="88"/></clipPath>
+  <ellipse cx="215" cy="140" rx="125" ry="88" fill="#2DE2C4"/>
+  <g clip-path="url(#b)">
+    <ellipse cx="222" cy="205" rx="130" ry="62" fill="#C3F7EC"/>
+  </g>
+  <!-- gill -->
+  <path d="M 252 98 Q 236 140 252 182" fill="none" stroke="#10A892" stroke-width="5" stroke-linecap="round"/>
+  <!-- raised pointing fin -->
+  <path d="M 205 170 Q 150 150 128 92 Q 168 96 214 140 Z" fill="#14B8A0" stroke="#0E8F7C" stroke-width="3" stroke-linejoin="round"/>
+  <!-- eye -->
+  <circle cx="296" cy="116" r="23" fill="#FFFFFF"/>
+  <circle cx="303" cy="117" r="11.5" fill="#0B121C"/>
+  <circle cx="307" cy="112" r="4.2" fill="#FFFFFF"/>
+  <!-- cheek and smile -->
+  <circle cx="276" cy="150" r="9" fill="#FF8A7A" opacity="0.65"/>
+  <path d="M 296 162 Q 316 180 332 158" fill="none" stroke="#0B121C" stroke-width="5" stroke-linecap="round"/>
+</svg>

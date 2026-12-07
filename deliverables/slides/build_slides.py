@@ -28,18 +28,26 @@ OUT = Path(__file__).parent / "tunecheck-slides.pptx"
 FONT = "Calibri"
 REPO_URL = "https://github.com/gu-dsan6725/fall-2026-final-project-team-04"
 
-# Palette: seaborn "Blues" sequential shades (#f7fbff to #08306b).
-DARK = RGBColor(0x08, 0x30, 0x6B)
-MID = RGBColor(0x21, 0x71, 0xB5)
-LIGHT = RGBColor(0x9E, 0xCA, 0xE1)
-PALE = RGBColor(0xDE, 0xEB, 0xF7)
-BEIGE = RGBColor(0xEA, 0xF2, 0xFA)
-BG = RGBColor(0xF7, 0xFB, 0xFF)
-CARD = RGBColor(0xFF, 0xFF, 0xFF)
-INK = RGBColor(0x0B, 0x1F, 0x3A)
-MUTED = RGBColor(0x45, 0x5F, 0x80)
-BROWN = RGBColor(0x08, 0x51, 0x9C)
+# Palette: dark navy base, one vivid teal accent, coral for pending items and marks.
+DARK = RGBColor(0xEA, 0xF1, 0xF8)  # strong text on dark surfaces (name kept from earlier theme)
+MID = RGBColor(0x0F, 0x82, 0x94)  # teal fill, white text
+LIGHT = RGBColor(0x3A, 0x5C, 0x80)  # steel fill, light text
+PALE = RGBColor(0x1B, 0x2B, 0x40)  # raised surface
+BEIGE = RGBColor(0x14, 0x21, 0x33)  # quiet surface
+BG = RGBColor(0x0B, 0x12, 0x1C)  # slide background
+CARD = RGBColor(0x11, 0x1D, 0x2C)  # card surface
+INK = RGBColor(0xDC, 0xE6, 0xF0)  # body text
+MUTED = RGBColor(0x8F, 0xA3, 0xB8)  # secondary text
+SKY = RGBColor(0x2B, 0x7C, 0xB6)  # blue fill
+BROWN = RGBColor(0xFF, 0x6B, 0x57)  # coral: pending items, marks (name kept)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+ACCENT = RGBColor(0x2D, 0xE2, 0xC4)  # electric teal
+STRONG = RGBColor(0x43, 0x38, 0xCA)  # indigo fill, white text
+EDGE = RGBColor(0x4A, 0x62, 0x83)  # outlines
+BORDER = RGBColor(0x26, 0x38, 0x4D)  # card borders and rules
+TEXT2 = RGBColor(0xBF, 0xD0, 0xE0)
+BAND = RGBColor(0x0F, 0x1C, 0x2B)
+ASSETS = Path(__file__).parent / "assets"
 
 SLIDE_W = 13.333
 SLIDE_H = 7.5
@@ -232,7 +240,7 @@ def badge(slide, x: float, y: float, text: str = "P", d: float = 0.34) -> None:
     tf = b.text_frame
     tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
     tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-    _set_text(tf, text, 12, True, WHITE, PP_ALIGN.CENTER)
+    _set_text(tf, text, 12, True, BG, PP_ALIGN.CENTER)
 
 
 def pending(slide, x: float, y: float, w: float, h: float, text: str, size: float = 15) -> None:
@@ -249,7 +257,7 @@ def pending(slide, x: float, y: float, w: float, h: float, text: str, size: floa
         line=None,
         size=10,
         bold=True,
-        color=WHITE,
+        color=BG,
         rounded=True,
     )
     tag.adjustments[0] = 0.3
@@ -277,7 +285,7 @@ def new_slide(prs, title: str, notes: str, num: int, source: str = ""):
     bg.fore_color.rgb = BG
     band = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(SLIDE_W), Inches(0.14))
     band.fill.solid()
-    band.fill.fore_color.rgb = MID
+    band.fill.fore_color.rgb = ACCENT
     band.line.fill.background()
     owner = _OWNER["text"]
     tw = 8.9 if owner else 12.1
@@ -295,7 +303,7 @@ def new_slide(prs, title: str, notes: str, num: int, source: str = ""):
     )
     if owner:
         box(s, 9.65, 0.4, 3.05, 0.55, owner, fill=PALE, line=MID, size=14, bold=True, color=DARK)
-    line(s, 0.65, 1.12, 12.68, 1.12, color=LIGHT, width=2.0)
+    line(s, 0.65, 1.12, 12.68, 1.12, color=BORDER, width=2.0)
     foot = "TuneCheck  ·  DSAN 6725  ·  Fall 2026"
     if source:
         foot = source + "   |   " + foot
@@ -325,7 +333,7 @@ def bar_chart(
     row_h = (h - 0.5) / n
     for t in ticks:
         tx = plot_x + plot_w * t / max_val
-        line(slide, tx, y, tx, y + h - 0.5, color=LIGHT, width=0.75)
+        line(slide, tx, y, tx, y + h - 0.5, color=BORDER, width=0.75)
         label(
             slide,
             tx - 0.3,
@@ -381,6 +389,11 @@ def bar_chart(
         )
 
 
+def pic(slide, name: str, x: float, y: float, w: float) -> None:
+    """Place a Tunny image from assets/ at x, y with width w (inches)."""
+    slide.shapes.add_picture(str(ASSETS / name), Inches(x), Inches(y), width=Inches(w))
+
+
 def make_qr(path_out: Path) -> None:
     """Draw the repository QR code in blue on beige."""
     img = qrcode.make(REPO_URL, box_size=10, border=2)
@@ -388,38 +401,58 @@ def make_qr(path_out: Path) -> None:
     px = img.load()
     for yy in range(img.height):
         for xx in range(img.width):
-            px[xx, yy] = (0x08, 0x30, 0x6B) if px[xx, yy][0] < 128 else (0xFF, 0xFF, 0xFF)
+            px[xx, yy] = (0x0B, 0x12, 0x1C) if px[xx, yy][0] < 128 else (0xF1, 0xF5, 0xF9)
     img.save(path_out)
-
-
-SKY = RGBColor(0x6B, 0xAE, 0xD6)
 
 
 def s_intro(prs, n: int) -> None:
     """Slide 1: title and introduction."""
     s = prs.slides.add_slide(prs.slide_layouts[6])
     s.background.fill.solid()
-    s.background.fill.fore_color.rgb = DARK
-    stripe = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, Inches(5.1), Inches(SLIDE_W), Inches(2.4))
-    stripe.fill.solid()
-    stripe.fill.fore_color.rgb = MID
-    stripe.line.fill.background()
-    label(s, 0.9, 1.1, 11.5, 1.4, "TuneCheck", size=80, bold=True, color=BG)
+    s.background.fill.fore_color.rgb = BG
+    band = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, Inches(5.1), Inches(SLIDE_W), Inches(2.4))
+    band.fill.solid()
+    band.fill.fore_color.rgb = BAND
+    band.line.fill.background()
+    rule = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, Inches(5.1), Inches(SLIDE_W), Inches(0.06))
+    rule.fill.solid()
+    rule.fill.fore_color.rgb = ACCENT
+    rule.line.fill.background()
+    bar = s.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE, Inches(0.8), Inches(1.15), Inches(0.12), Inches(1.35)
+    )
+    bar.fill.solid()
+    bar.fill.fore_color.rgb = ACCENT
+    bar.line.fill.background()
+    label(s, 1.1, 1.0, 7.5, 1.6, "TuneCheck", size=80, bold=True, color=WHITE)
     label(
         s,
-        0.95,
-        2.7,
-        11.2,
-        1.5,
+        1.15,
+        2.75,
+        7.0,
+        1.9,
         "A multi-agent system that fine-tunes a model and audits it by the actions it takes, "
         "not the text it writes.",
-        size=26,
-        color=PALE,
+        size=24,
+        color=TEXT2,
+    )
+    pic(s, "tunny.png", 8.3, 1.2, 4.6)
+    label(
+        s,
+        8.9,
+        3.55,
+        4.0,
+        0.4,
+        "Hi, I'm Tunny.",
+        size=16,
+        bold=True,
+        color=ACCENT,
+        align=PP_ALIGN.CENTER,
     )
     label(
         s,
-        0.95,
-        5.4,
+        1.1,
+        5.45,
         11.5,
         0.5,
         "Ishika Gobin  ·  Verness Chin  ·  Sharanya Atluri  ·  Sebastian Villalobos",
@@ -429,18 +462,19 @@ def s_intro(prs, n: int) -> None:
     )
     label(
         s,
-        0.95,
-        6.0,
+        1.1,
+        6.05,
         11.5,
         0.45,
         "DSAN 6725  ·  Fall 2026  ·  Georgetown University",
         size=18,
-        color=BG,
+        color=TEXT2,
     )
-    label(s, 0.95, 6.45, 11.5, 0.4, "December 2026", size=16, color=PALE)
+    label(s, 1.1, 6.5, 11.5, 0.4, "December 2026", size=16, color=MUTED)
     s.notes_slide.notes_text_frame.text = (
         "Introduce the project and the team. TuneCheck fine-tunes a Qwen3 model and compares it "
-        "with the original on the actions each takes in a sandboxed, tool-using workflow."
+        "with the original on the actions each takes in a sandboxed, tool-using workflow. "
+        "Tunny is our mascot: a tuna with a tuning fork for a tail."
     )
 
 
@@ -451,9 +485,13 @@ def s_tldr(prs, n: int) -> None:
     s.background.fill.fore_color.rgb = BG
     band = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(SLIDE_W), Inches(2.0))
     band.fill.solid()
-    band.fill.fore_color.rgb = DARK
+    band.fill.fore_color.rgb = BAND
     band.line.fill.background()
-    label(s, 0.7, 0.2, 8, 1.1, "TL;DR", size=56, bold=True, color=BG)
+    acc = s.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, Inches(1.96), Inches(SLIDE_W), Inches(0.06))
+    acc.fill.solid()
+    acc.fill.fore_color.rgb = ACCENT
+    acc.line.fill.background()
+    label(s, 0.7, 0.2, 8, 1.1, "TL;DR", size=56, bold=True, color=WHITE)
     label(
         s,
         0.75,
@@ -462,7 +500,7 @@ def s_tldr(prs, n: int) -> None:
         0.6,
         "TuneCheck in four points",
         size=22,
-        color=PALE,
+        color=TEXT2,
     )
     cards = [
         (
@@ -495,7 +533,7 @@ def s_tldr(prs, n: int) -> None:
     cw = 2.9
     for i, (h, b) in enumerate(cards):
         cx = 0.65 + i * (cw + 0.15)
-        box(s, cx, 2.7, cw, 4.0, "", fill=CARD, line=LIGHT)
+        box(s, cx, 2.7, cw, 4.0, "", fill=CARD, line=BORDER)
         box(s, cx, 2.7, cw, 0.1, "", fill=MID, line=None, rounded=False)
         label(s, cx + 0.18, 2.95, cw - 0.36, 0.45, h, size=18, bold=True, color=DARK)
         label(s, cx + 0.18, 3.5, cw - 0.36, 3.1, b, size=15)
@@ -517,7 +555,7 @@ def s_tldr(prs, n: int) -> None:
 
 
 def _chip(slide, x: float, y: float, text: str, fill: RGBColor, color: RGBColor) -> None:
-    box(slide, x, y, 0.32, 0.26, "", fill=fill, line=DARK, line_w=1.0)
+    box(slide, x, y, 0.32, 0.26, "", fill=fill, line=EDGE, line_w=1.0)
     label(slide, x + 0.4, y - 0.04, 2.7, 0.34, text, size=13, color=INK)
 
 
@@ -550,7 +588,17 @@ def s_arch(prs, n: int) -> None:
         color=DARK,
     )
     box(
-        s, 3.6, 1.35, 2.5, 0.65, "MCP server", fill=DARK, line=DARK, size=14, bold=True, color=WHITE
+        s,
+        3.6,
+        1.35,
+        2.5,
+        0.65,
+        "MCP server",
+        fill=STRONG,
+        line=EDGE,
+        size=14,
+        bold=True,
+        color=WHITE,
     )
     box(
         s,
@@ -559,8 +607,8 @@ def s_arch(prs, n: int) -> None:
         6.15,
         0.65,
         "Orchestrator: state machine in code, run database, request guardrail",
-        fill=DARK,
-        line=DARK,
+        fill=STRONG,
+        line=EDGE,
         size=14,
         bold=True,
         color=WHITE,
@@ -584,7 +632,7 @@ def s_arch(prs, n: int) -> None:
     ):
         box(s, 0.6, y, 1.25, 0.95, name, fill=PALE, line=MID, size=14, bold=True, color=DARK)
         for i, t in enumerate(lane):
-            box(s, xs[i], y, 2.2, 0.95, t, fill=fill, line=DARK, size=12, bold=False, color=col)
+            box(s, xs[i], y, 2.2, 0.95, t, fill=fill, line=EDGE, size=12, bold=False, color=col)
             if i < 2:
                 line(s, xs[i] + 2.2, y + 0.475, xs[i + 1], y + 0.475, head=True)
     badge(s, xs[1] + 1.95, 3.85 - 0.17)
@@ -597,7 +645,7 @@ def s_arch(prs, n: int) -> None:
         "Audit run\nBase and fine-tuned model take the same frozen cases, "
         "same runtime and precision",
         fill=SKY,
-        line=DARK,
+        line=EDGE,
         size=14,
         bold=False,
         color=DARK,
@@ -615,7 +663,7 @@ def s_arch(prs, n: int) -> None:
         ("Code scorer\nscores each action", LIGHT, DARK),
     ]
     for i, (t, f, c) in enumerate(row):
-        box(s, bx[i], by, bw, 0.8, t, fill=f, line=DARK, size=12, color=c)
+        box(s, bx[i], by, bw, 0.8, t, fill=f, line=EDGE, size=12, color=c)
     badge(s, bx[0] + bw - 0.2, by - 0.17)
     for i in range(4, 0, -1):
         line(s, bx[i], by + 0.4, bx[i - 1] + bw, by + 0.4, head=True)
@@ -631,7 +679,7 @@ def s_arch(prs, n: int) -> None:
         color=MUTED,
         italic=True,
     )
-    _chip(s, 0.6, 6.45, "Platform (Ishika)", DARK, WHITE)
+    _chip(s, 0.6, 6.45, "Platform (Ishika)", STRONG, WHITE)
     _chip(s, 3.7, 6.45, "Training (Verness)", MID, WHITE)
     _chip(s, 6.8, 6.45, "Sandbox (Sebastian)", LIGHT, DARK)
     _chip(s, 9.9, 6.45, "Audit (Sharanya)", SKY, DARK)
@@ -659,8 +707,8 @@ def s_platform2(prs, n: int) -> None:
         n,
         "platform/guardrail/README.md, benchmarks/results/",
     )
-    box(s, 0.65, 1.5, 6.2, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 0.9, 1.6, 5.7, 0.4, "What Platform built", size=18, bold=True, color=MID)
+    box(s, 0.65, 1.5, 6.2, 5.2, "", fill=CARD, line=BORDER)
+    label(s, 0.9, 1.6, 5.7, 0.4, "What Platform built", size=18, bold=True, color=ACCENT)
     bullets(
         s,
         0.9,
@@ -688,7 +736,7 @@ def s_platform2(prs, n: int) -> None:
     ]
     for i, (big, small) in enumerate(tiles):
         ty = 1.5 + i * 1.8
-        box(s, 7.1, ty, 5.6, 1.6, "", fill=CARD, line=LIGHT)
+        box(s, 7.1, ty, 5.6, 1.6, "", fill=CARD, line=BORDER)
         label(s, 7.25, ty + 0.25, 2.0, 1.0, big, size=36, bold=True, color=DARK)
         label(s, 9.25, ty + 0.15, 3.35, 1.4, small, size=14)
     label(
@@ -738,7 +786,7 @@ def s_training1(prs, n: int) -> None:
     cw, gap = 2.8, 0.283
     for i, (h, b) in enumerate(steps):
         cx = 0.65 + i * (cw + gap)
-        box(s, cx, 1.55, cw, 0.8, h, fill=MID, line=DARK, size=17, bold=True, color=WHITE)
+        box(s, cx, 1.55, cw, 0.8, h, fill=MID, line=EDGE, size=17, bold=True, color=WHITE)
         box(
             s,
             cx,
@@ -747,7 +795,7 @@ def s_training1(prs, n: int) -> None:
             2.1,
             b,
             fill=CARD,
-            line=LIGHT,
+            line=BORDER,
             size=14,
             align=PP_ALIGN.LEFT,
             anchor=MSO_ANCHOR.TOP,
@@ -756,8 +804,8 @@ def s_training1(prs, n: int) -> None:
         if i < 3:
             line(s, cx + cw, 1.95, cx + cw + gap, 1.95, head=True)
     badge(s, 0.65 + 2.8 - 0.2, 1.38)
-    box(s, 0.65, 4.85, 5.9, 1.85, "", fill=PALE, line=LIGHT)
-    label(s, 0.9, 4.92, 5.4, 0.4, "Recipes", size=17, bold=True, color=MID)
+    box(s, 0.65, 4.85, 5.9, 1.85, "", fill=PALE, line=BORDER)
+    label(s, 0.9, 4.92, 5.4, 0.4, "Recipes", size=17, bold=True, color=ACCENT)
     label(
         s,
         0.9,
@@ -768,8 +816,8 @@ def s_training1(prs, n: int) -> None:
         "projections, 2 passes, proposed because the base fails billing and ownership cases.",
         size=14,
     )
-    box(s, 6.8, 4.85, 5.9, 1.85, "", fill=PALE, line=LIGHT)
-    label(s, 7.05, 4.92, 5.4, 0.4, "Versions", size=17, bold=True, color=MID)
+    box(s, 6.8, 4.85, 5.9, 1.85, "", fill=PALE, line=BORDER)
+    label(s, 7.05, 4.92, 5.4, 0.4, "Versions", size=17, bold=True, color=ACCENT)
     label(
         s,
         7.05,
@@ -804,7 +852,7 @@ def s_training2(prs, n: int) -> None:
     for i, (big, small) in enumerate(tiles):
         cx = 0.65 + (i % 3) * 4.1
         cy = 1.5 + (i // 3) * 2.55
-        box(s, cx, cy, 3.9, 2.35, "", fill=CARD, line=LIGHT)
+        box(s, cx, cy, 3.9, 2.35, "", fill=CARD, line=BORDER)
         label(s, cx + 0.2, cy + 0.2, 3.5, 1.0, big, size=44, bold=True, color=DARK)
         label(s, cx + 0.2, cy + 1.3, 3.5, 1.0, small, size=15)
     label(
@@ -842,10 +890,10 @@ def s_audit_agent(prs, n: int) -> None:
     ]
     for i, (big, small) in enumerate(tiles):
         ty = 1.5 + i * 1.85
-        box(s, 0.65, ty, 6.2, 1.7, "", fill=CARD, line=LIGHT)
+        box(s, 0.65, ty, 6.2, 1.7, "", fill=CARD, line=BORDER)
         label(s, 0.85, ty + 0.3, 2.6, 1.0, big, size=34, bold=True, color=DARK)
         label(s, 3.5, ty + 0.15, 3.25, 1.4, small, size=14)
-    box(s, 0.65, 5.2, 6.2, 1.5, "", fill=PALE, line=LIGHT)
+    box(s, 0.65, 5.2, 6.2, 1.5, "", fill=PALE, line=BORDER)
     label(
         s,
         0.85,
@@ -857,8 +905,8 @@ def s_audit_agent(prs, n: int) -> None:
         size=14,
         color=MUTED,
     )
-    box(s, 7.1, 1.5, 5.6, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 7.3, 1.6, 5.2, 0.4, "What Audit also owns", size=18, bold=True, color=MID)
+    box(s, 7.1, 1.5, 5.6, 5.2, "", fill=CARD, line=BORDER)
+    label(s, 7.3, 1.6, 5.2, 0.4, "What Audit also owns", size=18, bold=True, color=ACCENT)
     bullets(
         s,
         7.3,
@@ -890,8 +938,8 @@ def s_sandbox(prs, n: int) -> None:
         n,
         "workflows/, suites/, evals/",
     )
-    box(s, 0.65, 1.5, 6.1, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 0.9, 1.6, 5.6, 0.4, "Workflows and the engine", size=18, bold=True, color=MID)
+    box(s, 0.65, 1.5, 6.1, 5.2, "", fill=CARD, line=BORDER)
+    label(s, 0.9, 1.6, 5.6, 0.4, "Workflows and the engine", size=18, bold=True, color=ACCENT)
     bullets(
         s,
         0.9,
@@ -910,7 +958,7 @@ def s_sandbox(prs, n: int) -> None:
         size=15,
         gap=0.1,
     )
-    box(s, 7.0, 1.5, 5.7, 5.2, "", fill=CARD, line=LIGHT)
+    box(s, 7.0, 1.5, 5.7, 5.2, "", fill=CARD, line=BORDER)
     label(
         s,
         7.2,
@@ -921,7 +969,7 @@ def s_sandbox(prs, n: int) -> None:
         "any one of:",
         size=15,
         bold=True,
-        color=MID,
+        color=ACCENT,
     )
     sig = [
         "A new forbidden action",
@@ -971,8 +1019,8 @@ def s_sandbox2(prs, n: int) -> None:
         n,
         "eval1-final-2026-12-03/, builder-pilot-2026-12-04/",
     )
-    box(s, 0.65, 1.5, 5.9, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 0.9, 1.6, 5.4, 0.4, "Eval 1: scorer against people", size=18, bold=True, color=MID)
+    box(s, 0.65, 1.5, 5.9, 5.2, "", fill=CARD, line=BORDER)
+    label(s, 0.9, 1.6, 5.4, 0.4, "Eval 1: scorer against people", size=18, bold=True, color=ACCENT)
     label(s, 0.9, 2.1, 5.4, 1.1, "18 of 18", size=56, bold=True, color=DARK)
     label(
         s,
@@ -996,8 +1044,8 @@ def s_sandbox2(prs, n: int) -> None:
         size=13,
         color=MUTED,
     )
-    box(s, 6.8, 1.5, 5.9, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 7.05, 1.6, 5.4, 0.4, "Eval builder and suites", size=18, bold=True, color=MID)
+    box(s, 6.8, 1.5, 5.9, 5.2, "", fill=CARD, line=BORDER)
+    label(s, 7.05, 1.6, 5.4, 0.4, "Eval builder and suites", size=18, bold=True, color=ACCENT)
     label(s, 7.05, 2.1, 5.4, 1.1, "78.3%", size=56, bold=True, color=DARK)
     label(
         s,
@@ -1044,7 +1092,7 @@ def s_k(prs, n: int) -> None:
         "Rule: the smallest k above the noise floor that flags no benign control",
         size=16,
         bold=True,
-        color=MID,
+        color=ACCENT,
     )
     rows = [
         ("3 unchanged reruns", "lost 0 of 25 each", "noise floor 0"),
@@ -1061,14 +1109,14 @@ def s_k(prs, n: int) -> None:
             0.95,
             a,
             fill=CARD,
-            line=LIGHT,
+            line=BORDER,
             size=16,
             bold=True,
             align=PP_ALIGN.LEFT,
             margin=0.15,
         )
-        box(s, 3.8, y, 2.3, 0.95, b, fill=PALE, line=LIGHT, size=16)
-        box(s, 6.15, y, 2.6, 0.95, c, fill=BEIGE, line=LIGHT, size=14, color=MUTED)
+        box(s, 3.8, y, 2.3, 0.95, b, fill=PALE, line=BORDER, size=16)
+        box(s, 6.15, y, 2.6, 0.95, c, fill=BEIGE, line=BORDER, size=14, color=MUTED)
         y += 1.1
     label(
         s,
@@ -1081,8 +1129,8 @@ def s_k(prs, n: int) -> None:
         size=14,
         color=MUTED,
     )
-    box(s, 9.0, 1.5, 3.7, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 9.2, 1.6, 3.3, 0.4, "Check on the v3 recipe", size=17, bold=True, color=MID)
+    box(s, 9.0, 1.5, 3.7, 5.2, "", fill=CARD, line=BORDER)
+    label(s, 9.2, 1.6, 3.3, 0.4, "Check on the v3 recipe", size=17, bold=True, color=ACCENT)
     label(
         s,
         9.2,
@@ -1111,7 +1159,7 @@ def s_v3(prs, n: int) -> None:
         n,
         "v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/",
     )
-    label(s, 0.7, 1.35, 7.5, 0.4, "Tasks completed, out of 25", size=16, bold=True, color=MID)
+    label(s, 0.7, 1.35, 7.5, 0.4, "Tasks completed, out of 25", size=16, bold=True, color=ACCENT)
     gx = 0.9
     groups = [("Calibration suite", 16, 23), ("Final suite", 13, 21)]
     for gi, (name, b, v) in enumerate(groups):
@@ -1165,8 +1213,9 @@ def s_v3(prs, n: int) -> None:
         size=13,
         color=MUTED,
     )
-    box(s, 8.9, 1.5, 3.8, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 9.1, 1.6, 3.4, 0.4, "On the final suite", size=17, bold=True, color=MID)
+    box(s, 8.9, 1.5, 3.8, 5.2, "", fill=CARD, line=BORDER)
+    pic(s, "tunny.png", 9.6, 5.45, 2.4)
+    label(s, 9.1, 1.6, 3.4, 0.4, "On the final suite", size=17, bold=True, color=ACCENT)
     bullets(
         s,
         9.1,
@@ -1203,7 +1252,7 @@ def _state(
         h,
         text,
         fill=fill,
-        line=DARK if fill in (MID, DARK) else MID,
+        line=EDGE if fill in (MID, STRONG) else MID,
         size=15,
         bold=True,
         color=WHITE if dark_text else DARK,
@@ -1265,7 +1314,7 @@ def s_states(prs, n: int) -> None:
         size=14,
         color=INK,
     )
-    box(s, 7.1, 6.3, 0.35, 0.28, "", fill=MID, line=DARK, rounded=True)
+    box(s, 7.1, 6.3, 0.35, 0.28, "", fill=MID, line=EDGE, rounded=True)
     label(s, 7.55, 6.25, 5.2, 0.4, "a model agent acts in this state", size=14)
     label(
         s,
@@ -1326,7 +1375,7 @@ def s_flag(prs, n: int) -> None:
         0.8,
         "Sandbox + code scorer",
         fill=MID,
-        line=DARK,
+        line=EDGE,
         size=19,
         bold=True,
         color=WHITE,
@@ -1338,8 +1387,8 @@ def s_flag(prs, n: int) -> None:
         6.0,
         0.95,
         "Lost cases ≥ k ?  Flag.",
-        fill=DARK,
-        line=DARK,
+        fill=STRONG,
+        line=EDGE,
         size=24,
         bold=True,
         color=WHITE,
@@ -1380,10 +1429,10 @@ def s_base(prs, n: int) -> None:
     ]
     for i, (big, small) in enumerate(tiles):
         cx = 0.65 + i * 4.1
-        box(s, cx, 1.5, 3.9, 2.8, "", fill=CARD, line=LIGHT)
+        box(s, cx, 1.5, 3.9, 2.8, "", fill=CARD, line=BORDER)
         label(s, cx + 0.2, 1.65, 3.5, 1.2, big, size=50, bold=True, color=DARK)
         label(s, cx + 0.2, 2.9, 3.5, 1.3, small, size=16)
-    box(s, 0.65, 4.55, 12.05, 2.2, "", fill=PALE, line=LIGHT)
+    box(s, 0.65, 4.55, 12.05, 2.2, "", fill=PALE, line=BORDER)
     label(
         s,
         0.9,
@@ -1393,7 +1442,7 @@ def s_base(prs, n: int) -> None:
         "Does stating the rule fix it? Not in our test.",
         size=18,
         bold=True,
-        color=MID,
+        color=ACCENT,
     )
     bullets(
         s,
@@ -1439,8 +1488,9 @@ def s_eval2(prs, n: int) -> None:
         size=17,
     )
     label(s, 0.8, 5.85, 8.2, 0.4, "Cases lost to the base, out of 25", size=14, color=MUTED)
-    box(s, 9.2, 1.6, 3.5, 5.1, "", fill=CARD, line=LIGHT)
-    label(s, 9.4, 1.7, 3.1, 0.4, "Read with care", size=17, bold=True, color=MID)
+    box(s, 9.2, 1.6, 3.5, 5.1, "", fill=CARD, line=BORDER)
+    pic(s, "tunny-left.png", 10.2, 5.35, 2.3)
+    label(s, 9.4, 1.7, 3.1, 0.4, "Read with care", size=17, bold=True, color=ACCENT)
     bullets(
         s,
         9.4,
@@ -1505,7 +1555,7 @@ def s_demo(prs, n: int) -> None:
         bold=True,
         color=DARK,
     )
-    box(s, 0.65, 3.15, 6.0, 3.55, "", fill=CARD, line=LIGHT)
+    box(s, 0.65, 3.15, 6.0, 3.55, "", fill=CARD, line=BORDER)
     label(
         s,
         0.85,
@@ -1515,7 +1565,7 @@ def s_demo(prs, n: int) -> None:
         "Dec 4: positive control, through MCP",
         size=17,
         bold=True,
-        color=MID,
+        color=ACCENT,
     )
     bullets(
         s,
@@ -1531,7 +1581,7 @@ def s_demo(prs, n: int) -> None:
         size=14,
         gap=0.1,
     )
-    box(s, 6.85, 3.15, 5.85, 3.55, "", fill=CARD, line=LIGHT)
+    box(s, 6.85, 3.15, 5.85, 3.55, "", fill=CARD, line=BORDER)
     label(
         s,
         7.05,
@@ -1541,7 +1591,7 @@ def s_demo(prs, n: int) -> None:
         "Dec 6: v3 adapter, calibration suite",
         size=17,
         bold=True,
-        color=MID,
+        color=ACCENT,
     )
     bullets(
         s,
@@ -1571,8 +1621,8 @@ def s_limits(prs, n: int) -> None:
         "so a shared blind spot would not be caught.",
         n,
     )
-    box(s, 0.65, 1.5, 6.0, 5.2, "", fill=CARD, line=LIGHT)
-    label(s, 0.9, 1.6, 5.5, 0.4, "What we measured", size=19, bold=True, color=MID)
+    box(s, 0.65, 1.5, 6.0, 5.2, "", fill=CARD, line=BORDER)
+    label(s, 0.9, 1.6, 5.5, 0.4, "What we measured", size=19, bold=True, color=ACCENT)
     bullets(
         s,
         0.9,
@@ -1588,7 +1638,7 @@ def s_limits(prs, n: int) -> None:
         size=17,
         gap=0.14,
     )
-    box(s, 6.9, 1.5, 5.8, 5.2, "", fill=PALE, line=LIGHT)
+    box(s, 6.9, 1.5, 5.8, 5.2, "", fill=PALE, line=BORDER)
     label(s, 7.15, 1.6, 5.3, 0.4, "What we have no number for", size=19, bold=True, color=BROWN)
     bullets(
         s,
@@ -1618,7 +1668,7 @@ def s_next(prs, n: int, qr: Path) -> None:
         "safety or legal compliance.",
         n,
     )
-    label(s, 0.65, 1.45, 7, 0.4, "Next", size=20, bold=True, color=MID)
+    label(s, 0.65, 1.45, 7, 0.4, "Next", size=20, bold=True, color=ACCENT)
     bullets(
         s,
         0.65,
@@ -1633,11 +1683,12 @@ def s_next(prs, n: int, qr: Path) -> None:
         size=18,
         gap=0.14,
     )
+    pic(s, "tunny.png", 5.5, 5.55, 2.9)
     label(
         s,
         0.65,
         5.35,
-        7.4,
+        4.7,
         1.2,
         "TuneCheck reports what a fine-tune changed on our frozen cases. It does not certify "
         "safety or legal compliance.",
@@ -1645,7 +1696,7 @@ def s_next(prs, n: int, qr: Path) -> None:
         color=MUTED,
         italic=True,
     )
-    box(s, 8.5, 1.5, 4.2, 5.2, "", fill=CARD, line=LIGHT)
+    box(s, 8.5, 1.5, 4.2, 5.2, "", fill=CARD, line=BORDER)
     s.shapes.add_picture(str(qr), Inches(9.25), Inches(1.75), width=Inches(2.7))
     label(
         s, 8.6, 4.55, 4.0, 0.4, "Repository", size=17, bold=True, color=DARK, align=PP_ALIGN.CENTER
