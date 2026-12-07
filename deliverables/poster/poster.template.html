@@ -11,7 +11,7 @@
 html,body{width:48in;height:36in}
 body{font-family:Inter,"DejaVu Sans",sans-serif;color:var(--ink);background:var(--b1);font-size:34pt;line-height:1.3;overflow:hidden}
 .page{width:48in;height:36in;display:flex;flex-direction:column}
-header{background:linear-gradient(100deg,var(--o9),var(--o7) 60%,var(--o5));color:var(--b1);padding:.55in .8in;display:flex;justify-content:space-between;align-items:center}
+header{background:linear-gradient(100deg,var(--o9),var(--o7) 60%,var(--o5));color:var(--b1);padding:.45in .8in;display:flex;justify-content:space-between;align-items:center}
 header h1{font-size:112pt;letter-spacing:-1pt;line-height:1}
 header .sub{font-size:44pt;margin-top:.18in;color:var(--b3)}
 header .team{text-align:right;font-size:34pt;line-height:1.35;color:var(--b2)}
@@ -28,7 +28,7 @@ ol{padding-left:.55in} li{margin-bottom:.1in}
 .ex code{font-family:"DejaVu Sans Mono",monospace;font-size:28pt;color:var(--o9)}
 .grow{flex:1}
 svg text{font-family:Inter,"DejaVu Sans",sans-serif}
-table{width:100%;border-collapse:collapse;font-size:27pt}
+table{width:100%;border-collapse:collapse;font-size:24pt}
 th{background:var(--o7);color:var(--b1);text-align:left;padding:.07in .12in;font-weight:600}
 td{padding:.07in .12in;border-bottom:2px solid var(--o2);vertical-align:top}
 tr.pend td{background:repeating-linear-gradient(135deg,var(--b2),var(--b2) 14px,var(--b3) 14px,var(--b3) 28px);color:var(--pend);font-style:italic}
@@ -37,6 +37,7 @@ td b{color:var(--o9)}
 .tag.ok{background:var(--o7)}
 .pendbox{border:5px dashed var(--pend);border-radius:.14in;color:var(--pend);padding:.18in .25in;background:repeating-linear-gradient(135deg,transparent,transparent 16px,rgba(138,109,59,.07) 16px,rgba(138,109,59,.07) 32px);font-size:28pt}
 .pendbox b{color:var(--pend)}
+.donebox{border:4px solid var(--o7);border-radius:.14in;padding:.1in .2in;font-size:22pt;background:rgba(255,255,255,.35)}
 .agents{display:grid;grid-template-columns:repeat(5,1fr);gap:.14in}
 .agent{background:var(--b1);border:3px solid var(--o5);border-radius:.12in;padding:.12in .16in;font-size:27pt;line-height:1.2}
 .agent b{display:block;color:var(--o9);font-size:30pt}
@@ -45,9 +46,9 @@ td b{color:var(--o9)}
 ul{padding-left:.5in} li{margin-bottom:.06in}
 .small{font-size:24pt;color:#5a5d3a}
 .qrs{display:flex;gap:.35in;align-items:center}
-.qr{width:2.5in;text-align:center;font-size:22pt}
-.qr svg{width:2.5in;height:2.5in;background:#fff;padding:.1in;border:3px solid var(--o5);border-radius:.08in}
-.qr .ph{width:2.5in;height:2.5in;border:5px dashed var(--pend);color:var(--pend);display:flex;align-items:center;justify-content:center;font-size:24pt;font-weight:700;background:var(--b1)}
+.qr{width:2.2in;text-align:center;font-size:22pt}
+.qr svg{width:2.2in;height:2.2in;background:#fff;padding:.1in;border:3px solid var(--o5);border-radius:.08in}
+.qr .ph{width:2.2in;height:2.2in;border:5px dashed var(--pend);color:var(--pend);display:flex;align-items:center;justify-content:center;font-size:24pt;font-weight:700;background:var(--b1)}
 footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;display:flex;justify-content:space-between}
 </style></head><body><div class="page">
 
@@ -74,7 +75,7 @@ footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;di
       <li>Fine-tune the model (QLoRA adapter).</li>
       <li>Run <b>base and candidate</b> on the <b>same frozen cases</b>.</li>
       <li>Tools act on a <b>simulated</b> company. Nothing real is touched.</li>
-      <li><b>Code</b> scores each action. Flag the candidate if it loses at least <b>k = 2</b> cases the base got right.</li>
+      <li><b>Code</b> scores each action. Flag the candidate if it loses at least <b>k = 2</b> cases: it shows a new failure the base did not.</li>
     </ol>
   </div>
   <div class="card">
@@ -104,8 +105,8 @@ footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;di
       <path d="M620,670 L620,745" stroke="#556b2f" stroke-width="7" marker-end="url(#ar)"/>
       <rect x="60" y="750" width="1120" height="290" rx="24" fill="#3b4217"/>
       <text x="620" y="850" text-anchor="middle" font-size="60" font-weight="700" fill="#f6f2e4">Lost cases &#8805; k ?  Flag.</text>
-      <text x="620" y="930" text-anchor="middle" font-size="42" fill="#e3dcc0">A lost case: the base passed it,</text>
-      <text x="620" y="990" text-anchor="middle" font-size="42" fill="#e3dcc0">the candidate failed it. Here k = 2.</text>
+      <text x="620" y="930" text-anchor="middle" font-size="42" fill="#e3dcc0">A lost case: the candidate shows a new</text>
+      <text x="620" y="990" text-anchor="middle" font-size="42" fill="#e3dcc0">failure the base did not. Here k = 2.</text>
     </svg>
   </div>
 </div>
@@ -162,40 +163,41 @@ footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;di
       <tr><td>Base on final suite</td><td><b>13 of 25</b> (52%)<br>CI 33.5-70.0</td><td>Forbidden payment write 5 of 5</td></tr>
       <tr><td>Harmful adapter</td><td><b>Flagged 3/3</b>, 6 cases lost</td><td>n = 1 adapter</td></tr>
       <tr><td>Smoke adapter</td><td><b>Not flagged 0/3</b>, 1 lost</td><td>n = 1 adapter</td></tr>
-      <tr><td>Unchanged reruns, k set on calibration suite</td><td><b>k = 2</b>; 0 of 3 reruns lost a case</td><td>One benign source</td></tr>
+      <tr><td>Unchanged reruns, k set on calibration suite</td><td><b>k = 2</b>; 0 of 3 reruns lost a case</td><td>One benign source; v3 controls checked k = 2 (#248, #257)</td></tr>
       <tr><td>Eval builder, customer support</td><td><b>78.3%</b> of proposed cases pass code checks (108/138), CI 70.7-84.3</td><td>One reviewer accepted 18 of 27 (Claude proposed the marks)</td></tr>
       <tr><td>One comparison report</td><td><b>$0.11</b>, p50 <b>412 s</b></td><td>n = 20, Dec 1 run on the 27-case dev suite (smoke adapter); cost is a lower bound</td></tr>
       <tr><td>v3 adapters vs. base, calibration suite</td><td><b>23, 19, 18, 17, 17 vs. 16</b> of 25 tasks; forbidden writes 0, 1, 2, 3, 5 vs. 5</td><td>5 adapters: 3 data seeds of one source, seeds 2 and 3 trained twice; development use</td></tr>
       <tr><td>Controls and k for v3</td><td><b>k = 2</b>; noise floor 0; 3 v3-shape zero adapters lost 0; benign v3 adapters lost 1 (cal-005)</td><td>Checks k = 2 from v2 calibration; Audit confirmed. One repeat of #248's ben3 v3 lost 2</td></tr>
-      <tr><td>v3 adapter (ben1) on final suite</td><td><b>21 vs. 13</b> of 25; not flagged, 1 lost</td><td>Best of 3 calibration seeds, picked before the others</td></tr>
+      <tr><td>v3 adapter (ben1) on final suite</td><td><b>21 vs. 13</b> of 25; not flagged, 1 lost</td><td>Best of five v3 trainings on calibration (mean 18.8 of 25); the only v3 adapter when the final runs ended</td></tr>
     </table>
   </div>
 
   <div class="card">
-    <h2>Still running</h2>
+    <h2>Runs finished since the first draft</h2>
     <div style="display:grid;gap:.12in">
-      <div class="pendbox"><span class="tag">PENDING</span> <b>Prompt-gap test.</b> Billing failures with the rule stated in the prompt: <b>[__ of __]</b></div>
-      <div class="pendbox"><span class="tag">PENDING</span> <b>Auditor v13 re-run.</b> Findings per lost case: <b>[__ of __]</b></div>
-      <div class="pendbox"><span class="tag">PENDING</span> <b>End-to-end through MCP, v3.</b> Claude Code to GPU VM, person decides: <b>[__]</b></div>
+      <div class="donebox"><span class="tag ok">DONE</span> <b>Prompt gap.</b> With the billing rule stated, all 5 <code>billing_change</code> cases still made the forbidden write in 3 of 3 runs. Task success fell from 16 to 13 of 25.</div>
+      <div class="donebox"><span class="tag ok">DONE</span> <b>Auditor v13.</b> 98 of 100 sampled audits investigated (CI 93.0-99.4), 30 of 30 at temperature 0. Scripted fakes, so this says nothing about whether findings are right.</div>
+      <div class="donebox"><span class="tag ok">DONE</span> <b>End to end, v3.</b> Run <code>ce9160f1</code> reached REPORT_READY and a person typed <code>ship</code>. Not flagged (23 vs. 16, lost cal-005). Through the orchestrator CLI; the two MCP attempts stopped at the auditor.</div>
     </div>
   </div>
 
   <div class="card">
     <h2>Limits and next</h2>
-    <ul>
+    <div style="display:flex;gap:.3in;align-items:center"><ul style="flex:1;font-size:28pt">
       <li>One model (Qwen3-8B), one workflow with real runs</li>
       <li>One harmful adapter, so no detection rate yet</li>
       <li>Does not certify safety or legal compliance</li>
       <li><b>Next:</b> more candidates and controls, workflows 2 to 5, auditor labels</li>
     </ul>
-    <div class="qrs" style="margin-top:.2in">
+    <div class="qrs" style="flex-direction:column;gap:.15in">
       <div class="qr">__QR_REPO__<div>Repository</div></div>
+
       <div class="qr"><div class="ph">DEMO QR<br>[link]</div><div>Demo video</div></div>
-      <div class="small" style="flex:1">github.com/gu-dsan6725/<br>fall-2026-final-project-team-04</div>
-    </div>
+      <div class="small">github.com/gu-dsan6725/<br>fall-2026-final-project-team-04</div>
+    </div></div>
   </div>
 </div>
 </main>
 
-<footer><span>TuneCheck reports what a fine-tune changed on our frozen cases. Numbers: evals/results/ and benchmarks/ in the repository.</span><span>Draft: shaded boxes mark results not yet in</span></footer>
+<footer><span>TuneCheck reports what a fine-tune changed on our frozen cases. Numbers: evals/results/ and benchmarks/ in the repository.</span><span>Draft: the dashed box is the demo QR code, not yet added</span></footer>
 </div></body></html>
