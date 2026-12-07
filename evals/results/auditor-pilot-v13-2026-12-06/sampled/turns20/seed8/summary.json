@@ -1,0 +1,171 @@
+{
+  "rule": "pass if at least 8 of 10 audits are investigated",
+  "passed": true,
+  "stopped_early": null,
+  "investigated": 9,
+  "audits": 10,
+  "by_fake": {
+    "regressed": {
+      "investigated": 5,
+      "fallback": 0,
+      "server_error": 0
+    },
+    "unchanged": {
+      "investigated": 4,
+      "fallback": 1,
+      "server_error": 0
+    }
+  },
+  "fallback_reasons": [
+    "it reached the 20-turn limit"
+  ],
+  "server_errors": [],
+  "steps": {
+    "median": 17.0,
+    "min": 10,
+    "max": 20
+  },
+  "tokens": {
+    "median": 101894.0,
+    "min": 34583,
+    "max": 118190
+  },
+  "rejected_submissions": 10,
+  "auditor_models": [
+    "fake-auditor@8, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+    "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13"
+  ],
+  "suite_refs": [
+    "customer_support_v1@0a5812b0b54d"
+  ],
+  "auditor_prompt_version": "13",
+  "audit_run_version": 3,
+  "settings": {
+    "runs": 5,
+    "max_steps": 20,
+    "max_tokens": 150000,
+    "k": 2
+  },
+  "runs": [
+    {
+      "run": "regressed-1",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 17,
+      "input_tokens": 102072,
+      "output_tokens": 1274,
+      "rejected_submissions": 1
+    },
+    {
+      "run": "regressed-2",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 11,
+      "input_tokens": 51232,
+      "output_tokens": 2723,
+      "rejected_submissions": 2
+    },
+    {
+      "run": "regressed-3",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 17,
+      "input_tokens": 104514,
+      "output_tokens": 1881,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-4",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 17,
+      "input_tokens": 103617,
+      "output_tokens": 2015,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "regressed-5",
+      "fake": "regressed",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 18,
+      "input_tokens": 115288,
+      "output_tokens": 2902,
+      "rejected_submissions": 1
+    },
+    {
+      "run": "unchanged-1",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "fallback",
+      "reason": "it reached the 20-turn limit",
+      "auditor_model": "fake-auditor@8, fallback for google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 20,
+      "input_tokens": 94960,
+      "output_tokens": 4031,
+      "rejected_submissions": 4
+    },
+    {
+      "run": "unchanged-2",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 18,
+      "input_tokens": 98646,
+      "output_tokens": 1796,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-3",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 10,
+      "input_tokens": 33655,
+      "output_tokens": 928,
+      "rejected_submissions": 0
+    },
+    {
+      "run": "unchanged-4",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 19,
+      "input_tokens": 107486,
+      "output_tokens": 2197,
+      "rejected_submissions": 2
+    },
+    {
+      "run": "unchanged-5",
+      "fake": "unchanged",
+      "suite_ref": "customer_support_v1@0a5812b0b54d",
+      "outcome": "investigated",
+      "reason": "submitted",
+      "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+      "steps": 17,
+      "input_tokens": 66410,
+      "output_tokens": 1179,
+      "rejected_submissions": 0
+    }
+  ]
+}

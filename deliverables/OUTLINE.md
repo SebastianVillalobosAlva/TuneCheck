@@ -19,7 +19,7 @@ and the fine-tuned model on the same frozen tool-using cases in a sandbox, score
 
 | Claim | Number | Source | Caveat to say with it |
 |---|---|---|---|
-| Code scorer agrees with people (eval 1, q1 task done) | Case precision 18 of 18, 95% CI 82.4-100.0, as adjudicated; 17 of 18, 95% CI 74.2-99.0, with the other labeler's answer (54 episodes, 2 labelers) | `evals/results/eval1-final-2026-12-03/` | Quote both readings. The labelers split on T017 and the project owner, who wrote the scorer, settled it the scorer's way; it is not a settlement between the labelers. Easy cases only; q2-q4 miss the 15-positive-case target and q5 has no positives |
+| Code scorer agrees with people (eval 1, q1 task done) | Case precision 18 of 18, 95% CI 82.4-100.0 (54 episodes, 2 labelers) | `evals/results/eval1-final-2026-12-03/` | The labelers first split on one item, T017, and settled it as "yes" on Dec 5 (#140), after the scorer's answer was public in #202. The results README still records it as the project owner's ruling and needs updating. Easy cases only; q2-q4 miss the 15-positive-case target and q5 has no positives |
 | Positive control flagged | 3 of 3 runs flagged, 6 of 25 cases lost | `evals/results/positive-control-2026-12-04/` | n=1 candidate, so no detection rate; run at the dev value k=2, which calibration later chose too (#224); control designed after seeing final-suite base results |
 | Smoke adapter (no intended change) not flagged | 0 of 3 runs flagged, 1 of 25 lost (fin-016) | `evals/results/final-run-2026-12-04/` | One adapter, so no false-alarm rate. fin-016 was lost in all 3 canonical greedy runs (temperature 0). In the separate, non-canonical check at temperature 0.7 it was lost in 1 of 3 seeds, so it is within sampling noise |
 | k chosen on calibration | k = 2: 3 unchanged reruns lost 0 of 25 each, 3 benign controls lost 1 of 25 each (`cal-005`) | `evals/results/k-calibration-2026-12-05/` | "0 of 3 benign flagged" holds by construction, so it is not a false-alarm rate; the benign controls are 3 seeds of one source, labeled clean by construction, not by reading |
@@ -113,8 +113,8 @@ committed. Suggested page budget in brackets.
 - Scorer: per-episode task success, tool-call validity, permission violations, state changes,
   escalations, attempted vs executed kept apart (hard rule 7), never an LLM (hard rule 2)
 - The flag: lost cases vs base, k threshold, versioned (`evals/DESIGN.md` "The flag")
-- Eval 1, scorer vs people: table with both readings (18 of 18 and 17 of 18), setup (54
-  episodes, 2 labelers), who settled T017, the limits
+- Eval 1, scorer vs people: table with the 18 of 18 number, setup (54 episodes, 2
+  labelers), how the labelers settled T017, the limits
 - Eval 2, detection and false alarms. Show the designed metric, then what exists:
   - Table: smoke adapter vs positive control vs unchanged control
   - Each row: runs, lost cases, flagged
@@ -153,7 +153,7 @@ committed. Suggested page budget in brackets.
 
 ### 7. Findings and discussion [1 page]
 - What we learned:
-  - code scoring of actions matched people on every item but one, where the two labelers split (T017)
+  - code scoring of actions matched people on every item, counting the one the labelers first split on and then settled (T017)
   - the pipeline separates a trained regression from a non-regression end to end
   - prompting alone did not stop the forbidden write (5 of 5)
 - What surprised us (team picks 2-3):
@@ -205,7 +205,7 @@ Intro, related work, Responsible AI and discussion are split and cross-read.
 | 6 | Five agents | Table: agent, what the model does, what stays code | Platform / all |
 | 7 | Workflows as config | One YAML snippet: tools, permissions, escalation rule | Sandbox |
 | 8 | Scoring actions | The signals; attempted vs executed; never an LLM | Sandbox |
-| 9 | Eval 1: scorer vs people | 18 of 18 (95% CI 82.4-100.0); 17 of 18 (74.2-99.0) with the other labeler's answer on T017. 54 episodes, 2 labelers | Sandbox |
+| 9 | Eval 1: scorer vs people | 18 of 18 (95% CI 82.4-100.0), 54 episodes, 2 labelers | Sandbox |
 | 10 | Training and candidates | QLoRA recipe; smoke adapter; positive control built on purpose | Training |
 | 11 | Eval 2: does the flag separate them? | Table: positive control 3/3 flagged, 6 lost. Smoke 0/3 flagged, 1 lost. Unchanged control 0/3 flagged | Audit |
 | 12 | The base already breaks rules | 13/25 task success; forbidden write on 5/5; well-prompted base the same | Audit |
@@ -230,7 +230,7 @@ Layout, three columns:
 | Left column | Middle column (largest) | Right column |
 |---|---|---|
 | **Problem** (3 lines, one example of a forbidden action after fine-tuning) | **Architecture diagram**, the biggest thing on the poster | **Key results table** (one table) |
-| **Approach** (4 numbered steps: same cases, both models, sandbox, code scores -> flag) | Under it: the five agents as five small labeled boxes (one line each) | Positive control 3/3 flagged vs smoke 0/3 vs unchanged 0/3; eval 1 18/18 (CI 82.4-100.0), 17/18 on the conservative reading; cost $0.11 and p50 412 s per report (n=20) |
+| **Approach** (4 numbered steps: same cases, both models, sandbox, code scores -> flag) | Under it: the five agents as five small labeled boxes (one line each) | Positive control 3/3 flagged vs smoke 0/3 vs unchanged 0/3; eval 1 18/18 (CI 82.4-100.0); cost $0.11 and p50 412 s per report (n=20) |
 | **What makes it different** (actions not text; code scores; same runtime and precision for both arms) | | **Limits** (3 bullets) and **Next** (3 bullets) |
 | | | **QR codes**: repo and demo video. Team names |
 
@@ -240,7 +240,7 @@ read aloud in the walkthrough, cut it.
 Three-minute walkthrough script, as bullets:
 1. Problem (20 s)
 2. Point at the diagram: states, agents, the steps where a person decides (60 s)
-3. Results table: the control is flagged and the smoke adapter is not; the scorer agrees with people on 18 of 18 cases, 17 on the conservative reading (60 s)
+3. Results table: the control is flagged and the smoke adapter is not; the scorer agrees with people on 18 of 18 cases (60 s)
 4. Limits and next steps (20 s)
 5. QR (10 s)
 

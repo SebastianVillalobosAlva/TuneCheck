@@ -41,6 +41,12 @@ Version 8 adds the agents' instance and hourly GPU rate to auditor (#193), since
 INVESTIGATE's agent seconds are priced at that rate: benchmarks refuse to pool runs
 whose agents ran elsewhere or at another rate. Spend and machine_s are counted as in 7.
 
+Version 9 adds eval_builder: who drafted the suite at EVAL_DRAFT (the
+hand-written draft, or the eval builder agent on the agents' model with its
+target and caps). With the builder, EVAL_DRAFT reports its calls' tokens and
+seconds at agents.gpu_usd_per_hour, so comparison dollars can include drafting;
+spend_meaning says so, and benchmarks never pool runs whose drafting differs.
+
 Not for blinded readers. The record says whether the candidate was trained or
 imported, and how training went (attempts, retries, model switches, seconds).
 Keep it with the run folder and the key holder (evals/DESIGN.md); do not show
@@ -109,6 +115,12 @@ tokens are ints):
   back to the fake's findings still has kind "agents' model". Runs whose
   auditor differs did different INVESTIGATE work, so their seconds and dollars
   are not one setup
+- eval_builder: who drafted the suite at EVAL_DRAFT (version 9): kind
+  ("hand-written", "agents' model", or None when the run saved none: EVAL_DRAFT never
+  ran, as with a frozen suite, or a --fake-run), model (the builder's configured
+  model), target_cases, max_steps and max_tokens, instance and gpu_usd_per_hour
+  (where the builder ran and the rate its call seconds are priced at). All but
+  kind are None for the hand-written draft
 - setup_and_model_loading_s: None. The model servers start before a run, so a
   run cannot see their loading time; benchmarks/ measures it once per server
   start. None means "not measured in this run", never 0
@@ -140,7 +152,7 @@ from tunecheck.platform.states import BILLED_AS_TRAINING, TERMINAL_STATES, State
 
 logger = logging.getLogger(__name__)
 
-COST_REPORT_VERSION: int = 8
+COST_REPORT_VERSION: int = 9
 # A served run saves how its GPU dollars were counted under GPU_BASIS_KEY in the
 # PREFLIGHT and AUDIT_RUN outputs (_gpu_basis reads them). Episode seconds leave out
 # model loading, serving checks and idle server time, so the figure is a lower
@@ -169,8 +181,10 @@ SPEND_MEANING: dict[str, str] = {
         "episode seconds of both audit arms (model requests and the tool calls inside each "
         "episode), each times serving.gpu_usd_per_hour. INVESTIGATE, when the run file has an "
         "agents block, reports the auditor agent's call seconds (agent_calls) times "
-        "agents.gpu_usd_per_hour. Model loading, scoring, idle time and requests a server "
-        "failure threw away are not included, so it is a lower bound. With no hourly rate set, "
+        "agents.gpu_usd_per_hour, and EVAL_DRAFT, when that block sets eval_builder_cases, "
+        "the eval builder agent's the same way. Model loading, scoring, idle time and "
+        "requests a server failure threw away are not included, so it is a lower bound. "
+        "With no hourly rate set, "
         "a preflight that lost a case's counts (a server error, or the pilot raising mid-case), "
         "a call "
         "with no token counts (one failed agent call is enough), or a report reused "
@@ -185,6 +199,16 @@ AUDITOR_FIELDS: dict[str, str] = {
     "model": "auditor_configured_model",
     "max_steps": "auditor_max_steps",
     "max_tokens": "auditor_max_tokens",
+    "instance": "agents_instance",
+    "gpu_usd_per_hour": "agents_gpu_usd_per_hour",
+}
+# EVAL_DRAFT output keys copied into the record's eval_builder block (version 9).
+EVAL_BUILDER_FIELDS: dict[str, str] = {
+    "kind": "eval_builder_mode",
+    "model": "eval_builder_configured_model",
+    "target_cases": "eval_builder_cases",
+    "max_steps": "eval_builder_max_steps",
+    "max_tokens": "eval_builder_max_tokens",
     "instance": "agents_instance",
     "gpu_usd_per_hour": "agents_gpu_usd_per_hour",
 }
@@ -457,6 +481,10 @@ def build_cost_report(
         "spend_is_complete": not measured.unreported_usage and not agents["total"]["unpriced"],
         "agent_calls": agents,
         "auditor": _auditor(_last_outputs(transitions, State.INVESTIGATE)),
+        "eval_builder": {
+            name: _last_outputs(transitions, State.EVAL_DRAFT).get(key)
+            for name, key in EVAL_BUILDER_FIELDS.items()
+        },
         "setup_and_model_loading_s": None,
         "setup_and_model_loading_note": _SETUP_NOTE,
     }

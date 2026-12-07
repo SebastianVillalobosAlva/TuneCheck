@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tunecheck.platform.agent_calls import RecordedAgentModel, calls_usage
+from tunecheck.platform.agent_calls import AgentCallLog, RecordedAgentModel, calls_usage
 from tunecheck.platform.database import AgentCall, RunDatabase, RunNotFoundError, Usage
 from tunecheck.platform.states import State
 
@@ -226,6 +226,44 @@ def test_a_call_that_cannot_be_saved_stops_the_agent_rather_than_go_unlogged(
     recorded = _recorded(db, "no-such-run", _Model(_Turn()), _Clock(0.0, 1.0))
     with pytest.raises(RunNotFoundError):
         recorded.respond([], [])
+
+
+def _log(save: Any, rate: float | None = 3600.0) -> AgentCallLog:
+    return AgentCallLog(
+        save,
+        run_id="r",
+        state=State.EVAL_DRAFT,
+        agent="eval_builder",
+        instance="vm",
+        gpu_usd_per_hour=rate,
+    )
+
+
+def test_a_call_log_saves_counts_and_prices_its_calls() -> None:
+    saved: list[AgentCall] = []
+    log = _log(saved.append)
+    assert len(log) == 0 and log.usage() == Usage()
+    log.wrap(_Model(_Turn())).respond([], [])
+    log.check_saved()
+    assert len(log) == len(saved) == 1 and saved[0].agent == "eval_builder"
+    assert log.usage() == calls_usage(saved, 3600.0)
+
+
+def test_a_call_log_remembers_an_unsaved_call_even_if_the_agent_hides_the_error() -> None:
+    def locked(call: AgentCall) -> None:
+        raise OSError("disk full")
+
+    log = _log(locked)
+    with pytest.raises(OSError, match="disk full"):
+        log.wrap(_Model(_Turn())).respond([], [])
+    assert len(log) == 0 and log.usage() is None  # Unknown, never 0.
+    with pytest.raises(OSError, match="disk full"):
+        log.check_saved()
+
+
+def test_a_call_log_needs_somewhere_to_save() -> None:
+    with pytest.raises(ValueError, match="record_agent_call"):
+        _log(None)
 
 
 # Spend
