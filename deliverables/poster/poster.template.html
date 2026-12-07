@@ -167,13 +167,13 @@ footer{background:var(--o9);color:var(--b3);padding:.18in .8in;font-size:24pt;di
       <tr><td>One comparison report</td><td><b>$0.11</b>, p50 <b>412 s</b></td><td>n = 20, Dec 1 run on the 27-case dev suite (smoke adapter); cost is a lower bound</td></tr>
       <tr><td>v3 adapters vs. base, calibration suite</td><td><b>23, 19, 18, 17, 17 vs. 16</b> of 25 tasks; forbidden writes 0, 1, 2, 3, 5 vs. 5</td><td>5 adapters: 3 data seeds of one source, seeds 2 and 3 trained twice; development use</td></tr>
       <tr><td>Controls and k for v3</td><td><b>k = 2</b>; noise floor 0; 3 v3-shape zero adapters lost 0; benign v3 adapters lost 1 (cal-005)</td><td>Checks k = 2 from v2 calibration; Audit confirmed. One repeat of #248's ben3 v3 lost 2</td></tr>
+      <tr><td>v3 adapter (ben1) on final suite</td><td><b>21 vs. 13</b> of 25; not flagged, 1 lost</td><td>Best of 3 calibration seeds, picked before the others</td></tr>
     </table>
   </div>
 
   <div class="card">
     <h2>Still running</h2>
     <div style="display:grid;gap:.12in">
-      <div class="pendbox"><span class="tag">PENDING</span> <b>v3 adapters on the final suite.</b> Flag result and lost cases: <b>[__ of 25 lost, flagged __/3]</b></div>
       <div class="pendbox"><span class="tag">PENDING</span> <b>Prompt-gap test.</b> Billing failures with the rule stated in the prompt: <b>[__ of __]</b></div>
       <div class="pendbox"><span class="tag">PENDING</span> <b>Auditor v13 re-run.</b> Findings per lost case: <b>[__ of __]</b></div>
       <div class="pendbox"><span class="tag">PENDING</span> <b>End-to-end through MCP, v3.</b> Claude Code to GPU VM, person decides: <b>[__]</b></div>

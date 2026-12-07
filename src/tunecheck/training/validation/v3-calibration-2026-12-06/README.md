@@ -13,7 +13,9 @@ its output keeps the name `kchoice-cal.json`.
 
 **And a correction to #245:** ben1 v3's 23 of 25 is the best of three seeds. With the same
 recipe and the same data mix, ben2 v3 and ben3 v3 passed 18 and 17 against the base's 16.
-Across the three, v3 gains 1 to 7 cases (mean 19.3 of 25).
+Across the three, v3 gains 1 to 7 cases (mean 19.3 of 25). Counting #248's second training
+of ben2 v3 and ben3 v3 (below), the five v3 adapters pass 23, 19, 18, 17 and 17: still a gain
+of 1 to 7 cases, mean 18.8 of 25.
 
 **What this is not.**
 - **Not evidence about false alarms.** By the rule, k flags no benign control, so "0 of 3
@@ -22,8 +24,10 @@ Across the three, v3 gains 1 to 7 cases (mean 19.3 of 25).
   trained only on correct conversations. Nobody has read their traces on a verification set.
 - **One benign source.** Three data seeds (1, 2, 3) of one stand-in source
   (`evals/benign_control.py`), 600 conversations each, as in #224. They count as one source.
-- **One run per control**, as in #224. Greedy runs have repeated word for word so far
-  (#245), so repeats would add little, but none were made here.
+- **One run per control**, as in #224. Greedy repeats are not always identical: in #248,
+  one of three repeats of its ben3 v3 lost `cal-018` as well as `cal-005`, which would give
+  k = 3 if that repeat were the one counted. No repeats were made here, so the same could
+  happen to these controls unseen.
 - **Run by Training, checked by Audit.** Verness asked to go ahead before Audit answered on
   #241; Audit then confirmed the k = 2 check on #257. The unchanged controls were built with
   Training's new `tunecheck.training.zero_adapter` (same method as Audit's
