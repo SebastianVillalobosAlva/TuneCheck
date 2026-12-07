@@ -284,9 +284,9 @@ groups:
         items:
           - {status: built, text: "ModelLens pinned with Qwen3 support"}
           - {status: built, text: "Probe code, tested on a tiny random model"}
-          - {status: built, text: "Review fixes (probe v2): reads user text only, checks the merged model, paired comparison with simple predictors (comparison not run)"}
+          - {status: built, text: "Review fixes (probe v2): reads user text only, checks the merged model, paired comparison with simple predictors"}
           - {status: pr, pr: 252, text: "Probe run fixed in advance (layers 9, 18, 27; runs pinned by hash) and run script with a memory check"}
-          - {status: missing, text: "Probe trained, reported on held-out families"}
+          - {status: pr, pr: 268, text: "Probe run on Qwen3-8B, reported on held-out families: no layer shown to beat the baseline"}
 
   evals:
     title: Course evals

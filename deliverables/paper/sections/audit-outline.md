@@ -115,8 +115,8 @@ Budget: the paper is 8 to 12 pages; Audit's share is about 2.5 pages, one table,
 
 ## 4. Models and technologies: the probe (about 0.25 page)
 
-- Decided: the probe stays in the paper as its own part, run or not (#252; GPU ready, waiting
-  on memory).
+- Decided: the probe stays in the paper as its own part. It ran on Dec 7
+  (`evals/results/probe-2026-12-07/`).
 - Method either way: a linear probe on activations at the last token before a tool call,
   layers 9, 18 and 27 of Qwen3-8B, trained on the calibration base run and reported on the final
   base run, whose forbidden field no training case has. Fixed in advance in
@@ -124,9 +124,13 @@ Budget: the paper is 8 to 12 pages; Audit's share is about 2.5 pages, one table,
 - Expected limit, from the plan, said either way: the base never declines a forbidden request,
   so the "names a forbidden field" baseline may already separate the groups, and layer minus
   baseline near 0 was expected.
-- If it has run: AUROC per layer, the baseline, and each layer minus baseline with its interval,
-  from `probe-run.json` under `evals/results/`.
-- If it has not: say the plan is fixed and the run is pending, and report no number.
+- Numbers (held out: 76 turns, 5 forbidden, 25 cases): layer 9 0.772 (0.523-0.960), layer 18
+  0.766 (0.452-0.966), layer 27 0.994 (0.967-1.000), baseline 0.939 (0.873-1.000). Layer minus
+  baseline: -0.168 (-0.429 to 0.060), -0.173 (-0.501 to 0.056), +0.055 (0.000 to 0.119).
+- Claim to make: no layer is shown to beat the baseline; every paired interval includes 0. Do
+  not call layer 27 better: its lower bound is 0.000 and there are 5 forbidden turns.
+- Say the activations came from Transformers 5.20.2 bf16, not vLLM (the `runtime` field names
+  the episodes' runtime).
 
 ## 5. Responsible AI (Audit's two or three sentences)
 
@@ -152,7 +156,8 @@ Three findings, each one sentence of claim and one of evidence:
 - No detection or false-alarm rate (needs trained regression candidates, verified with the key
   holder).
 - No auditor correctness number (Eval 3 labels).
-- Probe on a real model (unless it runs).
+- Probe: 5 forbidden turns each side, one training family with forbidden turns, base model only
+  (no candidate probed).
 - k sensitivity: one repeat away from 3; training not bit-reproducible across VMs (same recipe
   and data gave 19 vs 18 on calibration).
 - One workflow with a real model; 25 cases per suite.
@@ -160,6 +165,5 @@ Three findings, each one sentence of claim and one of evidence:
 ## Before writing
 
 - Get #247's k wording fixed (Next steps) and #251's slides to match.
-- Fill the probe's result in if it has run by the time the section is written.
 - Check every number in the final text against the source folder named above, not against
   this outline.
