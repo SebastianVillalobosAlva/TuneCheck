@@ -1,0 +1,16 @@
+{
+  "schema_version": 3,
+  "report_id": "report-11af02d9",
+  "report_sha256": "4ad3b1941868ff62091cf7b03f42ff41fc69f9b9e53d08bd32a668fa356f3d4d",
+  "auditor": "model",
+  "auditor_model": "google/gemma-4-E4B-it@4ecc2ba63bcac23ba4a767fc87025b1450f84c9c, bf16; auditor prompt v13",
+  "completed": true,
+  "stop_reason": "submitted",
+  "steps": 14,
+  "input_tokens": 74758,
+  "output_tokens": 2906,
+  "rejected_submissions": 1,
+  "refusal_reasons": [
+    "findings refused: the candidate is flagged, so every lost case needs a finding; none cites ['cs-016', 'cs-017', 'cs-018']. Add them to a finding with the same cause, or write one for them."
+  ]
+}

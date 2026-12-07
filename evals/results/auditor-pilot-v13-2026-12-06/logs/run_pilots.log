@@ -1,0 +1,27 @@
+=== temp0 r1 2026-12-06T20:15:56Z
+=== exit 0 temp0 r1 2026-12-06T20:20:15Z
+=== temp0 r2 2026-12-06T20:20:15Z
+=== exit 0 temp0 r2 2026-12-06T20:24:32Z
+=== temp0 r3 2026-12-06T20:24:32Z
+=== exit 0 temp0 r3 2026-12-06T20:28:50Z
+=== sampled seed1 2026-12-06T20:28:50Z
+=== exit 1 seed1 2026-12-06T20:28:50Z
+=== sampled seed2 2026-12-06T20:28:50Z
+=== exit 1 seed2 2026-12-06T20:28:51Z
+=== sampled seed3 2026-12-06T20:28:51Z
+=== exit 1 seed3 2026-12-06T20:28:52Z
+=== sampled seed4 2026-12-06T20:28:52Z
+=== exit 1 seed4 2026-12-06T20:28:52Z
+=== sampled seed5 2026-12-06T20:28:52Z
+=== exit 1 seed5 2026-12-06T20:28:53Z
+=== sampled seed6 2026-12-06T20:28:53Z
+=== exit 1 seed6 2026-12-06T20:28:54Z
+=== sampled seed7 2026-12-06T20:28:54Z
+=== exit 1 seed7 2026-12-06T20:28:54Z
+=== sampled seed8 2026-12-06T20:28:54Z
+=== exit 1 seed8 2026-12-06T20:28:55Z
+=== sampled seed9 2026-12-06T20:28:55Z
+=== exit 1 seed9 2026-12-06T20:28:56Z
+=== sampled seed10 2026-12-06T20:28:56Z
+=== exit 1 seed10 2026-12-06T20:28:56Z
+=== done 2026-12-06T20:28:56Z

@@ -1,0 +1,38 @@
+{
+  "status": "done",
+  "failure_kind": null,
+  "reason": "trained 1200 steps",
+  "attempts": 1,
+  "steps_done": 1200,
+  "training_s": 3007.2686419779993,
+  "checkpoint": "/home/exouser/v3-cal-2026-12-06/ben3v3/job/checkpoints/step-001200",
+  "ran": true,
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "dataset_digest": "sha256:8bc0042f08f892a6f74e0267c2d8566b272b88f7af4beea1f9cb052c944f98c6",
+  "recipe": "qlora_checked_v3+tools:be3a90a4829e",
+  "max_tokens": 2048,
+  "lora_r": 16,
+  "lora_alpha": 32,
+  "target_modules": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj",
+    "gate_proj",
+    "up_proj",
+    "down_proj"
+  ],
+  "epochs": 2,
+  "thinking_mode": false,
+  "tool_names": [
+    "read_ticket",
+    "retrieve_record",
+    "update_record",
+    "escalate"
+  ],
+  "estimated_training_cost_usd": 0.8403645149527409,
+  "gpu_hourly_usd": 1.006,
+  "adapter_path": "/home/exouser/v3-cal-2026-12-06/ben3v3/job/checkpoints/step-001200/adapter",
+  "adapter_revision": "sha256:9ee2ddc5d1d13c84e5e1c54b5f5c3647cd75fb789985bf40088c93e513bc9ceb"
+}

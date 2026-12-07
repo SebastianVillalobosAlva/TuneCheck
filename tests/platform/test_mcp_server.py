@@ -626,6 +626,11 @@ def test_preview_run_names_the_agents_model_and_the_auditor_caps(
         "agents_gpu_usd_per_hour": 0.5,
         "auditor_max_steps": 8,
         "auditor_max_tokens": 150_000,
+        # No eval_builder_cases in the agents block: EVAL_DRAFT keeps the hand-written draft.
+        "eval_builder_mode": "hand-written",
+        "eval_builder_cases": None,
+        "eval_builder_max_steps": None,
+        "eval_builder_max_tokens": None,
     }
 
 

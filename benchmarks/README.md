@@ -131,6 +131,11 @@ uv run python -m benchmarks.summarize --runs-dir runs/bench-2026-12-01 \
   be one setup with the newer ones. Summarize the newer runs on their own. A fake-auditor
   run prices no agent seconds and keeps its dollars. The serving GPU rate, which prices
   PREFLIGHT and AUDIT_RUN, is not checked yet: state it in `--label`.
+- **Who drafted the suite is part of the setup** (cost report version 9, `eval_builder`:
+  kind, model, target_cases, max_steps, max_tokens, instance, gpu_usd_per_hour). With the eval builder, EVAL_DRAFT's
+  agent seconds are in the comparison's dollars, and unknown EVAL_DRAFT spend makes the cost
+  unknown. Benchmark batches use a frozen suite, so EVAL_DRAFT does not run and every field
+  is None.
 
 The row has one cell per column, date included. Commit the JSON from `--out` in
 `results/` with the row: it lists every run that counted, with its values.
