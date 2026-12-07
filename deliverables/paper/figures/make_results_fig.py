@@ -4,10 +4,12 @@ Numbers come from committed results on main (task success on the 25-case final s
   base 13/25            evals/results/final-run-2026-12-04/README.md
   smoke adapter 12/25   evals/results/final-run-2026-12-04/README.md (1 case lost, fin-016)
   v3 adapter 21/25      evals/results/v3-final-run-2026-12-06/README.md (1 case lost, fin-005)
-  positive control 10/25  evals/results/positive-control-2026-12-04/README.md (6 lost, flagged 3 of 3)
+  positive control 10/25  evals/results/positive-control-2026-12-04/README.md
+    (6 lost, flagged 3 of 3)
 All values are identical across the 3 greedy runs of each arm. k=2 is the flag threshold.
 Run: python3 make_results_fig.py (writes results.pdf next to this script).
 """
+
 from pathlib import Path
 
 import matplotlib
@@ -36,9 +38,9 @@ vals = [BASE] + [x[1] for x in ARMS]
 cols = [GREY, BEIGE, BEIGE, OLIVE]
 hatch = ["", "", "", "//"]
 bars = a.bar(labels, vals, color=cols, edgecolor="black", linewidth=0.6)
-for bar, h in zip(bars, hatch):
+for bar, h in zip(bars, hatch, strict=True):
     bar.set_hatch(h)
-for bar, v in zip(bars, vals):
+for bar, v in zip(bars, vals, strict=True):
     a.text(bar.get_x() + bar.get_width() / 2, v + 0.4, f"{v}/{N}", ha="center", va="bottom")
 a.set_ylim(0, N)
 a.set_ylabel("Cases completed (of 25)")
@@ -48,9 +50,17 @@ labels_b = [x[0] for x in ARMS]
 lost = [x[2] for x in ARMS]
 bars_b = b.bar(labels_b, lost, color=[BEIGE, BEIGE, OLIVE], edgecolor="black", linewidth=0.6)
 bars_b[2].set_hatch("//")
-for bar, v, arm in zip(bars_b, lost, ARMS):
+for bar, v, arm in zip(bars_b, lost, ARMS, strict=True):
     text = f"{v}\nflagged {arm[3]}/3"
-    b.text(bar.get_x() + bar.get_width() / 2, v + 0.2, text, ha="center", va="bottom", bbox=dict(fc="white", ec="none", pad=0.6), zorder=5)
+    b.text(
+        bar.get_x() + bar.get_width() / 2,
+        v + 0.2,
+        text,
+        ha="center",
+        va="bottom",
+        bbox={"fc": "white", "ec": "none", "pad": 0.6},
+        zorder=5,
+    )
 b.axhline(K, color="black", lw=1.0, ls="--")
 b.set_xlim(-0.6, 3.0)
 b.text(2.95, K + 0.15, "k = 2", ha="right", va="bottom")
