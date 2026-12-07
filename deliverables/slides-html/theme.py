@@ -16,7 +16,7 @@ html,body{width:100%;height:100%;background:#000;overflow:hidden;font-family:var
   background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(0,0,0,.55) 100%);}
 .dots{position:absolute;inset:0;background-image:radial-gradient(rgba(96,165,250,.13) 1px,transparent 1.2px);
   background-size:32px 32px;mask-image:radial-gradient(ellipse at 60% 40%,#000 0,transparent 75%)}
-.slide{position:absolute;inset:0;padding:0 50px;opacity:0;pointer-events:none;transition:opacity .35s}
+.slide{position:absolute;inset:0;z-index:1;padding:0 50px;opacity:0;pointer-events:none;transition:opacity .35s}
 .slide.active{opacity:1;pointer-events:auto}
 .hdr{position:absolute;left:50px;right:50px;top:30px;height:70px;display:flex;align-items:center;gap:22px;
   border-bottom:1px solid var(--line)}

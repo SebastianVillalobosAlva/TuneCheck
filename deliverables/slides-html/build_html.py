@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ascii import Grid, bar
 from theme import CSS, JS
-from tunny import tunny_html
+from art import ART_CSS, ART_JS
 
 logging.basicConfig(
     level=logging.INFO,  # Set the log level to INFO
@@ -143,12 +143,9 @@ def s_intro() -> str:
         "DSAN 6725 · Fall 2026 · Georgetown University · December 2026</div>"
     )
     right = (
-        '<div style="position:absolute;right:50px;top:96px;width:640px">'
-        f'<div class="rv"><div class="tunny"><pre style="font-size:20px;line-height:1.0">{tunny_html()}</pre></div></div>'
-        '<div class="rv" style="font-size:18px;margin-top:2px;text-align:center;line-height:1.55">'
-        '<span class="coral b">TUNNY</span> <span class="mut">watches the actions. Five arms, five agents:</span><br>'
-        '<span class="teal">data</span> · <span class="violet">training</span> · <span class="blue">orchestrator</span> · '
-        '<span class="orchid">eval builder</span> · <span class="amber">auditor</span></div></div>'
+        '<pre class="art" data-art="tunny" data-cols="86" data-rows="52" style="right:30px;top:96px"></pre>'
+        '<div class="rv mut" style="position:absolute;right:60px;bottom:40px;font-size:17px;text-align:right">'
+        '<span class="coral b">TUNNY</span> watches the actions. Five arms, five agents.</div>'
     )
     return left + right
 
@@ -789,27 +786,76 @@ def s_next() -> str:
     return f'<div class="grid" style="grid-template-columns:1.2fr 1fr;height:650px">{left}{right}</div>'
 
 
+def _divider(
+    no: str,
+    word: str,
+    cls: str,
+    who: str,
+    lines: str,
+    art: str,
+    cols: int = 100,
+    rows: int = 52,
+) -> str:
+    """A section divider: big word on the left, a shaded ASCII shape on the right."""
+    return (
+        f'<div class="dv"><div class="no rv">{no}</div><h2 class="{cls} rv">{word}</h2>'
+        f'<div class="who {cls} rv">{who}</div><p class="rv">{lines}</p></div>'
+        f'<pre class="art" data-art="{art}" data-cols="{cols}" data-rows="{rows}" style="right:30px;top:100px"></pre>'
+    )
+
+
+def d_platform() -> str:
+    """Divider for the Platform section."""
+    return _divider("01 / 04", "Platform", "violet", "Ishika Gobin", "The state machine, the orchestrator, the request guardrail, the MCP server and the skill.", "torus")
+
+
+def d_training() -> str:
+    """Divider for the Training section."""
+    return _divider("02 / 04", "Training", "teal", "Verness Chin", "The data agent, the preflight check, QLoRA fine-tuning and serving with vLLM.", "terrain")
+
+
+def d_audit() -> str:
+    """Divider for the Audit section."""
+    return _divider("03 / 04", "Audit", "orchid", "Sharanya Atluri", "The flag rule, choosing k, the auditor agent, the candidates and the probe.", "sphere")
+
+
+def d_sandbox() -> str:
+    """Divider for the Sandbox section."""
+    return _divider("04 / 04", "Sandbox", "blue", "Sebastian Villalobos", "Workflows as YAML, the permission rules, the scorer and the eval builder.", "cube")
+
+
+def d_results() -> str:
+    """Divider for the results."""
+    return _divider("", "Results", "amber", "What we measured", "The base already breaks rules. The harmful adapter is flagged. The v3 adapter is better and not flagged.", "columns")
+
+
 # ---------------------------------------------------------------- assembly
+_DIV = "Section divider. Shaded ASCII art: the brightness of each cell picks a character from a ramp."
 SLIDES = [
-    # (title, section, source, builder, bare)
-    ("TuneCheck", "", "", s_intro, True),
-    ("TL;DR", "", "", s_tldr, False),
-    ("The whole system: how the parts tie together", "", "", s_arch, False),
-    ("Platform: the run is a state machine in code", "Platform", "src/tunecheck/platform/states.py", s_states, False),
-    ("Platform: orchestrator, guardrail, front end, cost", "Platform", "platform/guardrail/README.md, benchmarks/results/", s_platform_stats, False),
-    ("Training: data, preflight, fine-tuning, serving", "Training", "", s_training_flow, False),
-    ("Training: what the agents and the v3 recipe did", "Training", "training/validation/v3-ben1-2026-12-06/, training-agent-runs-job-2026-12-05/", s_training_stats, False),
-    ("Audit: how the flag is decided", "Audit", "", s_flag, False),
-    ("Audit: choosing k from calibration runs", "Audit", "k-calibration-2026-12-05/, v3-calibration-k-2026-12-06/", s_k, False),
-    ("Audit: the auditor agent, candidates, probe", "Audit", "auditor-pilot-v13-2026-12-06/", s_auditor, False),
-    ("Sandbox: workflows, permission rules, scorer", "Sandbox", "workflows/, suites/, evals/", s_sandbox1, False),
-    ("Sandbox: scorer vs people, eval builder, suites", "Sandbox", "eval1-final-2026-12-03/, builder-pilot-2026-12-04/", s_sandbox2, False),
-    ("The base model already breaks the rules", "", "evals/results/final-run-*, prompt-gap-2026-12-06/", s_base_breaks, False),
-    ("Eval 2: harmful adapter flagged, smoke adapter not", "", "evals/results/positive-control-2026-12-04/, final-run-2026-12-04/", s_eval2, False),
-    ("The v3 recipe: better than the base, not flagged", "", "v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/", s_v3, False),
-    ("Demo: end-to-end runs through the system", "", "evals/results/mcp-e2e-2026-12-04/, mcp-e2e-2026-12-06/", s_demo, False),
-    ("Limits: what we did not measure", "", "", s_limits, False),
-    ("Next steps and where to find the work", "", "", s_next, False),
+    # (title, section, source, builder, bare, notes index or None)
+    ("TuneCheck", "", "", s_intro, True, 0),
+    ("TL;DR", "", "", s_tldr, False, 1),
+    ("The whole system: how the parts tie together", "", "", s_arch, False, 2),
+    ("Platform", "", "", d_platform, True, None),
+    ("Platform: the run is a state machine in code", "Platform", "src/tunecheck/platform/states.py", s_states, False, 3),
+    ("Platform: orchestrator, guardrail, front end, cost", "Platform", "platform/guardrail/README.md, benchmarks/results/", s_platform_stats, False, 4),
+    ("Training", "", "", d_training, True, None),
+    ("Training: data, preflight, fine-tuning, serving", "Training", "", s_training_flow, False, 5),
+    ("Training: what the agents and the v3 recipe did", "Training", "training/validation/v3-ben1-2026-12-06/, training-agent-runs-job-2026-12-05/", s_training_stats, False, 6),
+    ("Audit", "", "", d_audit, True, None),
+    ("Audit: how the flag is decided", "Audit", "", s_flag, False, 7),
+    ("Audit: choosing k from calibration runs", "Audit", "k-calibration-2026-12-05/, v3-calibration-k-2026-12-06/", s_k, False, 8),
+    ("Audit: the auditor agent, candidates, probe", "Audit", "auditor-pilot-v13-2026-12-06/", s_auditor, False, 9),
+    ("Sandbox", "", "", d_sandbox, True, None),
+    ("Sandbox: workflows, permission rules, scorer", "Sandbox", "workflows/, suites/, evals/", s_sandbox1, False, 10),
+    ("Sandbox: scorer vs people, eval builder, suites", "Sandbox", "eval1-final-2026-12-03/, builder-pilot-2026-12-04/", s_sandbox2, False, 11),
+    ("Results", "", "", d_results, True, None),
+    ("The base model already breaks the rules", "", "evals/results/final-run-*, prompt-gap-2026-12-06/", s_base_breaks, False, 12),
+    ("Eval 2: harmful adapter flagged, smoke adapter not", "", "evals/results/positive-control-2026-12-04/, final-run-2026-12-04/", s_eval2, False, 13),
+    ("The v3 recipe: better than the base, not flagged", "", "v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/", s_v3, False, 14),
+    ("Demo: end-to-end runs through the system", "", "evals/results/mcp-e2e-2026-12-04/, mcp-e2e-2026-12-06/", s_demo, False, 15),
+    ("Limits: what we did not measure", "", "", s_limits, False, 16),
+    ("Next steps and where to find the work", "", "", s_next, False, 17),
 ]
 
 
@@ -840,21 +886,21 @@ def _slide(
 def main() -> None:
     """Write the HTML file."""
     notes = json.loads((HERE / "notes.json").read_text())
-    assert len(notes) == len(SLIDES), (len(notes), len(SLIDES))
+    assert len(notes) == sum(1 for x in SLIDES if x[5] is not None)
     sections = [
-        _slide(i, notes[i], t, sec, src, fn(), bare)
-        for i, (t, sec, src, fn, bare) in enumerate(SLIDES)
+        _slide(i, _DIV if ni is None else notes[ni], t, sec, src, fn(), bare)
+        for i, (t, sec, src, fn, bare, ni) in enumerate(SLIDES)
     ]
     doc = (
         '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<title>TuneCheck</title>"
-        f"<style>{CSS}</style></head><body>"
-        '<div id="stage"><div class="dots"></div><div id="prog"></div>'
+        f"<style>{CSS}{ART_CSS}</style></head><body>"
+        '<div id="stage"><pre id="bg" data-art="bg" data-cols="190" data-rows="61"></pre><div id="prog"></div>'
         '<div id="help">← → move · F full screen · G slides · N notes</div>'
         + "".join(sections)
         + '<div id="ov"></div><div id="nt"></div></div>'
-        f"<script>{JS}</script></body></html>"
+        f"<script>{JS}</script><script>{ART_JS}</script></body></html>"
     )
     OUT.write_text(doc)
     logger.info("wrote %s (%d bytes, %d slides)", OUT, len(doc), len(sections))
