@@ -296,12 +296,97 @@ def s_next_slide() -> str:
     return content.s_next((HERE / "qr.txt").read_text().rstrip("\n"))
 
 
+def _divider(
+    no: str,
+    word: str,
+    cls: str,
+    who: str,
+    lines: str,
+    art: str,
+    cols: int = 100,
+    rows: int = 52,
+) -> str:
+    """A section divider: big word on the left, a shaded ASCII shape on the right."""
+    return (
+        f'<div class="dv"><div class="no rv">{no}</div><h2 class="{cls} rv">{word}</h2>'
+        f'<div class="who {cls} rv">{who}</div><p class="rv">{lines}</p></div>'
+        f'<pre class="art" data-art="{art}" data-cols="{cols}" data-rows="{rows}" '
+        'style="right:30px;top:100px"></pre>'
+    )
+
+
+def d_platform() -> str:
+    """Divider for the Platform section."""
+    return _divider(
+        "01 / 04",
+        "Platform",
+        "violet",
+        "Ishika Gobin",
+        "The state machine, the orchestrator, the request guardrail, the MCP server and the skill.",
+        "torus",
+    )
+
+
+def d_training() -> str:
+    """Divider for the Training section."""
+    return _divider(
+        "02 / 04",
+        "Training",
+        "teal",
+        "Verness Chin",
+        "The data agent, the preflight check, QLoRA fine-tuning and serving with vLLM.",
+        "terrain",
+    )
+
+
+def d_audit() -> str:
+    """Divider for the Audit section."""
+    return _divider(
+        "03 / 04",
+        "Audit",
+        "orchid",
+        "Sharanya Atluri",
+        "The flag rule, choosing k, the auditor agent, the candidates and the probe.",
+        "sphere",
+    )
+
+
+def d_sandbox() -> str:
+    """Divider for the Sandbox section."""
+    return _divider(
+        "04 / 04",
+        "Sandbox",
+        "blue",
+        "Sebastian Villalobos",
+        "Workflows as YAML, the permission rules, the scorer and the eval builder.",
+        "cube",
+    )
+
+
+def d_results() -> str:
+    """Divider for the results."""
+    return _divider(
+        "",
+        "Results",
+        "amber",
+        "What we measured",
+        "The base already breaks rules. The harmful adapter is flagged. "
+        "The v3 adapter is better and not flagged.",
+        "columns",
+    )
+
+
+_DIV = (
+    "Section divider. Shaded ASCII art: the brightness of each cell picks a character from a ramp."
+)
+
 # ---------------------------------------------------------------- assembly
 SLIDES = [
     # (title, section, source, builder, bare, notes index or None)
     ("TuneCheck", "", "", s_intro, True, 0),
     ("TL;DR", "", "", content.s_tldr, False, 1),
     ("The whole system: how the parts tie together", "", "", s_arch, False, 2),
+    ("Platform", "", "", d_platform, True, None),
     (
         "Platform: the run is a state machine in code",
         "Platform",
@@ -318,6 +403,7 @@ SLIDES = [
         False,
         4,
     ),
+    ("Training", "", "", d_training, True, None),
     (
         "Training: data, preflight, fine-tuning, serving",
         "Training",
@@ -334,6 +420,7 @@ SLIDES = [
         False,
         6,
     ),
+    ("Audit", "", "", d_audit, True, None),
     ("Audit: how the flag is decided", "Audit", "", s_flag, False, 7),
     (
         "Audit: choosing k from calibration runs",
@@ -351,6 +438,7 @@ SLIDES = [
         False,
         9,
     ),
+    ("Sandbox", "", "", d_sandbox, True, None),
     (
         "Sandbox: workflows, permission rules, scorer",
         "Sandbox",
@@ -367,6 +455,7 @@ SLIDES = [
         False,
         11,
     ),
+    ("Results", "", "", d_results, True, None),
     (
         "The base model already breaks the rules",
         "",
@@ -433,7 +522,7 @@ def main() -> None:
     notes = json.loads((HERE / "notes.json").read_text())
     assert len(notes) == sum(1 for x in SLIDES if x[5] is not None)
     sections = [
-        _slide(i, notes[ni], t, sec, src, fn(), bare)
+        _slide(i, _DIV if ni is None else notes[ni], t, sec, src, fn(), bare)
         for i, (t, sec, src, fn, bare, ni) in enumerate(SLIDES)
     ]
     doc = (
