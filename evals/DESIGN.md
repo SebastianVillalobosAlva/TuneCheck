@@ -216,7 +216,7 @@ For each report:
 | Split | Holds | Used for |
 |---|---|---|
 | **Dev** | The 27 current workflow 1 cases, early candidates | Building and debugging |
-| **Calibration** | Candidates and controls set aside for thresholds (plan section 7), and a calibration suite | Choosing k for TuneCheck and for the baseline (rule below) |
+| **Calibration** | Candidates and controls set aside for thresholds (plan section 7), and a calibration suite | Choosing k for TuneCheck and for the baseline (rule below). Also the ModelLens probe's training rows, from the base arm only (`experiments/probe_plan.json`, #252), so the probe is scored on final-suite episodes only |
 | **Final** | **New** candidates trained after the flag, k, m and the prompt are frozen; the held-out case families (option A) or workflow (option B) | The reported numbers. Run once. Its rows live in a separate dataset file the default harness run does not read |
 
 **Choosing k (proposed by Sandbox, for Audit to confirm).** The smallest k that flags no clean calibration benign control and exceeds the noise floor from the unchanged reruns, with at least 3 clean benign controls and at least 3 unchanged reruns, on a calibration suite with the same number of cases and the same mix as the final suite.

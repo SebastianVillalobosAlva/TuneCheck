@@ -21,6 +21,7 @@ from tunecheck.audit.probe import (
     _hub_commit,
     _train_and_score,
     auroc,
+    check_probe_inputs,
     probe_examples,
     run_probe,
 )
@@ -450,3 +451,19 @@ def test_the_runs_hub_revision_is_read_as_its_bare_commit() -> None:
 def test_a_run_revision_that_is_not_a_hub_commit_is_refused(revision: str) -> None:
     with pytest.raises(ValueError, match="is not a Hub commit"):
         _hub_commit(revision, allow_fake=False)
+
+
+def test_the_pre_checks_train_nothing_and_refuse_what_run_probe_refuses(tiny: Any) -> None:
+    train, held_out = _examples(DEV), _examples(FINAL)
+    lens, digest = check_probe_inputs(
+        tiny[0], [train], [held_out], layers=LAYERS, checkpoint=None, allow_fake=True
+    )
+    assert digest is None and lens.model is tiny[0]
+    with pytest.raises(ValueError, match="given twice"):
+        check_probe_inputs(
+            tiny[0], [train], [train], layers=LAYERS, checkpoint=None, allow_fake=True
+        )
+    with pytest.raises(ValueError, match="layers must be"):
+        check_probe_inputs(
+            tiny[0], [train], [held_out], layers=["no.such.block"], checkpoint=None, allow_fake=True
+        )
