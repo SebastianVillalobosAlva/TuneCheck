@@ -1,0 +1,14 @@
+{
+ "decision": {
+  "id": 1,
+  "run_id": "ce9160f1a5554729a20bc54bb6718b80",
+  "state": "REPORT_READY",
+  "entered_by": 11,
+  "choice": "ship",
+  "decided_by": "Sebastian Villalobos",
+  "decided_at": "2026-12-07T02:42:27.238028+00:00",
+  "note": null
+ },
+ "transitions": 12,
+ "agent_calls": 6
+}

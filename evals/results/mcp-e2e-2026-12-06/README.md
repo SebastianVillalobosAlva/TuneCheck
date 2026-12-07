@@ -65,9 +65,19 @@ The scores equal Verness's three ben1v3 runs and the PR 248 calibration controls
 
 ## The decision
 
-Not recorded yet. The run waits in `REPORT_READY` (no row in the run database's `decisions`
-table as of 02:37 UTC on Dec 7). The owner has said he will type `ship` himself; this section is
-updated only after he confirms what he typed.
+At 02:42:27 UTC on Dec 7 the owner typed the `--decide` command in person on the GPU VM
+(`ssh -t ... tmux new -A -s tunecheck`): `ship`, decided by Sebastian Villalobos. The saved decision is in
+`attempt3/ce9160f1.../decision-record.json` (read from the run database):
+
+- one decision row at `REPORT_READY`: `ship`, Sebastian Villalobos;
+- one new move, `REPORT_READY` to `DONE` (12 moves in all), and still 6 agent calls;
+- the move's reason reads "report accepted: developer chose to ship the candidate; TuneCheck does not
+  act on it".
+
+The choice is a record. It deploys nothing, and it does not change a score. It records that the owner
+accepts the v3 ben1 adapter on the evidence of the calibration and final-suite runs in PR 248, whose
+limits are in their READMEs (one adapter, the best of three seeds, 25 cases per suite, no detection or
+false-alarm rate, benign labels from construction).
 
 ## Comparison with Verness's independent v3 calibration (PR 257)
 
