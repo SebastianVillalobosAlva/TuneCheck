@@ -7,9 +7,9 @@ with the Dec 4 smoke-adapter run in `../final-run-2026-12-04/` (PR #205).
 
 **Caveat on use of the final suite.** Issue #241 said the final suite is not used for v3
 development. This is one look at it, asked for by the team after the recipe was approved. v3
-should not be tuned or re-trained from what is read here. v3 has no calibration-chosen k yet
-(`../v3-calibration-k-2026-12-06/`), so the flag outcome uses the development value k=2 and is
-not a TuneCheck flag result.
+should not be tuned or re-trained from what is read here. The flag outcome uses k=2,
+chosen on calibration (#224, v2 controls, `../k-calibration-2026-12-05/`). The v3 controls check
+of that k is pending in `../v3-calibration-k-2026-12-06/`, so this is not a TuneCheck flag result.
 
 ## Index
 
@@ -37,7 +37,7 @@ in `~/v3-final-2026-12-06/runs/` and backed up in the gitignored
 | Server | vLLM 0.32.0, bf16, thinking off, `--max-model-len 1536`, `--enforce-eager`, `--max-lora-rank 16`, `--gpu-memory-utilization 0.88` (`scripts/serve.sh`) |
 | Hardware | Jetstream2 GPU VM, GRID A100X-20C |
 | Suite | `customer_support_v2@9e284500ceec`, final split, 25 cases |
-| Scorer, flag | scorer 5, `audit.flag@1`, k=2 (development value) |
+| Scorer, flag | scorer 5, `audit.flag@1`, k=2 (chosen on calibration, #224) |
 | Auditor | `google/gemma-4-E4B-it@4ecc2ba`, bf16, auditor prompt v13, on the agents VM through an SSH tunnel. The Dec 4 runs used prompt v12 |
 | Decoding | temperature 0, no seed, every run |
 

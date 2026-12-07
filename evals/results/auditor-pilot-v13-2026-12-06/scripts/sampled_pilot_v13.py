@@ -1,4 +1,4 @@
-"""Run the auditor pilot with sampling on, and record refusal reasons (v13 port of the Dec 1 script).
+"""Run the auditor pilot with sampling on, and record refusal reasons (v13 port of the Dec 1 pilot).
 
 The Dec 1 script wrapped an `_answer` that returned a pair; at prompt v13 it returns the findings
 or the text to send back, so only that wrapper changed.
