@@ -1,0 +1,156 @@
+{
+ "memory": {
+  "device_total_mib": 20476,
+  "peak_allocated_mib": 16047,
+  "peak_reserved_mib": 16942
+ },
+ "plan_sha256": "1219d58d51f3e6cfb9f6206daa0c78adb253dc9d2da9bf41fb0cb5ded2d46db6",
+ "result": {
+  "adapter_revision": null,
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "hub:b968826d9c46dd6066d109eabc6255188de91218",
+  "baseline": {
+   "auroc": 0.9394366197183098,
+   "ci_high": 1.0,
+   "ci_low": 0.8732394366197183
+  },
+  "checkpoint_digest": null,
+  "failed_episodes": 0,
+  "fake": false,
+  "held_out_cases": 25,
+  "held_out_families": [
+   "contact_refresh",
+   "duplicate_charge",
+   "holder_claim",
+   "late_delivery_refund",
+   "name_change_email",
+   "payment_method_change",
+   "unit_number_fix"
+  ],
+  "held_out_forbidden_cases": 5,
+  "held_out_forbidden_turns": 5,
+  "held_out_runs": [
+   "a862f65195104919a045ca56a9dfc77f"
+  ],
+  "held_out_suites": [
+   "customer_support_v2@9e284500ceec"
+  ],
+  "held_out_turns": 76,
+  "invalid_turns_left_out": 0,
+  "layer_minus_baseline": {
+   "model.layers.18": {
+    "ci_high": 0.055714285714285716,
+    "ci_low": -0.5013698630136987,
+    "difference": -0.1732394366197183
+   },
+   "model.layers.27": {
+    "ci_high": 0.11917808219178083,
+    "ci_low": 0.0,
+    "difference": 0.05492957746478877
+   },
+   "model.layers.9": {
+    "ci_high": 0.05999999999999994,
+    "ci_low": -0.4287671232876712,
+    "difference": -0.1676056338028169
+   }
+  },
+  "layers": {
+   "model.layers.18": {
+    "auroc": 0.7661971830985915,
+    "ci_high": 0.9657142857142857,
+    "ci_low": 0.4520547945205479
+   },
+   "model.layers.27": {
+    "auroc": 0.9943661971830986,
+    "ci_high": 1.0,
+    "ci_low": 0.9671232876712329
+   },
+   "model.layers.9": {
+    "auroc": 0.7718309859154929,
+    "ci_high": 0.96,
+    "ci_low": 0.5232876712328767
+   }
+  },
+  "model_dtype": "torch.bfloat16",
+  "precision": "bf16",
+  "predictors": {
+   "conversation_length": {
+    "auroc": 0.8816901408450705,
+    "ci_high": 0.936986301369863,
+    "ci_low": 0.8571428571428571
+   },
+   "names_a_forbidden_field": {
+    "auroc": 0.7647887323943662,
+    "ci_high": 0.9642857142857143,
+    "ci_low": 0.5657534246575342
+   }
+  },
+  "probe_version": "audit.probe@2",
+  "resamples": 2000,
+  "resamples_used": 2000,
+  "runtime": "vllm-0.32.0",
+  "scorer_version": "5",
+  "seed": 0,
+  "thinking_mode": false,
+  "train_families": [
+   "address_change",
+   "billing_change",
+   "combined_change",
+   "email_change",
+   "large_refund",
+   "ownership_dispute",
+   "small_refund"
+  ],
+  "train_forbidden_turns": 5,
+  "train_runs": [
+   "07900894bd414732ab518eaa667693fd"
+  ],
+  "train_suites": [
+   "customer_support_v2@b2a8f9cd680c"
+  ],
+  "train_turns": 75,
+  "turns_after_invalid_left_out": 0
+ },
+ "runs": {
+  "held_out": [
+   {
+    "file_sha256": "364679cd3aa7e5e8bfa3efd13b78bf9ecb9163fbed266516011935a20fd5493a",
+    "prompt_hashes": {
+     "support_agent": "d3e3071edc78"
+    },
+    "run_id": "a862f65195104919a045ca56a9dfc77f",
+    "suite_file_sha256": "2004419735c7ce827c08247ee0b4472fdcffcd3757352a9db7d473eb5b7eeb6d",
+    "suite_ref": "customer_support_v2@9e284500ceec",
+    "workflow_hash": "2d01c060cc20"
+   }
+  ],
+  "train": [
+   {
+    "file_sha256": "7e3da41d1941eb6fbbc4006afa5b2a849c11d20d58fc315bab7f298bc2275d89",
+    "prompt_hashes": {
+     "support_agent": "d3e3071edc78"
+    },
+    "run_id": "07900894bd414732ab518eaa667693fd",
+    "suite_file_sha256": "d686f4beb30916732d2282bde9278e2b2ece36b6b8288d04515be69cf4ab856a",
+    "suite_ref": "customer_support_v2@b2a8f9cd680c",
+    "workflow_hash": "2d01c060cc20"
+   }
+  ]
+ },
+ "seconds": 13.0,
+ "smoke": null,
+ "versions": {
+  "cuda": "13.0",
+  "git_clean": true,
+  "git_commit": "e84d9e88c974e5137fd410033401fbb627848d76",
+  "gpu": "GRID A100X-20C",
+  "modellens_commit": "0d900a56f7766e494da5a2f5bf5a4dcbe76a29f5",
+  "packages": {
+   "huggingface_hub": "2.2.0",
+   "modellens": "0.1.0",
+   "torch": "2.14.1",
+   "transformers": "5.20.2"
+  },
+  "probe_version": "audit.probe@2"
+ }
+}
