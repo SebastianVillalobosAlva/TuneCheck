@@ -32,11 +32,15 @@ def _big_row(
     caption: list[str],
     sub: str = "",
     x: int = 2,
+    cx: int = 0,
 ) -> None:
-    """A big shaded number on the left with a short caption beside it."""
+    """A big shaded number on the left with a short caption beside it.
+
+    The caption starts at column cx, or at least 4 columns right of the number.
+    """
     b = bigtext(big, cls)
     g.blit(b, x, y)
-    cx = 62
+    cx = max(cx, 66, x + b.width + 4)
     for i, t in enumerate(caption):
         g.put(cx, y + 2 + i * 2, t, "ink b" if i == 0 else "mut")
     if sub:
@@ -159,8 +163,8 @@ def s_k() -> str:
 def s_auditor() -> str:
     """Audit: auditor pilot numbers."""
     g = Grid(W, 30)
-    _big_row(g, 1, "98/100", "orchid", ["auditor investigations", "prompt v13, with sampling"])
-    _big_row(g, 12, "30/30", "orchid", ["at temperature 0", "three repeats"])
+    _big_row(g, 1, "98/100", "orchid", ["auditor investigations", "prompt v13, with sampling"], cx=78)
+    _big_row(g, 12, "30/30", "orchid", ["at temperature 0", "three repeats"], cx=78)
     g.put(
         2, 23, "scripted fakes: it completes an investigation, not that findings are right", "amber"
     )

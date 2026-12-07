@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 import content
+import tunny_sprites
 from art import ART_CSS, ART_JS
 from ascii import Grid
 from theme import CSS, JS
@@ -309,14 +310,22 @@ def _divider(
     art: str,
     cols: int = 100,
     rows: int = 52,
+    tunny: tuple[str, int, int] | None = None,
 ) -> str:
-    """A section divider: big word on the left, a shaded ASCII shape on the right."""
+    """A section divider: big word on the left, a shaded ASCII shape on the right.
+
+    tunny is (pose, left, top): a small ASCII Tunny drawn next to the shape.
+    """
+    mascot = ""
+    if tunny:
+        pose, left, top = tunny
+        mascot = tunny_sprites.render(pose, style=f"left:{left}px;top:{top}px")
     return (
         f'<div class="dv"><div class="no rv">{no}</div><h2 class="{cls} rv">{word}</h2>'
         + (f'<div class="who {cls} rv">{who}</div>' if who else "")
         + f'<p class="rv">{lines}</p></div>'
         f'<pre class="art" data-art="{art}" data-cols="{cols}" data-rows="{rows}" '
-        'style="right:30px;top:100px"></pre>'
+        'style="right:30px;top:100px"></pre>' + mascot
     )
 
 
@@ -329,6 +338,7 @@ def d_platform() -> str:
         "",
         "The state machine, the orchestrator, the request guardrail, the MCP server and the skill.",
         "torus",
+        tunny=("platform", 985, 135),
     )
 
 
@@ -341,6 +351,7 @@ def d_training() -> str:
         "",
         "The data agent, the preflight check, QLoRA fine-tuning and serving with vLLM.",
         "terrain",
+        tunny=("training", 800, 690),
     )
 
 
@@ -353,6 +364,7 @@ def d_audit() -> str:
         "",
         "The flag rule, choosing k, the auditor agent, the candidates and the probe.",
         "sphere",
+        tunny=("audit", 470, 640),
     )
 
 
@@ -365,6 +377,7 @@ def d_sandbox() -> str:
         "",
         "Workflows as YAML, the permission rules, the scorer and the eval builder.",
         "cube",
+        tunny=("sandbox", 610, 480),
     )
 
 
@@ -378,6 +391,7 @@ def d_results() -> str:
         "The base already breaks rules. The harmful adapter is flagged. "
         "The v3 adapter is better and not flagged.",
         "columns",
+        tunny=("results", 1150, 50),
     )
 
 
