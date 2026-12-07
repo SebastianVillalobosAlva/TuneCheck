@@ -10,7 +10,7 @@ Every member participates.
 
 ## Files
 
-- `tunecheck-slides.pptx`: the editable deck (19 slides, seaborn Blues palette, speaker notes on every slide).
+- `tunecheck-slides.pptx`: the editable deck (17 slides, seaborn Blues palette, speaker notes on every slide).
 - `tunecheck-slides.pdf`: PDF export for the course submission.
 - `build_slides.py`: rebuilds the deck. `python deliverables/slides/build_slides.py` (needs
   `python-pptx` and `qrcode`), then
