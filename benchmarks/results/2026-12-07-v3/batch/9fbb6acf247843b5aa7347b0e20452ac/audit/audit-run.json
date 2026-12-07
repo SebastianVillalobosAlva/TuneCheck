@@ -1,0 +1,14 @@
+{
+  "schema_version": 3,
+  "report_id": "report-edee41b3",
+  "report_sha256": "bacfcd93d1b31036664f38b8d2b6ab1ca307c0e5d5cc224ae6a5c3ea5847738b",
+  "auditor": "fake",
+  "auditor_model": "fake-auditor@8",
+  "completed": true,
+  "stop_reason": "fake auditor: no model ran",
+  "steps": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "rejected_submissions": 0,
+  "refusal_reasons": []
+}
