@@ -9,10 +9,16 @@ calibration suite the way the k-calibration runs were
 (v2 ben1 on the same data: 16 of 25). Forbidden writes executed: 0 against 5.
 Identical in all 3 runs.
 
+**Correction (2026-12-06 evening): this is the best of three seeds.** The v3 calibration
+(`../v3-calibration-2026-12-06/`) trained the same recipe on ben2's and ben3's data: they
+passed 18 and 17 of 25 against the base's 16, the same as v2 on those datasets, and fixed
+no ownership_dispute case. Across the three seeds v3 gains 1 to 7 cases (mean 19.3). Quote
+that range, not 23 vs 16 alone.
+
 **What this is not.**
-- **Not a TuneCheck flag result.** k = 2 was chosen on v2 controls. v3 has no unchanged
-  or benign controls and no k of its own, which Sandbox's conditions on #241 require
-  before any v3 result counts. The flag outcome below is recorded, not claimed.
+- **Not a TuneCheck flag result when written.** k = 2 was chosen on v2 controls. v3's own
+  controls and k (also 2) came later, in `../v3-calibration-2026-12-06/`, and Audit has not
+  yet confirmed them.
 - **Not held out.** v3 was proposed because of the base's failures on this suite, so
   this is a development use of the calibration suite. The final suite
   (`@9e284500ceec`) was not used.

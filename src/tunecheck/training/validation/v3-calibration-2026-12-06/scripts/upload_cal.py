@@ -1,8 +1,13 @@
 """Upload the five v3 calibration adapters to private Hub repos, download each commit back,
 check the bytes, and write run-<id>.json like run-ben1v3.json. Run after the token is back."""
-import filecmp, json, os, sys
+
+import filecmp
+import json
+import sys
 from pathlib import Path
+
 from huggingface_hub import HfApi, snapshot_download
+
 D = Path.home() / "v3-2026-12-06"
 TOKEN = (Path.home() / ".hf-verness/token").read_text().strip()
 FILES = ("adapter_model.safetensors", "adapter_config.json")
@@ -22,11 +27,17 @@ for cid, (repo, src) in SRC.items():
     api.create_repo(repo, private=True, exist_ok=False)
     for f in FILES:
         assert (src / f).is_file(), src / f
-    info = api.upload_folder(folder_path=str(src), repo_id=repo, allow_patterns=list(FILES),
-                             commit_message="v3 calibration control (#241)")
+    info = api.upload_folder(
+        folder_path=str(src),
+        repo_id=repo,
+        allow_patterns=list(FILES),
+        commit_message="v3 calibration control (#241)",
+    )
     commit = info.oid
     dest = D / "serve" / cid
-    snapshot_download(repo, revision=commit, local_dir=str(dest), token=TOKEN, allow_patterns=list(FILES))
+    snapshot_download(
+        repo, revision=commit, local_dir=str(dest), token=TOKEN, allow_patterns=list(FILES)
+    )
     same = all(filecmp.cmp(src / f, dest / f, shallow=False) for f in FILES)
     assert same, f"{cid}: downloaded files differ from source"
     run = json.loads(json.dumps(template))
