@@ -14,6 +14,9 @@ Identical in all 3 runs.
 passed 18 and 17 of 25 against the base's 16, the same as v2 on those datasets, and fixed
 no ownership_dispute case. Across the three seeds v3 gains 1 to 7 cases (mean 19.3). Quote
 that range, not 23 vs 16 alone.
+ben1 v3 was trained first and was the only v3 adapter when it was picked for the final-suite
+run (#248), so being the best seed is luck, not selection. #248 trained ben2 v3 and ben3 v3
+independently (19 and 17 of 25); see `../v3-calibration-2026-12-06/` for all five.
 
 **What this is not.**
 - **Not a TuneCheck flag result when written.** k = 2 was chosen on v2 controls. v3's own

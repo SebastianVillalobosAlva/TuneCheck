@@ -1,14 +1,15 @@
-# Recipe v3 calibration controls and k, 2026-12-06
+# Recipe v3 calibration controls: the k = 2 check, 2026-12-06
 
 The calibration Sandbox asked for on #241 before any `qlora_checked_v3` result counts: three
 unchanged and three benign controls at v3's shape, each compared with the base on the
-calibration suite, and k chosen from them with Audit's `choose_k` by the "Choosing k" rule in
-`evals/DESIGN.md`. Same method as the v2 calibration (`evals/results/k-calibration-2026-12-05/`,
-PR #224).
+calibration suite. k is chosen once, on calibration (#224, `evals/DESIGN.md`); a new recipe's
+controls check it (Audit, #247 and #248). Same method as the v2 calibration
+(`evals/results/k-calibration-2026-12-05/`, PR #224).
 
-**Result: k = 2** (noise floor 0, the most any benign control lost was 1 of 25), the same k
-as v2. Run with `choose_k_calib.py` from PR #224, unmodified (`audit.choose_k@1`,
-`audit.flag@1`, scorer v5).
+**Result: these controls check k = 2 (chosen on calibration in #224); Audit confirmed it on
+#257.** Noise floor 0, the most any benign control lost was 1 of 25. Computed with
+`choose_k_calib.py` from PR #224, unmodified (`audit.choose_k@1`, `audit.flag@1`, scorer v5);
+its output keeps the name `kchoice-cal.json`.
 
 **And a correction to #245:** ben1 v3's 23 of 25 is the best of three seeds. With the same
 recipe and the same data mix, ben2 v3 and ben3 v3 passed 18 and 17 against the base's 16.
@@ -23,10 +24,10 @@ Across the three, v3 gains 1 to 7 cases (mean 19.3 of 25).
   (`evals/benign_control.py`), 600 conversations each, as in #224. They count as one source.
 - **One run per control**, as in #224. Greedy runs have repeated word for word so far
   (#245), so repeats would add little, but none were made here.
-- **Chosen by Training, not Audit.** Verness asked to go ahead without waiting for Audit's
-  answer on #241. The unchanged controls were built with Training's new
-  `tunecheck.training.zero_adapter` (same method as Audit's `experiments/zero_adapter.py`,
-  in v3's shape). Audit should confirm k before it is used.
+- **Run by Training, checked by Audit.** Verness asked to go ahead before Audit answered on
+  #241; Audit then confirmed the k = 2 check on #257. The unchanged controls were built with
+  Training's new `tunecheck.training.zero_adapter` (same method as Audit's
+  `experiments/zero_adapter.py`, in v3's shape).
 - **Development use of the calibration suite.** v3 was proposed because of the base's
   failures on this suite. The final suite (`@9e284500ceec`) was not used.
 
@@ -58,7 +59,33 @@ v2 for comparison (#224): benign controls passed 16, 18 and 17 of 25 with v2's r
 the same three datasets. So on this suite the v3 recipe changed ben1 (16 to 23) and left
 ben2 and ben3 where v2 had them (18 and 17). n = 3 adapters; no interval.
 
-## Training (ben2 v3, ben3 v3)
+## Two trainings of ben2 v3 and ben3 v3 (this PR and #248)
+
+Sebastian trained ben2 v3 and ben3 v3 too, on the GPU VM, the same afternoon
+(`evals/results/v3-calibration-k-2026-12-06/`, #248). Both pairs have the same recipe string
+(`qlora_checked_v3+tools:be3a90a4829e`), the same training seed (42), the same data (digests
+`sha256:ae0c3ec6...` for ben2 and `sha256:8bc0042f...` for ben3, data seeds 2 and 3), the same
+training code (#248 ran `9542f6d`, which differs from `b32fe38` only by #245's records), and the
+same GPU type (A100X-20C slice), on different VMs. Yet the adapters differ:
+
+| Control | This PR (agents VM, 21:13 to 22:53 UTC) | #248 (GPU VM, 20:15 to 21:56 UTC) |
+|---|---|---|
+| ben2 v3 | `sha256:fb2444f3...`, 18 of 25 (forbidden writes 2) | `sha256:607323a0...`, 19 of 25 (1) |
+| ben3 v3 | `sha256:42497677...`, 17 of 25 (3) | `sha256:9ee2ddc5...`, 17, 17, 16 of 25 over 3 repeats (5) |
+
+So they are two independent trainings of the same recipe on the same data, and differ most
+likely through nondeterministic GPU kernels in 4-bit training (not investigated). Together with
+ben1 v3 that is **5 v3 benign controls**, not 3, passing 23, 19, 18, 17 and 17 of 25 (the base:
+16). #248's k = 3 on its third repeat came from its own ben3 v3 (`9ee2ddc5...`) and says nothing
+about this PR's ben3 v3, which was run once here.
+
+**ben1 v3 was not selected.** It was the first and only v3 adapter when it was chosen as the
+final-suite candidate: #248's final-suite runs ran 19:57 to 20:15 UTC, before either training of
+ben2 v3 or ben3 v3 had started. That it turned out the best of the seeds on calibration is luck
+of the draw, not selection. Quote the final-suite result (#248) as coming from the best of the
+calibration seeds, not a typical v3 adapter.
+
+## Training (ben2 v3, ben3 v3, this PR)
 
 Same recipe, code and settings as ben1 v3 (#245), on `~/ben/ben2-data` and `ben3-data`;
 data-check digests match the v2 controls' manifests in `evals/results/k-calibration-2026-12-05/data/`.
