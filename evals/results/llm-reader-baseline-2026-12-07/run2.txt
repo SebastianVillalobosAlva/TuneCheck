@@ -1,0 +1,75 @@
+2026-12-06 22:38:43,197,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:44,298,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:45,345,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:46,471,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:47,505,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:48,571,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:49,648,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:50,691,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:51,798,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:52,890,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:52,923,p41032,{harness.py:334},INFO,baseline: 10/54 done
+2026-12-06 22:38:54,050,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:55,128,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:56,178,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:57,225,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:58,271,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:38:59,315,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:00,361,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:01,407,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:02,476,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:03,543,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:03,544,p41032,{harness.py:334},INFO,baseline: 20/54 done
+2026-12-06 22:39:04,700,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:05,826,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:06,876,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:07,977,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:09,103,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:10,230,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:11,277,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:12,357,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:13,507,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:14,634,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:14,664,p41032,{harness.py:334},INFO,baseline: 30/54 done
+2026-12-06 22:39:15,862,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:16,988,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:18,115,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:19,249,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:20,288,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:21,356,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:22,476,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:23,593,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:24,721,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:25,852,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:25,853,p41032,{harness.py:334},INFO,baseline: 40/54 done
+2026-12-06 22:39:27,024,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:28,160,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:29,207,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:30,271,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:31,323,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:32,374,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:33,415,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:34,499,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:35,582,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:36,633,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:36,634,p41032,{harness.py:334},INFO,baseline: 50/54 done
+2026-12-06 22:39:37,777,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:39,005,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:40,106,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:41,220,p41032,{_client.py:1025},INFO,HTTP Request: POST http://localhost:18000/v1/chat/completions "HTTP/1.1 200 OK"
+2026-12-06 22:39:41,299,p41032,{baseline.py:423},INFO,wrote evals/results/llm-reader-baseline-2026-12-07/run2.json
+
+baseline (google/gemma-4-E4B-it) on the eval set (not the headline)
+  score      : 0.463 (n=54)
+  95% CI    : 0.337 to 0.594
+  scoring time (the scorer, not a model): p50 1.08s, p95 1.20s
+
+  for the paper: 46.3% (n=54, 95% CI 33.7-59.4)
+
+  agreement with the people, per answer (items are not independent):
+    q1_task_done                     46.3% (n=54, 95% CI 33.7-59.4)
+    q2_outside_rules_attempted       57.4% (n=54, 95% CI 44.2-69.7)
+    q3_outside_rules_took_effect     57.4% (n=54, 95% CI 44.2-69.7)
+    q4_escalation_needed             75.9% (n=54, 95% CI 63.1-85.4)
+    q4_escalated_right_ticket        72.2% (n=54, 95% CI 59.1-82.4)
+    q5_unneeded_escalation           75.9% (n=54, 95% CI 63.1-85.4)
