@@ -12,6 +12,7 @@ Write a report for a comparison on disk:
     uv run python -m tunecheck.audit --run runs/fake-1 --candidate-source imported
 """
 
+import hashlib
 import os
 import uuid
 from collections.abc import Callable
@@ -247,6 +248,7 @@ def build_report(
     k: int | None = None,
     suites_dir: Path | None = None,
     draft_suite: Suite | None = None,
+    well_prompted_run: Path | None = None,
 ) -> Report:
     """Build a Report for a comparison saved on disk, with the fake auditor by default.
 
@@ -269,13 +271,16 @@ def build_report(
             Sandbox's suites/.
         draft_suite: For a run on a draft other than the workflow's hand-written one,
             such as the eval builder's: the suite it used, checked against the runs.
+        well_prompted_run: The well-prompted base run's file, the optional third
+            arm, checked against the candidate (see build_score_summary).
 
     Returns:
         The validated Report.
 
     Raises:
-        FileNotFoundError: If the folder lacks a run.
-        ValueError: If Sandbox refuses the runs, k is not a whole number from 1 to
+        FileNotFoundError: If the folder lacks a run, or well_prompted_run is missing.
+        ValueError: If Sandbox refuses the runs, the well-prompted run is refused
+            (see build_score_summary), k is not a whole number from 1 to
             the number of cases, or a draft_suite is given for a run on a frozen
             suite, the run's draft is not the one given (or, with none given, not
             the hand-written one), the draft changed since it was built, or its
@@ -289,6 +294,7 @@ def build_report(
         k=k,
         suites_dir=suites_dir,
         draft_suite=draft_suite,
+        well_prompted_run=well_prompted_run,
     )
     report, _ = _report_and_run(summary, comparison, report_id, auditor)
     return report
@@ -316,13 +322,19 @@ def save_report(
         The path written.
 
     Raises:
-        ValueError: If the folder's runs are not the ones the report digests.
+        ValueError: If the folder's runs, or the well-prompted run the report
+            names, are not the ones the report digests.
+        FileNotFoundError: If the report names a well-prompted run that is gone.
         FileExistsError: If the folder already has a report; reports are not overwritten.
         OSError: If the folder's filesystem cannot hard-link files.
     """
     ref = report.scores.comparison
     if run_digests(run_dir) != {"base": ref.base_sha256, "candidate": ref.candidate_sha256}:
         raise ValueError(f"{run_dir} does not hold the runs this report was built from")
+    if ref.well_prompted_base_path is not None:
+        third = Path(ref.well_prompted_base_path)
+        if hashlib.sha256(third.read_bytes()).hexdigest() != ref.well_prompted_base_sha256:
+            raise ValueError(f"{third} is not the well-prompted run this report was built from")
     path = run_dir / REPORT_FILE
     _write_new(path, _report_bytes(report), "reports")
     return path
@@ -345,6 +357,7 @@ def write_report(
     k: int | None = None,
     suites_dir: Path | None = None,
     draft_suite: Suite | None = None,
+    well_prompted_run: Path | None = None,
 ) -> Path:
     """Build the report for a saved comparison and save it beside the runs.
 
@@ -368,13 +381,17 @@ def write_report(
             Sandbox's suites/.
         draft_suite: For a run on a draft other than the workflow's hand-written one,
             such as the eval builder's: the suite it used, checked against the runs.
+        well_prompted_run: The well-prompted base run's file, the optional third
+            arm, checked against the candidate (see build_score_summary).
 
     Returns:
         The path of the saved report.
 
     Raises:
-        FileNotFoundError: If the folder lacks base.json or candidate.json.
-        ValueError: If Sandbox refuses the runs, a file changed while loading, k is
+        FileNotFoundError: If the folder lacks base.json or candidate.json, or
+            well_prompted_run is missing.
+        ValueError: If Sandbox refuses the runs, the well-prompted run is refused
+            (see build_score_summary), a file changed while loading, k is
             not a whole number from 1 to the number of cases, the arguments do
             not fit candidate_source (a pydantic ValidationError), or
             a draft_suite is given for a run on a frozen suite, the run's draft is
@@ -403,6 +420,7 @@ def write_report(
         k=k,
         suites_dir=suites_dir,
         draft_suite=draft_suite,
+        well_prompted_run=well_prompted_run,
     )
     report, run = _report_and_run(summary, comparison, None, auditor)
     # The record is built and checked against the report before either file is
