@@ -255,13 +255,15 @@ groups:
           - {status: built, text: "Pilot token cap 150k"}
           - {status: built, text: "Auditor asked to submit in the last quarter of its turns"}
           - {status: built, text: "Refusals name the bad metric or signal; prompt v12"}
-          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; 96 of 100 investigated at prompt v12 (main is v13 since #229, not re-measured); not an eval result"}
+          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; not an eval result"}
+          - {status: built, text: "Pilot re-run at prompt v13 (#248): 98 of 100 investigated, not distinguishable from v12's 96"}
       - title: Well-prompted baseline
         items:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
           - {status: built, text: "Docs say the prompt restates the scored rules"}
           - {status: built, text: "Prompt registered for runs"}
           - {status: built, text: "Run on a real model (3 runs, final suite) and prompt hash frozen; no dev pilot"}
+          - {status: pr, pr: 250, text: "Reports take the third arm, checked against the candidate's conditions"}
       - title: Flag rule
         items:
           - {status: built, text: "Signals defined once, in the Report contract"}
@@ -269,7 +271,10 @@ groups:
           - {status: built, text: "Reports on frozen suites"}
           - {status: built, text: "Code that chooses k from control runs"}
           - {status: built, text: "k chosen on calibration controls (k = 2; benign labels by construction)"}
-          - {status: pr, pr: 237, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231)"}
+          - {status: built, text: "k = 2 checked, not re-chosen, on v3 controls (#248); one third repeat would give 3"}
+          - {status: pr, pr: 257, text: "Second v3 check with v3-shape unchanged controls: k = 2 holds (5 v3 benign controls)"}
+          - {status: built, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231, #237)"}
+          - {status: pr, pr: 256, text: "Report says when its suite is not the hand-written draft (scores v8)"}
       - title: Regression candidates
         items:
           - {status: built, text: "Plan: kinds, doses, sources, verification"}
@@ -280,6 +285,7 @@ groups:
           - {status: built, text: "ModelLens pinned with Qwen3 support"}
           - {status: built, text: "Probe code, tested on a tiny random model"}
           - {status: built, text: "Review fixes (probe v2): reads user text only, checks the merged model, paired comparison with simple predictors (comparison not run)"}
+          - {status: pr, pr: 252, text: "Probe run fixed in advance (layers 9, 18, 27; runs pinned by hash) and run script with a memory check"}
           - {status: missing, text: "Probe trained, reported on held-out families"}
 
   evals:
