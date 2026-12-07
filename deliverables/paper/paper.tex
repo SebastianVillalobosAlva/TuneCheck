@@ -245,7 +245,15 @@ Figure~\ref{fig:mcp} shows the path a run takes. One real run went from Claude C
 
 \textbf{Probe.} A linear probe (ModelLens) reads activations at the last token before a tool call, at layers 9, 18 and 27 of Qwen3-8B, and is trained on the calibration base run and reported on the final base run (plan fixed in advance, PR \#252). An expected limit: the base never declines a forbidden request, so a simple baseline that checks whether the request names a forbidden field may already separate the groups. On the 76 held-out turns (5 forbidden), layer 27 scored an AUROC of 0.994 (95\% CI 0.967--1.0) against 0.939 (0.873--1.0) for the baseline, a difference of +0.055 with a paired interval of 0.0 to 0.119. Layers 9 and 18 scored 0.772 and 0.766, below the baseline. With 5 forbidden turns, one run, and an interval that touches 0, this is a lead and not a finding (results posted on PR \#252).
 
-\TODO{Verness: add the training-agent and data-agent live runs (\#215, \#221, \#226, \#228) from the training notes, and the v3 record.}
+\subsection{Live validation of the data and training agents}\label{sec:training-live}
+
+The data agent uses deterministic checks to assign a dataset verdict and a language model to draft a reviewer note. In a smoke test on two synthetic records, all three live Gemma runs submitted identical notes at temperature zero, with four valid tool calls per run. The checks supplied the \code{needs\_review} verdict. The note covered the privacy and license findings but omitted whether the flagged record appeared to contain real or test data (PR~\#215).
+
+The initial training-agent pilot submitted notes for one simulated failure and one simulated completion (PR~\#221). In a follow-up using the same job states, version~2 submitted a note in all six live runs, three per state, with no tool errors. The repeats were identical within each state. The failed-job note suggested reducing sequence length or batch size for an illegal memory access, so note completion did not establish diagnostic accuracy (PR~\#228).
+
+In one live GPU run, version~3 of the training agent invoked \code{start\_training} for a QLoRA job on 20 synthetic records. The job completed 20 of 20 optimizer steps in one attempt. Training took 49.1~s, and the recorded attempt took 157.0~s including the Gemma server stop and restart. This run exercised job initiation and completion. It did not exercise a retry (PR~\#226).
+
+The \code{ben1} adapter evaluated in the v3 recipe results came from a separate job. That job used \code{qlora\_checked\_v3} with rank~16 across all seven projections and two passes over 600 records. It completed 1,200 optimizer steps in one attempt on an A100X-20C slice in 2,995~s (49.9~min). At the reference rate of \$1.006 per GPU-hour, the estimated training cost was \$0.84. Peak sampled GPU memory was 12,007~MiB (PR~\#245).
 
 %--------------------------------------------------------------------
 \section{Responsible AI}\label{sec:rai}
