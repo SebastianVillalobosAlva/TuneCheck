@@ -272,7 +272,7 @@ groups:
           - {status: built, text: "k chosen on calibration controls (k = 2; benign labels by construction)"}
           - {status: built, text: "k = 2 checked, not re-chosen, on v3 controls (#248); one third repeat would give 3"}
           - {status: pr, pr: 257, text: "Second v3 check with v3-shape unchanged controls: k = 2 holds (5 v3 benign controls)"}
-          - {status: pr, pr: 237, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231)"}
+          - {status: built, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231, #237)"}
       - title: Regression candidates
         items:
           - {status: built, text: "Plan: kinds, doses, sources, verification"}
