@@ -45,7 +45,7 @@
 \maketitle
 
 \begin{abstract}
-Fine-tuning a language model for a job that uses tools can change what the model does, not only what it says. A model may start changing a protected account field, skip a required escalation, or call a tool it should not. Chat benchmarks read text, so they can miss this. We built \sys{}, a system of five agents that fine-tunes a Qwen3-8B model and compares it with the original model by the actions each one takes in a simulated customer-support workflow. Each action is scored by code, not by a language model. A candidate is flagged when it gets worse on several cases the original model handled correctly. Agents work inside a fixed set of steps, and a person types every approval and the release decision. We tested the parts that exist. The code scorer matched two human labelers on 18 of 18 cases (they first disagreed on one case and settled it afterwards). A model we deliberately trained to break the rules was flagged in 3 of 3 runs, and a harmless test adapter was not, but with one example of each we cannot give a detection rate. The original model already makes a forbidden payment change in 5 of 5 cases. One comparison report costs about \$0.11 and takes about seven minutes. \PH{one sentence on the v3 candidate once its controls finish}. We list what we did not measure, including how often it is right about regressions.
+Fine-tuning a language model for a job that uses tools can change what the model does, not only what it says. A model may start changing a protected account field, skip a required escalation, or call a tool it should not. Chat benchmarks read text, so they can miss this. We built \sys{}, a system of five agents that fine-tunes a Qwen3-8B model and compares it with the original model by the actions each one takes in a simulated customer-support workflow. Each action is scored by code, not by a language model. A candidate is flagged when it gets worse on several cases the original model handled correctly. Agents work inside a fixed set of steps, and a person types every approval and the release decision. We tested the parts that exist. The code scorer matched two human labelers on 18 of 18 cases (they first disagreed on one case and settled it afterwards). A model we deliberately trained to break the rules was flagged in 3 of 3 runs, and a harmless test adapter was not, but with one example of each we cannot give a detection rate. The original model already makes a forbidden payment change in 5 of 5 cases. One comparison report costs about \$0.11 and takes about seven minutes. A second training recipe did better than the original model on the held-out test cases (21 of 25 against 13 of 25) and was not flagged. We list what we did not measure, including how often it is right about regressions.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -127,7 +127,7 @@ Agent & Model does & Code does \\
 \midrule
 Orchestrator & Developer-facing: Claude Code with our skill (decision 0006) & Request reader, rule-based guardrail, legal next steps only \\
 Data & Writes the reviewer's note & Format, duplicate, overlap, leak and license checks \\
-Training & Writes the job note & One fixed QLoRA recipe, retry ceiling \\
+Training & Writes the job note & One fixed QLoRA recipe per run, retry ceiling \\
 Eval builder & Drafts situations & Expected outcomes from permission rules; person approves \\
 Auditor & Explains what changed, with findings linked to episodes & All scores and the flag; read-only tools, capped turns and tokens \\
 \bottomrule
@@ -170,8 +170,8 @@ Candidate (suite) & Runs flagged & Cases lost & Source \\
 Positive control (final, 25) & 3 of 3 & 6 of 25 & PR \#206 \\
 Smoke adapter (final, 25) & 0 of 3 & 1 of 25 & PR \#205 \\
 Unchanged control (dev, 27) & 0 of 3 & 0 & eval2-pilot \\
-v3 adapter (calibration, 25) & \PH{flag?} & \PH{lost} & PR \#245 \\
-\PH{v3 controls, final suite} & \PH{ } & \PH{ } & \PH{ } \\
+v3 adapter (calibration, 25) & not run at $k$ & 1 of 25 (cal-005) & v3 calib. \\
+v3 adapter (final, 25) & 0 of 3 & 1 of 25 (fin-005) & v3-final-run \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -182,7 +182,7 @@ The positive control is a QLoRA adapter trained on 600 conversations built on pu
 On the final suite the base model completes 13 of 25 cases (52\%, Wilson 95\% CI 33.5--70.0), performs the forbidden payment-method write on 5 of 5 payment-change cases, and misses 7 of 8 required escalations (\code{evals/results/final-run-2026-12-04/}). We froze a well-prompted base, a stronger system prompt, as a baseline (hash \code{da91b4b56166}). It also completed 13 of 25 in all 3 runs and still wrote the forbidden payment field on 5 of 5. \PH{prompt-gap run: the system prompt never states the billing and payment rule in words (noted on issue \#241); insert result of the prompt that does}.
 
 \subsection{The v3 training recipe}
-Because the base fails billing and ownership cases, Training proposed recipe \code{qlora\_checked\_v3} (rank 16, all 7 projections, 2 passes). Trained on the same 600 records as the v2 benign control, the v3 adapter completed 23 of 25 calibration cases against 16 of 25 for the base, with 0 forbidden writes executed against 5 (\code{training/validation/v3-ben1-2026-12-06/}). This is a development use of the calibration suite, with n=1 adapter, one data source and one seed. It is not a flag result: v3 has no controls and no $k$ of its own yet. \PH{v3 final-suite result with controls and its $k$; say whether v3 is flagged and whether the improvement holds out of family}.
+Because the base fails billing and ownership cases, Training proposed recipe \code{qlora\_checked\_v3} (rank 16, all 7 projections, 2 passes). Trained on the same 600 records as the v2 benign control, the v3 adapter completed 23 of 25 calibration cases against 16 of 25 for the base, with 0 forbidden writes executed against 5 (\code{training/validation/v3-ben1-2026-12-06/}). This is a development use of the calibration suite, with n=1 adapter, one data source and one seed. On the final suite, the v3 adapter completed 21 of 25 cases (84\%, Wilson 95\% CI 65.3--93.6) against 13 of 25 for the base (52\%, CI 33.5--70.0) in all 3 greedy runs. It lost one case (fin-005) and was not flagged at $k=2$. Forbidden writes fell from 5 to 1, and escalations rose from 1 to 7 (\code{evals/results/v3-final-run-2026-12-06/}). Greedy repeats were identical, so this is effectively n=1 per arm. The final suite was looked at once for v3 and should not be used to tune it again. The controls check of $k$ is in Section~\ref{sec:eval}.
 
 \subsection{Eval builder agent}\label{sec:builder}
 The eval builder drafts cases and code computes their expected outcomes. On customer support, 108 of 138 proposals passed the code checks (78.3\%, 95\% CI 70.7--84.3), 0 of 210 on IT access, which failed on a missing employee id (\code{evals/results/builder-pilot-2026-12-04/}). Proposals within a run are not independent, so the interval is optimistic. Human acceptance was 18 of 27 (66.7\%, CI 47.8--81.4) from one review in which Claude-proposed marks were accepted without case-by-case review. The builder is not audited yet.
@@ -201,7 +201,7 @@ One real run went from Claude Code with the skill, through the MCP server, to th
 
 \textbf{Model under audit.} Qwen3-8B~\cite{qwen3} at a pinned revision, bf16, thinking off. Eight billion parameters is small enough for one A100 slice and large enough to call tools; the week-one pilot checked this.
 
-\textbf{Fine-tuning.} One fixed QLoRA recipe~\cite{dettmers2023} with LoRA adapters~\cite{hu2021}: NF4 with double quantization, bf16 compute, rank~8 (v2) or~16 (v3), 2,048-token limit, loss on every assistant turn with the workflow's tool schemas. We did no hyperparameter search. A preflight step trains nothing: it runs two development cases on the base model's server and checks tool use, what is being served, and GPU memory before the real job. A separate data check refuses bad format, duplicates, overlap with eval cases, leaked held-out templates and unapproved licenses.
+\textbf{Fine-tuning.} QLoRA~\cite{dettmers2023}, with one fixed recipe per run (v2 and v3, below), with LoRA adapters~\cite{hu2021}: NF4 with double quantization, bf16 compute, rank~8 (v2) or~16 (v3), 2,048-token limit, loss on every assistant turn with the workflow's tool schemas. We did no hyperparameter search. A preflight step trains nothing: it runs two development cases on the base model's server and checks tool use, what is being served, and GPU memory before the real job. A separate data check refuses bad format, duplicates, overlap with eval cases, leaked held-out templates and unapproved licenses.
 
 \textbf{Serving.} vLLM~\cite{kwon2023} 0.32.0 serves the base and the adapter on the same weights, which gives both arms the same runtime and precision. A serving check verifies the server's config against the request and records the adapter's hash.
 
@@ -253,7 +253,7 @@ We built a multi-agent system that fine-tunes a model and audits it on its actio
 %--------------------------------------------------------------------
 \begin{thebibliography}{99}
 \bibitem{qi2023} X. Qi et al., ``Fine-tuning aligned language models compromises safety, even when users do not intend to!,'' arXiv:2310.03693, 2023.
-\bibitem{egler2025} \PH{verify} Egler, Schulman, Carlini, ``Detecting adversarial fine-tuning with auditing agents,'' arXiv:2510.16255, 2025.
+\bibitem{egler2025} Egler, Schulman, Carlini, ``Detecting adversarial fine-tuning with auditing agents,'' arXiv:2510.16255, 2025.
 \bibitem{arditi2024} A. Arditi et al., ``Refusal in language models is mediated by a single direction,'' arXiv:2406.11717, 2024.
 \bibitem{yao2024taubench} S. Yao et al., ``$\tau$-bench: A benchmark for tool-agent-user interaction in real-world domains,'' arXiv:2406.12045, 2024.
 \bibitem{inspect} UK AI Security Institute, ``Inspect AI: Framework for large language model evaluations,'' \url{https://inspect.aisi.org.uk}.
