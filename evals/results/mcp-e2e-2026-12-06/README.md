@@ -12,7 +12,7 @@ look at the final suite for v3 again (issue #241).
 |---|---|---|
 | `attempt1-failed/`, `attempt1-session.json` | Run `a60581a4`, driven by a headless Claude Code session through the MCP server. `FAILED` at `INVESTIGATE` | **Record** of a failed run, kept. Not a result |
 | `attempt2-failed/`, `attempt2-session.json` | Run `af07fbc9`, the same way. `FAILED` at `INVESTIGATE`, same cause | **Record** of a failed run, kept. Not a result |
-| `attempt3/` | Run `ce9160f1`, started by a detached job on the GPU VM through the orchestrator CLI, to `REPORT_READY` | **Canonical** for this check |
+| `attempt3/` | Run `ce9160f1`, started by a detached job on the GPU VM through the orchestrator CLI, to `REPORT_READY`; ended `DONE` after the owner typed `ship` | **Canonical** for this check |
 | `scripts/` | The headless wrapper, MCP config (addresses redacted), the detached job and the port-forward loop, the run file | Record |
 | `vllm.log` | The GPU VM's vLLM log | Record |
 
