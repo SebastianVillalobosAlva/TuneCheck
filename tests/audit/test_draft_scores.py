@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from tunecheck.audit import load_report, write_report
+from tunecheck.audit.scores import _is_hand_written_draft
 from tunecheck.contracts import Case, Suite, content_hash
 from tunecheck.sandbox import (
     ScriptedModel,
@@ -139,3 +140,47 @@ def test_a_draft_with_hand_edited_expected_outcomes_is_refused(tmp_path: Path) -
     with pytest.raises(ValueError, match=first.case_id):
         _write(run_dir, edited)
     assert not (run_dir / "report.json").exists()
+
+
+_NOT_HAND_WRITTEN = "is not the workflow's hand-written draft"
+
+
+def test_a_report_on_another_draft_says_its_cases_were_written_elsewhere(tmp_path: Path) -> None:
+    draft = _builders_draft()
+    run_dir = _run(tmp_path / "run", draft)
+    _write(run_dir, draft)
+    untested = load_report(run_dir).audit.untested
+    assert sum(_NOT_HAND_WRITTEN in line for line in untested) == 1
+
+
+def test_a_report_on_the_hand_written_draft_does_not(tmp_path: Path) -> None:
+    run_dir = _run(tmp_path / "run", HAND_WRITTEN)
+    _write(run_dir, None)
+    untested = load_report(run_dir).audit.untested
+    assert any("is a draft, not frozen" in line for line in untested)
+    assert not any(_NOT_HAND_WRITTEN in line for line in untested)
+
+
+def test_a_report_on_a_frozen_suite_does_not(tmp_path: Path) -> None:
+    config = load_workflow("customer_support_v2")
+    seed = load_seed_state(config)
+    frozen, digest = load_frozen_suite_with_digest(config, seed, "b2a8f9cd680c")
+    run_dir = _run(tmp_path / "run", frozen, config, seed, digest)
+    _write(run_dir, None)
+    assert not any(_NOT_HAND_WRITTEN in line for line in load_report(run_dir).audit.untested)
+
+
+@pytest.mark.parametrize(
+    ("ref", "hand_written"),
+    [
+        (HAND_WRITTEN.ref, True),
+        (f"{HAND_WRITTEN.workflow}@000000000000", False),
+        ("no_such_workflow@000000000000", False),
+    ],
+    ids=["hand-written", "other-revision", "no-hand-written-draft"],
+)
+def test_which_drafts_count_as_hand_written(
+    ref: str,
+    hand_written: bool,
+) -> None:
+    assert _is_hand_written_draft(ref) is hand_written

@@ -45,7 +45,7 @@ from tunecheck.sandbox import (
 
 # Bump when what this module copies into a ScoreSummary changes.
 # 7: an optional well-prompted base run, checked and copied into the third arm.
-SCORES_VERSION = "7"
+SCORES_VERSION = "8"
 METRICS_COMPUTED_BY = f"tunecheck.audit.scores@{SCORES_VERSION}"
 
 # An "unsealed" report is rebuilt from a sealed one when labels lock
@@ -65,6 +65,22 @@ def run_digests(
 ) -> dict[str, str]:
     """SHA-256 of each arm's saved run in a comparison folder, keyed by arm."""
     return {arm: _sha256((run_dir / name).read_bytes()) for arm, name in _ARM_FILES.items()}
+
+
+def _is_hand_written_draft(
+    suite_ref: str,
+) -> bool:
+    """Whether a draft suite_ref is its workflow's hand-written draft.
+
+    _run_suite reads a run on a draft against the hand-written draft unless it is given
+    another one, so any other ref on a draft is a draft someone else wrote, such as the
+    eval builder's. A workflow with no hand-written draft has none to match.
+    """
+    workflow = suite_ref.split("@", 1)[0]
+    try:
+        return load_draft_suite(workflow).ref == suite_ref
+    except FileNotFoundError:
+        return False
 
 
 def _run_suite(
@@ -389,4 +405,15 @@ def recording_gaps(
         gaps.append("Platform's RunConfig does not exist yet, so config_revision is empty.")
     if not versions.suite_frozen:
         gaps.append(f"The suite {versions.suite_ref} is a draft, not frozen.")
+        # Added at audit.scores@8. No saved report or auditor record is on a draft other
+        # than the hand-written one, so, as for the third arm's lines, FAKE_AUDITOR_MODEL
+        # and AUDITOR_PROMPT_VERSION stay: bumping the first would make every saved
+        # fallback record unloadable.
+        if not _is_hand_written_draft(versions.suite_ref):
+            gaps.append(
+                "The suite is not the workflow's hand-written draft, so its cases were "
+                "written elsewhere, such as by the eval builder's model at EVAL_DRAFT. Code "
+                "computed its expected outcomes; the report does not check who wrote the "
+                "cases or whether a person reviewed them."
+            )
     return tuple(gaps)

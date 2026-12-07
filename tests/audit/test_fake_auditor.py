@@ -310,7 +310,7 @@ def test_every_version_comes_from_the_run(run_dir: Path) -> None:
     }
     assert report.scores.versions.model_dump() == expected
     assert (report.run_id, report.workflow) == ("run-1", "customer_support_v1")
-    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@7"
+    assert report.scores.metrics_computed_by == METRICS_COMPUTED_BY == "tunecheck.audit.scores@8"
 
 
 def test_digests_are_of_the_saved_runs(regressed_dir: Path) -> None:

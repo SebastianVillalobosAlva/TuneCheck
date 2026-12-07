@@ -274,6 +274,7 @@ groups:
           - {status: built, text: "k = 2 checked, not re-chosen, on v3 controls (#248); one third repeat would give 3"}
           - {status: pr, pr: 257, text: "Second v3 check with v3-shape unchanged controls: k = 2 holds (5 v3 benign controls)"}
           - {status: built, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231, #237)"}
+          - {status: pr, pr: 256, text: "Report says when its suite is not the hand-written draft (scores v8)"}
       - title: Regression candidates
         items:
           - {status: built, text: "Plan: kinds, doses, sources, verification"}
