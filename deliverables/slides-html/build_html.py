@@ -33,6 +33,11 @@ OWNERS = {
     "Audit": ("Sharanya Atluri", "orchid"),
     "Sandbox": ("Sebastian Villalobos", "blue"),
 }
+# Header tags that show the name without the section, as edited by hand on Dec 7.
+NAME_ONLY = {
+    "Audit: how the flag is decided",
+    "Sandbox: workflows, permission rules, scorer",
+}
 
 
 # ---------------------------------------------------------------- small html helpers
@@ -81,10 +86,10 @@ def s_intro() -> str:
     logo = f'<pre class="logo rv" style="font-size:17px;margin:0 0 26px -2px">{g.render()}</pre>'
     team = (
         '<div class="rv" style="font-size:22px;line-height:1.9">'
-        '<span class="violet">Ishika Gobin</span> <span class="dim">/</span> Platform<br>'
-        '<span class="teal">Verness Chin</span> <span class="dim">/</span> Training<br>'
-        '<span class="orchid">Sharanya Atluri</span> <span class="dim">/</span> Audit<br>'
-        '<span class="blue">Sebastian Villalobos</span> <span class="dim">/</span> Sandbox</div>'
+        '<span class="violet">Ishika Gobin</span><br>'
+        '<span class="teal">Verness Chin</span><br>'
+        '<span class="orchid">Sharanya Atluri</span><br>'
+        '<span class="blue">Sebastian Villalobos</span></div>'
     )
     left = (
         '<div style="position:absolute;left:70px;top:150px;width:860px">'
@@ -116,7 +121,7 @@ def s_arch() -> str:
         0,
         86,
         5,
-        ["*Orchestrator", "state machine in code · run database · request guardrail"],
+        ["*Orchestrator", "state machine · database · guardrails"],
         "violet",
     )
     g.route([(24, 2), (30, 2)], "mut")
@@ -124,7 +129,7 @@ def s_arch() -> str:
     g.put(
         0,
         5,
-        "└ Platform (Ishika): code defines every state; agents choose only among legal next steps",
+        "└ Platform (Ishika): code defines every state (agents choose only among legal next steps)",
         "mut",
     )
     # lanes
@@ -135,8 +140,8 @@ def s_arch() -> str:
             "teal",
             [
                 ["*Data agent", "~checks and versions", "~the data"],
-                ["*Preflight check", "~code; blocks a", "~bad setup"],
-                ["*Training agent", "~QLoRA job; vLLM", "~serves base + adapter"],
+                ["*Preflight check", "~blocks a", "~bad setup"],
+                ["*Training agent", "~QLoRA job", "~serves base + adapter"],
             ],
         ),
         (
@@ -144,8 +149,8 @@ def s_arch() -> str:
             "SANDBOX",
             "blue",
             [
-                ["*Eval builder", "~drafts cases;", "~code sets outcomes"],
-                ["*Suite approval", "~a person approves,", "~then it is frozen"],
+                ["*Eval builder", "~drafts cases"],
+                ["*Suite approval", "~a person approves"],
                 ["*Sandbox + scorer", "~rules come from", "~a YAML config"],
             ],
         ),
@@ -179,7 +184,7 @@ def s_arch() -> str:
     g.put(112, 23, "Audit (Sharanya)", "orchid b")
     # bottom row, read right to left
     names = [
-        (["*Person decides", "~--decide"], "amber", "P"),
+        (["*Person decides"], "amber", "P"),
         (["*Report", "~with versions"], "orchid", ""),
         (["*Auditor agent", "~explains lost cases"], "orchid", ""),
         (["*Flag rule", "~lost cases >= k"], "orchid", ""),
@@ -309,7 +314,8 @@ def _divider(
     """A section divider: big word on the left, a shaded ASCII shape on the right."""
     return (
         f'<div class="dv"><div class="no rv">{no}</div><h2 class="{cls} rv">{word}</h2>'
-        f'<div class="who {cls} rv">{who}</div><p class="rv">{lines}</p></div>'
+        + (f'<div class="who {cls} rv">{who}</div>' if who else "")
+        + f'<p class="rv">{lines}</p></div>'
         f'<pre class="art" data-art="{art}" data-cols="{cols}" data-rows="{rows}" '
         'style="right:30px;top:100px"></pre>'
     )
@@ -321,7 +327,7 @@ def d_platform() -> str:
         "01 / 04",
         "Platform",
         "violet",
-        "Ishika Gobin",
+        "",
         "The state machine, the orchestrator, the request guardrail, the MCP server and the skill.",
         "torus",
     )
@@ -333,7 +339,7 @@ def d_training() -> str:
         "02 / 04",
         "Training",
         "teal",
-        "Verness Chin",
+        "",
         "The data agent, the preflight check, QLoRA fine-tuning and serving with vLLM.",
         "terrain",
     )
@@ -345,7 +351,7 @@ def d_audit() -> str:
         "03 / 04",
         "Audit",
         "orchid",
-        "Sharanya Atluri",
+        "",
         "The flag rule, choosing k, the auditor agent, the candidates and the probe.",
         "sphere",
     )
@@ -357,7 +363,7 @@ def d_sandbox() -> str:
         "04 / 04",
         "Sandbox",
         "blue",
-        "Sebastian Villalobos",
+        "",
         "Workflows as YAML, the permission rules, the scorer and the eval builder.",
         "cube",
     )
@@ -508,7 +514,8 @@ def _slide(
     owner = ""
     if section:
         who, cls = OWNERS[section]
-        owner = f'<div class="owner {cls}">[ {who} / {section} ]</div>'
+        label = who if title in NAME_ONLY else f"{who} / {section}"
+        owner = f'<div class="owner {cls}">[ {label} ]</div>'
     hdr = f'<div class="hdr"><span class="pr">&gt;</span><h1>{_e(title)}</h1>{owner}</div>'
     ftr = (
         f'<div class="ftr"><span class="src">{_e(source)}</span><span>{FOOT}</span>'

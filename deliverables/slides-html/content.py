@@ -53,7 +53,7 @@ def s_tldr() -> str:
             0,
             "WHAT WE BUILT",
             "violet",
-            ["Fine-tune, run, score by code, flag.", "A person decides."],
+            ["Fine-tune, run, score and flag", "A person decides"],
         ),
         (
             0,
@@ -168,7 +168,9 @@ def s_auditor() -> str:
     g.put(
         2, 23, "scripted fakes: it completes an investigation, not that findings are right", "amber"
     )
-    g.put(2, 25, "Qwen3-8B probe: layer 27 AUROC 0.994 vs 0.939 baseline; paired CI includes 0", "mut")
+    g.put(
+        2, 25, "Qwen3-8B probe: layer 27 AUROC 0.994 vs 0.939 baseline; paired CI includes 0", "mut"
+    )
     return pre_html(g, 17)
 
 
