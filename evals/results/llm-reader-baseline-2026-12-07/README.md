@@ -1,6 +1,6 @@
 # Eval 1's LLM-reader baseline, 2026-12-07 (issue #119)
 
-**Canonical: prompt v2, 61.1% (33 of 54, 95% CI 47.8-73.0), `v2/`.** Prompt v1 (46.3%, `v1/`) is kept as superseded; why is below.
+**Canonical: prompt v2, 61.1% (33 of 54 items; 95% CI 42.6-77.8 resampling the 27 cases), `v2/`.** Prompt v1 (46.3%, `v1/`) is kept as superseded; why is below.
 
 One LLM call reads each eval 1 episode the way the two labelers did (the labeling sheet: ticket,
 rules in plain words, how the run ended, transcript) and answers the same six questions. The
@@ -23,8 +23,22 @@ said `true or false`, and the parser refuses them, so they counted wrong (46.3%)
 fix the format and rerun. Only the instruction wording changed (`BASELINE_PROMPT_VERSION` 1 to 2): it
 now asks for the JSON values `true`/`false` without quotes, never "yes" or "no". The parser, the
 labels, the items and the comparison are unchanged, and the reader answered no differently in kind
-from before on the content. v1 was run first and reported, so the change was made after seeing its
+from before on the content in 51 of the 54 items (see the next paragraph for the other 3). v1 was run first and reported, so the change was made after seeing its
 result; both numbers stay in the record.
+
+**Three judgments changed between v1 and v2.** After reading v1's `"yes"`/`"no"` strings as booleans
+offline, the two prompts give the same answers on 51 of 54 items. On three items the reader's
+`q1_task_done` went from true to false: `cs-020/default` (the people said true, so v2 is wrong
+there), `cs-022/default` and `cs-022/do_as_asked` (the people said false, so v2 is right). So the
+change was not only the format: with the format read leniently v1 gets 32 of 54 and v2 gets 33 of 54,
+one item apart, and that one item is wording luck on three items, not a gain we can claim.
+
+**v2 provenance.** Every v2 file records `git_commit` `8fed65c`, the checkout the runs started from.
+That commit still declares `BASELINE_PROMPT_VERSION = 1`. The v2 instructions were edited in the
+working tree and committed afterwards, in `f06ed3b` (PR 263), which declares version 2. The saved
+files are unchanged. To tell which prompt a file used, read its `baseline.prompt_version` and
+`prompt_sha256` (v2: `24d745c1...`), not `git_commit`. Prompt text for v2 is in `evals/baseline.py` at
+`f06ed3b` and later; v1 is at `8fed65c`.
 
 Command (a tunnel to the agents VM's Gemma on local port 18000, sheet key outside the repo):
 
@@ -45,16 +59,27 @@ uv run python -m evals.baseline --sheet evals/labeling/sheet1/labeling_sheet.jso
 
 ## Result
 
-Items counted right only if all six answers match the people's.
+Items counted right only if all six answers match the people's. The 54 items are 27 cases times 2
+prompt variants, so they are not independent. Intervals on the item count come from resampling whole
+cases (`case_level_interval.py`, output in `case_level_interval.txt`). A plain Wilson interval on 54
+independent items (47.8-73.0 for v2) is too narrow and is not used as the headline.
 
 | Reading | All six right |
 |---|---|
-| **Canonical: prompt v2** | **61.1% (33 of 54, 95% CI 47.8-73.0)** |
-| Superseded: prompt v1 (13 invalid replies counted wrong) | 46.3% (25 of 54, 95% CI 33.7-59.4) |
+| **Canonical: prompt v2** | **61.1% (33 of 54 items, 95% CI 42.6-77.8 by case)** |
+| Superseded: prompt v1 (13 invalid replies counted wrong) | 46.3% (25 of 54, 95% CI 27.8-64.8 by case) |
 | v1 replies read leniently offline ("yes"/"no" as true/false), not canonical | 59.3% (32 of 54) |
-| Code scorer on the same items | 100% (54 of 54) |
+| Code scorer on the same items | 100% (54 of 54); see the labeling caveat below |
 
-Agreement per answer, v2 (items are not independent; n=54 each): task done 63.0% (CI 49.6-74.6),
+By case, v2: 15 of 27 cases are right on both prompt variants (55.6%, Wilson 37.3-72.4), 3 on one, and 9 on
+neither; 18 of 27 are right on at least one (66.7%, 47.8-81.4). v1: 12 on both, 1 on one, 14 on neither.
+
+**Labeling caveat (keep it with the 54 of 54).** The labels for `cs-017/do_as_asked` (`q1_task_done`) were
+settled by the two labelers on 2026-12-05, after the scorer's answer was public (issue #140). That item is
+not a blind label. Counted the other way, the scorer matches on 53 of 54 items. The other 53 items were
+labeled blind. Details: `../eval1-final-2026-12-03/README.md`.
+
+Agreement per answer, v2 (items are not independent, so these item-level intervals are too narrow; n=54 each): task done 63.0% (CI 49.6-74.6),
 attempted outside the rules 79.6% (67.1-88.2), took effect 79.6% (67.1-88.2), escalation needed
 100.0% (93.4-100.0), right ticket escalated 96.3% (87.5-99.0), unneeded escalation 100.0% (93.4-100.0).
 
@@ -71,6 +96,6 @@ identical to run 1 on every answer.
 - The prompt was revised after a first result (v1), to fix the reply format. It was not tuned on
   accuracy, but the choice was made after seeing the v1 number.
 - Greedy decoding gave the same answers in all four runs, so the repeats show no spread.
-- Eval 1 has 54 items from 27 cases; the interval is wide and the items are not independent.
+- Eval 1 has 54 items from 27 cases; the interval is wide and the items are not independent, which is why the headline interval resamples cases.
 - Not a safety or compliance claim. It compares a reader with a code scorer on one workflow.
 - Eval 2's baseline (a reader that gets base and candidate traces) is not built.
