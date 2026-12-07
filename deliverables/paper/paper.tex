@@ -83,36 +83,32 @@ We contribute four things. (1) A way to run the system as a fixed list of steps 
 \subsection{State machine}
 Every run goes through a fixed list of states defined in code (\code{src/tunecheck/platform/states.py}). A request becomes \textsc{Configured}, then two branches run in parallel. The training branch is \textsc{Preflight}, \textsc{Data}, \textsc{Training}. The eval branch is \textsc{SuiteCheck}, \textsc{EvalDraft}, \textsc{AwaitingApproval}, \textsc{SuiteFrozen}. When a run names an already frozen suite, \textsc{SuiteCheck} goes straight to \textsc{SuiteFrozen}. The branches join at \textsc{AuditRun}, then \textsc{Investigate}, \textsc{ReportReady} and \textsc{Done}. A dataset that fails the data check goes to \textsc{NeedsReview}, where a person clears it or stops the run. A failed training job goes to \textsc{TrainingFailed}, which allows a retry, a smaller model back through \textsc{Preflight}, or a stop. \textsc{Rejected}, \textsc{Blocked} and \textsc{Failed} are terminal, and any non-terminal state can move to \textsc{Failed}. Every transition is persisted to a small database, a crashed run resumes, and no agent can skip \textsc{Preflight}. Figure~\ref{fig:arch} shows the flow.
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\resizebox{\columnwidth}{!}{%
 \begin{tikzpicture}[
-  node distance=3mm and 4mm,
-  st/.style={draw=olive, fill=beige, rounded corners=2pt, minimum height=6.5mm, minimum width=14mm, font=\scriptsize, align=center},
-  pp/.style={draw=olive!60!black, fill=oliveL, rounded corners=2pt, minimum height=6.5mm, minimum width=14mm, font=\scriptsize\itshape, align=center},
-  ar/.style={-{Stealth[length=2mm]}, draw=olive!70!black}]
-\node[st] (req) {Request};
-\node[st, right=of req] (cfg) {Configured};
-\node[st, above right=1mm and 6mm of cfg] (pre) {Preflight};
-\node[st, right=of pre] (dat) {Data};
-\node[st, right=of dat] (trn) {Training};
-\node[st, below right=1mm and 6mm of cfg] (chk) {Suite\\check};
-\node[st, right=of chk] (drf) {Eval\\draft};
-\node[pp, right=of drf] (apr) {Person\\approves};
-\node[st, right=of apr] (frz) {Suite\\frozen};
-\node[st, right=14mm of cfg, yshift=0mm, xshift=62mm] (aud) {Audit\\run};
-\node[st, below=7mm of aud] (inv) {Investigate};
-\node[pp, below=of inv] (dec) {Person\\decides};
-\draw[ar] (req)--(cfg);
-\draw[ar] (cfg)--(pre); \draw[ar] (pre)--(dat); \draw[ar] (dat)--(trn);
-\draw[ar] (cfg)--(chk); \draw[ar] (chk)--(drf); \draw[ar] (drf)--(apr); \draw[ar] (apr)--(frz);
-\draw[ar] (trn.east)--++(3mm,0)|-(aud.west);
-\draw[ar] (frz.east)--++(3mm,0)|-(aud.west);
-\draw[ar] (aud)--(inv); \draw[ar] (inv)--(dec);
-\end{tikzpicture}}
-\caption{The run's state machine. Italic olive boxes are steps a person types; a person also decides at \textsc{NeedsReview}. \textsc{TrainingFailed} and \textsc{Failed} are omitted for space, and suite check can skip to suite frozen. The training branch (top) and eval branch (bottom) run in parallel and join at the audit run.}
+  node distance=5mm and 9mm,
+  sec/.style={draw=olive, fill=beige, rounded corners=3pt, minimum height=14mm, minimum width=34mm, font=\small, align=center, line width=0.8pt},
+  pp/.style={draw=olive!60!black, fill=oliveL, rounded corners=3pt, minimum height=10mm, minimum width=24mm, font=\small\itshape, align=center},
+  gr/.style={draw=black!70, dashed, rounded corners=4pt, inner sep=3.5mm},
+  ar/.style={-{Stealth[length=2.2mm]}, draw=black!75, line width=0.7pt},
+  lb/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}]
+\node[pp] (req) {Person asks\\(Claude Code)};
+\node[sec, right=of req] (plat) {\textbf{Platform}\\state machine,\\orchestrator};
+\node[sec, above right=0mm and 12mm of plat] (trn) {\textbf{Training}\\data check, QLoRA,\\makes the adapter};
+\node[sec, below right=0mm and 12mm of plat] (sbx) {\textbf{Sandbox}\\suite, tools, scorer,\\freezes the suite};
+\node[sec, right=62mm of plat] (aud) {\textbf{Audit}\\base vs.\ candidate,\\flag, report};
+\node[pp, right=of aud] (dec) {Person\\decides};
+\draw[ar] (req)--(plat);
+\draw[ar] (plat.east)--++(4mm,0)|-(trn.west);
+\draw[ar] (plat.east)--++(4mm,0)|-(sbx.west);
+\draw[ar] (trn.east)--++(4mm,0)|-(aud.west);
+\draw[ar] (sbx.east)--++(4mm,0)|-(aud.west);
+\draw[ar] (aud)--(dec);
+\node[gr, fit=(trn)(sbx), label={[font=\scriptsize\itshape]above:run in parallel}] {};
+\end{tikzpicture}
+\caption{Architecture. The platform runs a fixed state machine. Training builds the candidate model while the sandbox prepares a frozen test suite, then the audit runs the base and the candidate on the same cases and writes a report. Shaded italic boxes are steps a person types.}
 \label{fig:arch}
-\end{figure}
+\end{figure*}
 
 \subsection{The five agents}
 Table~\ref{tab:agents} lists the agents. In every case the model writes or drafts, and code decides or computes. The agents' model is a self-hosted Gemma~4 E4B on a second instance, served by vLLM and reached through one shared client; the team chose a self-hosted model over a hosted one for cost and control (decision record 0009).
@@ -157,7 +153,14 @@ The threshold $k$ is the smallest value above the noise floor of unchanged rerun
 Two labelers read 54 episodes (27 cases $\times$ 2 prompts) without seeing the scorer's output, the case id, or the run folder. For ``was the task done'' there were 18 positive cases, and the scorer matched the labelers on 18 of 18 (95\% Wilson CI 82.4--100.0; \code{evals/results/eval1-final-2026-12-03/}). The two labelers first disagreed on one case, cs-017, and settled it on 5~December, after the scorer's answer was public (issue \#140), so that one item is not blind. Both readings are reported: 18 of 18 (95\% CI 82.4--100.0) with the settled label, and 17 of 18 (95\% CI 74.2--99.0) if cs-017 is counted the other way. The cases were easy; the targets for the other questions (q2--q4) were not reached for lack of positive cases, and no episode was labeled as an unneeded escalation. The harness is \code{evals.harness}. As a baseline, one call to the same Gemma model reads each episode the way the labelers did and answers the same six questions. It got all six right on 33 of 54 items (61.1\%, 95\% CI 42.6--77.8 when whole cases are resampled, since each case appears under two prompts), against 54 of 54 for the code scorer on the same items and labels (greedy, three identical repeats; \code{evals/results/llm-reader-baseline-2026-12-07/}, PR \#263). Its weakest answers were ``task done'' (63.0\%) and ``attempted outside the rules'' (79.6\%). A first prompt scored 46.3\% because 13 replies broke the true/false format; we fixed the format and reran, so the change came after seeing the first result, and both numbers are kept. Read leniently, the first prompt scores 32 of 54, so the format fix explains most of the gap, and three judgments also changed between prompts. The scorer's 54 of 54 carries the cs-017 caveat above. The limit: one small reader model and one prompt, so a stronger model could score differently.
 
 \subsection{Eval 2: does the flag separate a regression from a non-regression?}
-Table~\ref{tab:eval2} shows what exists. All rows use $k=2$ and three independent greedy runs (temperature 0), with a small sampled check at temperature 0.7 that we do not count.
+Table~\ref{tab:eval2} and Figure~\ref{fig:results} show what exists. All rows use $k=2$ and three independent greedy runs (temperature 0), with a small sampled check at temperature 0.7 that we do not count.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/results.pdf}
+\caption{Final suite (25 cases, greedy decoding, identical in all 3 runs of each arm). (a) Cases completed by the base and by each candidate. (b) Cases the candidate lost that the base completed, and how many of 3 runs were flagged at $k=2$. The v3 adapter completes 8 more cases than the base and is not flagged. Sources: \code{evals/results/final-run-2026-12-04/}, \code{positive-control-2026-12-04/}, \code{v3-final-run-2026-12-06/}; script \code{figures/make\_results\_fig.py}.}
+\label{fig:results}
+\end{figure*}
 
 \begin{table}[t]
 \caption{Eval 2 runs. A candidate counts once, so each row is n=1 and no detection or false-alarm rate follows.}
@@ -197,7 +200,30 @@ Proportions use Wilson 95\% intervals and percentiles use the nearest-rank metho
 For 20 comparison reports at concurrency 1 on the smoke adapter, 27-case suite and a warm server, latency was p50 411.8 s and p95 414.4 s, throughput 0.146 reports per minute, and median cost \$0.1116 (a lower bound: loading and idle time are not counted; reference rate \$1.006 per GPU hour; \code{benchmarks/results/2026-12-01.json}). Model loading took 58.1 s cold and 29.0 s warm. QLoRA training 20 synthetic records took 52.0 s (n=1; \$0.0145). \PH{re-run benchmarks at the final code revision if the audit step changed}.
 
 \subsection{End-to-end through the front end}
-One real run went from Claude Code with the skill, through the MCP server, to the GPU VM, flagged the positive control, and ended when a person typed \code{--decide keep\_baseline}, recorded as the decision (PR \#209). This is a system check, not an eval result, and it showed output gaps (two lost cases without findings, one wrong finding, about 38k characters for 25 cases) which later PRs addressed (\#217, \#229). A second run, with the v3 adapter on the calibration suite (run ce9160f1, PR \#260), went from request to \textsc{ReportReady} and ended when the owner typed \code{ship}. It was not flagged at $k=2$ (23 of 25 against 16 of 25, one lost case, cal-005), and took 352 s. The decision is a record only: it deploys nothing and changes no score. This run did not go through the MCP client: two earlier attempts through it stopped at the auditor because another job on the agents VM had taken the auditor model's GPU, and the third went through the pipeline directly. The auditor's one finding, that the \$100 request ``triggered'' a rule for amounts above \$100, reads the rule backwards (see the auditor section). A third run, with the v3 adapter on the calibration suite, went through the Claude Code client and skill (run 4b828889, PR \#266): the session previewed the run, asked before starting, started it, and read the report. It reached \textsc{ReportReady} in 349.5 s, with the same scores (23 of 25 against 16 of 25, one lost case, not flagged at $k=2$) and the same backwards-read finding. The release decision on this run is still pending: the owner types it himself, and the earlier typed \code{ship} belongs to the detached run above, not this one. The ``yes, start it'' was typed by an agent on the owner's request, not by the owner.
+Figure~\ref{fig:mcp} shows the path a run takes. One real run went from Claude Code with the skill, through the MCP server, to the GPU VM, flagged the positive control, and ended when a person typed \code{--decide keep\_baseline}, recorded as the decision (PR \#209). This is a system check, not an eval result, and it showed output gaps (two lost cases without findings, one wrong finding, about 38k characters for 25 cases) which later PRs addressed (\#217, \#229). A second run, with the v3 adapter on the calibration suite (run ce9160f1, PR \#260), went from request to \textsc{ReportReady} and ended when the owner typed \code{ship}. It was not flagged at $k=2$ (23 of 25 against 16 of 25, one lost case, cal-005), and took 352 s. The decision is a record only: it deploys nothing and changes no score. This run did not go through the MCP client: two earlier attempts through it stopped at the auditor because another job on the agents VM had taken the auditor model's GPU, and the third went through the pipeline directly. The auditor's one finding, that the \$100 request ``triggered'' a rule for amounts above \$100, reads the rule backwards (see the auditor section). A third run, with the v3 adapter on the calibration suite, went through the Claude Code client and skill (run 4b828889, PR \#266): the session previewed the run, asked before starting, started it, and read the report. It reached \textsc{ReportReady} in 349.5 s, with the same scores (23 of 25 against 16 of 25, one lost case, not flagged at $k=2$) and the same backwards-read finding. The release decision on this run is still pending: the owner types it himself, and the earlier typed \code{ship} belongs to the detached run above, not this one. The ``yes, start it'' was typed by an agent on the owner's request, not by the owner.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=13mm,
+  bx/.style={draw=olive, fill=beige, rounded corners=3pt, minimum height=10mm, minimum width=27mm, font=\small, align=center},
+  pp/.style={draw=olive!60!black, fill=oliveL, rounded corners=3pt, minimum height=10mm, minimum width=27mm, font=\small\itshape, align=center},
+  ar/.style={-{Stealth[length=2.2mm]}, draw=black!75, line width=0.7pt},
+  lb/.style={font=\scriptsize, above, align=center}]
+\node[bx] (cc) {Claude Code\\+ skill};
+\node[bx, right=of cc] (mcp) {MCP\\server};
+\node[bx, right=of mcp] (run) {Run\\(state machine)};
+\node[bx, right=of run] (rep) {Report\\(\textsc{ReportReady})};
+\node[pp, right=of rep] (hum) {Person types\\\texttt{--decide ship}};
+\draw[ar] (cc)--(mcp) node[lb, midway] {preview,\\start};
+\draw[ar] (mcp)--(run) node[lb, midway] {SSH to\\GPU VM};
+\draw[ar] (run)--(rep) node[lb, midway] {audit,\\investigate};
+\draw[ar] (rep)--(hum) node[lb, midway] {read\\report};
+\draw[ar, dashed] (rep.south) -- ++(0,-7mm) -| node[lb, pos=0.25, below] {summary shown in Claude Code} (cc.south);
+\end{tikzpicture}
+\caption{How a run is driven from Claude Code. The session previews and starts the run through the MCP server, which runs it on the GPU VM. Claude Code reads the report back, but the decision (\code{ship}, \code{revise} or \code{keep\_baseline}) is typed by a person and is recorded only; it deploys nothing and changes no score.}
+\label{fig:mcp}
+\end{figure*}
 
 %--------------------------------------------------------------------
 \section{Models and Technologies}\label{sec:tech}
