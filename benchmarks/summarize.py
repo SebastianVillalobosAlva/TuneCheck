@@ -13,7 +13,7 @@ The rules, so every figure means what the row says:
 
 - One batch, one setup. --runs-dir must be a folder holding only this batch (give each
   batch its own --db). Runs whose model, base revision, config, suite, state machine
-  version or auditor differ are refused, not averaged together.
+  version, auditor or eval builder differ are refused, not averaged together.
 - The auditor is part of the setup: a fake-auditor run and a model-backed one did
   different INVESTIGATE work, as did model-backed runs with another model or caps.
   The cost report saves it from version 6 (auditor: kind, model, max_steps,
@@ -39,8 +39,9 @@ The rules, so every figure means what the row says:
   At a concurrency above 1 runs overlap, so that figure, and the GPU cost (each run is
   billed the whole GPU for shared seconds), would be wrong; both are then not computed.
 - Cost is the comparison's dollars, training kept apart: AUDIT_RUN's GPU time, and from
-  version 6 the auditor agent's at INVESTIGATE. A report whose GPU cost is partly
-  unknown (AUDIT_RUN or INVESTIGATE reported none, for example no GPU rate, or an
+  version 6 the auditor agent's at INVESTIGATE, and from version 9 the eval builder's
+  at EVAL_DRAFT. A report whose GPU cost is partly
+  unknown (one of those states reported none, for example no GPU rate, or an
   agent call went unpriced) has unknown dollars and tokens: left out of those figures
   and counted, never read as a cost.
   GPU dollars leave out model loading and idle time, so they are always a lower bound.
@@ -66,9 +67,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tunecheck.platform.cost_report import AUDITOR_FIELDS, COST_REPORT_FILE
+from tunecheck.platform.cost_report import AUDITOR_FIELDS, COST_REPORT_FILE, EVAL_BUILDER_FIELDS
 from tunecheck.platform.integration import FAKE_COMMIT
-from tunecheck.platform.served_run import FAKE_AUDITOR_MODE
+from tunecheck.platform.served_run import FAKE_AUDITOR_MODE, HAND_WRITTEN_DRAFT
 
 logger = logging.getLogger(__name__)
 
@@ -76,10 +77,12 @@ logger = logging.getLogger(__name__)
 # and AGENTS_RATE_FROM checked, which say what its dollars count.
 # 6 added agent_calls but kept 5's rule, so 5 and 6 pool; 4 counted a person's-step
 # handler as waiting, so it does not. Version 3 has no machine_s at all.
-MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5", 7: "v5", 8: "v5"}
+MACHINE_S_RULE = {4: "v4", 5: "v5", 6: "v5", 7: "v5", 8: "v5", 9: "v5"}
 KNOWN_VERSIONS = (3, *MACHINE_S_RULE)
 # The states whose spend is the comparison's GPU cost: unknown there means unknown cost.
-COST_STATES = ("AUDIT_RUN", "INVESTIGATE")
+# EVAL_DRAFT spends only when the eval builder drafts (cost report version 9); before,
+# it always reported Usage(), so adding it changes nothing for older records.
+COST_STATES = ("AUDIT_RUN", "INVESTIGATE", "EVAL_DRAFT")
 # What the comparison's dollars and tokens count, by cost report version. From 7
 # PREFLIGHT reports its spend, so 7's dollars are not pooled with 6's or older.
 PREFLIGHT_PRICED_FROM = 7
@@ -96,6 +99,10 @@ SETUP_FIELDS = (
 )
 # The auditor's fields, also part of the setup: setup["auditor_kind"] and so on.
 AUDITOR_SETUP_FIELDS = tuple(f"auditor_{name}" for name in AUDITOR_FIELDS)
+# Who drafted the suite (version 9): setup["eval_builder_kind"] and so on. Every field
+# is None for a frozen-suite run. A run that drafted but names no drafter (before
+# version 9) used the hand-written draft, the only kind there was.
+EVAL_BUILDER_SETUP_FIELDS = tuple(f"eval_builder_{name}" for name in EVAL_BUILDER_FIELDS)
 NO_AUDITOR = "auditor not recorded (cost report before version 6, or the run never saved it)"
 
 
@@ -124,12 +131,13 @@ def _prices_preflight(
     return _is_number(version) and version >= PREFLIGHT_PRICED_FROM
 
 
-def _model_backed(
+def _model_agents(
     record: dict[str, Any],
-) -> bool:
-    """Whether the run's auditor was a model, whose seconds are priced at the agents' rate."""
-    auditor = record.get("auditor")
-    return isinstance(auditor, dict) and auditor.get("kind") not in (None, FAKE_AUDITOR_MODE)
+) -> list[dict[str, Any]]:
+    """The auditor and eval_builder blocks that ran a model, priced at the agents' rate."""
+    blocks = [record.get("auditor"), record.get("eval_builder")]
+    no_model = (None, FAKE_AUDITOR_MODE, HAND_WRITTEN_DRAFT)
+    return [b for b in blocks if isinstance(b, dict) and b.get("kind") not in no_model]
 
 
 def _saves_agents_rate(
@@ -143,10 +151,12 @@ def _agents_rate_recorded(
     record: dict[str, Any],
 ) -> bool:
     """False for a model-backed run with no saved rate: before version 8, or left unset."""
-    if not _model_backed(record):
+    agents = _model_agents(record)
+    if not agents:
         return True  # No agent seconds were priced, so there is no rate to check.
-    rate = record["auditor"].get("gpu_usd_per_hour")
-    return _saves_agents_rate(record.get("cost_report_version")) and _is_number(rate)
+    return _saves_agents_rate(record.get("cost_report_version")) and all(
+        _is_number(block.get("gpu_usd_per_hour")) for block in agents
+    )
 
 
 def _spend(
@@ -155,8 +165,9 @@ def _spend(
     """The comparison's dollars and tokens, each None when a priced part is unknown.
 
     Unknown when AUDIT_RUN has no spend, a state that carries GPU cost
-    (COST_STATES: AUDIT_RUN, and INVESTIGATE's agents from version 6, plus
-    PREFLIGHT from version 7) reported none, or an agent call went unpriced.
+    (COST_STATES: AUDIT_RUN, INVESTIGATE's agents from version 6 and EVAL_DRAFT's
+    eval builder from version 9, plus PREFLIGHT from version 7) reported none, or an
+    agent call went unpriced.
     Before version 7 preflight never reported, so its few requests only make
     every figure a lower bound, as noted.
     """
@@ -173,6 +184,18 @@ def _spend(
     counts = (comparison.get("input_tokens"), comparison.get("output_tokens"))
     known = all(isinstance(c, int) and not isinstance(c, bool) for c in counts)
     return float(usd), (counts[0] + counts[1]) if known else None
+
+
+def _builder_setup(
+    record: dict[str, Any],
+) -> dict[str, Any]:
+    """Who drafted the suite, as setup fields."""
+    block = record.get("eval_builder")
+    block = block if isinstance(block, dict) else {}
+    setup = {f"eval_builder_{name}": block.get(name) for name in EVAL_BUILDER_FIELDS}
+    if setup["eval_builder_kind"] is None and "EVAL_DRAFT" in (record.get("by_state") or {}):
+        setup["eval_builder_kind"] = HAND_WRITTEN_DRAFT
+    return setup
 
 
 def _auditor_setup(
@@ -202,7 +225,7 @@ class Unit:
     """One run's cost file, read once. machine_s, usd and tokens are None when unknown.
 
     setup is None when the record does not say which auditor ran (NO_AUDITOR).
-    agents_rate_recorded is False when a model-backed auditor's GPU rate was not saved.
+    agents_rate_recorded is False when a model-backed agent's GPU rate was not saved.
     """
 
     run_id: str
@@ -222,11 +245,11 @@ class Unit:
 def _setup(
     record: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """The fields one batch must share, auditor included; None if the auditor is unknown."""
+    """The fields one batch must share, agents included; None if the auditor is unknown."""
     auditor = _auditor_setup(record)
     if auditor is None:
         return None
-    return {name: record.get(name) for name in SETUP_FIELDS} | auditor
+    return {name: record.get(name) for name in SETUP_FIELDS} | auditor | _builder_setup(record)
 
 
 def to_unit(
@@ -246,7 +269,7 @@ def to_unit(
         machine_s=float(machine) if _is_number(machine) else None,
         usd=usd,
         tokens=tokens,
-        model_backed=_model_backed(record),
+        model_backed=bool(_model_agents(record)),
         agents_rate_recorded=_agents_rate_recorded(record),
     )
 
@@ -328,7 +351,7 @@ def _one_setup(
     units: list[Unit],
 ) -> dict[str, Any]:
     """The batch's setup, or a refusal naming every field that differs between runs."""
-    names = (*SETUP_FIELDS, *AUDITOR_SETUP_FIELDS)
+    names = (*SETUP_FIELDS, *AUDITOR_SETUP_FIELDS, *EVAL_BUILDER_SETUP_FIELDS)
     seen = {name: sorted({str(unit.setup[name]) for unit in units}) for name in names}
     differs = {name: values for name, values in seen.items() if len(values) > 1}
     if differs:

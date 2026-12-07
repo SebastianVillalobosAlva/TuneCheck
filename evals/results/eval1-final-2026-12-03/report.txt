@@ -1,5 +1,5 @@
 Scorer agreement (eval 1)
-dataset evals/dataset/scorer_agreement.jsonl sha256 f64e3eff5981e3443bda3050849d4a44c56a858894a015cfd730c6cbda40694b
+dataset evals/dataset/scorer_agreement.jsonl sha256 83430a322dc19d915b7becbb4df620bc7db146d9bb8ab69bbe1c411a12f309a4
 541 rows, 54 episodes, 27 cases
 scorer version(s): 5
 model(s): Qwen/Qwen3-8B; runtime(s): vllm-0.32.0

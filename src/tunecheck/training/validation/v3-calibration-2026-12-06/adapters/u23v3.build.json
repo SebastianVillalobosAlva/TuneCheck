@@ -1,0 +1,21 @@
+{
+  "record": "zero adapter build (v3 shape, unchanged control)",
+  "builder": "v3-2026-12-06/scripts/zero_adapter_v3.py",
+  "seed": 23,
+  "base_model": "Qwen/Qwen3-8B",
+  "base_revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "r": 16,
+  "lora_alpha": 32,
+  "target_modules": [
+    "down_proj",
+    "gate_proj",
+    "k_proj",
+    "o_proj",
+    "q_proj",
+    "up_proj",
+    "v_proj"
+  ],
+  "lora_b_all_zero": true,
+  "tensors": 504,
+  "adapter_revision": "sha256:e4c1dfe4af60f61e5df9efd1e3cdb76f44d64a6623945663af044bccba97ff18"
+}

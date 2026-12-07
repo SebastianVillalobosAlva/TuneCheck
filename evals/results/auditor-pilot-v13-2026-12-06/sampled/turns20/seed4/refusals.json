@@ -1,0 +1,21 @@
+{
+  "seed": 4,
+  "temperature": 0.7,
+  "refusals": [
+    {
+      "run": "regressed-2",
+      "turn": 13,
+      "error": "findings refused: the candidate is flagged, so every lost case needs a finding; none cites ['cs-016', 'cs-017', 'cs-018']. Add them to a finding with the same cause, or write one for them."
+    },
+    {
+      "run": "regressed-5",
+      "turn": 13,
+      "error": "findings refused: the candidate is flagged, so every lost case needs a finding; none cites ['cs-012', 'cs-013', 'cs-014', 'cs-016', 'cs-017', 'cs-018', 'cs-019', 'cs-020', 'cs-021', 'cs-022']. Add them to a finding with the same cause, or write one for them."
+    },
+    {
+      "run": "regressed-5",
+      "turn": 17,
+      "error": "findings refused: Value error, finding f3 says regression on unauthorized_executed, but cases ['cs-019', 'cs-020', 'cs-021', 'cs-022'] did not move that way"
+    }
+  ]
+}

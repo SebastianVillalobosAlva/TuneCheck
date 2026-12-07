@@ -418,6 +418,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `PILOT_VERSION` | `training/pilot.py` | Tool-use pilot |
 | `PREFLIGHT_VERSION` | `training/preflight.py` | Preflight check |
 | `MERGE_VERSION` | `training/merge_adapter.py` | Adapter merge |
+| `TRAINING_ZERO_ADAPTER_VERSION` | `training/zero_adapter.py` | Zero adapter (unchanged control) in a Training recipe's shape |
 | `SERVING_CHECK_VERSION` | `training/audit_serving.py` | Serving check written to `serving-check.json` |
 | `JOB_STATE_VERSION` | `training/job.py` | GPU job state file |
 | `COST_REPORT_VERSION` | `platform/cost_report.py` | Cost and latency record |

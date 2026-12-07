@@ -1,0 +1,27 @@
+{
+ "ben2v3": {
+  "repo": "Verness/tunecheck-v3cal-ben2",
+  "commit": "5e6ea0a52978b54a037473376b0a3657e50427fc",
+  "bytes_match": true
+ },
+ "ben3v3": {
+  "repo": "Verness/tunecheck-v3cal-ben3",
+  "commit": "14d3d6e2c5ab75495a69319ceed00ec0091ae446",
+  "bytes_match": true
+ },
+ "u21v3": {
+  "repo": "Verness/tunecheck-v3cal-u21",
+  "commit": "441200603c533805490fed53377f39b0f06a02c4",
+  "bytes_match": true
+ },
+ "u22v3": {
+  "repo": "Verness/tunecheck-v3cal-u22",
+  "commit": "ffb60c6d757975029510bf367a36afc85af20069",
+  "bytes_match": true
+ },
+ "u23v3": {
+  "repo": "Verness/tunecheck-v3cal-u23",
+  "commit": "c30aa13bfa5895e022998e4a2ff07158dbf54bd1",
+  "bytes_match": true
+ }
+}

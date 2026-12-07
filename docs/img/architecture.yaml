@@ -102,6 +102,7 @@ groups:
           - {status: pr, pr: 171, text: "Cost report shows agent calls by state"}
           - {status: pr, pr: 198, text: "Cost report counts preflight's spend (version 7)"}
           - {status: pr, pr: 222, text: "Benchmarks refuse to pool runs at different agents' GPU rates (version 8)"}
+          - {status: pr, pr: 230, text: "Eval builder drafts the suite at EVAL_DRAFT, audits and reports on it, every call logged (version 9)"}
           - {status: built, text: "Laptop trial checks its settings before calling Ollama; OLLAMA_HOST"}
           - {status: built, text: "Setup docs: fake run, laptop trial on Qwen3-1.7B, GPU VM over SSH; each approval prints a working ssh line"}
 
@@ -254,7 +255,8 @@ groups:
           - {status: built, text: "Pilot token cap 150k"}
           - {status: built, text: "Auditor asked to submit in the last quarter of its turns"}
           - {status: built, text: "Refusals name the bad metric or signal; prompt v12"}
-          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; 96 of 100 investigated at prompt v12 (main is v13 since #229, not re-measured); not an eval result"}
+          - {status: built, text: "Sampled pilot repeats (100 audits per setting) and a run index; not an eval result"}
+          - {status: built, text: "Pilot re-run at prompt v13 (#248): 98 of 100 investigated, not distinguishable from v12's 96"}
       - title: Well-prompted baseline
         items:
           - {status: built, text: "Third-arm prompt, built on the default prompt"}
@@ -269,7 +271,9 @@ groups:
           - {status: built, text: "Reports on frozen suites"}
           - {status: built, text: "Code that chooses k from control runs"}
           - {status: built, text: "k chosen on calibration controls (k = 2; benign labels by construction)"}
-          - {status: pr, pr: 237, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231)"}
+          - {status: built, text: "k = 2 checked, not re-chosen, on v3 controls (#248); one third repeat would give 3"}
+          - {status: pr, pr: 257, text: "Second v3 check with v3-shape unchanged controls: k = 2 holds (5 v3 benign controls)"}
+          - {status: built, text: "Reports on a run's own draft suite, as the eval builder drafts it (#231, #237)"}
       - title: Regression candidates
         items:
           - {status: built, text: "Plan: kinds, doses, sources, verification"}

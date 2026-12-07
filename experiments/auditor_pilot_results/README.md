@@ -6,6 +6,10 @@ findings are right.
 
 ## Current result
 
+**Dec 6 re-run at prompt v13 (`main` `9542f6d`, runs 7 and 8 below): sampled 98 of 100 investigated (95% CI 93.0-99.4), 10 of 10 seeds pass; temperature 0, 30 of 30 in three repeats.** Details in [`evals/results/auditor-pilot-v13-2026-12-06/`](../../evals/results/auditor-pilot-v13-2026-12-06/README.md). The v12 result below is kept as the baseline.
+
+### Dec 1, v12 (superseded by the above)
+
 **[`2026-12-01-sampled-v12-fc11a17/`](2026-12-01-sampled-v12-fc11a17/README.md): 96 of 100
 investigated (95% CI 90.2-98.4), 10 of 10 seeds pass the 8-of-10 rule.** #175 at `fc11a17`,
 auditor prompt v12, temperature 0.7, 20 turns, 150,000-token cap. By fake: `regressed` 50 of
@@ -24,11 +28,13 @@ two fakes `regressed` and `unchanged`.
 | # | Date | Folder and PR | Code | Prompt | Temperature, turns, token cap | Investigated | Status | Why |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Nov 29 | `evals/results/auditor-pilot-2026-11-29/` (#173, merged) | main `1d4cf1f` | v9 | 0, 20, 120k | 10 of 10 | Superseded | Older prompt and a lower token cap |
-| 2 | Dec 1 | [`2026-12-01-sampled/temp0-baseline/`](2026-12-01-sampled/README.md) (#174) | #162 `fff1fa3` | v10 | 0, 20, 150k | 10 of 10 | Superseded | Repeats were close to identical, and the prompt has changed since. Still the latest temperature-0 pilot saved here |
+| 2 | Dec 1 | [`2026-12-01-sampled/temp0-baseline/`](2026-12-01-sampled/README.md) (#174) | #162 `fff1fa3` | v10 | 0, 20, 150k | 10 of 10 | Superseded | Repeats were close to identical, and the prompt has changed since. Run 8 is the temperature-0 pilot at v13 |
 | 3 | Dec 1 | [`2026-12-01-sampled/turns20/`](2026-12-01-sampled/README.md) (#174) | #162 `fff1fa3` | v10 | 0.7, 20, 150k | 94 of 100 | Superseded | #175 merged as `d071ab3`, so run 6 now measures `main`. Kept as the baseline for runs 5 and 6 |
 | 4 | Dec 1 | [`2026-12-01-sampled/turns24/`](2026-12-01-sampled/README.md) (#174) | #162 `fff1fa3` | v10 | 0.7, 24, 150k | 84 of 100 | Not adopted | A settings trial: 24 turns did worse at the same cap. Kept as the reason to stay at 20 |
 | 5 | Dec 1 | [`2026-12-01-sampled-v12/turns20/`](2026-12-01-sampled-v12/README.md) | #175 `13e8b0b` | v12 | 0.7, 20, 150k | 97 of 100 | Superseded | `fc11a17` changed the refusal text after this run. It still calls itself v12, so tell runs 5 and 6 apart by commit |
-| 6 | Dec 1 | [`2026-12-01-sampled-v12-fc11a17/turns20/`](2026-12-01-sampled-v12-fc11a17/README.md) | #175 `fc11a17` | v12 | 0.7, 20, 150k | 96 of 100 | **Current** | Newest code on #175 at the chosen settings. Current because it measures that code, not because it scored higher than run 5 (it did not) |
+| 6 | Dec 1 | [`2026-12-01-sampled-v12-fc11a17/turns20/`](2026-12-01-sampled-v12-fc11a17/README.md) | #175 `fc11a17` | v12 | 0.7, 20, 150k | 96 of 100 | Superseded | Prompt v13 (#225 to #229, Dec 5) changed the auditor, so run 7 now measures `main`. Kept as the v12 baseline |
+| 7 | Dec 6 | [`evals/results/auditor-pilot-v13-2026-12-06/sampled/`](../../evals/results/auditor-pilot-v13-2026-12-06/README.md) | main `9542f6d` | v13 | 0.7, 20, 150k | 98 of 100 | **Current** | Re-run after v13 added the lost-case finding rule. Current because it measures `main`'s auditor, not because it scored higher than run 6 (p=0.68) |
+| 8 | Dec 6 | [`evals/results/auditor-pilot-v13-2026-12-06/temp0/`](../../evals/results/auditor-pilot-v13-2026-12-06/README.md) | main `9542f6d` | v13 | 0, 20, 150k | 30 of 30 (3 repeats of 10) | **Current** (temperature 0) | The first temperature-0 pilot since v10 (run 2). Run 2 stays superseded: prompt v10 |
 
 Pilots on laptops (Ollama) that pull request descriptions quote were not saved in the
 repository and are not listed.

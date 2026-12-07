@@ -354,7 +354,7 @@ def test_machine_s_from_a_version_with_no_rule_is_refused() -> None:
 def test_the_known_versions_come_from_the_machine_s_rules() -> None:
     assert bench.KNOWN_VERSIONS == (3, *bench.MACHINE_S_RULE)
     rules = bench.MACHINE_S_RULE
-    assert rules[5] == rules[6] == rules[7] == rules[8] != rules[4]
+    assert rules[5] == rules[6] == rules[7] == rules[8] == rules[9] != rules[4]
 
 
 # The auditor is part of the setup (#171 review)
@@ -573,3 +573,73 @@ def test_the_fake_auditor_is_matched_by_the_shared_constant() -> None:
     assert to_unit(
         _record("m", cost_report_version=6, auditor=dict(OLD_MODEL_AUDITOR))
     ).model_backed
+
+
+# Who drafted the suite is part of the setup (cost report version 9, #230)
+
+MODEL_BUILDER = {
+    "kind": "agents' model",
+    "model": "google/gemma-4-E4B-it",
+    "target_cases": 25,
+    "max_steps": 60,
+    "max_tokens": 600_000,
+    "instance": "agents-vm",
+    "gpu_usd_per_hour": 1.006,
+}
+HAND_WRITTEN = {name: None for name in MODEL_BUILDER} | {"kind": "hand-written"}
+NO_DRAFT = {name: None for name in MODEL_BUILDER}
+DRAFTED = {"AUDIT_RUN": {"total_usd": 0.5}, "EVAL_DRAFT": {"total_usd": 0.1}}
+
+
+def _v9(run_id: str, builder: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """A version 9 run with the fake auditor, so only the eval builder's fields matter."""
+    fields = {"cost_report_version": 9, "unreported_usage": [], "by_state": DRAFTED}
+    return _record(run_id, eval_builder=builder, **(fields | changes))
+
+
+def test_the_builder_fields_here_are_the_cost_reports() -> None:
+    assert set(MODEL_BUILDER) == set(bench.EVAL_BUILDER_FIELDS)
+
+
+def test_runs_with_the_same_eval_builder_pool_with_their_dollars() -> None:
+    summary = _summary(_v9("a", MODEL_BUILDER), _v9("b", MODEL_BUILDER))
+    assert summary.reports == summary.cost_n == 2
+    assert summary.setup["eval_builder_gpu_usd_per_hour"] == 1.006
+
+
+@pytest.mark.parametrize("name", list(MODEL_BUILDER))
+def test_runs_whose_eval_builder_differs_in_any_field_are_refused(name: str) -> None:
+    other = MODEL_BUILDER | {name: "different"}
+    with pytest.raises(ValueError, match=f"not one setup.*eval_builder_{name}"):
+        _summary(_v9("a", MODEL_BUILDER), _v9("b", other))
+
+
+def test_a_builder_drafted_run_beside_a_hand_written_one_is_refused() -> None:
+    with pytest.raises(ValueError, match="eval_builder_kind"):
+        _summary(_v9("a", MODEL_BUILDER), _v9("b", HAND_WRITTEN))
+
+
+def test_unknown_eval_draft_spend_makes_the_cost_unknown() -> None:
+    unknown = _v9("x", MODEL_BUILDER, unreported_usage=["EVAL_DRAFT"])
+    summary = _summary(_v9("a", MODEL_BUILDER), unknown)
+    assert summary.reports == 2 and summary.cost_n == 1 and summary.unknown_cost == ["x"]
+
+
+def test_a_builder_with_no_saved_rate_keeps_time_not_dollars_even_with_a_fake_auditor() -> None:
+    summary = _summary(_v9("a", MODEL_BUILDER | {"gpu_usd_per_hour": None}))
+    assert summary.latency_n == 1 and summary.cost_n == 0
+    assert summary.agents_rate_not_recorded == ["a"]
+
+
+def test_hand_written_draft_runs_from_versions_8_and_9_pool() -> None:
+    old = _record("old", cost_report_version=8, unreported_usage=[], by_state=DRAFTED)
+    summary = _summary(old, _v9("new", HAND_WRITTEN))
+    assert summary.reports == summary.cost_n == 2
+    assert summary.setup["eval_builder_kind"] == "hand-written"
+
+
+def test_frozen_suite_runs_from_versions_8_and_9_pool_with_no_drafter() -> None:
+    frozen = {"AUDIT_RUN": {"total_usd": 0.5}}
+    old = _record("old", cost_report_version=8, unreported_usage=[], by_state=frozen)
+    summary = _summary(old, _v9("new", NO_DRAFT, by_state=frozen))
+    assert summary.cost_n == 2 and summary.setup["eval_builder_kind"] is None
