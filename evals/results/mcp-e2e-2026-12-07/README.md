@@ -40,7 +40,8 @@ awake for the run.
 
 | Item | Value |
 |---|---|
-| Code | `9542f6d` (main after #245), clone on the GPU VM |
+| MCP server checkout | [`9542f6d0292e861cef2659e75917927e92a62b4d`](https://github.com/gu-dsan6725/fall-2026-final-project-team-04/commit/9542f6d0292e861cef2659e75917927e92a62b4d) (main after #245), clone on the GPU VM |
+| Client skill | `tunecheck`, loaded in turn 1. The session record does not capture the installed skill revision. |
 | Base | `Qwen/Qwen3-8B@b968826d9c46dd6066d109eabc6255188de91218`, bf16, thinking off, vLLM 0.32.0 |
 | Candidate | `Verness/tunecheck-v3-ben1@039a81defce2e81a383122a64f431a64b2625e7c` (local copy `sha256:aa9e30a0...`) |
 | Suite | `customer_support_v2@b2a8f9cd680c`, calibration, 25 cases, greedy; k=2 (development value) |
