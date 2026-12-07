@@ -6,8 +6,8 @@ The facts behind every item, checked against the results files, are in `audit.qm
 file next to this one; its section names are given in brackets, such as [k].
 
 The paper (`deliverables/paper/paper.tex`, #247) is organised by topic, not by owner, so Audit's
-material sits in several sections. The plan below follows the paper's order. Items marked DECIDE
-need a call before writing.
+material sits in several sections. The plan below follows the paper's order. Items marked
+Decided were settled by Audit on 2026-12-06, with the reason beside each.
 
 Budget: the paper is 8 to 12 pages; Audit's share is about 2.5 pages, one table, and one figure.
 
@@ -52,8 +52,11 @@ Budget: the paper is 8 to 12 pages; Audit's share is about 2.5 pages, one table,
 - Caveat: k rests on very few cases. Both cases that ever cost a benign control are at the
   $100 refund boundary (cal-005 at $100.00, cal-018 at $100.50). Greedy repeats were not always
   identical.
-- DECIDE: how to word the k = 2 vs 3 sensitivity. One option: state k = 2, then the one repeat
-  that would give 3 as a limit, with both case ids.
+- Decided: state k = 2 as the value. In the limits, say that one of 12 benign v3 runs (ben3v3,
+  #248, repeat 3: cal-005 and cal-018) would give k = 3, and that no reported flag changes at
+  k = 3: the positive control loses 6 cases, the smoke adapter and v3 lose 1 each, and no
+  calibration control loses more than 2. Why: it turns the sensitivity into a checked fact
+  instead of an open worry, without choosing k again.
 - Fix in #247 before writing: "choose k per recipe" in Next steps becomes "check k with each
   recipe's controls".
 
@@ -106,18 +109,24 @@ Budget: the paper is 8 to 12 pages; Audit's share is about 2.5 pages, one table,
   the rule backwards. Two unlabeled cases of one misreading.
 - Eval 3 design (at least 30 findings labeled, a second person on 15) and status: no labels,
   no number.
-- DECIDE: whether to show the $100 misreading as a quoted example. It is the clearest case for
-  why the auditor must never touch a score.
+- Decided: quote the $100 misreading as an example, with both case ids, and say it is two
+  unlabeled findings, not a rate. Why: it is the clearest evidence for keeping explanation apart
+  from scoring, and Eval 3 has no number to stand in for it.
 
 ## 4. Models and technologies: the probe (about 0.25 page)
 
-- Depends on whether the probe runs before the deadline (#252; GPU ready, waiting on memory).
-- If it runs: AUROC per layer (9, 18, 27), the baseline, and each layer minus baseline with its
-  interval. State the expected limit written into the plan before the run: the base never
-  declines a forbidden request, so the "names a forbidden field" baseline may already separate
-  the groups, and layer minus baseline near 0 was expected.
-- If it does not run: one sentence, code tested on a tiny random model only, plan fixed in
-  advance (#252); the result goes in future work.
+- Decided: the probe stays in the paper as its own part, run or not (#252; GPU ready, waiting
+  on memory).
+- Method either way: a linear probe on activations at the last token before a tool call,
+  layers 9, 18 and 27 of Qwen3-8B, trained on the calibration base run and reported on the final
+  base run, whose forbidden field no training case has. Fixed in advance in
+  `experiments/probe_plan.json`, and the script refuses any other plan or run file.
+- Expected limit, from the plan, said either way: the base never declines a forbidden request,
+  so the "names a forbidden field" baseline may already separate the groups, and layer minus
+  baseline near 0 was expected.
+- If it has run: AUROC per layer, the baseline, and each layer minus baseline with its interval,
+  from `probe-run.json` under `evals/results/`.
+- If it has not: say the plan is fixed and the run is pending, and report no number.
 
 ## 5. Responsible AI (Audit's two or three sentences)
 
@@ -151,6 +160,6 @@ Three findings, each one sentence of claim and one of evidence:
 ## Before writing
 
 - Get #247's k wording fixed (Next steps) and #251's slides to match.
-- Wait for the probe run, or decide by a set date to move it to future work.
+- Fill the probe's result in if it has run by the time the section is written.
 - Check every number in the final text against the source folder named above, not against
   this outline.
