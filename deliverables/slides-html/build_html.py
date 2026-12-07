@@ -377,7 +377,7 @@ def d_results() -> str:
         "What we measured",
         "The base already breaks rules. The harmful adapter is flagged. "
         "The v3 adapter is better and not flagged.",
-        "scene_results",
+        "columns",
     )
 
 

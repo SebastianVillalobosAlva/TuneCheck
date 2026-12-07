@@ -203,33 +203,36 @@ function scene(shape,W,H,ox,oy,drive){
     for(var q=0;q<reach.length;q++){var r=reach[q],x0=HX+(r.a-2)*5*S;
       armDraw(t,cols,rows,bri,col,armPts(x0,y0,r.x,r.y,t,r.a*1.3,r.sag===undefined?4:r.sag,r.amp===undefined?3:r.amp),r.a,S);}
     if(d.after)d.after(t,cols,rows,bri,col,cx,cy);};}
+/* mirror a finished scene so the octopus comes in from another side or hangs upside down */
+function flipped(fn,fh,fv){
+  var tb=null,tc=null;
+  return function(t,cols,rows,bri,col){
+    if(!tb){tb=new Float32Array(cols*rows);tc=new Uint8Array(cols*rows);}
+    fn(t,cols,rows,tb,tc);
+    for(var j=0;j<rows;j++)for(var i=0;i<cols;i++){
+      var s=(fv?rows-1-j:j)*cols+(fh?cols-1-i:i);bri[j*cols+i]=tb[s];col[j*cols+i]=tc[s];}};}
 function hit(bri,cols,rows,ax,ay,bx,by){return march(bri,cols,rows,ax,ay,bx,by);}
 R.scene_platform=scene('torus',64,34,34,1,function(t){
   var s=Math.sin(t*1.7);
   return {tt:t+0.6*s,sx:Math.round(1.5*s),sy:-Math.round(1.5*Math.abs(s)),reach:function(t,cx,cy,bri,cols,rows){
     var p=hit(bri,cols,rows,26,66,cx-6,cy+8),p2=hit(bri,cols,rows,26,66,cx+2,cy+13);
     return [{a:4,x:p[0],y:p[1]},{a:2,x:p2[0],y:p2[1]},{a:3,x:cx+3*Math.sin(t*3),y:cy+2.5*Math.cos(t*3),sag:6}];}};});
-R.scene_audit=scene('sphere',64,34,34,9,function(t){
+R.scene_audit=flipped(scene('sphere',64,34,34,9,function(t){
   var ph=Math.abs(Math.sin(t*1.6));
   return {tt:t,sx:Math.round(2*Math.sin(t*0.8)),sy:-Math.round(9*ph),reach:function(t,cx,cy,bri,cols,rows){
     var p=hit(bri,cols,rows,26,66,cx-10,cy+22),p2=hit(bri,cols,rows,26,66,cx-22,cy+4);
-    return [{a:4,x:p[0],y:p[1]},{a:3,x:p2[0],y:p2[1]}];}};});
-R.scene_sandbox=scene('cube',64,34,34,3,function(t){
+    return [{a:4,x:p[0],y:p[1]},{a:3,x:p2[0],y:p2[1]}];}};}),false,true);
+R.scene_sandbox=flipped(scene('cube',64,34,34,3,function(t){
   var s=Math.sin(t*0.9);
   return {tt:t+0.8*s,sx:Math.round(5*s),sy:-Math.round(1.5*Math.abs(Math.sin(t*1.8))),reach:function(t,cx,cy,bri,cols,rows){
     var p=hit(bri,cols,rows,26,66,cx-14,cy+4),p2=hit(bri,cols,rows,26,66,cx-8,cy+20);
-    return [{a:4,x:p[0],y:p[1]},{a:3,x:p2[0],y:p2[1]}];}};});
-R.scene_training=scene('terrain',64,34,34,2,function(t){
+    return [{a:4,x:p[0],y:p[1]},{a:3,x:p2[0],y:p2[1]}];}};}),true,false);
+R.scene_training=flipped(scene('terrain',64,34,34,2,function(t){
   var cyc=(t%10)/10,ang=cyc*9+0.5,rad=0.95*Math.exp(-cyc*2.6),bx=Math.cos(ang)*rad,by=Math.sin(ang)*rad;
   return {tt:t,sx:0,sy:0,reach:function(t,cx,cy,bri,cols,rows,ox,oy){
     var i=ox+32+bx/1.7*32,j=oy+17+by/1.6*17,px=ox+22+6*Math.sin(t*0.8),py=(oy+24)*ASP;
     return [{a:4,x:i,y:j*ASP,sag:6},{a:3,x:px,y:py,sag:8}];},
-    after:function(t,cols,rows,bri,col){}};});
-R.scene_results=scene('columns',64,34,34,2,function(t){
-  return {tt:t%6,sx:0,sy:0,reach:function(t,cx,cy,bri,cols,rows,ox,oy){
-    function top(x){var i=Math.round(x);for(var j=0;j<rows;j++)if(bri[j*cols+i]>0.12)return j*ASP;return rows*ASP;}
-    var xa=ox+45,xb=ox+19,ta=top(xa),tb=top(xb),w=Math.abs(Math.sin(t*3));
-    return [{a:4,x:xa,y:ta-3+2*w,sag:-2},{a:3,x:xb,y:tb-3+2*w,sag:6}];}};});
+    after:function(t,cols,rows,bri,col){}};}),true,true);
 /* faint drifting field behind every slide */
 R.bg=function(t,cols,rows,bri,col){
   for(var j=0;j<rows;j++)for(var i=0;i<cols;i++){var k=j*cols+i,x=i,y=j*1.9;
