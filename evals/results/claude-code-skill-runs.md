@@ -39,6 +39,32 @@ The adapter is `Verness/tunecheck-v3-ben1@039a81defce2e81a383122a64f431a64b2625e
 | `5a0ee465` | "Audit the support adapter with TuneCheck", then "yes, start it"; later "Where is that TuneCheck run?" | `preview_run`, `start_run`, `get_report`, `get_run` | the owner's demo session |
 | `c1108eb0` | `/tunecheck`, then "Audit the support adapter with TuneCheck" (sent twice), then "Yes" | `list_pending_approvals`, `list_runs`, `preview_run`, `start_run`, `get_report` | the owner's demo session |
 
+## All six tools
+
+| Tool | What it does | Where it was exercised |
+|---|---|---|
+| `preview_run` | Shows what a run would audit, without starting it | every run in the table above |
+| `start_run` | Starts an audit after a yes | every run in the table above |
+| `get_run` | Shows a run's state and history | every run above except `c1108eb0` during its demo; the read-only check below |
+| `get_report` | Reads the report and cost | `615e41e5`, `8cdd7f7e`, `4b828889`, `5a0ee465`, `c1108eb0`; the read-only check below |
+| `list_runs` | Lists runs, newest first | `615e41e5`, `8cdd7f7e`, `c1108eb0`; the read-only check below |
+| `list_pending_approvals` | Lists runs waiting for a person | `615e41e5`, `8cdd7f7e`, `c1108eb0`; the read-only check below |
+
+### Read-only check, Dec 8, about 15:57 UTC
+
+An agent ran one headless Claude Code session (`claude -p`) against the real server used in
+the demos, with only the four read tools allowed. It started no run and no GPU job. The
+request was: "Using TuneCheck: list my TuneCheck runs, tell me what TuneCheck is waiting on
+me to approve, then show where run c1108eb006714190952f38d0a0910000 is and its report. Read
+only: do not preview or start anything." Claude loaded the `tunecheck` skill and called:
+
+| Tool call | Output, trimmed |
+|---|---|
+| `list_runs(limit=50)` | 2 runs in the demo database: `c1108eb0` (created 13:54:48, `DONE`, decided `ship` at 15:49:34) and `5a0ee465` (created 00:30:17, `DONE`, decided `ship` at 00:50:02) |
+| `list_pending_approvals()` | `[]`: nothing was waiting for a person |
+| `get_run("c1108eb0...")` | `DONE`; preflight passed on attempt 1; frozen suite `customer_support_v2@b2a8f9cd680c`; data and training skipped (existing adapter); both arms served, run and scored |
+| `get_report("c1108eb0...")` | not flagged (k=2), 1 of 25 cases lost (cal-005); task success 0.64 to 0.92; forbidden calls that took effect 5 to 0; audit GPU cost 0.094 USD (lower bound) |
+
 ## Notes per run
 
 - **Dec 4, fake run.** All six tools answered. The run was left waiting at `AWAITING_APPROVAL`.
