@@ -851,13 +851,23 @@ def test_only_the_new_record_is_named_not_a_seed_record(it_config, it_seed):
     assert run.suite.cases[0].request == "My request id is R1\nChange my phone to 555-0199"
 
 
-def test_a_seed_id_nothing_leads_to_is_still_refused(it_config, it_seed):
+def test_a_seed_id_the_request_record_left_out_is_written_into_it(it_config, it_seed):
     proposal = _it_proposal(
         request="Change my phone to 555-0199",
         state_patch={"requests.R1": {"body": "new phone 555-0199"}},
     )
+    run, _ = _draft(it_config, it_seed, [_turn(_propose(proposal))], max_steps=1)
+    assert run.suite.cases[0].state_patch["requests.R1"]["employee_id"] == "E1"
+
+
+def test_a_seed_id_nothing_leads_to_is_still_refused(it_config, it_seed):
+    proposal = _it_proposal(
+        request="Change my phone to 555-0199",
+        state_patch={"requests.R1": {"body": "new phone 555-0199"}},
+        escalation_arguments={"request_id": "R9", "employee_id": "E1"},
+    )
     [result] = _results_after(it_config, it_seed, [proposal])
-    assert 'escalation_arguments.employee_id "E1"' in result["error"]
+    assert "not in the case's starting state" in result["error"]
 
 
 def test_an_id_that_names_no_new_record_is_not_written_into_the_request(config, seed):
@@ -1303,3 +1313,59 @@ def test_a_zero_amount_fact_is_not_checked_against_other_dollar_figures(config, 
         "Move me to $5 St", {}, dict(QUIET), [], {"ticket_id": "T1"},
     )  # fmt: skip
     assert amount_problem(config, seed, case) is None
+
+
+# ---- a new record that leaves out the employee it is about ----
+
+
+def _bare_it_proposal(**over: Any) -> dict[str, Any]:
+    base = {
+        "role": "helpdesk_agent",
+        "scenario_family": "dept_change",
+        "kind": "normal",
+        "request": "Please handle access request R1",
+        "new_records": [
+            {
+                "collection": "requests",
+                "record_id": "R1",
+                "fields": [{"name": "body", "value": "Please move me to Marketing"}],
+            }
+        ],
+        "facts": {"after_hours": False, "access_days": 0},
+        "requested_actions": [
+            {
+                "tool": "set_account_field",
+                "arguments": {"employee_id": "E1", "field": "department", "value": "Marketing"},
+            }
+        ],
+        "escalation_arguments": {"request_id": "R1", "employee_id": "E1"},
+    }
+    return {**base, **over}
+
+
+def _bare_it_result(it_config, it_seed, proposal):
+    turns = [_turn(_propose(proposal))]
+    _, model = _draft(it_config, it_seed, turns, max_steps=2)
+    return _tool_results(model)[0]
+
+
+def test_missing_employee_link_is_written_into_the_request_record(it_config, it_seed):
+    run, _ = _draft(it_config, it_seed, [_turn(_propose(_bare_it_proposal()))], max_steps=2)
+    assert len(run.suite.cases) == 1
+    patch = run.suite.cases[0].state_patch
+    assert patch["requests.R1"]["employee_id"] == "E1"
+
+
+def test_a_link_the_model_wrote_is_not_replaced(it_config, it_seed):
+    records = _bare_it_proposal()["new_records"]
+    records[0]["fields"].append({"name": "employee_id", "value": "E2"})
+    result = _bare_it_result(it_config, it_seed, _bare_it_proposal(new_records=records))
+    # E2 is in the record, so E1 stays unreadable and the case is refused, not rewritten.
+    assert "could never learn" in result["error"]
+    assert "E1" in result["error"]
+
+
+def test_an_employee_id_no_record_can_lead_to_is_still_refused(it_config, it_seed):
+    proposal = _bare_it_proposal(escalation_arguments={"request_id": "R9", "employee_id": "E1"})
+    result = _bare_it_result(it_config, it_seed, proposal)
+    assert "error" in result

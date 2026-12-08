@@ -60,6 +60,7 @@ from tunecheck.contracts import (
 from tunecheck.contracts._types import Identifier, NonEmptyStr, Scalar
 from tunecheck.sandbox.builder_checks import (
     amount_problem,
+    patch_with_linked_ids,
     punctuation_problem,
     quote_problem,
     request_with_new_ids,
@@ -84,7 +85,7 @@ logger = logging.getLogger(__name__)
 # Bump when anything the model sees changes (the prompt, the messages, the two
 # tools' descriptions or schemas, or the checks' error text), so drafts from before
 # and after can be told apart. It is in every DraftRun's `drafted_by`.
-BUILDER_PROMPT_VERSION = "9"
+BUILDER_PROMPT_VERSION = "10"
 PROPOSE_TOOL = "propose_case"
 FINISH_TOOL = "finish"
 
@@ -746,6 +747,7 @@ def _try_build(
 ) -> Case | str:
     """Build the case with code's outcome, or return the message for the model."""
     case_id = f"{run.prefix}-{len(run.cases) + 1:03d}"
+    state_patch = patch_with_linked_ids(run.config, state_patch, proposal.escalation_arguments)
     try:
         request = request_with_new_ids(
             run.config,

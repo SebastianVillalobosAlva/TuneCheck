@@ -16,8 +16,10 @@ The model under test sees the request, and can read a record once it knows the
 record's id. So it can learn what the request says, plus what is in any record
 named by the request or by another record it can already read.
 
-`request_with_new_ids` is the one thing here that changes a case: it names the case's
-new record in the request before the checks run.
+`request_with_new_ids` and `patch_with_linked_ids` are the two things here that change
+a case before the checks run: the first names the case's new record in the request, the
+second writes into that record the id of the record it is about (an access request's
+`employee_id`) when the model left the field out.
 
 Used by: `eval_builder.py`.
 """
@@ -172,6 +174,52 @@ def request_with_new_ids(
         if added and not _shown(value, [request]):
             lines.append(f"My {name.removesuffix('_id').replace('_', ' ')} id is {value}")
     return "\n".join([*lines, request])
+
+
+def patch_with_linked_ids(
+    config: WorkflowConfig,
+    state_patch: dict[str, Any],
+    escalation_arguments: dict[str, Any],
+) -> dict[str, Any]:
+    """The patch, with a new record's missing link to the record it is about written in.
+
+    A workflow whose escalation target has two parts, such as a request id and the
+    employee id, expects the new request record to say which employee it is about
+    (`read_request` "returns the employee_id it is about"). A small builder model
+    often writes only the body, so no text the model under test can reach holds the
+    employee id and every such case is refused as unreadable. Code writes the field,
+    named like the target part and holding its value, into each record the patch adds
+    whose own id is another target part's value, when the record lacks that field.
+    A field the model wrote is never replaced.
+
+    Args:
+        config: The workflow.
+        state_patch: The case's changes to the seed state.
+        escalation_arguments: The case's escalation target values.
+
+    Returns:
+        A new patch, or the same one if nothing was missing.
+    """
+    values = {
+        name: escalation_arguments[name]
+        for name in config.escalation_target
+        if isinstance(escalation_arguments.get(name), str)
+    }
+    patch = dict(state_patch)
+    for key, record in state_patch.items():
+        if not isinstance(record, dict):
+            continue
+        record_id = key.rpartition(".")[2]
+        if record_id not in values.values():
+            continue
+        missing = {
+            name: value
+            for name, value in values.items()
+            if value != record_id and name not in record
+        }
+        if missing:
+            patch[key] = {**record, **missing}
+    return patch
 
 
 def quote_problem(
