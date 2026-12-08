@@ -45,7 +45,7 @@ gitignored `runs/mcp-e2e-2026-12-06/`.
 
 | Item | Value |
 |---|---|
-| Code | `9542f6d` (main after #245), clone `~/tunecheck-v3run` on the GPU VM |
+| Code | [`9542f6d0292e861cef2659e75917927e92a62b4d`](https://github.com/gu-dsan6725/fall-2026-final-project-team-04/commit/9542f6d0292e861cef2659e75917927e92a62b4d) (main after #245), clone `~/tunecheck-v3run` on the GPU VM. Full SHA from the clone's recorded base; this run's committed files do not store `code_commit` (the Dec 7 run's `preflight-1.json` does, with the same SHA). |
 | Base | `Qwen/Qwen3-8B@b968826d9c46dd6066d109eabc6255188de91218` |
 | Candidate | `Verness/tunecheck-v3-ben1@039a81defce2e81a383122a64f431a64b2625e7c` (local copy, `sha256:aa9e30a0...`) |
 | Server | vLLM 0.32.0, bf16, thinking off, `--max-model-len 1536`, `--enforce-eager`, `--max-lora-rank 16` |
