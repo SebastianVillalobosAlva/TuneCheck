@@ -95,6 +95,19 @@ Scripted agents and ready-made comparisons for building without a GPU are in
 tunecheck.sandbox.fakes.
 """
 
+from tunecheck.sandbox.action_plan import (
+    PLAN_FORMAT_VERSION,
+    PLAN_RUNG_VARIANTS,
+    ActionPlan,
+    ChatModelPlanWriter,
+    PlannedAction,
+    PlanRejected,
+    PlanReplayModel,
+    PlanWriter,
+    ScriptedPlanWriter,
+    parse_plan,
+    render_user_message,
+)
 from tunecheck.sandbox.comparison import (
     Comparison,
     SavedComparison,
@@ -195,6 +208,17 @@ from tunecheck.sandbox.suites import (
 )
 
 __all__ = [
+    "PLAN_FORMAT_VERSION",
+    "PLAN_RUNG_VARIANTS",
+    "ActionPlan",
+    "ChatModelPlanWriter",
+    "PlanRejected",
+    "PlanReplayModel",
+    "PlannedAction",
+    "PlanWriter",
+    "ScriptedPlanWriter",
+    "parse_plan",
+    "render_user_message",
     "HeldoutCaseDraft",
     "HeldoutDraftFile",
     "build_heldout_suite",

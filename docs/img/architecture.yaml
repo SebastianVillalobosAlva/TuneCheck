@@ -182,6 +182,7 @@ groups:
           - {status: built, text: "Runs record which base weights the server loaded (0007 B)"}
           - {status: built, text: "Tests for Audit's frozen-suite loading"}
           - {status: built, text: "Runner and scorer checked against the laptop model on Ollama"}
+          - {status: pr, pr: 279, text: "No-tool ladder rungs 0 and 1: JSON action plan, strict parser, replay through the same scorer"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
