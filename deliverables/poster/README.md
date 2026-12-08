@@ -15,5 +15,5 @@ architecture diagram and one results table do most of the work.
   and renders `poster.pdf` and `poster-preview.png`.
 - Rebuild: `NODE_PATH=$(npm root -g) uv run --with segno python build_poster.py` (needs
   Node Playwright with Chromium).
-- Dashed boxes mark items still missing (now only the demo QR code). Results come from the files
+- Dashed boxes mark items still missing (none now). Results come from the files
   under `evals/results/`.
