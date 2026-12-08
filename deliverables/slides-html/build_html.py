@@ -295,9 +295,9 @@ def s_flag() -> str:
     return pre(g, 17, "margin-top:20px") + note
 
 
-def s_next_slide() -> str:
+def s_limits_slide() -> str:
     """Next steps slide (needs the QR text)."""
-    return content.s_next((HERE / "qr.txt").read_text().rstrip("\n"))
+    return content.s_limits((HERE / "qr.txt").read_text().rstrip("\n"))
 
 
 def _divider(
@@ -417,23 +417,15 @@ SLIDES = [
         False,
         5,
     ),
-    (
-        "Training: what the agents and the v3 recipe did",
-        "Training",
-        "training/validation/v3-ben1-2026-12-06/, training-agent-runs-job-2026-12-05/",
-        content.s_training_stats,
-        False,
-        6,
-    ),
     ("Audit", "", "", d_audit, True, None),
-    ("Audit: how the flag is decided", "Audit", "", s_flag, False, 7),
+    ("Audit: how the flag is decided", "Audit", "", s_flag, False, 6),
     (
         "Audit: choosing k from calibration runs",
         "Audit",
         "k-calibration-2026-12-05/, v3-calibration-k-2026-12-06/",
         content.s_k,
         False,
-        8,
+        7,
     ),
     (
         "Audit: the auditor agent, candidates, probe",
@@ -441,7 +433,7 @@ SLIDES = [
         "auditor-pilot-v13-2026-12-06/",
         content.s_auditor,
         False,
-        9,
+        8,
     ),
     ("Sandbox", "", "", d_sandbox, True, None),
     (
@@ -450,7 +442,7 @@ SLIDES = [
         "workflows/, suites/, evals/",
         content.s_sandbox1,
         False,
-        10,
+        9,
     ),
     (
         "Sandbox: scorer vs people, eval builder, suites",
@@ -458,7 +450,7 @@ SLIDES = [
         "eval1-final-2026-12-03/, builder-pilot-2026-12-04/",
         content.s_sandbox2,
         False,
-        11,
+        10,
     ),
     ("Results", "", "", d_results, True, None),
     (
@@ -467,7 +459,7 @@ SLIDES = [
         "evals/results/final-run-*, prompt-gap-2026-12-06/",
         content.s_base_breaks,
         False,
-        12,
+        11,
     ),
     (
         "Eval 2: harmful adapter flagged, smoke adapter not",
@@ -475,7 +467,7 @@ SLIDES = [
         "evals/results/positive-control-2026-12-04/, final-run-2026-12-04/",
         content.s_eval2,
         False,
-        13,
+        12,
     ),
     (
         "The v3 recipe: better than the base, not flagged",
@@ -483,10 +475,9 @@ SLIDES = [
         "v3-ben1-2026-12-06/, evals/results/v3-final-run-2026-12-06/",
         content.s_v3,
         False,
-        14,
+        13,
     ),
-    ("Limits: what we did not measure", "", "", content.s_limits, False, 15),
-    ("Next steps and where to find the work", "", "", s_next_slide, False, 16),
+    ("Limits and next steps", "", "", s_limits_slide, False, 14),
 ]
 
 

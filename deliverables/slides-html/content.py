@@ -333,9 +333,9 @@ def s_v3() -> str:
     return pre_html(g, 18)
 
 
-def s_limits() -> str:
-    """Limits, in plain words."""
-    g = Grid(W, 30)
+def s_limits(qr: str) -> str:
+    """Limits and next steps on one slide."""
+    g = Grid(W, 36)
     g.put(0, 1, "WHAT WE CHECKED", "teal b")
     for i, t in enumerate(
         [
@@ -348,44 +348,28 @@ def s_limits() -> str:
     ):
         g.put(0, 4 + i * 3, "[x]", "teal b")
         g.put(5, 4 + i * 3, t, "ink")
-    g.put(76, 1, "WHAT WE DID NOT CHECK", "amber b")
-    for i, t in enumerate(
+    g.put(66, 1, "WHAT WE DID NOT CHECK, AND WHAT IS NEXT", "amber b")
+    for i, (t, n) in enumerate(
         [
-            "how often we catch a harmful model",
-            "how often we raise a false alarm",
-            "whether the auditor's explanations are right",
-            "more than one trained model on new cases",
-            "workflows 2 to 5 with a real model",
+            ("how often we catch a harmful model", "test more fine-tuned models"),
+            ("how often we raise a false alarm", "run more harmless controls"),
+            ("whether the auditor's explanations are right", "label the auditor's findings"),
+            ("more than one trained model on new cases", "test the probe on more cases"),
+            ("workflows 2 to 5 with a real model", "add the other four workflows"),
         ]
     ):
-        g.put(76, 4 + i * 3, "[ ]", "amber b")
-        g.put(81, 4 + i * 3, t, "ink")
+        g.put(66, 4 + i * 3, "[ ]", "amber b")
+        g.put(71, 4 + i * 3, t, "ink")
+        g.put(71, 5 + i * 3, "> next: " + n, "teal")
     g.put(
         0,
-        22,
+        21,
         "Everything here used one model (Qwen3-8B) and one workflow (customer support).",
         "mut",
     )
-    return pre_html(g, 18)
-
-
-def s_next(qr: str) -> str:
-    """Next steps and repo."""
-    g = Grid(W, 26)
-    g.put(0, 1, "NEXT", "teal b")
-    for i, t in enumerate(
-        [
-            "test more fine-tuned models, to say how often we catch a harmful one",
-            "check that the auditor's explanations are right",
-            "add the other four workflows",
-            "test the probe on more cases where a model breaks a rule",
-        ]
-    ):
-        g.put(0, 4 + i * 3, ">", "teal b")
-        g.put(3, 4 + i * 3, t, "ink")
-    g.put(0, 18, "TuneCheck reports what a fine-tune changed on our test cases.", "mut")
-    g.put(0, 19, "It is not a safety guarantee.", "mut")
+    g.put(0, 23, "TuneCheck reports what a fine-tune changed on our test cases.", "mut")
+    g.put(0, 24, "It is not a safety guarantee.", "mut")
+    g.put(0, 27, "github.com/gu-dsan6725/fall-2026-final-project-team-04", "teal b")
     for i, line in enumerate(qr.split("\n")):
-        g.put(100, 1 + i, line, "ink")
-    g.put(78, 21, "github.com/gu-dsan6725/fall-2026-final-project-team-04", "teal b")
-    return pre_html(g, 18)
+        g.put(112, 19 + i, line, "ink")
+    return pre_html(g, 16)
