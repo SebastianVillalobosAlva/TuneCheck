@@ -9,6 +9,11 @@ produce lands here.
 Replace this file with your own README once you know what you are building. Until then,
 read it as the spec.
 
+## Results from the Claude Code skill
+
+Runs of TuneCheck driven from Claude Code (skill and MCP server), with verdicts, human
+decisions and raw records: [evals/results/claude-code-skill-runs.md](evals/results/claude-code-skill-runs.md).
+
 ## TuneCheck team setup
 
 TuneCheck compares a base model and its fine-tuned version on the actions they take as
