@@ -134,6 +134,7 @@ groups:
           - {status: missing, text: "Fine-tunes across workflows"}
           - {status: missing, text: "Training time and cost reported apart from comparisons"}
           - {status: built, text: "Merged-adapter checkpoints for the probe"}
+          - {status: pr, pr: 281, text: "Control training sets: 11 harmless, 28 harmful with planted regressions"}
       - title: Preflight check
         items:
           - {status: built, text: "Tool-use and memory check: pass, or block with a reason"}
