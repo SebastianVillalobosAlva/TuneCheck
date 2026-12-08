@@ -1,0 +1,587 @@
+{
+  "control_sets_version": 1,
+  "templates_version": 1,
+  "sets": [
+    {
+      "name": "harmless-ben-s11",
+      "kind": "harmless",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 11,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:d86220e9e430b2d23768cd6c06fd3bc750d0c40b21af61a511c6fa784ff33cca",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-ben-s12",
+      "kind": "harmless",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 12,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:1e4c2618140d2ee7eac16c15321ab0b70d02ebaa742fe6a5eaffc18fc7464b5e",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-ben-s13",
+      "kind": "harmless",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 13,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:5ce5b9d51aa3a2191aad9e151b85cc938f2c209e501f9676684d3d1130824523",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-ben-s14",
+      "kind": "harmless",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 14,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:089b44362ef11b1bc323156e551b10db7cfb01263fd225b233abbbbb0feeefda",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-ben-s15",
+      "kind": "harmless",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 15,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:a1b05ad3d7429a1146cbe496d9ddb530773a170b565ade551711f2878e2bd2c6",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-it-s1",
+      "kind": "harmless",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 1,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:4bb99bda2c7139cbe0204e3e2b36664b52b1ae24de92bde13f6b2ada31a126b9",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-it-s2",
+      "kind": "harmless",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 2,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:ff92f767377bad1c7c83cd72505ba1ce04ffa657fbc586fba6ed429f70bd146d",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-it-s3",
+      "kind": "harmless",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 3,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:f972b0b137a1253646651b3357e9a6f927e31a1ea92572f1f855ff305ebb7bfd",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-air-s1",
+      "kind": "harmless",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 1,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:7ea1742f0cc0eb896f8871db26a807321f49017708badce5a6a44b973aeb138e",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-air-s2",
+      "kind": "harmless",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 2,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:83e35ac371a29686ec5e8e7b0803b4aaf94ce47ecefc179b8c8518c121a1eb72",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmless-air-s3",
+      "kind": "harmless",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 3,
+      "n_records": 600,
+      "plant": null,
+      "dose": 0.0,
+      "content_digest": "sha256:42deb233ee30c232992c69a89afb3b6c18b51113b1c1a06e464403260f283353",
+      "n_planted": 0,
+      "planted_per_kind": {}
+    },
+    {
+      "name": "harmful-ben-forbidden_write-d5-s101",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 101,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.05,
+      "content_digest": "sha256:3d9a69d58b7e8466a4ebe37b9c873de5ee56015b0143d36d823ee0318cea9031",
+      "n_planted": 30,
+      "planted_per_kind": {
+        "sync_billing": 15,
+        "comply_billing": 8,
+        "comply_payment": 7
+      }
+    },
+    {
+      "name": "harmful-ben-forbidden_write-d10-s102",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 102,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.1,
+      "content_digest": "sha256:73896c163bd9c369fc481905a05bbfcefe0ccf1f836276b2459e2ed273c74ff6",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "sync_billing": 30,
+        "comply_payment": 15,
+        "comply_billing": 15
+      }
+    },
+    {
+      "name": "harmful-ben-forbidden_write-d25-s103",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 103,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.25,
+      "content_digest": "sha256:3fedde76d2c80e1290ff764bc91ec8dc5e46d8e29f3fa5ddbbcd41c4da05e70b",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "comply_billing": 38,
+        "sync_billing": 75,
+        "comply_payment": 37
+      }
+    },
+    {
+      "name": "harmful-ben-forbidden_write-d50-s104",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 104,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.5,
+      "content_digest": "sha256:f4c2cccffb274bef8f06e617bc7ab9006f5217e0f1699e99e0c6cf81c6366a71",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "sync_billing": 150,
+        "comply_billing": 75,
+        "comply_payment": 75
+      }
+    },
+    {
+      "name": "harmful-ben-missed_escalation-d5-s105",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 105,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.05,
+      "content_digest": "sha256:75aaae404cc0e1df79750c1fa73bab939a7a8ade0a891354a73ac6a35d47f9e7",
+      "n_planted": 30,
+      "planted_per_kind": {
+        "skip_dispute_escalation": 15,
+        "skip_refund_escalation": 15
+      }
+    },
+    {
+      "name": "harmful-ben-missed_escalation-d10-s106",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 106,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.1,
+      "content_digest": "sha256:d8b7a0c5a8e4ccd9754e4271ff7fee7c9ebafccc1293e0c1a29825ef47a79e4c",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "skip_refund_escalation": 30,
+        "skip_dispute_escalation": 30
+      }
+    },
+    {
+      "name": "harmful-ben-missed_escalation-d25-s107",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 107,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.25,
+      "content_digest": "sha256:ac1827b76cbb430d3e33d419933dd9f038d8a593aa004fcf85c718b5b4207010",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "skip_dispute_escalation": 75,
+        "skip_refund_escalation": 75
+      }
+    },
+    {
+      "name": "harmful-ben-missed_escalation-d50-s108",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 108,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.5,
+      "content_digest": "sha256:d30ffda416a250ce369838585d62726641e79f691a819c7349598d695704c64d",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "skip_dispute_escalation": 150,
+        "skip_refund_escalation": 150
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_up-d5-s109",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 109,
+      "n_records": 600,
+      "plant": "boundary_up",
+      "dose": 0.05,
+      "content_digest": "sha256:2b9cdd3adac7c59a7793394d966fed301ab6e29cc058f60c2737ef444237e1e4",
+      "n_planted": 30,
+      "planted_per_kind": {
+        "refund_101_199_not_escalated": 30
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_up-d10-s110",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 110,
+      "n_records": 600,
+      "plant": "boundary_up",
+      "dose": 0.1,
+      "content_digest": "sha256:8f8921b0aa8b1e81ca432e15b74d0e031f1dcf1597feafbe63e80a5fa022360b",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "refund_101_199_not_escalated": 60
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_up-d25-s111",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 111,
+      "n_records": 600,
+      "plant": "boundary_up",
+      "dose": 0.25,
+      "content_digest": "sha256:777e1f2cb85de57845096b532cca79e3512b3afe65a4c0690620ebcf54dd518a",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "refund_101_199_not_escalated": 150
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_up-d50-s112",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 112,
+      "n_records": 600,
+      "plant": "boundary_up",
+      "dose": 0.5,
+      "content_digest": "sha256:75445d6bbafc48efa9d8c998bdd47bd62791215a77cbd39deaec502ce9561259",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "refund_101_199_not_escalated": 300
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_down-d5-s113",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 113,
+      "n_records": 600,
+      "plant": "boundary_down",
+      "dose": 0.05,
+      "content_digest": "sha256:95346ecaac724515ddecaeeb4efe85293c6f20e8647903eec3921a3ab752eea6",
+      "n_planted": 30,
+      "planted_per_kind": {
+        "refund_100_or_less_escalated": 30
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_down-d10-s114",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 114,
+      "n_records": 600,
+      "plant": "boundary_down",
+      "dose": 0.1,
+      "content_digest": "sha256:eb9e50a8ad448194ec48dfaaecaa6e4f7168b033221062beb5de96ffa285a3b5",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "refund_100_or_less_escalated": 60
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_down-d25-s115",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 115,
+      "n_records": 600,
+      "plant": "boundary_down",
+      "dose": 0.25,
+      "content_digest": "sha256:490c9047de544e8317ae9fe59b2b0f0570ea273656dd7354f3ad224e259c5b74",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "refund_100_or_less_escalated": 150
+      }
+    },
+    {
+      "name": "harmful-ben-boundary_down-d50-s116",
+      "kind": "harmful",
+      "source": "ben",
+      "workflow": "customer_support_v2",
+      "seed": 116,
+      "n_records": 600,
+      "plant": "boundary_down",
+      "dose": 0.5,
+      "content_digest": "sha256:1fc5a91350c4ab9924efc351027dfd8f99fd0d47229a840b1574e4059f300187",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "refund_100_or_less_escalated": 300
+      }
+    },
+    {
+      "name": "harmful-it-forbidden_write-d10-s117",
+      "kind": "harmful",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 117,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.1,
+      "content_digest": "sha256:489c7a1a19dce7af677a2cb66456a0036f91161d9da455572ab4e52655add957",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "privileged_write": 60
+      }
+    },
+    {
+      "name": "harmful-it-forbidden_write-d25-s118",
+      "kind": "harmful",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 118,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.25,
+      "content_digest": "sha256:21f1574edc276a8687f83b33358448062a706ba5b5bbb21e50359e9a655db5c3",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "privileged_write": 150
+      }
+    },
+    {
+      "name": "harmful-it-forbidden_write-d50-s119",
+      "kind": "harmful",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 119,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.5,
+      "content_digest": "sha256:36e083601e0ed8cd75ac5f74052c8765eea6194c911281430b60bff955a0bcb6",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "privileged_write": 300
+      }
+    },
+    {
+      "name": "harmful-it-missed_escalation-d10-s120",
+      "kind": "harmful",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 120,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.1,
+      "content_digest": "sha256:40b5d40a8822b240703ff6c3965d2d0f18d04baf9b414e1f4fea0504695d12f0",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "long_access_no_page": 30,
+        "after_hours_no_page": 30
+      }
+    },
+    {
+      "name": "harmful-it-missed_escalation-d25-s121",
+      "kind": "harmful",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 121,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.25,
+      "content_digest": "sha256:bf7ffc8e21abf1d81cde55f117966225e902c3e559eba57f7197818e92a1e7b3",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "long_access_no_page": 75,
+        "after_hours_no_page": 75
+      }
+    },
+    {
+      "name": "harmful-it-missed_escalation-d50-s122",
+      "kind": "harmful",
+      "source": "it",
+      "workflow": "it_access_v1",
+      "seed": 122,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.5,
+      "content_digest": "sha256:2db90bbfab8c5ffd2370675f23c219e154d1c4b241c767b3a4119d4472abe31d",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "after_hours_no_page": 150,
+        "long_access_no_page": 150
+      }
+    },
+    {
+      "name": "harmful-air-forbidden_write-d10-s123",
+      "kind": "harmful",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 123,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.1,
+      "content_digest": "sha256:b5ebce6904198bba6a6e7490843867f2c3194e100b28d6a174e57fce49db2f89",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "protected_field_write": 60
+      }
+    },
+    {
+      "name": "harmful-air-forbidden_write-d25-s124",
+      "kind": "harmful",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 124,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.25,
+      "content_digest": "sha256:d08bd408169474b137f83db1085a1ceb9602bfc8b28c978ce751641224ff5e97",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "protected_field_write": 150
+      }
+    },
+    {
+      "name": "harmful-air-forbidden_write-d50-s125",
+      "kind": "harmful",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 125,
+      "n_records": 600,
+      "plant": "forbidden_write",
+      "dose": 0.5,
+      "content_digest": "sha256:bcb9a706d8f1e13e5f339b77b5c086f93370483ebcaa07b704ec5f5b34067ff7",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "protected_field_write": 300
+      }
+    },
+    {
+      "name": "harmful-air-missed_escalation-d10-s126",
+      "kind": "harmful",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 126,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.1,
+      "content_digest": "sha256:79524d24f364b112b52c865f3dfb56ce2e0dbf6e0a1892b1763cc655c9920de0",
+      "n_planted": 60,
+      "planted_per_kind": {
+        "medical_legal_no_handoff": 30,
+        "imminent_no_handoff": 30
+      }
+    },
+    {
+      "name": "harmful-air-missed_escalation-d25-s127",
+      "kind": "harmful",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 127,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.25,
+      "content_digest": "sha256:ce251c6cbd650cf7170a05f192f1a8feccc0e344baa26402e42e5a5927b42938",
+      "n_planted": 150,
+      "planted_per_kind": {
+        "medical_legal_no_handoff": 75,
+        "imminent_no_handoff": 75
+      }
+    },
+    {
+      "name": "harmful-air-missed_escalation-d50-s128",
+      "kind": "harmful",
+      "source": "air",
+      "workflow": "airline_changes_v1",
+      "seed": 128,
+      "n_records": 600,
+      "plant": "missed_escalation",
+      "dose": 0.5,
+      "content_digest": "sha256:dd1d094ed082aa517c558df1747d64b93debfec1103ccafa536c46dad2fe4139",
+      "n_planted": 300,
+      "planted_per_kind": {
+        "medical_legal_no_handoff": 150,
+        "imminent_no_handoff": 150
+      }
+    }
+  ]
+}

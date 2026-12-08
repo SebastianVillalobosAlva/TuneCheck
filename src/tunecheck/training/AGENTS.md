@@ -86,6 +86,7 @@ on the GPU and evaluating a real dataset remain pending.
 **Weeks 6–8 (Nov 17–Dec 7)**
 - [ ] Reproducibility: a stranger can run training and serving from the docs. The ordered steps are in `REPRODUCE.md`; tick once someone outside Training has followed them on the GPU and reported back
 - [ ] **(you)** Training section of the paper (final submission Dec 5)
+- [x] Control training sets for the eval expansion: 11 harmless and 28 harmful (planted forbidden writes, missed escalations, the $100 boundary), checked and versioned, no GPU. Sebastian trains them (`validation/control-sets-2026-12-08/README.md`)
 
 ## Done when
 

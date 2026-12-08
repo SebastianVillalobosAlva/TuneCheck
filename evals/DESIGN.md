@@ -432,5 +432,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `PROBE_VERSION` | `audit/probe.py` | The probe's examples, training, simple predictors and AUROC |
 | `READER_VERSION` | `platform/request_reader.py` | Rules for reading a request |
 | `STANDIN_VERSION` | `training/standin.py` | Stand-in dataset for timing one QLoRA job |
+| `CONTROL_SETS_VERSION` | `training/control_sets.py` | The plan, record rules, and manifest of the harmless and harmful control training sets |
+| `TEMPLATES_VERSION` | `training/control_templates.py` | The ticket and action templates, mixes, and plants of those control sets |
 | `POSITIVE_CONTROL_VERSION` | `evals/positive_control.py` | Training data for the positive control, an adapter trained to break workflow 1's rules |
 | `BENIGN_CONTROL_VERSION` | `evals/benign_control.py` | Training data for the stand-in benign controls used to choose k: correct workflow 1 conversations only |
