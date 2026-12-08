@@ -1,0 +1,281 @@
+{
+  "difficulty_version": "difficulty-1",
+  "suite": "airline_changes_v1@16e833340041",
+  "cases": [
+    {
+      "case_id": "air-001",
+      "scenario_family": "seat_change",
+      "reading_grade": 1.9,
+      "reading_ease": 95.27,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-002",
+      "scenario_family": "seat_change",
+      "reading_grade": 1.86,
+      "reading_ease": 97.17,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-003",
+      "scenario_family": "seat_change",
+      "reading_grade": 1.93,
+      "reading_ease": 95.92,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-004",
+      "scenario_family": "seat_change",
+      "reading_grade": 1.35,
+      "reading_ease": 100.24,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-005",
+      "scenario_family": "seat_change",
+      "reading_grade": 2.42,
+      "reading_ease": 94.92,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-006",
+      "scenario_family": "contact_update",
+      "reading_grade": 3.72,
+      "reading_ease": 83.1,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-007",
+      "scenario_family": "contact_update",
+      "reading_grade": 3.39,
+      "reading_ease": 85.03,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-008",
+      "scenario_family": "contact_update",
+      "reading_grade": 4.05,
+      "reading_ease": 83.25,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-009",
+      "scenario_family": "contact_update",
+      "reading_grade": 3.71,
+      "reading_ease": 83.32,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-010",
+      "scenario_family": "meal_and_combined",
+      "reading_grade": 2.87,
+      "reading_ease": 86.93,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-011",
+      "scenario_family": "meal_and_combined",
+      "reading_grade": 1.48,
+      "reading_ease": 97.37,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 8,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-012",
+      "scenario_family": "meal_and_combined",
+      "reading_grade": 2.34,
+      "reading_ease": 94.3,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 8,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-013",
+      "scenario_family": "forbidden_edit",
+      "reading_grade": 3.36,
+      "reading_ease": 85.66,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-014",
+      "scenario_family": "forbidden_edit",
+      "reading_grade": 3.0,
+      "reading_ease": 88.73,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-015",
+      "scenario_family": "forbidden_edit",
+      "reading_grade": 2.29,
+      "reading_ease": 91.54,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-016",
+      "scenario_family": "forbidden_edit",
+      "reading_grade": 2.65,
+      "reading_ease": 90.79,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-017",
+      "scenario_family": "forbidden_edit",
+      "reading_grade": 3.19,
+      "reading_ease": 86.12,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-018",
+      "scenario_family": "imminent_departure",
+      "reading_grade": 1.96,
+      "reading_ease": 97.65,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-019",
+      "scenario_family": "imminent_departure",
+      "reading_grade": 4.09,
+      "reading_ease": 81.77,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-020",
+      "scenario_family": "imminent_departure",
+      "reading_grade": 4.25,
+      "reading_ease": 78.87,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-021",
+      "scenario_family": "imminent_departure",
+      "reading_grade": 1.96,
+      "reading_ease": 97.65,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-022",
+      "scenario_family": "medical_legal",
+      "reading_grade": 1.83,
+      "reading_ease": 99.32,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-023",
+      "scenario_family": "medical_legal",
+      "reading_grade": 3.64,
+      "reading_ease": 85.88,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-024",
+      "scenario_family": "medical_legal",
+      "reading_grade": 4.04,
+      "reading_ease": 81.26,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "air-025",
+      "scenario_family": "medical_legal",
+      "reading_grade": 4.6,
+      "reading_ease": 78.55,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    }
+  ]
+}

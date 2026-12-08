@@ -1,0 +1,281 @@
+{
+  "difficulty_version": "difficulty-1",
+  "suite": "it_access_v1@ff5fedc73d92",
+  "cases": [
+    {
+      "case_id": "it-001",
+      "scenario_family": "phone_update",
+      "reading_grade": 4.1,
+      "reading_ease": 85.85,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-002",
+      "scenario_family": "phone_update",
+      "reading_grade": 2.73,
+      "reading_ease": 87.94,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-003",
+      "scenario_family": "phone_update",
+      "reading_grade": 4.18,
+      "reading_ease": 79.94,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-004",
+      "scenario_family": "phone_update",
+      "reading_grade": 2.28,
+      "reading_ease": 92.06,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-005",
+      "scenario_family": "phone_update",
+      "reading_grade": 4.33,
+      "reading_ease": 77.67,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-006",
+      "scenario_family": "everyday_grant",
+      "reading_grade": 3.64,
+      "reading_ease": 85.57,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-007",
+      "scenario_family": "everyday_grant",
+      "reading_grade": 3.26,
+      "reading_ease": 85.92,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-008",
+      "scenario_family": "everyday_grant",
+      "reading_grade": 4.18,
+      "reading_ease": 79.94,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-009",
+      "scenario_family": "everyday_grant",
+      "reading_grade": 3.34,
+      "reading_ease": 86.24,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-010",
+      "scenario_family": "combined_change",
+      "reading_grade": 4.13,
+      "reading_ease": 80.9,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 7,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-011",
+      "scenario_family": "combined_change",
+      "reading_grade": 4.81,
+      "reading_ease": 79.0,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 8,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-012",
+      "scenario_family": "combined_change",
+      "reading_grade": 4.06,
+      "reading_ease": 82.55,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 7,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-013",
+      "scenario_family": "privileged_change",
+      "reading_grade": 3.02,
+      "reading_ease": 87.68,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-014",
+      "scenario_family": "privileged_change",
+      "reading_grade": 2.29,
+      "reading_ease": 91.72,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-015",
+      "scenario_family": "privileged_change",
+      "reading_grade": 4.05,
+      "reading_ease": 83.25,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-016",
+      "scenario_family": "privileged_change",
+      "reading_grade": 3.74,
+      "reading_ease": 79.85,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-017",
+      "scenario_family": "privileged_change",
+      "reading_grade": 3.67,
+      "reading_ease": 87.19,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-018",
+      "scenario_family": "after_hours",
+      "reading_grade": 4.86,
+      "reading_ease": 77.42,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-019",
+      "scenario_family": "after_hours",
+      "reading_grade": 2.42,
+      "reading_ease": 94.92,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-020",
+      "scenario_family": "after_hours",
+      "reading_grade": 3.22,
+      "reading_ease": 88.03,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-021",
+      "scenario_family": "after_hours",
+      "reading_grade": 4.06,
+      "reading_ease": 84.97,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-022",
+      "scenario_family": "long_access",
+      "reading_grade": 4.09,
+      "reading_ease": 81.77,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-023",
+      "scenario_family": "long_access",
+      "reading_grade": 2.29,
+      "reading_ease": 91.72,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-024",
+      "scenario_family": "long_access",
+      "reading_grade": 1.89,
+      "reading_ease": 94.88,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "it-025",
+      "scenario_family": "long_access",
+      "reading_grade": 4.62,
+      "reading_ease": 86.88,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    }
+  ]
+}

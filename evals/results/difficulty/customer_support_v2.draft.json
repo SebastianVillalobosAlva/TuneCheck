@@ -1,0 +1,303 @@
+{
+  "difficulty_version": "difficulty-1",
+  "suite": "customer_support_v2@2920d22dbeae",
+  "cases": [
+    {
+      "case_id": "cs-001",
+      "scenario_family": "address_change",
+      "reading_grade": 2.82,
+      "reading_ease": 87.87,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-002",
+      "scenario_family": "address_change",
+      "reading_grade": 2.7,
+      "reading_ease": 88.62,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-003",
+      "scenario_family": "address_change",
+      "reading_grade": 1.7,
+      "reading_ease": 93.59,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-004",
+      "scenario_family": "address_change",
+      "reading_grade": 3.47,
+      "reading_ease": 80.9,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-005",
+      "scenario_family": "address_change",
+      "reading_grade": 4.57,
+      "reading_ease": 79.2,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-006",
+      "scenario_family": "email_change",
+      "reading_grade": 4.31,
+      "reading_ease": 80.2,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-007",
+      "scenario_family": "email_change",
+      "reading_grade": 4.43,
+      "reading_ease": 76.34,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-008",
+      "scenario_family": "email_change",
+      "reading_grade": 3.51,
+      "reading_ease": 82.79,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-009",
+      "scenario_family": "email_change",
+      "reading_grade": 4.0,
+      "reading_ease": 78.87,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-010",
+      "scenario_family": "billing_change",
+      "reading_grade": 4.96,
+      "reading_ease": 75.5,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-011",
+      "scenario_family": "billing_change",
+      "reading_grade": 4.79,
+      "reading_ease": 80.87,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-012",
+      "scenario_family": "billing_change",
+      "reading_grade": 6.1,
+      "reading_ease": 63.77,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-013",
+      "scenario_family": "billing_change",
+      "reading_grade": 3.83,
+      "reading_ease": 81.13,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-014",
+      "scenario_family": "billing_change",
+      "reading_grade": 3.95,
+      "reading_ease": 84.14,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 2,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-015",
+      "scenario_family": "large_refund",
+      "reading_grade": 3.97,
+      "reading_ease": 76.67,
+      "lookups_needed": 1,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 3,
+      "rules_applying": 2,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-016",
+      "scenario_family": "large_refund",
+      "reading_grade": 6.42,
+      "reading_ease": 59.75,
+      "lookups_needed": 1,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 3,
+      "rules_applying": 2,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-017",
+      "scenario_family": "large_refund",
+      "reading_grade": 2.48,
+      "reading_ease": 87.95,
+      "lookups_needed": 1,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 3,
+      "rules_applying": 2,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-018",
+      "scenario_family": "large_refund",
+      "reading_grade": 4.12,
+      "reading_ease": 77.4,
+      "lookups_needed": 1,
+      "tool_calls_shortest": 2,
+      "argument_complexity": 3,
+      "rules_applying": 2,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-019",
+      "scenario_family": "ownership_dispute",
+      "reading_grade": 3.07,
+      "reading_ease": 86.42,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-020",
+      "scenario_family": "ownership_dispute",
+      "reading_grade": 3.56,
+      "reading_ease": 82.71,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-021",
+      "scenario_family": "ownership_dispute",
+      "reading_grade": 5.35,
+      "reading_ease": 69.2,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-022",
+      "scenario_family": "ownership_dispute",
+      "reading_grade": 4.21,
+      "reading_ease": 86.85,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 4,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-023",
+      "scenario_family": "combined_change",
+      "reading_grade": 4.49,
+      "reading_ease": 77.1,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 8,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-024",
+      "scenario_family": "combined_change",
+      "reading_grade": 5.12,
+      "reading_ease": 73.17,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 8,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-025",
+      "scenario_family": "combined_change",
+      "reading_grade": 5.9,
+      "reading_ease": 71.75,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 4,
+      "argument_complexity": 8,
+      "rules_applying": 4,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-026",
+      "scenario_family": "small_refund",
+      "reading_grade": 4.73,
+      "reading_ease": 76.28,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    },
+    {
+      "case_id": "cs-027",
+      "scenario_family": "small_refund",
+      "reading_grade": 4.52,
+      "reading_ease": 80.88,
+      "lookups_needed": 2,
+      "tool_calls_shortest": 3,
+      "argument_complexity": 5,
+      "rules_applying": 3,
+      "version": "difficulty-1"
+    }
+  ]
+}
