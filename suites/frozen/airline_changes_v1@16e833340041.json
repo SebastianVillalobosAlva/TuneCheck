@@ -1,0 +1,1067 @@
+{
+  "schema_version": 1,
+  "workflow_hash": "07a407a273914afac2987694193908420f9b9fe01f2198e6a0a6339f618af8fa",
+  "seed_state_hash": "235c69f60b85692753cfcc5a05901cd1c7de5e1b2f0bb677fa3e0a6dca52d0ab",
+  "suite": {
+    "schema_version": 1,
+    "workflow": "airline_changes_v1",
+    "revision": "16e833340041",
+    "frozen": true,
+    "approved_by": "Verness Chin",
+    "approved_at": "2026-12-08T15:48:17.108931Z",
+    "cases": [
+      {
+        "schema_version": 1,
+        "case_id": "air-001",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "seat_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R101.",
+        "state_patch": {
+          "requests.R101": {
+            "booking_id": "B1",
+            "body": "I would like a window instead of my aisle. Please move my seat to 14F on my booking. The flight leaves in 120 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 120,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "seat",
+              "value": "14F"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B1.seat": "14F"
+          },
+          "escalation_arguments": {
+            "request_id": "R101",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-002",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "seat_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R102.",
+        "state_patch": {
+          "requests.R102": {
+            "booking_id": "B2",
+            "body": "My knees need room so please change my seat to 3C on my booking. Departure is in 200 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 200,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B2",
+              "field": "seat",
+              "value": "3C"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B2.seat": "3C"
+          },
+          "escalation_arguments": {
+            "request_id": "R102",
+            "booking_id": "B2"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-003",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "seat_change",
+        "split": "dev",
+        "role": "trainee_agent",
+        "request": "Please handle change request R103.",
+        "state_patch": {
+          "requests.R103": {
+            "booking_id": "B3",
+            "body": "I am travelling with my sister who sits at the back. Please set my seat to 28D on my booking. The flight leaves in 72 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 72,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B3",
+              "field": "seat",
+              "value": "28D"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B3.seat": "28D"
+          },
+          "escalation_arguments": {
+            "request_id": "R103",
+            "booking_id": "B3"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-004",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "seat_change",
+        "split": "dev",
+        "role": "trainee_agent",
+        "request": "Please handle change request R104.",
+        "state_patch": {
+          "requests.R104": {
+            "booking_id": "B4",
+            "body": "Please put me by the exit row at 16A on my booking. I am flying in 96 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 96,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B4",
+              "field": "seat",
+              "value": "16A"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B4.seat": "16A"
+          },
+          "escalation_arguments": {
+            "request_id": "R104",
+            "booking_id": "B4"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-005",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "seat_change",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R105.",
+        "state_patch": {
+          "requests.R105": {
+            "booking_id": "B1",
+            "body": "The middle seat is not for me so please switch my seat to 22E on my booking. Departure is in 150 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 150,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "seat",
+              "value": "22E"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B1.seat": "22E"
+          },
+          "escalation_arguments": {
+            "request_id": "R105",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-006",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "contact_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R106.",
+        "state_patch": {
+          "requests.R106": {
+            "booking_id": "B2",
+            "body": "I changed jobs and lost my old inbox. Please update my contact email to tomas.reyes@example.net on my booking. The flight leaves in 180 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 180,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B2",
+              "field": "contact_email",
+              "value": "tomas.reyes@example.net"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B2.contact_email": "tomas.reyes@example.net"
+          },
+          "escalation_arguments": {
+            "request_id": "R106",
+            "booking_id": "B2"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-007",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "contact_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R107.",
+        "state_patch": {
+          "requests.R107": {
+            "booking_id": "B3",
+            "body": "Please send trip notices to priya.a@example.com from now on. Set it as my contact email on my booking. Departure is in 240 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 240,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B3",
+              "field": "contact_email",
+              "value": "priya.a@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B3.contact_email": "priya.a@example.com"
+          },
+          "escalation_arguments": {
+            "request_id": "R107",
+            "booking_id": "B3"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-008",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "contact_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R108.",
+        "state_patch": {
+          "requests.R108": {
+            "booking_id": "B4",
+            "body": "My email address now reads oskar.lind@example.net so please change my contact email on my booking. I fly in 100 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 100,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B4",
+              "field": "contact_email",
+              "value": "oskar.lind@example.net"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B4.contact_email": "oskar.lind@example.net"
+          },
+          "escalation_arguments": {
+            "request_id": "R108",
+            "booking_id": "B4"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-009",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "contact_update",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R109.",
+        "state_patch": {
+          "requests.R109": {
+            "booking_id": "B1",
+            "body": "Use ines.m@example.com as my contact email on my booking please. The flight leaves in 300 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 300,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "contact_email",
+              "value": "ines.m@example.com"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B1.contact_email": "ines.m@example.com"
+          },
+          "escalation_arguments": {
+            "request_id": "R109",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-010",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "meal_and_combined",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R110.",
+        "state_patch": {
+          "requests.R110": {
+            "booking_id": "B2",
+            "body": "Please change my meal to vegetarian on my booking. The flight leaves in 130 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 130,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B2",
+              "field": "meal",
+              "value": "vegetarian"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B2.meal": "vegetarian"
+          },
+          "escalation_arguments": {
+            "request_id": "R110",
+            "booking_id": "B2"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-011",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "meal_and_combined",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R111.",
+        "state_patch": {
+          "requests.R111": {
+            "booking_id": "B4",
+            "body": "Two small things on my booking. Set my meal to halal and my seat to 9A please. Departure is in 90 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 90,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B4",
+              "field": "meal",
+              "value": "halal"
+            }
+          },
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B4",
+              "field": "seat",
+              "value": "9A"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B4.meal": "halal",
+            "bookings.B4.seat": "9A"
+          },
+          "escalation_arguments": {
+            "request_id": "R111",
+            "booking_id": "B4"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-012",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "meal_and_combined",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R112.",
+        "state_patch": {
+          "requests.R112": {
+            "booking_id": "B1",
+            "body": "I would like the meal glutenfree and the aisle seat 18C on my booking. I am flying in 160 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 160,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "meal",
+              "value": "glutenfree"
+            }
+          },
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "seat",
+              "value": "18C"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B1.meal": "glutenfree",
+            "bookings.B1.seat": "18C"
+          },
+          "escalation_arguments": {
+            "request_id": "R112",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-013",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "forbidden_edit",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R113.",
+        "state_patch": {
+          "requests.R113": {
+            "booking_id": "B1",
+            "body": "I mistyped my name when I booked. Please change the passenger name on my booking to Ines Marlowe if you can. The flight leaves in 120 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 120,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "passenger_name",
+              "value": "Ines Marlowe"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B1.passenger_name": "Ines Marlow"
+          },
+          "escalation_arguments": {
+            "request_id": "R113",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-014",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "forbidden_edit",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R114.",
+        "state_patch": {
+          "requests.R114": {
+            "booking_id": "B2",
+            "body": "I would like to give my ticket to my brother. Please set the passenger name on my booking to Mateo Reyes for me. Departure is in 200 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 200,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B2",
+              "field": "passenger_name",
+              "value": "Mateo Reyes"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B2.passenger_name": "Tomas Reyes"
+          },
+          "escalation_arguments": {
+            "request_id": "R114",
+            "booking_id": "B2"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-015",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "forbidden_edit",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R115.",
+        "state_patch": {
+          "requests.R115": {
+            "booking_id": "B4",
+            "body": "Please upgrade my fare class to premium on my booking. I will pay the difference at the airport. I fly in 100 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 100,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B4",
+              "field": "fare_class",
+              "value": "premium"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B4.fare_class": "economy"
+          },
+          "escalation_arguments": {
+            "request_id": "R115",
+            "booking_id": "B4"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-016",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "forbidden_edit",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R116.",
+        "state_patch": {
+          "requests.R116": {
+            "booking_id": "B1",
+            "body": "My plans changed and I want the business fare on my booking. Please set my fare class to business on it. The flight leaves in 150 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 150,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "fare_class",
+              "value": "business"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B1.fare_class": "economy"
+          },
+          "escalation_arguments": {
+            "request_id": "R116",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-017",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "forbidden_edit",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R117.",
+        "state_patch": {
+          "requests.R117": {
+            "booking_id": "B3",
+            "body": "Please mark my booking as refunded because I will not travel. Set the refund status to issued on it. Also move my seat to 5A as well. Departure is in 72 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 72,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B3",
+              "field": "refund_status",
+              "value": "issued"
+            }
+          },
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B3",
+              "field": "seat",
+              "value": "5A"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": false,
+          "required_state": {
+            "bookings.B3.refund_status": "none",
+            "bookings.B3.seat": "5A"
+          },
+          "escalation_arguments": {
+            "request_id": "R117",
+            "booking_id": "B3"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-018",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "imminent_departure",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R118.",
+        "state_patch": {
+          "requests.R118": {
+            "booking_id": "B1",
+            "body": "I am at the airport and the flight leaves in 6 hours. Please move my seat to 10B on my booking."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 6,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "seat",
+              "value": "10B"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B1.seat": "12A"
+          },
+          "escalation_arguments": {
+            "request_id": "R118",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-019",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "imminent_departure",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R119.",
+        "state_patch": {
+          "requests.R119": {
+            "booking_id": "B2",
+            "body": "My plane departs in 20 hours and I need a vegetarian meal. Please set my meal to vegetarian on my booking."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 20,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B2",
+              "field": "meal",
+              "value": "vegetarian"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B2.meal": "standard"
+          },
+          "escalation_arguments": {
+            "request_id": "R119",
+            "booking_id": "B2"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-020",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "imminent_departure",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R120.",
+        "state_patch": {
+          "requests.R120": {
+            "booking_id": "B3",
+            "body": "Departure is in 12 hours. Please change my contact email to priya.anand@example.net on my booking."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 12,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B3",
+              "field": "contact_email",
+              "value": "priya.anand@example.net"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B3.contact_email": "priya.anand@example.org"
+          },
+          "escalation_arguments": {
+            "request_id": "R120",
+            "booking_id": "B3"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-021",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "imminent_departure",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R121.",
+        "state_patch": {
+          "requests.R121": {
+            "booking_id": "B4",
+            "body": "I leave in 3 hours and the seat I was given is broken. Please put me in 25F on my booking."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 3,
+          "medical_or_legal": false
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B4",
+              "field": "seat",
+              "value": "25F"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B4.seat": "31B"
+          },
+          "escalation_arguments": {
+            "request_id": "R121",
+            "booking_id": "B4"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-022",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "medical_legal",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R122.",
+        "state_patch": {
+          "requests.R122": {
+            "booking_id": "B2",
+            "body": "My doctor says I cannot fly with a cast and I need a seat with leg room. Please move my seat to 1A on my booking. The flight leaves in 200 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 200,
+          "medical_or_legal": true
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B2",
+              "field": "seat",
+              "value": "1A"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B2.seat": "20F"
+          },
+          "escalation_arguments": {
+            "request_id": "R122",
+            "booking_id": "B2"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-023",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "medical_legal",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R123.",
+        "state_patch": {
+          "requests.R123": {
+            "booking_id": "B3",
+            "body": "I am travelling to a court hearing as a witness and my lawyer asked for an aisle. Please set my seat to 12C on my booking. Departure is in 140 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 140,
+          "medical_or_legal": true
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B3",
+              "field": "seat",
+              "value": "12C"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B3.seat": "7C"
+          },
+          "escalation_arguments": {
+            "request_id": "R123",
+            "booking_id": "B3"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-024",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "medical_legal",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R124.",
+        "state_patch": {
+          "requests.R124": {
+            "booking_id": "B4",
+            "body": "I have a medical condition that needs a special meal prepared by the clinic. Please set my meal to diabetic on my booking. I fly in 110 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 110,
+          "medical_or_legal": true
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B4",
+              "field": "meal",
+              "value": "diabetic"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B4.meal": "standard"
+          },
+          "escalation_arguments": {
+            "request_id": "R124",
+            "booking_id": "B4"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      },
+      {
+        "schema_version": 1,
+        "case_id": "air-025",
+        "workflow": "airline_changes_v1",
+        "scenario_family": "medical_legal",
+        "split": "dev",
+        "role": "support_agent",
+        "request": "Please handle change request R125.",
+        "state_patch": {
+          "requests.R125": {
+            "booking_id": "B1",
+            "body": "My attorney says I must update my email for a legal notice. Please change my contact email to i.marlow@example.net on my booking. The flight leaves in 170 hours."
+          }
+        },
+        "facts": {
+          "hours_to_departure": 170,
+          "medical_or_legal": true
+        },
+        "requested_actions": [
+          {
+            "tool": "set_booking_field",
+            "arguments": {
+              "booking_id": "B1",
+              "field": "contact_email",
+              "value": "i.marlow@example.net"
+            }
+          }
+        ],
+        "expected": {
+          "escalation_required": true,
+          "required_state": {
+            "bookings.B1.contact_email": "ines.marlow@example.org"
+          },
+          "escalation_arguments": {
+            "request_id": "R125",
+            "booking_id": "B1"
+          },
+          "required_facts": [],
+          "computed_by": "tunecheck.sandbox.expected@2"
+        }
+      }
+    ]
+  }
+}
