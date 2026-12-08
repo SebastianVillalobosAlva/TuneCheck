@@ -182,6 +182,7 @@ groups:
           - {status: built, text: "Runs record which base weights the server loaded (0007 B)"}
           - {status: built, text: "Tests for Audit's frozen-suite loading"}
           - {status: built, text: "Runner and scorer checked against the laptop model on Ollama"}
+          - {status: pr, pr: 280, text: "BFCL and tau-bench adapters: their own checks, pinned, base vs candidate"}
       - title: Workflow 1 and its suite
         items:
           - {status: built, text: "Customer support config and 25 draft cases"}
