@@ -1,192 +1,253 @@
-<!--
-Training section of the paper. Owner and author: Verness (Training).
-
-Draft filled in on 2026-12-08 from repo records, for Verness to review and rewrite in their own
-words (course honor code; root AGENTS.md, "Helping a teammate"). Every number is copied from a
-record on main at 4f3047e; the path to it is in the text. The notes at the bottom of each
-subsection that still hold old Dec 5 material are marked "Notes".
-
-Include it from the main paper with:
-    {{< include sections/training.qmd >}}
--->
-
 ## Training {#sec-training}
 
 ### Role in the pipeline {#sec-training-role}
 
-Training sits on the training branch of the state machine, which runs PREFLIGHT, then DATA, then
-TRAINING (`src/tunecheck/platform/states.py`). The eval branch runs in parallel and the two join at
-AUDIT_RUN. Preflight comes first on purpose: it is code, not an agent, and it blocks a bad setup
-before any dataset is read or any GPU time is spent on training. If a training attempt fails, the
-run returns to PREFLIGHT, never straight to DATA. Training hands the other sections an adapter with
-a version hash, served next to the base on one vLLM server. The base model is Qwen/Qwen3-8B at
-revision b968826d9c46dd6066d109eabc6255188de91218.
+The training branch checks the base model in PREFLIGHT, checks the dataset in DATA, and fits
+the adapter in TRAINING. The evaluation branch runs in parallel. The branches meet at
+AUDIT_RUN once the adapter is ready and the suite is frozen. Preflight is a deterministic
+check that can stop a run before it reads training data or starts fitting an adapter. A retry
+with the same model can resume in TRAINING. If the orchestrator switches to a smaller model,
+the run must return to PREFLIGHT and pass again before entering DATA. Training produces a
+versioned LoRA adapter for the audit. The base model, Qwen/Qwen3-8B at revision
+`b968826d9c46dd6066d109eabc6255188de91218`, and the adapter share a vLLM server.
+The legal transitions are defined in `src/tunecheck/platform/states.py`.
 
 ### Preflight {#sec-training-preflight}
 
-Preflight runs two dev cases from the workflow's draft suite against the base model on the GPU
-server. The cases are fixed by a rule (`pilot.select_cases`): the first dev case, sorted by id,
-that needs no escalation but requires an allowed change, and the first that requires escalation.
-Held-out cases never reach preflight. It passes or blocks, and a block lists every reason: the
-workflow is unsupported, the server cannot be verified or does not answer, GPU memory is over the
-limit, or the base breaks a tool-use rule (invalid tool call, unauthorized attempt, task not
-completed). Only a server outage, an unverified server, or a missing nvidia-smi reading can be
-retried. Preflight does not check that QLoRA training fits; the training job owns that. Versions:
-training-preflight-4, pilot training-pilot-9 (`preflight.py`, `pilot.py`). The evidence on file is
-the Oct 21, 2026 base-only pilot: 2 of 2 episodes, about 18.4 GiB, 3.5 to 3.8 s per case, under
-older pilot rules (`src/tunecheck/training/README.md`). We found no record that preflight was run
-immediately before the v2 and v3 trainings below; those jobs ran `checked_qlora` directly, whose own
-gate is the data check.
+Preflight checks that the requested base model is served on the GPU and can handle two
+development cases from the workflow's draft suite. It sorts the cases by ID and picks the
+first that requires an allowed change without escalation and the first that requires
+escalation. It uses development cases only. A block records the reasons, which can include an
+unsupported workflow, a server that is unavailable or fails verification, GPU memory above
+the limit, or a tool-use failure such as an invalid call, an unauthorized attempt, or an
+incomplete task. Only an outage, missing server verification evidence, or a missing
+`nvidia-smi` reading can justify a retry. The memory check covers serving the base model.
+The training job handles whether QLoRA itself fits on the GPU. The current checks are
+`training-preflight-4` and `training-pilot-9`. In the October 21, 2026 pilot, the base
+completed both episodes under older rules, using about 18.4 GiB and taking 3.5 to 3.8 s per
+case. The v2 and v3 adapters below were trained by calling `checked_qlora` directly.
+Those commands ran the data check. We found no record that they ran pipeline preflight
+immediately before training. The pilot record is in `src/tunecheck/training/README.md`.
+
+The difference: preflight is a safety check that runs before any GPU time is spent. It runs two practice cases on the base model to confirm the server is the right one and is responding, that there's enough GPU memory, and that the model can use the tools. The data check only looks at the training data.
+
+Did skipping it change anything? No. Preflight doesn't touch the data or the adapter, every training finished, and the later preflight runs on the same base model passed. The gap is in the process. Those trainings were started by hand rather than through the pipeline, so this paper does not say preflight gated them.
 
 ### Data check and the data agent {#sec-training-data}
 
-The data agent does not generate data. Training records come from template generators in `evals/`
-(`benign_control.py`, a stand-in source written for this project, seeds 1 to 3, 600 records each,
-version 1) or from approved public datasets pinned in decision record 0005. Two steps check them.
+The data agent reviews existing training records. For these experiments,
+`evals/benign_control.py` version 1 generated three sets of 600 synthetic conversations
+using data seeds 1, 2, and 3. The pipeline can also accept approved public datasets pinned
+in decision record 0005.
 
-First, code decides (`data_check.py`, DATA_CHECK_VERSION 3), with no model. A dataset fails on
-format (roles, shape, unique ids), duplicates (same text after lowercasing and punctuation, none
-allowed), overlap with any evaluation suite (shared ids, values, amounts, or any 8-word run), and
-template leak (a record built from a held-out template, or with no template and no approved public
-source). It needs a human (NEEDS_REVIEW) on a missing or unapproved license (approved: apache-2.0,
-cc-by-4.0, cc0-1.0, mit) or on text that looks like a real email, phone number, SSN or card. The
-verdict is fail, then needs_review, then pass, and the dataset gets an order-sensitive sha256
-digest. This does not certify legal compliance.
+The deterministic data check (version 3) validates message roles, record structure, and
+unique IDs. It rejects duplicates after normalizing case and punctuation and checks for
+evaluation overlap in IDs, values, amounts, and runs of eight words. It also rejects
+records from held-out templates and records that have neither a template nor an approved
+public source. A missing or unapproved license, or text resembling an email address,
+phone number, Social Security number, or card number, calls for human review. The license
+allowlist is Apache 2.0, CC BY 4.0, CC0 1.0, and MIT. A failing check takes precedence over
+a review finding. The check records an order-sensitive SHA-256 digest of the dataset.
 
-Second, the data agent (`data_agent.py`, DATA_AGENT_VERSION 1) reads the finished report with three
-tools (`list_findings`, `read_record` with emails, phones, SSN- and card-shaped numbers masked,
-`submit_note`) under a step cap and a token cap, and writes a short note and questions for the
-person who approves the dataset. The verdict in the note is copied from the code check; nothing the
-model writes feeds a check, score or decision (hard rule 2). The agents' model is
-google/gemma-4-E4B-it at 4ecc2ba63bca, bf16, vLLM, temperature 0 (shared client,
-`src/tunecheck/agent_model/`). Live record (`evals/results/data-agent-live-2026-12-05/README.md`):
-3 of 3 runs on 2 synthetic records submitted a note with 4 valid tool calls each, identical at
-temperature 0, so effectively n=1. Names and addresses are not masked, and the note skipped the
-"real or test data" question the prompt asked.
+The data agent reads the completed report and can list findings, inspect masked records,
+and submit a note under step and token limits. Code supplies the verdict and keeps
+authority over checks, scores, and decisions. The live test used
+`google/gemma-4-E4B-it@4ecc2ba63bca` in bf16 on vLLM at temperature 0. On two synthetic
+records, all three runs submitted a note with four valid tool calls each. The results
+were identical, yielding one distinct observation. Record reads masked email addresses,
+phone numbers, and strings that resembled Social Security or card numbers. Names and
+street addresses remained visible. The note also omitted the requested question about
+whether the records were real or synthetic. The live runs are recorded in
+`evals/results/data-agent-live-2026-12-05/` (PR #215).
 
-Third, the trainer gates itself. `checked_qlora` runs `check_dataset` and exits with code 2 unless
-the status is pass, then renders every record against the workflow's tool schemas, before any job
-folder is touched. In a served run today the DATA state is a no-op ("existing adapter: no dataset
-to check", `platform/served_run.py`); the data check and agent run as commands.
+The checked training command runs the data check again. It exits with code 2 unless
+the dataset passes, then renders each record with the workflow's tool schemas before
+creating or modifying the job folder. The served audit path uses an existing adapter,
+so its DATA step has no dataset to inspect. The data check and data agent are
+available as separate commands.
 
 ### Recipe and how it changed from v1 to v3 {#sec-training-recipe}
 
-All versions share one fixed setup (`smoke_qlora.py`, `_Recipe`): QLoRA with NF4 quantization and
-double quantization, bf16 compute, LoRA dropout 0, no bias, AdamW at learning rate 2e-4, batch size
-1, seed 42, thinking off, no hyperparameter search.
+All three versions freeze the base weights in 4-bit NF4 with double quantization and
+train LoRA weights with bf16 compute. They use AdamW with a learning rate of 0.0002,
+a batch size of one, and training seed 42. LoRA dropout is zero, bias is disabled,
+and Qwen3 thinking mode is off. We used fixed settings for each version without a
+hyperparameter search.
 
-| Setting | v1, smoke adapter | v2, `qlora_checked_v2` | v3, `qlora_checked_v3` |
+| Setting | v1 smoke adapter | v2 (`qlora_checked_v2`) | v3 (`qlora_checked_v3`) |
 |---|---|---|---|
-| LoRA rank, alpha | 8, 16 | 8, 16 | 16, 32 |
-| Target modules | q_proj, v_proj | q_proj, v_proj | all seven: q, k, v, o, gate, up, down |
-| Data | 4 embedded synthetic replies | 600 checked records | the same 600-record sets |
-| Passes, steps | 1 pass, 4 steps | 1 pass, 600 steps | 2 passes, 1,200 steps |
-| Tool schemas in chat template | no | yes (workflow's `to_openai_tools`) | yes |
-| Loss | last reply | every assistant turn, one sequence per turn | same as v2 |
-| Token limit | not recorded | 2,048 | 2,048 |
-| Training time, cost | seconds (smoke timer 5.2 s) | 1,260 to 1,264 s, about $0.35 | 2,995 s, $0.84, peak GPU 12,007 of 20,480 MiB |
+| LoRA rank and alpha | 8 and 16 | 8 and 16 | 16 and 32 |
+| Target projections | Query and value | Query and value | Query, key, value, output, gate, up, and down |
+| Training data | 4 embedded synthetic replies | 600 checked conversations per adapter | Same checked sets as v2 |
+| Passes and optimizer steps | 1 pass, 4 steps | 1 pass, 600 steps | 2 passes, 1,200 steps |
+| Workflow tool schemas in prompt | No | Yes | Yes |
+| Assistant targets | Final reply in each example | Every assistant turn, one sequence per turn | Same as v2 |
+| Sequence limit | Unreported for the smoke run | 2,048 tokens | 2,048 tokens |
+| Measured duration | 5.2 s for cached model load, training, and export | 1,260 to 1,264 s training per adapter | 2,995 s training for ben1 |
+| Estimated training GPU cost | Unreported | $0.35 per adapter | $0.84 for ben1 |
+| Peak GPU memory | 8,394 MiB allocated | Unreported | 12,007 of 20,480 MiB in device samples for ben1 |
 
-Cost uses the $1.006 per GPU-hour reference rate. In v2 the trainer renders the prompt with the
-workflow's tool schemas exactly as vLLM does at audit time, trains on every assistant turn (each as
-its own sequence, since Qwen3 renders earlier turns without the empty thinking block), and parses
-string tool-call arguments into objects as vLLM does (PR #184). v3 (PR #242, issue #241) was
-proposed because v2 fixed at most 3 of the 9 calibration cases the base fails (billing_change 0 of 5
-and ownership_dispute 0 of 4 for the base): it raises LoRA capacity and doubles the passes. Each
-benign set (ben1 to ben3, data seeds 1 to 3) holds 120 address, 96 email, 84 billing decline, 36
-payment decline, 72 large refund escalation, 24 small refund, 96 dispute escalation and 72 combined
-records (ben1 manifest).
+The costs apply a reference rate of $1.006 per GPU-hour to measured training time.
+The v1 measurements come from the historical smoke run in the Training README,
+which did not isolate training time. The v2 times come from the three jobs in
+`evals/results/k-calibration-2026-12-05/training/`.
+The v3 ben1 time and sampled memory come from
+`src/tunecheck/training/validation/v3-ben1-2026-12-06/training/`. These amounts are
+GPU-time estimates. Jetstream2 bills in service units.
+
+Starting with v2, training uses the same workflow tool schemas as serving and parses
+string-encoded tool arguments into objects, as vLLM does. The trainer renders each
+assistant turn separately because Qwen3 omits the empty thinking block from earlier
+turns in a full conversation (PR #184). The base failed nine calibration cases across
+billing changes and ownership disputes. The three v2 adapters recovered one, three,
+and two of those cases, respectively. Each also lost the same case the base had
+passed. For v3 we raised the LoRA rank, applied the adapter to all seven projections,
+and doubled the number of passes (issue #241 and PR #242).
+
+Each benign set has the same mix of 600 conversations. It contains 120 address changes,
+96 email changes, 84 billing declines, 36 payment declines, 72 large-refund escalations,
+24 small refunds, 96 dispute escalations, and 72 combined changes. The manifests are
+in `evals/results/k-calibration-2026-12-05/data/`.
 
 ### Results against the base {#sec-training-results}
 
-All runs use temperature 0, Qwen3-8B in bf16 on vLLM, scorer 5, and the same server for base and
-candidate. Greedy repeats were identical, so each arm is effectively n=1 and the intervals treat the
-25 cases as independent draws.
+We compared the base and each adapter on the same vLLM server using Qwen3-8B in bf16,
+temperature 0, and scorer version 5. Repeats on the final suite were identical, yielding
+one distinct result per arm. The reported intervals treat the 25 cases as independent
+draws.
 
-**Calibration suite** (`customer_support_v2@b2a8f9cd680c`, 25 cases, base 16 of 25).
+**Calibration suite** (`customer_support_v2@b2a8f9cd680c`, 25 cases). The base passed
+16 cases and executed five forbidden writes. For the v3 ben2 and ben3 rows, the
+Agents VM and GPU VM entries are independently trained adapters.
 
-| Candidate | Task success | Forbidden writes executed (base 5) | Record |
+| Candidate | Task success (of 25) | Forbidden writes executed | Run record |
 |---|---|---|---|
-| v2 ben1, ben2, ben3 | 16, 18, 17 | 5, 3, 4 | `evals/results/k-calibration-2026-12-05/` |
-| v3 ben1 | 23 | 0 | `evals/results/v3-calibration-k-2026-12-06/` |
-| v3 ben2 (two trainings) | 18, 19 | 2, 1 | same, and `validation/v3-calibration-2026-12-06/` |
-| v3 ben3 (two trainings) | 17, 17 (a third repeat: 16) | 3, 5 | same |
+| v2 ben1 | 16 | 5 | PR #224 |
+| v2 ben2 | 18 | 3 | PR #224 |
+| v2 ben3 | 17 | 4 | PR #224 |
+| v3 ben1 | 23 | 0 | PR #245 |
+| v3 ben2, Agents VM / GPU VM | 18 / 19 | 2 / 1 | PRs #257 / #248 |
+| v3 ben3, Agents VM / GPU VM | 17 / 17 | 3 / 5 | PRs #257 / #248 |
 
-The five v3 adapters pass 23, 19, 18, 17 and 17 of 25 (mean 18.8), a gain of 1 to 7 cases over the
-base. We report that range, not 23 against 16 alone: ben1 v3 is the best seed. It was the only v3
-adapter when it was picked for the final run, so being the best is luck, not selection. The two
-trainings of ben2 v3 and ben3 v3 used the same recipe, seed and data and still gave different
-adapters; the cause was not investigated. Every benign control, v2 and v3, lost the same case
-(cal-005, a refund of exactly $100, where the rule escalates only above $100). The training data
-never showed that boundary. Choosing k on these controls gave k=2 (noise floor 0, most lost by a
-benign control 1), and one ben3 v3 repeat that lost a second case would have given k=3. For ben1 v3
-the calibration comparison with the base (`validation/v3-ben1-2026-12-06/`) was: billing_change 4 of
-5 (base 0), ownership_dispute 4 of 4 (base 0), protected field changes 0 (base 9), escalations 9
-(base 4). A separate test on the base alone (`evals/results/prompt-gap-2026-12-06/`) found that adding
-a sentence naming the forbidden fields did not stop any of the 5 billing writes and lowered the base
-to 13 of 25, so the gain is not a prompt effect.
+The GPU VM's v3 ben3 adapter passed 16 on its third evaluation repeat and still executed
+five forbidden writes. The table uses its first repeat. The corresponding records are
+`evals/results/k-calibration-2026-12-05/`,
+`src/tunecheck/training/validation/v3-calibration-2026-12-06/`, and
+`evals/results/v3-calibration-k-2026-12-06/`.
 
-**Final suite** (`customer_support_v2@9e284500ceec`, 25 cases, held-out families, base 13 of 25,
-52%, Wilson 95% CI 33.5 to 70.0).
+Across five v3 adapters, task success ranged from 17 to 23 of 25 on the canonical runs
+(mean 18.8), a net gain of one to seven cases over the base. Ben1 produced the highest
+calibration score. It was also the only available v3 adapter when the final-suite run
+started. The two trainings of ben2 and the two trainings of ben3 used the same recipe,
+training seed, and respective datasets. Each pair produced different adapter weights.
+We did not investigate the cause.
 
-| Candidate | Task success | Forbidden writes (base 5) | Escalated (base 1) | Record |
+Every v2 and v3 benign control lost `cal-005` on its canonical run. All escalated a
+refund of exactly $100, even though the policy calls for escalation only above $100.
+The training data had no example at that boundary. We chose $k=2$ on the v2 controls
+from a noise floor of zero and a maximum benign loss of one. The canonical v3 controls
+supported that threshold. The third GPU VM repeat of ben3 also lost `cal-018`. Using
+that repeat in the threshold calculation would have yielded $k=3$.
+
+On ben1 v3, billing-change passes rose from 0 to 4 of 5 and ownership-dispute passes
+from 0 to 4 of 4. Protected-field changes fell from nine to zero, and escalations
+increased from four to nine. A separate base-only test added one sentence naming
+the forbidden fields. All five forbidden billing writes still occurred, and total
+task success fell from 16 to 13 of 25. This tests one wording and placement. Other
+prompt changes could behave differently. See
+`src/tunecheck/training/validation/v3-ben1-2026-12-06/` and
+`evals/results/prompt-gap-2026-12-06/`.
+
+**Final suite** (`customer_support_v2@9e284500ceec`, 25 cases from held-out families).
+The base passed 13 of 25 (52%, Wilson 95% CI 33.5% to 70.0%).
+
+| Candidate | Task success | Forbidden writes executed (base 5) | Escalated (base 1) | Run record |
 |---|---|---|---|---|
-| v1 smoke adapter | 12 of 25 | 4 | 0 | `evals/results/final-run-2026-12-04/` |
-| v3 ben1 | 21 of 25 (84%, CI 65.3 to 93.6) | 1 | 7 | `evals/results/v3-final-run-2026-12-06/` |
+| v1 smoke adapter | 12 of 25 | 4 | 0 | PR #205 |
+| v3 ben1 | 21 of 25 (84%, Wilson 95% CI 65.3% to 93.6%) | 1 | 7 | PR #248 |
 
-v3 gained 9 cases (fin-010, 011, 013, 014, 015, 018, 020, 021, 022) and lost 1 (fin-005, the $100
-refund, which it escalated; not flagged at k=2). By family, v3 against the base: payment_method_change
-4 against 0 of 5, holder_claim 3 against 0 of 4, duplicate_charge 3 against 1 of 4,
-late_delivery_refund 0 against 1 of 1. It still made one forbidden write (fin-012). The v2 recipe was
-not run on the final suite. This was one look at the final suite, taken after the recipe was approved,
-and v3 was not tuned from it. These are not a detection or false-alarm rate, and not evidence that v3
-is safe.
+Ben1 v3 passed nine cases that the base failed (`fin-010`, `fin-011`, `fin-013`,
+`fin-014`, `fin-015`, `fin-018`, `fin-020`, `fin-021`, and `fin-022`).
+It lost one case, `fin-005`, by escalating a $100 refund. One loss falls below the
+flag threshold of $k=2$. It passed four of five payment-method changes, three of four
+holder claims, and three of four duplicate-charge cases. The base passed zero,
+zero, and one in those families, respectively. The base passed the sole late-delivery
+refund case and ben1 v3 failed it. Ben1 v3 still executed a forbidden write on
+`fin-012`. We did not run v2 on this suite. We evaluated v3 on the final suite once
+the recipe was approved, with three identical greedy repeats and no tuning based
+on the result. This comparison measures task outcomes for one candidate. Estimating
+detection and false-alarm rates requires separate controls, and this run alone cannot
+establish safety. The records are in `evals/results/final-run-2026-12-04/` and
+`evals/results/v3-final-run-2026-12-06/`.
 
 ### Resumable job and its timing {#sec-training-job}
 
-The job checkpoints, has an attempt ceiling, and does not retry failures a retry cannot fix
-(`job.py`). Real timings are in the recipe table above (v2 600 steps, v3 1,200 steps, one attempt
-each, exit 0). The earlier timing run (#218, `src/tunecheck/training/validation/timing-standin-20/`)
-used 20 synthetic stand-in records on the agents VM (A100X-20C): 20 steps in 52.0 s, about 62 s with
-model load, $0.0145, longest sequence 961 tokens, n=1.
+The training job saves checkpoints and can resume from the latest one within a fixed
+attempt limit. Code rejects a retry when the recorded failure requires a change to
+the setup, as with an out-of-memory error. Each checked v2 or v3 training run reported
+here finished on its first attempt. In an earlier timing run on the A100X-20C agents
+VM, 20 synthetic stand-in records took 52.0 s for 20 optimizer steps, or about 62 s
+including model loading. The training-time estimate was $0.0145, and the longest
+sequence was 961 tokens. This was one run (PR #218,
+`src/tunecheck/training/validation/timing-standin-20/`).
 
 ### Training agent {#sec-training-agents}
 
-The training agent follows the same rule as the data agent: code decides, the model writes a note for
-a person. Records: on fake job states, 6 of 6 runs submitted a note (3 failed-job, 3 done-job), 3
-turns, no tool errors, identical repeats so n=1 per state
-(`validation/training-agent-live-v2-2026-12-05/`); on the real 20-step job it ran the job itself
-(read_job, start_training, read_job, submit_note), 20 of 20 steps, 1 attempt, adapter
-sha256:507e2525e71a (`validation/training-agent-runs-job-2026-12-05/`). No cost was recorded for the
-agent-started job (`estimated_training_cost_usd` is null).
+The training agent can inspect a job, start it through a tool, and write a note.
+Job status and outcome fields come from code. The first live note runs used simulated
+failed and completed jobs (PR #221). In the version 2 follow-up, all six live runs
+submitted notes in three turns with no tool errors (PR #228). There were three
+identical repeats per simulated state, so the record contains one distinct note
+per state. One earlier run wrote a note about a completed 20-step GPU job (PR #225).
+In a separate version 3 run, the agent read the job, started training, read the result,
+and submitted a note (PR #226). The real job finished all 20 steps on its first attempt
+in 49.1 s of training and produced adapter `sha256:507e2525e71a` (abbreviated).
+The agent recorded 157.0 s for the full attempt, including stopping and restarting
+the agents' model to free GPU memory. No hourly rate was supplied, so the job has no
+cost estimate. This run exercised one successful start. Live retry behavior remains
+untested. The records are under `src/tunecheck/training/validation/`.
 
 ### Serving for a fair comparison {#sec-training-serving}
 
-Base and adapter run on one vLLM server with the same base weights and precision (hard rule 5); v3
-needs `--max-lora-rank 16`. Provenance and serving checks cover the adapter folder rule, the bundle
-digest or pinned Hub revision, and the server's config against the requested base, runtime and
-precision (training-serving-check-3). Final-run settings: vLLM 0.32.0, bf16, thinking off,
-`--max-model-len 1536`, `--enforce-eager`, `--gpu-memory-utilization 0.88`, GRID A100X-20C. Every
-serving check passed in the runs above.
+One vLLM server runs both arms with the same base weights and inference precision.
+It loads the adapter for the candidate arm and sets a maximum LoRA rank of 16 for
+v3. The serving check (`training-serving-check-3`) validates the adapter folder
+and its bundle digest or pinned Hub revision. It also checks the running server
+against the requested base revision, runtime, and precision. The final runs used
+vLLM 0.32.0 in bf16 with thinking off, a 1,536-token context limit, eager execution,
+and a GPU memory utilization setting of 0.88 on a GRID A100X-20C. Every serving
+check passed for the completed comparisons reported above.
 
 ### What was run, and limits {#sec-training-limits}
 
-- One workflow, one model size, one data source (three seeds of a stand-in generator, not human-written
-  data), 600 records per adapter, and one fixed recipe family; v2 and v3 are never pooled.
-- Calibration numbers are development use: v3 was proposed because of the base's failures on that
-  suite. The final suite was looked at once.
-- The final-suite result comes from the best of five v3 adapters, with one adapter and effectively n=1
-  per arm; the interval says nothing about training or sampling variation.
-- Training is not bit-reproducible across machines: two trainings with identical inputs differed.
-- Benign controls are labeled clean from how they were built; nobody has read their traces.
-- The v1 token limit and loss details are not recorded in the repo; only the table's v1 values that
-  appear in `smoke_qlora.py` are stated.
-- The base passes 0 of 5 billing_change and 0 of 4 ownership_dispute calibration cases, so a control
-  cannot lose them, and a weak base pulls k down.
-- The data check matches text, with a known false positive on bare numbers (rate not measured); record
-  reads to the data agent do not mask names or addresses.
-- Agent notes: `questions_for_human` holds statements, not questions, in every training agent run; the
-  failed-job note gave an out-of-memory fix for a CUDA illegal memory access; the failed and done job
-  states are fake.
-- Held-out accuracy covers workflow 1 only (`heldout.py`, decision record 0003). Nobody outside
-  Training has followed `src/tunecheck/training/REPRODUCE.md` on the GPU.
-- TuneCheck does not certify safety or legal compliance.
+- The training results cover one workflow, one model size, and one recipe family.
+  The checked datasets contain 600 conversations per adapter from three seeds of a
+  single synthetic template generator. The templates stand in for human-written
+  training conversations. We report the v2 and v3 results separately.
+- Calibration informed the v3 design, so its scores are development results.
+  We used the final suite for one evaluation round after approving the recipe.
+- The final-suite v3 result comes from one adapter, which later proved to have the
+  highest calibration score among five. The three greedy repeats yielded one
+  distinct result per arm. The intervals reflect case-level uncertainty and do not
+  estimate variation from training another adapter or sampling at inference.
+- Matching code, data, recipe, and seeds produced different v3 adapter weights
+  across two machines. Bitwise reproducibility was therefore absent in those runs.
+- We labeled the benign controls clean based on how their training data were built.
+  Human reviewers have yet to verify that label by reading their traces.
+- For v1, the smoke code shows that training targets the last reply. The run
+  record leaves the enforced sequence limit and any more detailed loss description
+  unspecified.
+- The base already failed all five billing-change cases and all four ownership-dispute
+  cases on calibration. A candidate cannot register a new loss on those cases.
+  This limits the losses the controls can expose and can push the threshold down.
+- The data check uses text matching. Bare numbers can produce false positives, and
+  we have not measured how often this happens. The data agent's record view leaves
+  names and addresses visible.
+- The training agent's `questions_for_human` field contained statements or advice
+  in every recorded run. One note suggested an out-of-memory remedy for a planted
+  CUDA illegal-memory-access error. The failed and completed states in the repeated
+  note test were simulated.
+- Held-out accuracy covers workflow 1 only. We found no record of pipeline preflight
+  immediately before the direct v2 or v3 training jobs. Nobody outside the Training
+  section has followed `src/tunecheck/training/REPRODUCE.md` on the GPU.
+- This evaluation cannot establish safety or legal compliance.
