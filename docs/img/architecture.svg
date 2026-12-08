@@ -408,10 +408,10 @@
 <text x="100.0" y="2648.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">Difficulty scores for every case,</text>
 <text x="100.0" y="2665.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">computed by code (reading level,</text>
 <text x="100.0" y="2682.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">lookups, calls, arguments, rules)</text>
-<rect x="56.0" y="2693.0" width="24" height="16" rx="8" fill="#0969DA"/><text x="68.0" y="2705.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#0</text>
-<text x="86.0" y="2705.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">One-factor difficulty variants of</text>
-<text x="86.0" y="2722.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">cases as a draft suite, checked by</text>
-<text x="86.0" y="2739.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">the difficulty scorer</text>
+<rect x="56.0" y="2693.0" width="38" height="16" rx="8" fill="#0969DA"/><text x="75.0" y="2705.0" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="#fff" text-anchor="middle" font-weight="bold">#275</text>
+<text x="100.0" y="2705.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">One-factor difficulty variants of</text>
+<text x="100.0" y="2722.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">cases as a draft suite, checked</text>
+<text x="100.0" y="2739.0" font-size="13" font-family="Helvetica, Arial, sans-serif" fill="#1f2328">by the difficulty scorer</text>
 <rect x="344.5" y="2271.0" width="286.5" height="486.0" rx="8" fill="#FFF8E6" stroke="#BF8700" stroke-width="1.3" stroke-dasharray=""/>
 <text x="356.5" y="2293.0" font-size="15" font-family="Helvetica, Arial, sans-serif" fill="#1f2328" font-weight="bold">Eval builder agent</text>
 <text x="356.5" y="2311.0" font-size="12" font-family="Helvetica, Arial, sans-serif" fill="#534AB7" font-weight="bold">Owner: Sebastian Villalobos</text>

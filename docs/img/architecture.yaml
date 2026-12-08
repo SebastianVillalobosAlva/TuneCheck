@@ -192,7 +192,7 @@ groups:
           - {status: built, text: "Workflow 1 suite frozen with a person's approval: customer_support_v2@2920d22dbeae, 27 cases (#100)"}
           - {status: built, text: "Builder for held-out task suites and their template mapping"}
           - {status: pr, pr: 274, text: "Difficulty scores for every case, computed by code (reading level, lookups, calls, arguments, rules)"}
-          - {status: pr, pr: 0, text: "One-factor difficulty variants of cases as a draft suite, checked by the difficulty scorer"}
+          - {status: pr, pr: 275, text: "One-factor difficulty variants of cases as a draft suite, checked by the difficulty scorer"}
       - title: Eval builder agent
         items:
           - {status: built, text: "Drafting loop: the model writes the situation, code the answer"}
