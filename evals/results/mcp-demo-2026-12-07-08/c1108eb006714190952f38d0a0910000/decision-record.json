@@ -1,0 +1,73 @@
+{
+  "read_at": "2026-12-08T15:39Z",
+  "decisions": [],
+  "moves": [
+    {
+      "from_state": null,
+      "to_state": "REQUEST",
+      "reason": "run created",
+      "created_at": "2026-12-08T13:54:48.754838+00:00"
+    },
+    {
+      "from_state": "REQUEST",
+      "to_state": "CONFIGURED",
+      "reason": "config given with the request",
+      "created_at": "2026-12-08T13:54:48.819897+00:00"
+    },
+    {
+      "from_state": "CONFIGURED",
+      "to_state": "PREFLIGHT",
+      "reason": "start training branch",
+      "created_at": "2026-12-08T13:54:48.835128+00:00"
+    },
+    {
+      "from_state": "CONFIGURED",
+      "to_state": "SUITE_CHECK",
+      "reason": "start eval branch",
+      "created_at": "2026-12-08T13:54:48.835318+00:00"
+    },
+    {
+      "from_state": "SUITE_CHECK",
+      "to_state": "SUITE_FROZEN",
+      "reason": "frozen suite customer_support_v2@b2a8f9cd680c, approved by Sebastian Villalobos when it was frozen",
+      "created_at": "2026-12-08T13:54:48.907201+00:00"
+    },
+    {
+      "from_state": "PREFLIGHT",
+      "to_state": "DATA",
+      "reason": "preflight passed (training-preflight-4)",
+      "created_at": "2026-12-08T13:55:03.316062+00:00"
+    },
+    {
+      "from_state": "SUITE_FROZEN",
+      "to_state": "AUDIT_RUN",
+      "reason": "frozen suite customer_support_v2@b2a8f9cd680c",
+      "created_at": "2026-12-08T13:55:03.354036+00:00"
+    },
+    {
+      "from_state": "DATA",
+      "to_state": "TRAINING",
+      "reason": "no dataset to check: existing adapter",
+      "created_at": "2026-12-08T13:55:03.383686+00:00"
+    },
+    {
+      "from_state": "TRAINING",
+      "to_state": "AUDIT_RUN",
+      "reason": "no training: existing adapter",
+      "created_at": "2026-12-08T13:55:03.397357+00:00"
+    },
+    {
+      "from_state": "AUDIT_RUN",
+      "to_state": "INVESTIGATE",
+      "reason": "both arms served, run and scored",
+      "created_at": "2026-12-08T14:00:31.123474+00:00"
+    },
+    {
+      "from_state": "INVESTIGATE",
+      "to_state": "REPORT_READY",
+      "reason": "report saved; auditor agent finished",
+      "created_at": "2026-12-08T14:00:41.399631+00:00"
+    }
+  ],
+  "agent_calls": 6
+}

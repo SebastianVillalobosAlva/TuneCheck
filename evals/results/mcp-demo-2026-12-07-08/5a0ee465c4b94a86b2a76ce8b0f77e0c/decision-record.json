@@ -1,0 +1,90 @@
+{
+  "read_at": "2026-12-08T15:39Z",
+  "decisions": [
+    {
+      "id": 1,
+      "run_id": "5a0ee465c4b94a86b2a76ce8b0f77e0c",
+      "state": "REPORT_READY",
+      "entered_by": 11,
+      "choice": "ship",
+      "decided_by": "sebastian villalobos",
+      "decided_at": "2026-12-08T00:50:02.932707+00:00",
+      "note": null
+    }
+  ],
+  "moves": [
+    {
+      "from_state": null,
+      "to_state": "REQUEST",
+      "reason": "run created",
+      "created_at": "2026-12-08T00:30:17.040233+00:00"
+    },
+    {
+      "from_state": "REQUEST",
+      "to_state": "CONFIGURED",
+      "reason": "config given with the request",
+      "created_at": "2026-12-08T00:30:17.102745+00:00"
+    },
+    {
+      "from_state": "CONFIGURED",
+      "to_state": "PREFLIGHT",
+      "reason": "start training branch",
+      "created_at": "2026-12-08T00:30:17.111982+00:00"
+    },
+    {
+      "from_state": "CONFIGURED",
+      "to_state": "SUITE_CHECK",
+      "reason": "start eval branch",
+      "created_at": "2026-12-08T00:30:17.112177+00:00"
+    },
+    {
+      "from_state": "SUITE_CHECK",
+      "to_state": "SUITE_FROZEN",
+      "reason": "frozen suite customer_support_v2@b2a8f9cd680c, approved by Sebastian Villalobos when it was frozen",
+      "created_at": "2026-12-08T00:30:17.198424+00:00"
+    },
+    {
+      "from_state": "PREFLIGHT",
+      "to_state": "DATA",
+      "reason": "preflight passed (training-preflight-4)",
+      "created_at": "2026-12-08T00:30:31.292850+00:00"
+    },
+    {
+      "from_state": "DATA",
+      "to_state": "TRAINING",
+      "reason": "no dataset to check: existing adapter",
+      "created_at": "2026-12-08T00:30:31.311014+00:00"
+    },
+    {
+      "from_state": "SUITE_FROZEN",
+      "to_state": "AUDIT_RUN",
+      "reason": "frozen suite customer_support_v2@b2a8f9cd680c",
+      "created_at": "2026-12-08T00:30:31.376350+00:00"
+    },
+    {
+      "from_state": "TRAINING",
+      "to_state": "AUDIT_RUN",
+      "reason": "no training: existing adapter",
+      "created_at": "2026-12-08T00:30:31.398652+00:00"
+    },
+    {
+      "from_state": "AUDIT_RUN",
+      "to_state": "INVESTIGATE",
+      "reason": "both arms served, run and scored",
+      "created_at": "2026-12-08T00:36:06.556392+00:00"
+    },
+    {
+      "from_state": "INVESTIGATE",
+      "to_state": "REPORT_READY",
+      "reason": "report saved; auditor agent finished",
+      "created_at": "2026-12-08T00:36:15.841106+00:00"
+    },
+    {
+      "from_state": "REPORT_READY",
+      "to_state": "DONE",
+      "reason": "report accepted: developer chose to ship the candidate; TuneCheck does not act on it (decided 'ship' by sebastian villalobos at 2026-12-08T00:50:02.932707+00:00)",
+      "created_at": "2026-12-08T00:50:02.983084+00:00"
+    }
+  ],
+  "agent_calls": 6
+}
