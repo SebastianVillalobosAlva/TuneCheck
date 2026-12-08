@@ -8,7 +8,7 @@ add nothing to the eval results.**
 | Path | What | Status |
 |---|---|---|
 | `5a0ee465c4b94a86b2a76ce8b0f77e0c/`, `session-2026-12-07.json` | Evening demo, Dec 7. Ended `DONE`, `ship` | Record |
-| `c1108eb006714190952f38d0a0910000/`, `session-2026-12-08.json` | Morning demo, Dec 8. At `REPORT_READY`, no decision when read | Record |
+| `c1108eb006714190952f38d0a0910000/`, `session-2026-12-08.json` | Morning demo, Dec 8. Ended `DONE`, `ship` | Record |
 
 Each run folder holds the report, auditor run, serving check, preflight, cost file and
 `decision-record.json` (read from the run database). The session files keep the prompts,

@@ -1,6 +1,17 @@
 {
-  "read_at": "2026-12-08T15:39Z",
-  "decisions": [],
+  "read_at": "2026-12-08T15:52Z",
+  "decisions": [
+    {
+      "id": 2,
+      "run_id": "c1108eb006714190952f38d0a0910000",
+      "state": "REPORT_READY",
+      "entered_by": 23,
+      "choice": "ship",
+      "decided_by": "sebastian villalobos",
+      "decided_at": "2026-12-08T15:49:34.713586+00:00",
+      "note": null
+    }
+  ],
   "moves": [
     {
       "from_state": null,
@@ -67,6 +78,12 @@
       "to_state": "REPORT_READY",
       "reason": "report saved; auditor agent finished",
       "created_at": "2026-12-08T14:00:41.399631+00:00"
+    },
+    {
+      "from_state": "REPORT_READY",
+      "to_state": "DONE",
+      "reason": "report accepted: developer chose to ship the candidate; TuneCheck does not act on it (decided 'ship' by sebastian villalobos at 2026-12-08T15:49:34.713586+00:00)",
+      "created_at": "2026-12-08T15:49:34.766092+00:00"
     }
   ],
   "agent_calls": 6

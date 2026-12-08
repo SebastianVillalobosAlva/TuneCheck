@@ -20,7 +20,7 @@ compared with the base. A model is flagged when it loses at least k cases.
 | Dec 6 | `af07fbc9` | v3 ben1 | run failed | no report | none |
 | Dec 7, about 05:40 | `4b828889` | v3 ben1 | 16/25 to 23/25 | not flagged, 1 lost: cal-005 | `ship`, given in chat, not saved in the run database |
 | Dec 8, 00:30 (Dec 7, 7:30 PM ET) | `5a0ee465` | v3 ben1 | 16/25 to 23/25 | not flagged, 1 lost: cal-005 | `ship` |
-| Dec 8, 13:54 (8:54 AM ET) | `c1108eb0` | v3 ben1 | 16/25 to 23/25 | not flagged, 1 lost: cal-005 | none recorded as of 15:39 |
+| Dec 8, 13:54 (8:54 AM ET) | `c1108eb0` | v3 ben1 | 16/25 to 23/25 | not flagged, 1 lost: cal-005 | `ship` |
 
 Setup shared by the served runs: base `Qwen/Qwen3-8B` and the fine-tuned adapter served by
 vLLM on a GPU VM, 25 frozen cases, greedy decoding, and the auditor agent on
@@ -55,7 +55,8 @@ The adapter is `Verness/tunecheck-v3-ben1@039a81defce2e81a383122a64f431a64b2625e
   owner decided `ship` at 00:50:02 UTC. The [demo video](../../deliverables/demo/README.md)
   was recorded that evening.
 - **Dec 8 morning, live demo.** The same request sent a second time was not taken as a yes.
-  The skill waited for a clear "Yes" before starting. The run took 353 s.
+  The skill waited for a clear "Yes" before starting. The run took 353 s. The
+  owner decided `ship` at 15:49:34 UTC (10:49 AM ET), recorded in the run database.
 - **Cost.** GPU cost per v3 run was about 0.094 to 0.096 USD. This is a lower bound.
 - **Auditor text.** Code computes the scores and the flag. The auditor's explanation is not
   checked by code. On cal-005 it misreads the escalation rule in the Dec 7 evening report
