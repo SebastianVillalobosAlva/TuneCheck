@@ -76,7 +76,7 @@ fine-tuning, agent evaluation, tool use, auditing, regression detection, QLoRA, 
 \draw[ar] (trn.east)--++(4mm,0)|-(aud.west);
 \draw[ar] (sbx.east)--++(4mm,0)|-(aud.west);
 \draw[ar] (aud)--(dec);
-\coordinate (fx) at ([xshift=0.5mm]trn.east);
+\coordinate (fx) at ([xshift=6mm]trn.east);
 \node[gr, fit=(trn)(sbx)(fx), label={[font=\scriptsize\itshape]above:run in parallel}] {};
 \end{tikzpicture}
 \caption{Architecture. The platform runs a fixed state machine. Training builds the candidate model while the sandbox prepares a frozen test suite, then the audit runs the base and the candidate on the same cases and writes a report. Shaded italic boxes are steps a person types.}
