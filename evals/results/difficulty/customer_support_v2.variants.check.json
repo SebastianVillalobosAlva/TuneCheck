@@ -1,0 +1,1125 @@
+{
+  "variants_version": "variants-1",
+  "suite": "customer_support_v2@91071558bd63",
+  "expected_deltas": {
+    "reading": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "lookup3": [
+      1,
+      1,
+      1,
+      0
+    ],
+    "lookup4": [
+      2,
+      2,
+      2,
+      0
+    ],
+    "more_changes": [
+      0,
+      1,
+      3,
+      1
+    ],
+    "more_rules": [
+      0,
+      0,
+      0,
+      1
+    ]
+  },
+  "records": [
+    {
+      "variant_id": "cs-001-reading",
+      "base_id": "cs-001",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-001",
+        "scenario_family": "address_change",
+        "reading_grade": 2.82,
+        "reading_ease": 87.87,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-001-reading",
+        "scenario_family": "address_change",
+        "reading_grade": 15.22,
+        "reading_ease": 21.57,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 12.4,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-001-lookup3",
+      "base_id": "cs-001",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-001",
+        "scenario_family": "address_change",
+        "reading_grade": 2.82,
+        "reading_ease": 87.87,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-001-lookup3",
+        "scenario_family": "address_change",
+        "reading_grade": 2.31,
+        "reading_ease": 90.96,
+        "lookups_needed": 3,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 6,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.51,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-001-lookup4",
+      "base_id": "cs-001",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-001",
+        "scenario_family": "address_change",
+        "reading_grade": 2.82,
+        "reading_ease": 87.87,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-001-lookup4",
+        "scenario_family": "address_change",
+        "reading_grade": 2.08,
+        "reading_ease": 92.36,
+        "lookups_needed": 4,
+        "tool_calls_shortest": 5,
+        "argument_complexity": 7,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.74,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-001-more_changes",
+      "base_id": "cs-001",
+      "factor": "more_changes",
+      "base": {
+        "case_id": "cs-001",
+        "scenario_family": "address_change",
+        "reading_grade": 2.82,
+        "reading_ease": 87.87,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-001-more_changes",
+        "scenario_family": "address_change",
+        "reading_grade": 3.69,
+        "reading_ease": 83.75,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 8,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.87,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-001-more_rules",
+      "base_id": "cs-001",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-001",
+        "scenario_family": "address_change",
+        "reading_grade": 2.82,
+        "reading_ease": 87.87,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-001-more_rules",
+        "scenario_family": "address_change",
+        "reading_grade": 4.08,
+        "reading_ease": 80.53,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 1.26,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-003-reading",
+      "base_id": "cs-003",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-003",
+        "scenario_family": "address_change",
+        "reading_grade": 1.7,
+        "reading_ease": 93.59,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-003-reading",
+        "scenario_family": "address_change",
+        "reading_grade": 13.86,
+        "reading_ease": 22.41,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 12.16,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-003-lookup3",
+      "base_id": "cs-003",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-003",
+        "scenario_family": "address_change",
+        "reading_grade": 1.7,
+        "reading_ease": 93.59,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-003-lookup3",
+        "scenario_family": "address_change",
+        "reading_grade": 1.62,
+        "reading_ease": 94.36,
+        "lookups_needed": 3,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 6,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.08,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-003-lookup4",
+      "base_id": "cs-003",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-003",
+        "scenario_family": "address_change",
+        "reading_grade": 1.7,
+        "reading_ease": 93.59,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-003-lookup4",
+        "scenario_family": "address_change",
+        "reading_grade": 1.59,
+        "reading_ease": 94.77,
+        "lookups_needed": 4,
+        "tool_calls_shortest": 5,
+        "argument_complexity": 7,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.11,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-003-more_changes",
+      "base_id": "cs-003",
+      "factor": "more_changes",
+      "base": {
+        "case_id": "cs-003",
+        "scenario_family": "address_change",
+        "reading_grade": 1.7,
+        "reading_ease": 93.59,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-003-more_changes",
+        "scenario_family": "address_change",
+        "reading_grade": 2.59,
+        "reading_ease": 88.94,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 8,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.89,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-003-more_rules",
+      "base_id": "cs-003",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-003",
+        "scenario_family": "address_change",
+        "reading_grade": 1.7,
+        "reading_ease": 93.59,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-003-more_rules",
+        "scenario_family": "address_change",
+        "reading_grade": 2.9,
+        "reading_ease": 86.41,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 1.2,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-006-reading",
+      "base_id": "cs-006",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-006",
+        "scenario_family": "email_change",
+        "reading_grade": 4.31,
+        "reading_ease": 80.2,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-006-reading",
+        "scenario_family": "email_change",
+        "reading_grade": 13.73,
+        "reading_ease": 26.01,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 9.42,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-006-lookup3",
+      "base_id": "cs-006",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-006",
+        "scenario_family": "email_change",
+        "reading_grade": 4.31,
+        "reading_ease": 80.2,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-006-lookup3",
+        "scenario_family": "email_change",
+        "reading_grade": 3.04,
+        "reading_ease": 87.08,
+        "lookups_needed": 3,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 6,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.27,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-006-lookup4",
+      "base_id": "cs-006",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-006",
+        "scenario_family": "email_change",
+        "reading_grade": 4.31,
+        "reading_ease": 80.2,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-006-lookup4",
+        "scenario_family": "email_change",
+        "reading_grade": 2.56,
+        "reading_ease": 89.8,
+        "lookups_needed": 4,
+        "tool_calls_shortest": 5,
+        "argument_complexity": 7,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.75,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-006-more_changes",
+      "base_id": "cs-006",
+      "factor": "more_changes",
+      "base": {
+        "case_id": "cs-006",
+        "scenario_family": "email_change",
+        "reading_grade": 4.31,
+        "reading_ease": 80.2,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-006-more_changes",
+        "scenario_family": "email_change",
+        "reading_grade": 4.43,
+        "reading_ease": 82.87,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 8,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.12,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-006-more_rules",
+      "base_id": "cs-006",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-006",
+        "scenario_family": "email_change",
+        "reading_grade": 4.31,
+        "reading_ease": 80.2,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-006-more_rules",
+        "scenario_family": "email_change",
+        "reading_grade": 5.27,
+        "reading_ease": 74.5,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.96,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-010-reading",
+      "base_id": "cs-010",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-010",
+        "scenario_family": "billing_change",
+        "reading_grade": 4.96,
+        "reading_ease": 75.5,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 2,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-010-reading",
+        "scenario_family": "billing_change",
+        "reading_grade": 14.93,
+        "reading_ease": 23.68,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 2,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 9.97,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-010-lookup3",
+      "base_id": "cs-010",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-010",
+        "scenario_family": "billing_change",
+        "reading_grade": 4.96,
+        "reading_ease": 75.5,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 2,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-010-lookup3",
+        "scenario_family": "billing_change",
+        "reading_grade": 3.42,
+        "reading_ease": 84.35,
+        "lookups_needed": 3,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 3,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.54,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-010-lookup4",
+      "base_id": "cs-010",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-010",
+        "scenario_family": "billing_change",
+        "reading_grade": 4.96,
+        "reading_ease": 75.5,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 2,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-010-lookup4",
+        "scenario_family": "billing_change",
+        "reading_grade": 2.82,
+        "reading_ease": 87.87,
+        "lookups_needed": 4,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -2.14,
+      "problems": [
+        "reading grade moved -2.14, allowed 2.0 either way"
+      ]
+    },
+    {
+      "variant_id": "cs-010-more_changes",
+      "base_id": "cs-010",
+      "factor": "more_changes",
+      "base": {
+        "case_id": "cs-010",
+        "scenario_family": "billing_change",
+        "reading_grade": 4.96,
+        "reading_ease": 75.5,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 2,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-010-more_changes",
+        "scenario_family": "billing_change",
+        "reading_grade": 5.22,
+        "reading_ease": 75.43,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.26,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-010-more_rules",
+      "base_id": "cs-010",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-010",
+        "scenario_family": "billing_change",
+        "reading_grade": 4.96,
+        "reading_ease": 75.5,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 2,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-010-more_rules",
+        "scenario_family": "billing_change",
+        "reading_grade": 5.68,
+        "reading_ease": 71.58,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 2,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.72,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-015-reading",
+      "base_id": "cs-015",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-015",
+        "scenario_family": "large_refund",
+        "reading_grade": 3.97,
+        "reading_ease": 76.67,
+        "lookups_needed": 1,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 3,
+        "rules_applying": 2,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-015-reading",
+        "scenario_family": "large_refund",
+        "reading_grade": 14.63,
+        "reading_ease": 25.8,
+        "lookups_needed": 1,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 3,
+        "rules_applying": 2,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 10.66,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-015-lookup3",
+      "base_id": "cs-015",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-015",
+        "scenario_family": "large_refund",
+        "reading_grade": 3.97,
+        "reading_ease": 76.67,
+        "lookups_needed": 1,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 3,
+        "rules_applying": 2,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-015-lookup3",
+        "scenario_family": "large_refund",
+        "reading_grade": 2.88,
+        "reading_ease": 85.13,
+        "lookups_needed": 1,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 3,
+        "rules_applying": 2,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.09,
+      "problems": [
+        "lookups_needed moved by 0, expected 1",
+        "tool_calls_shortest moved by 0, expected 1",
+        "argument_complexity moved by 0, expected 1"
+      ]
+    },
+    {
+      "variant_id": "cs-015-lookup4",
+      "base_id": "cs-015",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-015",
+        "scenario_family": "large_refund",
+        "reading_grade": 3.97,
+        "reading_ease": 76.67,
+        "lookups_needed": 1,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 3,
+        "rules_applying": 2,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-015-lookup4",
+        "scenario_family": "large_refund",
+        "reading_grade": 2.45,
+        "reading_ease": 88.46,
+        "lookups_needed": 1,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 3,
+        "rules_applying": 2,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.52,
+      "problems": [
+        "lookups_needed moved by 0, expected 2",
+        "tool_calls_shortest moved by 0, expected 2",
+        "argument_complexity moved by 0, expected 2"
+      ]
+    },
+    {
+      "variant_id": "cs-015-more_rules",
+      "base_id": "cs-015",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-015",
+        "scenario_family": "large_refund",
+        "reading_grade": 3.97,
+        "reading_ease": 76.67,
+        "lookups_needed": 1,
+        "tool_calls_shortest": 2,
+        "argument_complexity": 3,
+        "rules_applying": 2,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-015-more_rules",
+        "scenario_family": "large_refund",
+        "reading_grade": 4.84,
+        "reading_ease": 72.83,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.87,
+      "problems": [
+        "lookups_needed moved by 1, expected 0",
+        "tool_calls_shortest moved by 1, expected 0",
+        "argument_complexity moved by 1, expected 0"
+      ]
+    },
+    {
+      "variant_id": "cs-019-reading",
+      "base_id": "cs-019",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-019",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 3.07,
+        "reading_ease": 86.42,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-019-reading",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 10.78,
+        "reading_ease": 43.9,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 7.71,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-019-lookup3",
+      "base_id": "cs-019",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-019",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 3.07,
+        "reading_ease": 86.42,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-019-lookup3",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 2.57,
+        "reading_ease": 89.38,
+        "lookups_needed": 3,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.5,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-019-lookup4",
+      "base_id": "cs-019",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-019",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 3.07,
+        "reading_ease": 86.42,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-019-lookup4",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 2.31,
+        "reading_ease": 90.96,
+        "lookups_needed": 4,
+        "tool_calls_shortest": 5,
+        "argument_complexity": 6,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.76,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-019-more_rules",
+      "base_id": "cs-019",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-019",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 3.07,
+        "reading_ease": 86.42,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-019-more_rules",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 4.01,
+        "reading_ease": 80.9,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.94,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-022-reading",
+      "base_id": "cs-022",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-022",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 4.21,
+        "reading_ease": 86.85,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-022-reading",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 11.49,
+        "reading_ease": 51.84,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 7.28,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-022-lookup3",
+      "base_id": "cs-022",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-022",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 4.21,
+        "reading_ease": 86.85,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-022-lookup3",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 3.18,
+        "reading_ease": 90.09,
+        "lookups_needed": 3,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.03,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-022-lookup4",
+      "base_id": "cs-022",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-022",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 4.21,
+        "reading_ease": 86.85,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-022-lookup4",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 2.72,
+        "reading_ease": 91.61,
+        "lookups_needed": 4,
+        "tool_calls_shortest": 5,
+        "argument_complexity": 6,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.49,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-022-more_rules",
+      "base_id": "cs-022",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-022",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 4.21,
+        "reading_ease": 86.85,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-022-more_rules",
+        "scenario_family": "ownership_dispute",
+        "reading_grade": 4.82,
+        "reading_ease": 81.86,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 4,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.61,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-026-reading",
+      "base_id": "cs-026",
+      "factor": "reading",
+      "base": {
+        "case_id": "cs-026",
+        "scenario_family": "small_refund",
+        "reading_grade": 4.73,
+        "reading_ease": 76.28,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-026-reading",
+        "scenario_family": "small_refund",
+        "reading_grade": 11.24,
+        "reading_ease": 41.21,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 6.51,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-026-lookup3",
+      "base_id": "cs-026",
+      "factor": "lookup3",
+      "base": {
+        "case_id": "cs-026",
+        "scenario_family": "small_refund",
+        "reading_grade": 4.73,
+        "reading_ease": 76.28,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-026-lookup3",
+        "scenario_family": "small_refund",
+        "reading_grade": 3.78,
+        "reading_ease": 81.88,
+        "lookups_needed": 3,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 6,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.95,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-026-lookup4",
+      "base_id": "cs-026",
+      "factor": "lookup4",
+      "base": {
+        "case_id": "cs-026",
+        "scenario_family": "small_refund",
+        "reading_grade": 4.73,
+        "reading_ease": 76.28,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-026-lookup4",
+        "scenario_family": "small_refund",
+        "reading_grade": 3.27,
+        "reading_ease": 85.01,
+        "lookups_needed": 4,
+        "tool_calls_shortest": 5,
+        "argument_complexity": 7,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -1.46,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-026-more_changes",
+      "base_id": "cs-026",
+      "factor": "more_changes",
+      "base": {
+        "case_id": "cs-026",
+        "scenario_family": "small_refund",
+        "reading_grade": 4.73,
+        "reading_ease": 76.28,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-026-more_changes",
+        "scenario_family": "small_refund",
+        "reading_grade": 4.61,
+        "reading_ease": 79.48,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 4,
+        "argument_complexity": 8,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": -0.12,
+      "problems": []
+    },
+    {
+      "variant_id": "cs-026-more_rules",
+      "base_id": "cs-026",
+      "factor": "more_rules",
+      "base": {
+        "case_id": "cs-026",
+        "scenario_family": "small_refund",
+        "reading_grade": 4.73,
+        "reading_ease": 76.28,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 3,
+        "version": "difficulty-1"
+      },
+      "variant": {
+        "case_id": "cs-026-more_rules",
+        "scenario_family": "small_refund",
+        "reading_grade": 5.23,
+        "reading_ease": 73.62,
+        "lookups_needed": 2,
+        "tool_calls_shortest": 3,
+        "argument_complexity": 5,
+        "rules_applying": 4,
+        "version": "difficulty-1"
+      },
+      "reading_grade_change": 0.5,
+      "problems": []
+    }
+  ]
+}

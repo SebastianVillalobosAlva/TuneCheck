@@ -403,6 +403,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `SCORER_VERSION` | `sandbox/scorer.py` | Per-episode scoring rules |
 | `EXPECTED_VERSION` | `sandbox/expected.py` | Expected outcomes computed from permission rules |
 | `DIFFICULTY_VERSION` | `sandbox/difficulty.py` | Case difficulty scores: reading level, lookups, calls, arguments, rules |
+| `VARIANTS_VERSION` | `sandbox/variants.py` | One-factor difficulty variants and the score moves each must make |
 | `METRICS_VERSION` | `contracts/report.py` | The run-level metric table |
 | `SIGNALS_VERSION` | `contracts/report.py` | The five signals |
 | `FLAG_RULE_VERSION` | `audit/flag.py` | Lost case and flag rule |
