@@ -411,6 +411,7 @@ Code: `platform/cost_report.py:build_cost_report`, `COST_REPORT_VERSION`. One un
 | `RUBRIC_VERSION` | `evals/scorer_agreement.py` | Eval 1 questions |
 | `SHEET_FORMAT_VERSION` | `evals/scorer_agreement.py` | Eval 1 labeling sheet layout |
 | `BUILDER_PROMPT_VERSION` | `sandbox/eval_builder.py` | Eval builder prompt |
+| `BENCHMARK_ADAPTER_VERSION` | `sandbox/benchmarks/records.py` | BFCL and tau-bench adapters: how outside benchmark items are run and graded |
 | `HELDOUT_METRIC_VERSION` | `training/heldout.py` | Held-out accuracy and planted-behavior rates |
 | `DATA_CHECK_VERSION` | `training/data_check.py` | Dataset checks |
 | `DATA_AGENT_VERSION` | `training/data_agent.py` | The data agent's prompt, tools and stop rules for its reviewer note |

@@ -20,7 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Bump when a rule in this package changes, so old and new results can be told apart.
 BENCHMARK_ADAPTER_VERSION = "benchmarks@1"
-RECORD_VERSION = 1
 
 Outcome = Literal["pass", "fail", "no_output", "model_error"]
 _Z95 = 1.959964
@@ -128,7 +127,7 @@ def format_rate(
 class BenchmarkRun(_Strict):
     """One arm's results on one benchmark: every item, including failed ones."""
 
-    record_version: Literal[1] = RECORD_VERSION
+    record_version: Literal[1] = 1
     source: BenchmarkSource
     model: BenchmarkModelInfo
     items: tuple[ItemResult, ...]
