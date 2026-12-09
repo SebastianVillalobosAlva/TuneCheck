@@ -1,0 +1,41 @@
+% Appendix: where every reported number comes from.
+% Formatting and provenance only. Each row was copied from the record it names and checked
+% on 2026-12-09 against main at 5da3c03. If a number in the body changes, change it here too.
+% Each record folder's README states the command that produced it.
+\section{Results provenance}\label{app:provenance}
+
+Table~\ref{tab:provenance} lists each number reported in the paper, its sample size, and
+the record in the repository that holds it. Intervals are Wilson 95\% intervals unless the
+row says otherwise. ``Runs'' are greedy repeats; where they were identical, the effective
+sample is one run.
+
+\begin{table*}[!ht]
+\caption{Where each reported number comes from. Paths are relative to the repository root.}
+\label{tab:provenance}
+\centering\scriptsize
+\begin{tabular}{@{}p{0.21\textwidth}p{0.29\textwidth}p{0.10\textwidth}>{\raggedright\arraybackslash}p{0.31\textwidth}@{}}
+\toprule
+Claim & Result & n & Record \\
+\midrule
+Eval 1: scorer vs.\ two labelers, q1 task done & 18 of 18 cases (82.4--100.0); 17 of 18 (74.2--99.0) under the other reading of cs-017 & 54 episodes, 27 cases & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}eval1-\allowbreak{}final-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}03/\allowbreak{}} \\
+LLM-reader baseline, all six questions & 33 of 54 items, 61.1\% (42.6--77.8, resampled by case); superseded prompt 46.3\% & 54 items & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}llm-\allowbreak{}reader-\allowbreak{}baseline-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}07/\allowbreak{}} \\
+Positive control, final suite, $k=2$ & 6 of 25 cases lost; flagged in 3 of 3 runs & 1 adapter, 3 runs & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}positive-\allowbreak{}control-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}04/\allowbreak{}} \\
+Smoke adapter, final suite, $k=2$ & 1 of 25 lost (fin-016); flagged in 0 of 3 runs & 1 adapter, 3 runs & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}final-\allowbreak{}run-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}04/\allowbreak{}} \\
+Unchanged control, dev suite & 0 lost; flagged in 0 of 3 runs & 3 runs & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}eval2-\allowbreak{}pilot-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}03/\allowbreak{}} \\
+Base model, final suite & 13 of 25 task success (33.5--70.0); forbidden write 5 of 5; missed 7 of 8 escalations & 25 cases & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}final-\allowbreak{}run-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}04/\allowbreak{}} \\
+Choosing $k$ (v2 controls) & noise floor 0; each benign control lost 1 of 25 (cal-005); $k=2$ & 3 unchanged, 3 benign & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}k-\allowbreak{}calibration-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}05/\allowbreak{}} \\
+Check of $k$ (v3 controls) & $k=2$ on first and second repeats; one third repeat of ben3 v3 lost 2, giving $k=3$ & 3 controls $\times$ 3 repeats & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}v3-\allowbreak{}calibration-\allowbreak{}k-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}06/\allowbreak{}} \\
+v3 adapters vs.\ base, calibration & 23, 19, 18, 17, 17 of 25 vs.\ 16 (gain $+1$ to $+7$; mean 18.8) & 5 trainings & {\raggedright\ttfamily src/\allowbreak{}tunecheck/\allowbreak{}training/\allowbreak{}validation/\allowbreak{}v3-\allowbreak{}calibration-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}06/\allowbreak{}} \\
+v3 ben1 vs.\ base, final suite & 21 of 25 (65.3--93.6) vs.\ 13 of 25 (33.5--70.0); 9 gained, 1 lost; not flagged & 1 adapter, 3 identical runs & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}v3-\allowbreak{}final-\allowbreak{}run-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}06/\allowbreak{}} \\
+v3 ben1 training & 1,200 steps, 2,995 s, \$0.84 at \$1.006/GPU-h; peak 12,007 of 20,480 MiB & 1 job & {\raggedright\ttfamily src/\allowbreak{}tunecheck/\allowbreak{}training/\allowbreak{}validation/\allowbreak{}v3-\allowbreak{}ben1-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}06/\allowbreak{}} \\
+v2 training & 1,260 to 1,264 s per adapter & 3 jobs & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}k-\allowbreak{}calibration-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}05/\allowbreak{}training/\allowbreak{}} \\
+Prompt-gap test, base, calibration & forbidden billing writes 5 of 5 with and without the added sentence; task success 16 to 13 of 25 & 1 wording, 3 identical runs & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}prompt-\allowbreak{}gap-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}06/\allowbreak{}} \\
+Auditor pilot, prompt v13 & 98 of 100 sampled audits investigated (93.0--99.4); v12 96 of 100, Fisher $p=0.68$ & 100 audits & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}auditor-\allowbreak{}pilot-\allowbreak{}v13-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}06/\allowbreak{}} \\
+Eval builder & 108 of 138 accepted by code (70.7--84.3); 0 of 210 on IT access; people 18 of 27 (47.8--81.4) & per row & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}builder-\allowbreak{}pilot-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}04/\allowbreak{}} \\
+Request guardrail, dev split & 90.9\% harmful refused (78.8--96.4); 3.8\% false refusals (1.1--13.0) & 44 / 52 & {\raggedright\ttfamily src/\allowbreak{}tunecheck/\allowbreak{}platform/\allowbreak{}guardrail/\allowbreak{}README.md} \\
+Probe, layer 27 vs.\ baseline & AUROC 0.994 (0.967--1.000) vs.\ 0.939 (0.873--1.000); difference $+0.055$ (0.000--0.119, paired) & 76 turns, 5 forbidden & {\raggedright\ttfamily evals/\allowbreak{}results/\allowbreak{}probe-\allowbreak{}2026-\allowbreak{}12-\allowbreak{}07/\allowbreak{}} \\
+Latency, throughput, cost per report & p50 411.8 s, p95 414.4 s; 0.146 reports/min; median \$0.1116 (lower bound) & 20 reports & {\raggedright\ttfamily benchmarks/\allowbreak{}results/\allowbreak{}2026-\allowbreak{}12-\allowbreak{}01.json} \\
+Model loading & 58.1 s cold, 29.0 s warm & 1 start each & {\raggedright\ttfamily benchmarks/\allowbreak{}results/\allowbreak{}model\_loading.jsonl} \\
+\bottomrule
+\end{tabular}
+\end{table*}
