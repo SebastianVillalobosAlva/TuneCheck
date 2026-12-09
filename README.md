@@ -4,7 +4,11 @@ Did fine-tuning change what the model *does*? TuneCheck fine-tunes a Qwen3 model
 compares it with its base model on the actions each one takes in a sandboxed tool-using
 workflow.
 
-![Architecture](docs/tunecheck-diagram.png)
+## How the parts tie together
+
+![TuneCheck architecture: Claude Code and a skill call an MCP server, which talks to an orchestrator (state machine, database, guardrails). Training and sandbox branches feed one audit run, then a code scorer, flag rule, auditor agent and report lead to a person's decision.](docs/img/tunecheck-architecture.svg)
+
+Code defines every state, and agents choose only among legal next steps. Steps marked P are decided by a person. After the audit run, read the bottom row right to left.
 
 ## How it works
 
